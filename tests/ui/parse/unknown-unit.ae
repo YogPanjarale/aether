@@ -1,0 +1,4 @@
+//@ check-fail
+//@ debug: parse-stmts
+
+let mass = 5 kg

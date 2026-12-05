@@ -1,0 +1,5 @@
+//@ check-fail
+//@ debug: parse-stmts
+
+let x = (1 + 2
+let y = 3

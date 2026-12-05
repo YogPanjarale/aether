@@ -57,6 +57,9 @@ pub struct Directives {
     pub mode: Mode,
     /// From `//@ known-bug: <when>`.
     pub known_bug: Option<String>,
+    /// From `//@ debug: <what>`: run `aether debug <what>` instead of
+    /// `check`, for testing a compiler stage on its own.
+    pub debug: Option<String>,
 }
 
 pub struct Config {
@@ -148,6 +151,7 @@ fn rel_path(root: &Path, path: &Path) -> String {
 pub fn parse_directives(source: &str) -> Result<Directives, String> {
     let mut mode = None;
     let mut known_bug = None;
+    let mut debug = None;
     for line in source.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -170,6 +174,18 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
             }
             continue;
         }
+        if let Some(what) = directive.strip_prefix("debug:") {
+            let what = what.trim();
+            if what != "parse-stmts" {
+                return Err(format!(
+                    "unknown debug stage `{what}`; the only one is `parse-stmts`"
+                ));
+            }
+            if debug.replace(what.to_string()).is_some() {
+                return Err("more than one `//@ debug` directive".into());
+            }
+            continue;
+        }
         let found = match directive {
             "check-pass" => Mode::CheckPass,
             "check-fail" => Mode::CheckFail,
@@ -185,7 +201,14 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
     let mode = mode.ok_or(
         "missing a mode directive: `//@ check-pass`, `//@ check-fail`, `//@ run-pass` or `//@ report: <kind>`",
     )?;
-    Ok(Directives { mode, known_bug })
+    if debug.is_some() && !matches!(mode, Mode::CheckPass | Mode::CheckFail) {
+        return Err("`//@ debug` works only with `check-pass` and `check-fail`".into());
+    }
+    Ok(Directives {
+        mode,
+        known_bug,
+        debug,
+    })
 }
 
 fn run_one(config: &Config, test: &Path) -> Outcome {
@@ -204,8 +227,9 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
 
     let rel = rel_path(&config.root, test);
     let mut command = Command::new(&config.aether);
-    match mode {
-        Mode::Report(kind) => command.args(["report", kind.as_str()]),
+    match (mode, &directives.debug) {
+        (Mode::Report(kind), _) => command.args(["report", kind.as_str()]),
+        (_, Some(what)) => command.args(["debug", what.as_str()]),
         _ => command.arg("check"),
     };
     let output = match command.arg(&rel).current_dir(&config.root).output() {

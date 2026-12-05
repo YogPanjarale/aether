@@ -1,0 +1,12 @@
+//@ check-fail
+//@ debug: parse-stmts
+// Three mistakes, three errors; the good lines between are still parsed.
+
+let a = )
+let b = 2
+send(frame id)
+let c = 3
+if ready {
+    let = 1
+}
+done()

@@ -1,0 +1,380 @@
+//! The abstract syntax tree (SPEC.md sections 3–6).
+//!
+//! The parser builds it without resolving names: `a.b` is always a field
+//! access on `a`, even when `a` turns out to be a module or a type, and a
+//! lone `None` in a pattern is an identifier pattern. Name resolution
+//! (sitting 11) decides what each name means.
+//!
+//! Every node has a span. Nodes that failed to parse become `Error` nodes,
+//! so later stages can skip them without reporting the same mistake again.
+
+use crate::source::Span;
+use crate::token::Number;
+use crate::units::Unit;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ident {
+    pub name: String,
+    pub span: Span,
+}
+
+// ---- types ---------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Type {
+    pub kind: TypeKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TypeKind {
+    /// `Volt`, `core.time.Instant`, `Channel<Reading, capacity = 16>`.
+    Path {
+        segments: Vec<Ident>,
+        args: Vec<GenericArg>,
+    },
+    /// `[T; N]`
+    Array {
+        elem: Box<Type>,
+        len: Box<Expr>,
+    },
+    /// `[T]`, only behind a borrow.
+    Slice(Box<Type>),
+    /// `&T` or `&var T`.
+    Ref {
+        mutable: bool,
+        inner: Box<Type>,
+    },
+    /// `(A, B)`; `()` is the empty tuple.
+    Tuple(Vec<Type>),
+    /// `T?`
+    Option(Box<Type>),
+    /// `UInt8 range 0..19`
+    Range {
+        base: Box<Type>,
+        lo: Box<Expr>,
+        hi: Box<Expr>,
+        inclusive: bool,
+    },
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum GenericArg {
+    Type(Type),
+    /// A constant, such as the capacity in `Vec<T, 64>`.
+    Const(Expr),
+    /// `capacity = 16`, `overflow = drop_oldest`.
+    Named {
+        name: Ident,
+        value: Expr,
+    },
+}
+
+// ---- expressions -----------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinOp {
+    Mul,
+    Div,
+    Rem,
+    Add,
+    Sub,
+    Shl,
+    Shr,
+    BitAnd,
+    BitXor,
+    BitOr,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+}
+
+impl BinOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Rem => "%",
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Shl => "<<",
+            BinOp::Shr => ">>",
+            BinOp::BitAnd => "&",
+            BinOp::BitXor => "^",
+            BinOp::BitOr => "|",
+            BinOp::Eq => "==",
+            BinOp::Ne => "!=",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::And => "and",
+            BinOp::Or => "or",
+        }
+    }
+
+    pub fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnOp {
+    Neg,
+    Not,
+    BitNot,
+    Deref,
+}
+
+impl UnOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            UnOp::Neg => "-",
+            UnOp::Not => "not",
+            UnOp::BitNot => "~",
+            UnOp::Deref => "*",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arg {
+    /// `Some` for a named argument: `full_scale: 3.3 V`.
+    pub name: Option<Ident>,
+    pub value: Expr,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldInit {
+    pub name: Ident,
+    /// `None` for the shorthand `Reading { temp }`.
+    pub value: Option<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Arm {
+    pub pat: Pat,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+    pub span: Span,
+}
+
+/// The head of an `if` or `while`: a condition, or `let pattern = value`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cond {
+    Expr(Expr),
+    Let { pat: Pat, value: Expr },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExprKind {
+    Number(Number),
+    Quantity(Number, &'static Unit),
+    Str(String),
+    Char(char),
+    Bool(bool),
+    Name(Ident),
+    /// `self`
+    SelfValue,
+    /// `.Nominal`: a variant of an enum known from context.
+    Variant(Ident),
+    Field {
+        base: Box<Expr>,
+        name: Ident,
+    },
+    Call {
+        callee: Box<Expr>,
+        args: Vec<Arg>,
+    },
+    MethodCall {
+        receiver: Box<Expr>,
+        name: Ident,
+        args: Vec<Arg>,
+    },
+    Index {
+        base: Box<Expr>,
+        index: Box<Expr>,
+    },
+    /// `a..b`, `a..=b`, `..b`, `a..`; only inside `[]` and `for`.
+    Range {
+        lo: Option<Box<Expr>>,
+        hi: Option<Box<Expr>>,
+        inclusive: bool,
+    },
+    Unary {
+        op: UnOp,
+        expr: Box<Expr>,
+    },
+    Borrow {
+        mutable: bool,
+        expr: Box<Expr>,
+    },
+    Binary {
+        op: BinOp,
+        lhs: Box<Expr>,
+        rhs: Box<Expr>,
+    },
+    Cast {
+        expr: Box<Expr>,
+        ty: Type,
+    },
+    /// `expr?`
+    Try(Box<Expr>),
+    /// `Reading { temp, battery: 3.9 V }`; `ty` is the path before the braces.
+    Struct {
+        ty: Box<Expr>,
+        fields: Vec<FieldInit>,
+    },
+    Array(Vec<Expr>),
+    ArrayRepeat {
+        value: Box<Expr>,
+        count: Box<Expr>,
+    },
+    /// `(a, b)`; `()` is the unit value.
+    Tuple(Vec<Expr>),
+    Paren(Box<Expr>),
+    Block(Block),
+    If {
+        cond: Box<Cond>,
+        then: Block,
+        else_: Option<Box<Expr>>,
+    },
+    Match {
+        scrutinee: Box<Expr>,
+        arms: Vec<Arm>,
+    },
+    For {
+        pat: Box<Pat>,
+        iter: Box<Expr>,
+        body: Block,
+    },
+    While {
+        cond: Box<Cond>,
+        bound: Option<Box<Expr>>,
+        body: Block,
+    },
+    Loop(Block),
+    Break(Option<Box<Expr>>),
+    Continue,
+    Return(Option<Box<Expr>>),
+    Raise(Box<Expr>),
+    Error,
+}
+
+// ---- statements ------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub stmts: Vec<Stmt>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stmt {
+    pub kind: StmtKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssignOp {
+    Set,
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+
+impl AssignOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AssignOp::Set => "=",
+            AssignOp::Add => "+=",
+            AssignOp::Sub => "-=",
+            AssignOp::Mul => "*=",
+            AssignOp::Div => "/=",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StmtKind {
+    /// `let` (immutable) or `var` (mutable), with an optional `else` block.
+    Let {
+        mutable: bool,
+        pat: Pat,
+        ty: Option<Type>,
+        value: Expr,
+        else_: Option<Block>,
+    },
+    Assign {
+        target: Expr,
+        op: AssignOp,
+        value: Expr,
+    },
+    Expr(Expr),
+    Error,
+}
+
+// ---- patterns ----------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pat {
+    pub kind: PatKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldPat {
+    pub name: Ident,
+    /// `None` for the shorthand `Reading { temp }`.
+    pub pat: Option<Pat>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PatKind {
+    Wild,
+    /// `x`, `var x`, or a unit variant such as `None`; resolution decides.
+    Ident {
+        name: Ident,
+        mutable: bool,
+    },
+    /// A literal: number, quantity, string, character or Boolean. Negative
+    /// numbers are `Unary(Neg, Number)`.
+    Literal(Expr),
+    Range {
+        lo: Expr,
+        hi: Expr,
+        inclusive: bool,
+    },
+    /// `.Variant`, `.Variant(p)`, `Some(p)`, `Mode.Fault(p)`. `dot` marks
+    /// the leading-dot form, whose type comes from context.
+    Variant {
+        dot: bool,
+        path: Vec<Ident>,
+        name: Ident,
+        args: Option<Vec<Pat>>,
+    },
+    Struct {
+        path: Vec<Ident>,
+        fields: Vec<FieldPat>,
+        rest: bool,
+    },
+    Tuple(Vec<Pat>),
+    Or(Vec<Pat>),
+    Error,
+}

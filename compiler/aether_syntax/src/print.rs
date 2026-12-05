@@ -1,0 +1,275 @@
+//! A compact S-expression printer for the AST, for tests and debugging.
+//!
+//! `a + b * c` prints as `(+ a (* b c))`. Spans are left out.
+
+use std::fmt::Write;
+
+use crate::ast::*;
+use crate::token::Number;
+
+pub fn number(n: Number) -> String {
+    match n {
+        Number::Int(i) => i.to_string(),
+        Number::Float(f) => format!("{f:?}"),
+    }
+}
+
+pub fn stmts(stmts: &[Stmt]) -> String {
+    stmts.iter().map(stmt).collect::<Vec<_>>().join("\n")
+}
+
+pub fn stmt(s: &Stmt) -> String {
+    match &s.kind {
+        StmtKind::Let {
+            mutable,
+            pat: p,
+            ty,
+            value,
+            else_,
+        } => {
+            let mut out = format!("({} {}", if *mutable { "var" } else { "let" }, pat(p));
+            if let Some(t) = ty {
+                write!(out, " : {}", type_(t)).unwrap();
+            }
+            write!(out, " {}", expr(value)).unwrap();
+            if let Some(b) = else_ {
+                write!(out, " else {}", block(b)).unwrap();
+            }
+            out + ")"
+        }
+        StmtKind::Assign { target, op, value } => {
+            format!("({} {} {})", op.as_str(), expr(target), expr(value))
+        }
+        StmtKind::Expr(e) => expr(e),
+        StmtKind::Error => "<error>".into(),
+    }
+}
+
+pub fn block(b: &Block) -> String {
+    let inner: Vec<String> = b.stmts.iter().map(stmt).collect();
+    format!("{{{}}}", inner.join("; "))
+}
+
+fn args(args: &[Arg]) -> String {
+    args.iter()
+        .map(|a| match &a.name {
+            Some(n) => format!(" {}: {}", n.name, expr(&a.value)),
+            None => format!(" {}", expr(&a.value)),
+        })
+        .collect()
+}
+
+fn cond(c: &Cond) -> String {
+    match c {
+        Cond::Expr(e) => expr(e),
+        Cond::Let { pat: p, value } => format!("(let {} {})", pat(p), expr(value)),
+    }
+}
+
+fn opt(e: &Option<Box<Expr>>) -> String {
+    e.as_ref().map_or("_".into(), |e| expr(e))
+}
+
+pub fn expr(e: &Expr) -> String {
+    match &e.kind {
+        ExprKind::Number(n) => number(*n),
+        ExprKind::Quantity(n, u) => format!("{}{}", number(*n), u.symbol),
+        ExprKind::Str(s) => format!("{s:?}"),
+        ExprKind::Char(c) => format!("{c:?}"),
+        ExprKind::Bool(b) => b.to_string(),
+        ExprKind::Name(i) => i.name.clone(),
+        ExprKind::SelfValue => "self".into(),
+        ExprKind::Variant(i) => format!(".{}", i.name),
+        ExprKind::Field { base, name } => format!("(. {} {})", expr(base), name.name),
+        ExprKind::Call { callee, args: a } => format!("(call {}{})", expr(callee), args(a)),
+        ExprKind::MethodCall {
+            receiver,
+            name,
+            args: a,
+        } => {
+            format!("(method {} {}{})", expr(receiver), name.name, args(a))
+        }
+        ExprKind::Index { base, index } => format!("(index {} {})", expr(base), expr(index)),
+        ExprKind::Range { lo, hi, inclusive } => {
+            format!(
+                "({} {} {})",
+                if *inclusive { "..=" } else { ".." },
+                opt(lo),
+                opt(hi)
+            )
+        }
+        ExprKind::Unary { op, expr: inner } => format!("({} {})", op.as_str(), expr(inner)),
+        ExprKind::Borrow { mutable, expr: inner } => {
+            format!("({} {})", if *mutable { "&var" } else { "&" }, expr(inner))
+        }
+        ExprKind::Binary { op, lhs, rhs } => format!("({} {} {})", op.as_str(), expr(lhs), expr(rhs)),
+        ExprKind::Cast { expr: inner, ty } => format!("(as {} {})", expr(inner), type_(ty)),
+        ExprKind::Try(inner) => format!("(? {})", expr(inner)),
+        ExprKind::Struct { ty, fields } => {
+            let mut out = format!("(struct {}", expr(ty));
+            for f in fields {
+                match &f.value {
+                    Some(v) => write!(out, " {}: {}", f.name.name, expr(v)).unwrap(),
+                    None => write!(out, " {}", f.name.name).unwrap(),
+                }
+            }
+            out + ")"
+        }
+        ExprKind::Array(items) => format!("[{}]", items.iter().map(expr).collect::<Vec<_>>().join(", ")),
+        ExprKind::ArrayRepeat { value, count } => format!("[{}; {}]", expr(value), expr(count)),
+        ExprKind::Tuple(items) => format!(
+            "(tuple{})",
+            items.iter().map(|i| format!(" {}", expr(i))).collect::<String>()
+        ),
+        ExprKind::Paren(inner) => format!("(paren {})", expr(inner)),
+        ExprKind::Block(b) => block(b),
+        ExprKind::If { cond: c, then, else_ } => {
+            let mut out = format!("(if {} {}", cond(c), block(then));
+            if let Some(e) = else_ {
+                write!(out, " else {}", expr(e)).unwrap();
+            }
+            out + ")"
+        }
+        ExprKind::Match { scrutinee, arms } => {
+            let mut out = format!("(match {}", expr(scrutinee));
+            for a in arms {
+                write!(out, " [{}", pat(&a.pat)).unwrap();
+                if let Some(g) = &a.guard {
+                    write!(out, " if {}", expr(g)).unwrap();
+                }
+                write!(out, " => {}]", expr(&a.body)).unwrap();
+            }
+            out + ")"
+        }
+        ExprKind::For { pat: p, iter, body } => format!("(for {} {} {})", pat(p), expr(iter), block(body)),
+        ExprKind::While { cond: c, bound, body } => match bound {
+            Some(n) => format!("(while {} bound {} {})", cond(c), expr(n), block(body)),
+            None => format!("(while {} {})", cond(c), block(body)),
+        },
+        ExprKind::Loop(b) => format!("(loop {})", block(b)),
+        ExprKind::Break(v) => v
+            .as_ref()
+            .map_or("(break)".into(), |v| format!("(break {})", expr(v))),
+        ExprKind::Continue => "(continue)".into(),
+        ExprKind::Return(v) => v
+            .as_ref()
+            .map_or("(return)".into(), |v| format!("(return {})", expr(v))),
+        ExprKind::Raise(v) => format!("(raise {})", expr(v)),
+        ExprKind::Error => "<error>".into(),
+    }
+}
+
+fn path(segments: &[Ident]) -> String {
+    segments
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+pub fn pat(p: &Pat) -> String {
+    match &p.kind {
+        PatKind::Wild => "_".into(),
+        PatKind::Ident { name, mutable } => {
+            if *mutable {
+                format!("(var {})", name.name)
+            } else {
+                name.name.clone()
+            }
+        }
+        PatKind::Literal(e) => expr(e),
+        PatKind::Range { lo, hi, inclusive } => {
+            format!(
+                "({} {} {})",
+                if *inclusive { "..=" } else { ".." },
+                expr(lo),
+                expr(hi)
+            )
+        }
+        PatKind::Variant {
+            dot,
+            path: segs,
+            name,
+            args,
+        } => {
+            let head = if *dot {
+                format!(".{}", name.name)
+            } else if segs.is_empty() {
+                name.name.clone()
+            } else {
+                format!("{}.{}", path(segs), name.name)
+            };
+            match args {
+                Some(a) => format!(
+                    "({head}{})",
+                    a.iter().map(|p| format!(" {}", pat(p))).collect::<String>()
+                ),
+                None => head,
+            }
+        }
+        PatKind::Struct {
+            path: segs,
+            fields,
+            rest,
+        } => {
+            let mut out = format!("({{}} {}", path(segs));
+            for f in fields {
+                match &f.pat {
+                    Some(p) => write!(out, " {}: {}", f.name.name, pat(p)).unwrap(),
+                    None => write!(out, " {}", f.name.name).unwrap(),
+                }
+            }
+            if *rest {
+                out += " ..";
+            }
+            out + ")"
+        }
+        PatKind::Tuple(items) => format!(
+            "(tuple{})",
+            items.iter().map(|p| format!(" {}", pat(p))).collect::<String>()
+        ),
+        PatKind::Or(alts) => format!("(| {})", alts.iter().map(pat).collect::<Vec<_>>().join(" ")),
+        PatKind::Error => "<error>".into(),
+    }
+}
+
+pub fn type_(t: &Type) -> String {
+    match &t.kind {
+        TypeKind::Path { segments, args } => {
+            if args.is_empty() {
+                return path(segments);
+            }
+            let args: Vec<String> = args
+                .iter()
+                .map(|a| match a {
+                    GenericArg::Type(t) => type_(t),
+                    GenericArg::Const(e) => expr(e),
+                    GenericArg::Named { name, value } => format!("{} = {}", name.name, expr(value)),
+                })
+                .collect();
+            format!("{}<{}>", path(segments), args.join(", "))
+        }
+        TypeKind::Array { elem, len } => format!("[{}; {}]", type_(elem), expr(len)),
+        TypeKind::Slice(elem) => format!("[{}]", type_(elem)),
+        TypeKind::Ref { mutable, inner } => {
+            format!("{}{}", if *mutable { "&var " } else { "&" }, type_(inner))
+        }
+        TypeKind::Tuple(items) => format!("({})", items.iter().map(type_).collect::<Vec<_>>().join(", ")),
+        TypeKind::Option(inner) => format!("{}?", type_(inner)),
+        TypeKind::Range {
+            base,
+            lo,
+            hi,
+            inclusive,
+        } => {
+            format!(
+                "({} range {} {} {})",
+                type_(base),
+                expr(lo),
+                if *inclusive { "..=" } else { ".." },
+                expr(hi)
+            )
+        }
+        TypeKind::Error => "<error>".into(),
+    }
+}

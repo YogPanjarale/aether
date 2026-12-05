@@ -49,7 +49,8 @@ $CARGO_TARGET_DIR/debug/aether --version
 
 | Crate | What it is |
 | --- | --- |
-| `compiler/aether` | The `aether` command. Sitting 1: `--version`, `--help`, and a stub `check` |
+| `compiler/aether` | The `aether` command: `--version`, `--help`, `check`, `report`, and `debug parse-stmts` for tests |
+| `compiler/aether_syntax` | Spans, the unit table, tokens, the lexer, the AST, the parser and an AST printer |
 | `compiler/aether_diag` | Diagnostics and their text rendering |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
 | `spikes/llvm_hello` | Proof that inkwell → object → lld → binary works. Deleted once the real backend exists |
@@ -63,6 +64,12 @@ Each `tests/ui/**/*.ae` file is one test. A `//@` line at the top sets the mode:
 | `//@ check-pass` | `aether check` must exit 0 |
 | `//@ check-fail` | `aether check` must exit 1 (errors in the program) |
 | `//@ run-pass` | Build and run. Ignored until the backend exists |
+| `//@ report: memory`, `//@ report: schedule` | `aether report <kind>` must exit 0 |
+
+Two optional modifiers:
+
+- `//@ known-bug: <when>` marks a test whose expected output is written ahead of the compiler. A mismatch is reported as ignored; a match fails, so the line gets removed.
+- `//@ debug: parse-stmts` runs `aether debug parse-stmts` instead of `check`, with `check-pass` or `check-fail`. It parses the file as a list of statements and prints the AST (as S-expressions) or the errors, to test the parser before items exist.
 
 Expected output goes next to the test in `name.stderr` and `name.stdout`. A missing file means no output is expected. `BLESS=1` writes these files from the actual output, so check the diff before accepting it.
 

@@ -1,0 +1,7 @@
+error[E0101]: expected end of line, found identifier `kg`
+ --> tests/ui/parse/unknown-unit.ae:4:14
+  |
+4 | let mass = 5 kg
+  |              ^^ expected end of line
+  |
+help: `kg` is not a unit; units in M1 are ns, us, ms, s, min, h, Hz, kHz, MHz, mV, V, mA, A, mW, W, degC, K, mm, m, km, m/s, km/s, rad, deg, B, KiB, MiB

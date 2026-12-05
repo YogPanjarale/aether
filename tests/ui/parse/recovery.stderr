@@ -1,0 +1,17 @@
+error[E0101]: expected an expression, found `)`
+ --> tests/ui/parse/recovery.ae:5:9
+  |
+5 | let a = )
+  |         ^ expected an expression
+
+error[E0101]: expected `,` or `)`, found identifier `id`
+ --> tests/ui/parse/recovery.ae:7:12
+  |
+7 | send(frame id)
+  |            ^^ expected `,` or `)`
+
+error[E0101]: expected a pattern, found `=`
+  --> tests/ui/parse/recovery.ae:10:9
+   |
+10 |     let = 1
+   |         ^ expected a pattern

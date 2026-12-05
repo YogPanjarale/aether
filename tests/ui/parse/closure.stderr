@@ -1,0 +1,7 @@
+error[E0190]: closures are not supported yet
+ --> tests/ui/parse/closure.ae:4:27
+  |
+4 | let hot = readings.filter(|r| r.temp > 50.0 degC)
+  |                           ^ a closure starts here
+  |
+help: closures arrive after M1; use a `for` loop or a named function

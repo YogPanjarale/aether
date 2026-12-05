@@ -1,0 +1,29 @@
+//@ check-pass
+//@ debug: parse-stmts
+// Precedence, postfix chains, newline rules and control flow.
+
+let period = 1.0 / 10 Hz
+var sum: Int32 = -x as Int32 + 2 * y
+let ok = a < b and not done or c == d
+let total = first +
+    second
+frames.tx.send(make(full_scale: 3.3 V, raw))?.id
+if r.temp > 120.0 degC or r.temp < -60.0 degC {
+    raise Overheat
+}
+else if r.battery < 3.3 V {
+    alerts += 1
+}
+while i < n bound 64 {
+    buf[i] = 0
+    i += 1
+}
+for r in &window {
+    let Some(v) = r.value else { continue }
+}
+match mode_now {
+    .Nominal => 1
+    .Safe(code) if code > 3 => 2
+    0..=9 | 20 => 3
+    _ => 0
+}

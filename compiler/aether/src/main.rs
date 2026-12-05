@@ -2,8 +2,11 @@
 //!
 //! `check` and `report` lex the file and report lexical errors. A file that
 //! lexes cleanly is rejected with a "not implemented" diagnostic at its first
-//! token until the parser exists (sittings 5-10). The commands are specified
+//! token until the parser exists (sittings 5-11). The commands are specified
 //! in SPEC.md section 11.
+//!
+//! `aether debug parse-stmts <file>` is for compiler tests: it parses the
+//! file as a list of statements and prints the AST, or the errors.
 
 use std::process::ExitCode;
 
@@ -41,6 +44,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["check", file] => check(file),
+        ["debug", "parse-stmts", file] => debug_parse_stmts(file),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
         ["report", "memory" | "schedule", file] => check(file),
         ["report", kind, _] => usage(&format!(
@@ -61,18 +65,43 @@ fn usage(message: &str) -> ExitCode {
     ExitCode::from(EXIT_USAGE)
 }
 
-fn check(file: &str) -> ExitCode {
-    let source = match std::fs::read_to_string(file) {
-        Ok(s) => s,
+fn read(file: &str) -> Result<SourceFile, ExitCode> {
+    match std::fs::read_to_string(file) {
+        Ok(source) => Ok(SourceFile::new(file.replace('\\', "/"), source)),
         Err(e) => {
             eprint!(
                 "{}",
                 Diagnostic::error(format!("cannot read `{file}`: {e}")).render(None)
             );
-            return ExitCode::from(EXIT_ERRORS);
+            Err(ExitCode::from(EXIT_ERRORS))
         }
+    }
+}
+
+fn debug_parse_stmts(file: &str) -> ExitCode {
+    let file = match read(file) {
+        Ok(f) => f,
+        Err(code) => return code,
     };
-    let file = SourceFile::new(file.replace('\\', "/"), source);
+    let (tokens, mut errors) = aether_syntax::lex(&file);
+    let (stmts, parse_errors) = aether_syntax::parse_stmts(&file, &tokens);
+    errors.extend(parse_errors);
+    if !errors.is_empty() {
+        eprint!("{}", aether_diag::render_all(&errors, Some(&file.text)));
+        return ExitCode::from(EXIT_ERRORS);
+    }
+    let printed = aether_syntax::print::stmts(&stmts);
+    if !printed.is_empty() {
+        println!("{printed}");
+    }
+    ExitCode::SUCCESS
+}
+
+fn check(file: &str) -> ExitCode {
+    let file = match read(file) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
 
     let (tokens, errors) = aether_syntax::lex(&file);
     if !errors.is_empty() {
@@ -97,7 +126,7 @@ fn check(file: &str) -> ExitCode {
             first.span,
             "the checker stops here",
         )
-        .note("the lexer accepted this file; the parser arrives in sittings 5-10");
+        .note("the lexer accepted this file; the parser arrives in sittings 5-11");
     eprint!("{}", diag.render(Some(&file.text)));
     ExitCode::from(EXIT_ERRORS)
 }

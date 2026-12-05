@@ -97,6 +97,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 1:** done. Compiler development is in WSL; the LLVM spike works with LLVM 23.1, `inkwell` 0.11 and lld 23.1. The sitting took one sitting, as planned.
 - **Sittings 2–3:** done in one session. `SPEC.md` was agreed when the owner started sitting 4. The open questions in SPEC 15 keep their drafted defaults until answered.
 - **Sitting 4:** lexer done, on plan.
+- **Sitting 5:** expression and statement parser done, on plan. Open question for the owner: `mode` and `pool` are reserved keywords but the demo uses them as names (see the sitting 5 brief).
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts.

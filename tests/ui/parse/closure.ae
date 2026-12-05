@@ -1,0 +1,4 @@
+//@ check-fail
+//@ debug: parse-stmts
+
+let hot = readings.filter(|r| r.temp > 50.0 degC)

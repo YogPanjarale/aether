@@ -1,0 +1,4 @@
+//@ check-fail
+//@ debug: parse-stmts
+
+let inside = 0 < t < 100

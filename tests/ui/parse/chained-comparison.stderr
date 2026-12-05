@@ -1,0 +1,7 @@
+error[E0101]: comparison operators cannot be chained
+ --> tests/ui/parse/chained-comparison.ae:4:20
+  |
+4 | let inside = 0 < t < 100
+  |                    ^ second comparison
+  |
+help: compare twice and combine the results: `a < b and b < c`
