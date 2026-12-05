@@ -14,7 +14,7 @@ Protocol Buffers solved this for services by numbering fields and defining what 
 
 ```aether src/schemas/hk.ae
 schema Housekeeping {
-    mode: Mode                                  @ 1
+    op_mode: Mode                                  @ 1
     temp: Celsius per 0.01 degC                 @ 2
     battery: Volt per 1 mV                      @ 3
     faults: Vec<FaultCode, 16>                  @ 4
@@ -36,7 +36,7 @@ A schema is also an ordinary type. You construct it, match on it and pass it aro
 
 ```aether
 let hk = Housekeeping {
-    mode: Mode.Nominal,
+    op_mode: Mode.Nominal,
     temp: r.temp,
     battery: r.battery,
     faults: Vec.new(),

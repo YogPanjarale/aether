@@ -110,7 +110,7 @@ let row = #html {
     <tr class={if hk.faults > 0 { "fault" } else { "" }}>
         <td>{hk.temp}</td>
         <td>{hk.battery}</td>
-        <td>{hk.mode}</td>
+        <td>{hk.op_mode}</td>
     </tr>
 }
 table.append(row)
@@ -159,7 +159,7 @@ Borrows that outlive the call, `&var` references and `Owned<T>` cannot cross, be
 import fleet.telemetry.Housekeeping
 
 @derive(Js)
-pub struct HkView { pub temp_c: Float64, pub battery_mv: Float64, pub mode: Str, pub faults: UInt16 }
+pub struct HkView { pub temp_c: Float64, pub battery_mv: Float64, pub op_mode: Str, pub faults: UInt16 }
 
 @export(js)
 pub fn decode_housekeeping(bytes: &[UInt8]) -> Result<HkView, DecodeError> {
@@ -167,7 +167,7 @@ pub fn decode_housekeeping(bytes: &[UInt8]) -> Result<HkView, DecodeError> {
     Ok(HkView {
         temp_c: hk.temp.value_in(degC),
         battery_mv: hk.battery.value_in(mV),
-        mode: hk.mode.name(),
+        op_mode: hk.op_mode.name(),
         faults: hk.faults,
     })
 }

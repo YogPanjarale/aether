@@ -70,7 +70,7 @@ Some work needs temporary memory of varying size, such as formatting a report. A
 task format_report every 10 s deadline 1 s priority 1
     state scratch: Arena<4 KiB> = Arena.new()
 {
-    let text = scratch.format("mode={mode} batt={battery}")?   // uses alloc(scratch)
+    let text = scratch.format("mode={op_mode} batt={battery}")?   // uses alloc(scratch)
     downlink.send_text(text)
 }   // scratch is reset here
 ```

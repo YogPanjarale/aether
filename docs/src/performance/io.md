@@ -7,7 +7,7 @@ Databases and message brokers spend their lives waiting for disks and networks. 
 File operations are async, and run on the fastest mechanism each platform offers: `io_uring` on Linux, IOCP on Windows, and `kqueue` with a thread pool on macOS.
 
 ```aether
-var log = File.open("data/aof.log", mode: .Append, create: true).await?
+var log = File.open("data/aof.log", access: .Append, create: true).await?
 let n = log.write(&batch).await?
 let meta = log.metadata().await?
 ```

@@ -32,8 +32,8 @@ enum Mode {
     Fault(FaultCode)
 }
 
-fn describe(mode: Mode) -> Str {
-    match mode {
+fn describe(op_mode: Mode) -> Str {
+    match op_mode {
         Mode.Nominal => "nominal"
         Mode.Safe => "safe"
         Mode.Fault(code) => code.name()
@@ -165,7 +165,7 @@ HTTP reads like JavaScript's `fetch`, MQTT topics have types, and the same code 
 
 ```aether
 schema Housekeeping {
-    mode: Mode                     @ 1
+    op_mode: Mode                     @ 1
     temp: Celsius per 0.01 degC    @ 2
     faults: Vec<FaultCode, 16>     @ 3
     reserved @ 4

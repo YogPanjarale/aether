@@ -59,7 +59,7 @@ enum Mode {
 
 enum Command {
     Ping
-    SetMode { mode: Mode }
+    SetMode { op_mode: Mode }
     Reboot { delay: Duration }
 }
 ```
@@ -69,7 +69,7 @@ Variants are named through their enum, `Mode.Safe` or `Command.SetMode { mode: M
 ```aether
 match cmd {
     .Ping => reply(Ack)
-    .SetMode { mode } => system.enter(mode)
+    .SetMode { op_mode } => system.enter(op_mode)
     .Reboot { delay } => schedule_reboot(delay)
 }
 ```

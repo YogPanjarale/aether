@@ -164,11 +164,11 @@ fn render_row(sat: UInt16, hk: &Housekeeping) -> dom.Element uses io {
     #html {
         <tr class={if hk.faults > 0 { "fault" } else { "" }}>
             <th>{sat}</th>
-            <td>{hk.mode}</td>
+            <td>{hk.op_mode}</td>
             <td>{hk.temp}</td>
             <td>{hk.battery}</td>
             <td>{hk.faults}</td>
-            <td><button data-sat={sat} disabled={hk.mode == Mode.Safe}>Safe mode</button></td>
+            <td><button data-sat={sat} disabled={hk.op_mode == Mode.Safe}>Safe mode</button></td>
         </tr>
     }
 }

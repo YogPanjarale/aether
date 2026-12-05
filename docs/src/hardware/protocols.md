@@ -9,7 +9,7 @@ protocol Telecommand {
     roles ground, obc
 
     message Ping
-    message SetMode { mode: Mode }
+    message SetMode { op_mode: Mode }
     message Upload { block: UInt16, data: [UInt8; 200] }
     message Ack { seq: UInt16 }
     message Nack { seq: UInt16, reason: NackReason }
@@ -36,8 +36,8 @@ async task command_handler priority background
         let (req, reply) = link.recv().await       // reply: a one-shot token for this request
         match req {
             .Ping => reply.send(Ack { seq: req.seq() }).await
-            .SetMode { mode } => {
-                system.enter(mode)
+            .SetMode { op_mode } => {
+                system.enter(op_mode)
                 reply.send(Ack { seq: req.seq() }).await
             }
             .Upload { block, data } => match store(block, &data) {

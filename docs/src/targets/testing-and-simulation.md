@@ -81,10 +81,10 @@ import boards.SimSat
 test "low battery enters safe mode" in sim(Obc, board: SimSat) {
     sim.board.adc1.channel(0).set(3.9 V)
     sim.run_for(1 min)
-    assert sim.mode() == Mode.nominal
+    assert sim.op_mode() == Mode.nominal
 
     sim.board.adc1.channel(0).ramp_to(3.2 V, over: 2 min)
-    sim.run_until(|s| s.mode() == Mode.safe, timeout: 3 min)?
+    sim.run_until(|s| s.op_mode() == Mode.safe, timeout: 3 min)?
 
     assert sim.fault_log().contains(PowerFault.LowBattery)
     assert sim.deadline_misses() == 0

@@ -121,7 +121,7 @@ import types.{Mode, Reading}
 
 @ccsds(apid = 0x042, kind = telemetry)
 pub packet Housekeeping {
-    mode: Mode as UInt8
+    op_mode: Mode as UInt8
     temp: Celsius as Int16 per 0.01 degC
     battery: Volt as UInt16 per 1 mV
     samples: UInt8
@@ -140,12 +140,12 @@ extend TelemetryFrame {
 comptime assert Housekeeping.WIRE_SIZE <= 256
 
 /// Averages a window of readings into one housekeeping packet.
-pub fn summarise<const N: Size>(window: &Ring<Reading, N>, mode: Mode, faults: UInt16) -> Housekeeping? {
+pub fn summarise<const N: Size>(window: &Ring<Reading, N>, op_mode: Mode, faults: UInt16) -> Housekeeping? {
     let n = window.len()
     if n == 0 { return None }
     let temp = window.iter().map(|r| r.temp).mean()
     let battery = window.iter().map(|r| r.battery).min()?
-    Some(Housekeeping { mode, temp, battery, samples: n as UInt8, faults })
+    Some(Housekeeping { op_mode, temp, battery, samples: n as UInt8, faults })
 }
 ```
 
@@ -194,8 +194,8 @@ system Obc {
         state window: Ring<Reading, 10> = Ring.new()
     {
         for r in readings.rx.drain() { window.push_overwrite(r) }
-        let (mode, faults) = status.with(|s| (s.mode, s.fault_count))
-        let Some(hk) = summarise(&window, mode, faults) else { return }
+        let (op_mode, faults) = status.with(|s| (s.op_mode, s.fault_count))
+        let Some(hk) = summarise(&window, op_mode, faults) else { return }
 
         let Some(var frame) = frame_pool.take(TelemetryFrame.empty()) else {
             status.with(|s| s.dropped += 1)
@@ -232,7 +232,7 @@ system Obc {
 
 @derive(Copy, Default)
 struct Status {
-    mode: Mode
+    op_mode: Mode
     fault_count: UInt16
     dropped: UInt32
 }

@@ -9,7 +9,7 @@ A packet's layout is fixed: change a field and you have a new packet. That is ri
 ```aether
 @ccsds(apid = 0x042, kind = telemetry)
 packet Housekeeping {
-    mode: Mode as UInt8
+    op_mode: Mode as UInt8
     temp: Celsius as Int16 per 0.01 degC
     battery: Volt as UInt16 per 1 mV
     current: Ampere as Int16 per 1 mA
@@ -23,7 +23,7 @@ Each field states its value type and its wire type. `per` gives the scaling: `te
 The generated API:
 
 ```aether
-let hk = Housekeeping { mode, temp, battery, current, faults: log.count(), uptime: clock.uptime() }
+let hk = Housekeeping { op_mode, temp, battery, current, faults: log.count(), uptime: clock.uptime() }
 
 let n = hk.encode(&var buf)?                     // writes header + fields + CRC, returns length
 let back = Housekeeping.decode(&buf[0..n])?      // validates header, length and CRC

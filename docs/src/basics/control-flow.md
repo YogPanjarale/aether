@@ -19,7 +19,7 @@ if battery < 3.3 V {
 `match` compares a value against patterns and must cover every case. It is described in detail in [Pattern matching](pattern-matching.md).
 
 ```aether
-let rate = match mode {
+let rate = match op_mode {
     Mode.Nominal => 1 Hz
     Mode.Safe => 0.1 Hz
     Mode.Fault(_) => 0.0 Hz

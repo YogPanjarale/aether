@@ -3,8 +3,8 @@
 `match` takes a value, compares it against patterns in order and runs the first arm that matches. Every possible value must be covered, so adding a variant to an enum turns every incomplete `match` into a compile error. That is a feature: it shows you every place that needs to handle the new case.
 
 ```aether
-fn rate_for(mode: Mode) -> Hertz {
-    match mode {
+fn rate_for(op_mode: Mode) -> Hertz {
+    match op_mode {
         .Nominal => 1 Hz
         .Safe => 0.1 Hz
         .Fault(code) if code.is_critical() => 0.0 Hz
@@ -85,7 +85,7 @@ Matching on a value moves it if a pattern binds a non-`Copy` payload. Match on a
 
 ```aether
 match &cmd {
-    .SetMode { mode } => apply(mode)    // `mode` is a `&Mode`
+    .SetMode { op_mode } => apply(op_mode)    // `op_mode` is a `&Mode`
     _ => {}
 }
 ```
