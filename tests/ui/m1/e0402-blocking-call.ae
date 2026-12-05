@@ -1,0 +1,16 @@
+//@ check-fail
+//@ known-bug: sittings 18-25 (effects)
+// Demo rejection 2b: a real-time task must not wait without a bound.
+
+import boards.SimSat
+
+@profile(realtime)
+system Commands {
+    board = SimSat.take()
+
+    channel commands: Channel<UInt8, capacity = 4, overflow = block>
+
+    task sample every 100 ms deadline 20 ms priority 3 {
+        commands.tx.send(1)
+    }
+}

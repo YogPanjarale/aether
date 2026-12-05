@@ -7,6 +7,15 @@
 //! - `//@ check-fail`: `aether check` must fail with errors (exit code 1).
 //! - `//@ run-pass`: build and run the program (needs codegen; reported as
 //!   ignored until the backend exists).
+//! - `//@ report: memory` or `//@ report: schedule`: `aether report <kind>`
+//!   must succeed; its report is compared with `name.stdout`.
+//!
+//! One more directive can go with any mode:
+//!
+//! - `//@ known-bug: <when>`: the expected output was written by hand for a
+//!   check that doesn't exist yet. A mismatch is reported as ignored. A
+//!   match is a failure, so the directive gets removed when the check lands.
+//!   `BLESS=1` never rewrites these tests' expected files.
 //!
 //! The compiler's output is compared with `name.stderr` and `name.stdout`
 //! next to the test; a missing file means "expect no output". Run with
@@ -25,6 +34,29 @@ pub enum Mode {
     CheckPass,
     CheckFail,
     RunPass,
+    Report(ReportKind),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportKind {
+    Memory,
+    Schedule,
+}
+
+impl ReportKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            ReportKind::Memory => "memory",
+            ReportKind::Schedule => "schedule",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Directives {
+    pub mode: Mode,
+    /// From `//@ known-bug: <when>`.
+    pub known_bug: Option<String>,
 }
 
 pub struct Config {
@@ -113,8 +145,9 @@ fn rel_path(root: &Path, path: &Path) -> String {
 }
 
 /// Reads the `//@` directives from the leading comment lines.
-pub fn parse_mode(source: &str) -> Result<Mode, String> {
+pub fn parse_directives(source: &str) -> Result<Directives, String> {
     let mut mode = None;
+    let mut known_bug = None;
     for line in source.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -126,19 +159,33 @@ pub fn parse_mode(source: &str) -> Result<Mode, String> {
         let Some(directive) = comment.strip_prefix('@') else {
             continue;
         };
-        let found = match directive.trim() {
+        let directive = directive.trim();
+        if let Some(when) = directive.strip_prefix("known-bug:") {
+            let when = when.trim();
+            if when.is_empty() {
+                return Err("`//@ known-bug:` needs to say when it gets fixed".into());
+            }
+            if known_bug.replace(when.to_string()).is_some() {
+                return Err("more than one `//@ known-bug` directive".into());
+            }
+            continue;
+        }
+        let found = match directive {
             "check-pass" => Mode::CheckPass,
             "check-fail" => Mode::CheckFail,
             "run-pass" => Mode::RunPass,
+            "report: memory" => Mode::Report(ReportKind::Memory),
+            "report: schedule" => Mode::Report(ReportKind::Schedule),
             other => return Err(format!("unknown directive `//@ {other}`")),
         };
         if mode.replace(found).is_some() {
             return Err("more than one mode directive".into());
         }
     }
-    mode.ok_or_else(|| {
-        "missing a mode directive: `//@ check-pass`, `//@ check-fail` or `//@ run-pass`".into()
-    })
+    let mode = mode.ok_or(
+        "missing a mode directive: `//@ check-pass`, `//@ check-fail`, `//@ run-pass` or `//@ report: <kind>`",
+    )?;
+    Ok(Directives { mode, known_bug })
 }
 
 fn run_one(config: &Config, test: &Path) -> Outcome {
@@ -146,21 +193,22 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
         Ok(s) => s,
         Err(e) => return Outcome::Failed(format!("cannot read test: {e}")),
     };
-    let mode = match parse_mode(&source) {
-        Ok(m) => m,
+    let directives = match parse_directives(&source) {
+        Ok(d) => d,
         Err(e) => return Outcome::Failed(e),
     };
+    let mode = directives.mode;
     if mode == Mode::RunPass {
         return Outcome::Ignored("run-pass needs the backend".into());
     }
 
     let rel = rel_path(&config.root, test);
-    let output = match Command::new(&config.aether)
-        .arg("check")
-        .arg(&rel)
-        .current_dir(&config.root)
-        .output()
-    {
+    let mut command = Command::new(&config.aether);
+    match mode {
+        Mode::Report(kind) => command.args(["report", kind.as_str()]),
+        _ => command.arg("check"),
+    };
+    let output = match command.arg(&rel).current_dir(&config.root).output() {
         Ok(o) => o,
         Err(e) => return Outcome::Failed(format!("cannot run {}: {e}", config.aether.display())),
     };
@@ -168,7 +216,14 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
     let mut problems = String::new();
     let code = output.status.code();
     match (mode, code) {
-        (Mode::CheckPass, Some(0)) | (Mode::CheckFail, Some(1)) => {}
+        (Mode::CheckPass | Mode::Report(_), Some(0)) | (Mode::CheckFail, Some(1)) => {}
+        (Mode::Report(kind), _) => {
+            let _ = writeln!(
+                problems,
+                "expected `aether report {}` to succeed, exit status was {code:?}",
+                kind.as_str()
+            );
+        }
         (Mode::CheckPass, _) => {
             let _ = writeln!(
                 problems,
@@ -187,7 +242,7 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
     for (stream, actual) in [("stdout", &output.stdout), ("stderr", &output.stderr)] {
         let actual = normalize(&String::from_utf8_lossy(actual));
         let expected_path = test.with_extension(stream);
-        if config.bless {
+        if config.bless && directives.known_bug.is_none() {
             let result = if actual.is_empty() {
                 match std::fs::remove_file(&expected_path) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -214,10 +269,13 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
         }
     }
 
-    if problems.is_empty() {
-        Outcome::Passed
-    } else {
-        Outcome::Failed(problems)
+    match (&directives.known_bug, problems.is_empty()) {
+        (None, true) => Outcome::Passed,
+        (None, false) => Outcome::Failed(problems),
+        (Some(when), false) => Outcome::Ignored(format!("known bug, fixed in {when}")),
+        (Some(_), true) => {
+            Outcome::Failed("this known-bug test now passes: remove its `//@ known-bug` line".into())
+        }
     }
 }
 
@@ -251,16 +309,35 @@ fn diff(expected: &str, actual: &str) -> String {
 mod tests {
     use super::*;
 
+    fn mode(source: &str) -> Result<Mode, String> {
+        parse_directives(source).map(|d| d.mode)
+    }
+
     #[test]
     fn directives() {
-        assert_eq!(parse_mode("//@ check-pass\nfn main() {}"), Ok(Mode::CheckPass));
+        assert_eq!(mode("//@ check-pass\nfn main() {}"), Ok(Mode::CheckPass));
         assert_eq!(
-            parse_mode("// about this test\n\n//@ check-fail\n"),
+            mode("// about this test\n\n//@ check-fail\n"),
             Ok(Mode::CheckFail)
         );
-        assert!(parse_mode("fn main() {}\n//@ check-pass").is_err());
-        assert!(parse_mode("//@ check-pass\n//@ run-pass").is_err());
-        assert!(parse_mode("//@ check-pas").is_err());
+        assert_eq!(
+            mode("//@ report: schedule\n"),
+            Ok(Mode::Report(ReportKind::Schedule))
+        );
+        assert!(mode("fn main() {}\n//@ check-pass").is_err());
+        assert!(mode("//@ check-pass\n//@ run-pass").is_err());
+        assert!(mode("//@ check-pas").is_err());
+        assert!(
+            mode("//@ known-bug: sitting 18\n").is_err(),
+            "known-bug alone is not a mode"
+        );
+    }
+
+    #[test]
+    fn known_bug() {
+        let d = parse_directives("//@ check-fail\n//@ known-bug: sittings 18-25\n").unwrap();
+        assert_eq!(d.known_bug.as_deref(), Some("sittings 18-25"));
+        assert!(parse_directives("//@ check-fail\n//@ known-bug:\n").is_err());
     }
 
     #[test]

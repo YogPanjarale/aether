@@ -3,7 +3,7 @@
 This chapter builds the program used in Aether's competition demonstration: a simulated satellite onboard computer that samples sensors, monitors its health, builds telemetry packets and sends them to the ground. It uses nearly every feature in this guide. At the end, we make four small mistakes and watch the compiler reject each one.
 
 :::note Illustrative
-This is the reference program the prototype compiler is being built to compile. Outputs shown here are illustrative.
+This is the reference program the prototype compiler is being built to compile. Outputs shown here are illustrative. The first compiler milestone builds a cut-down version without async tasks, shared state, modes or closures; the repository's `SPEC.md` (Appendix C) lists the cuts.
 :::
 
 ## The design
@@ -277,11 +277,82 @@ $ aether sim --duration 10 min --script test/eclipse.sim
 [sim 600.000 s] stopped · 0 deadline misses · 2 frames dropped · 1 mode change
 ```
 
-## Four mistakes the compiler catches
+## Mistakes the compiler catches
 
-Each of these is a one-line change to the program above.
+Each of these is a one-line change to the program above. The first four are the rejections the competition demo shows; the last two come with ordinary type and move checking.
 
-### 1. Using a reading after sending it
+### 1. Two tasks owning one peripheral
+
+Give `health_check` its own handle on the ADC by adding `owns adc = board.adc1` to its header:
+
+```diag
+error[E0702]: peripheral `board.adc1` is already owned
+  --> src/main.ae:29:20
+   |
+19 |         owns adc = board.adc1
+   |                    ---------- first taken by task `sample`
+...
+29 |         owns adc = board.adc1
+   |                    ^^^^^^^^^^ taken again by task `health_check`
+   |
+help: give the ADC to one task, and send that task requests through a channel
+```
+
+### 2. Waiting inside a real-time task
+
+Declare `to_health` with `overflow = block`, so `sample` would wait whenever the channel is full:
+
+```diag
+error[E0402]: real-time task `sample` calls a function that may block
+  --> src/main.ae:24:9
+   |
+24 |         to_health.tx.send(r)
+   |         ^^^^^^^^^^^^^^^^^^^^ `send` on channel `to_health` uses `block`
+   |
+note: `to_health` is declared with `overflow = block`, so `send` waits while it is full
+note: blocking inside a real-time task can make it miss its deadline (20 ms)
+help: use `to_health.tx.try_send(...)`, which returns immediately,
+      or declare the channel with `overflow = reject` or `overflow = drop_oldest`
+```
+
+A `loop` in a real-time task is rejected the same way, with `E0504`; see [Control flow](../basics/control-flow.md#loop).
+
+### 3. Adding a temperature to a voltage
+
+In `to_celsius`, forget to convert the voltage before adding it:
+
+```diag
+error[E0203]: cannot add `Celsius` and `Volt`
+  --> src/sensors.ae:20:15
+   |
+20 |     25.0 degC + (v - 1.65 V)
+   |     --------- `Celsius`
+   |               ^
+   |                 ------------ `Volt`
+   |
+note: `Celsius` is a temperature and `Volt` is a voltage; adding needs the same kind of quantity
+help: convert the voltage first, as the original line does: `(v - 1.65 V) / 0.01 V * 1.0 K`
+```
+
+### 4. A deadline the task set can't meet
+
+Tighten `sample`'s deadline from 20 ms to 1 ms:
+
+```diag
+error[E0603]: task `sample` can miss its deadline
+  --> src/main.ae:18:30
+   |
+18 |     task sample every 100 ms deadline 1 ms priority 3
+   |                              ^^^^^^^^^^^^^ deadline 1 ms
+   |
+note: worst-case response time is 1.3 ms:
+        own execution              1 ms    (@wcet, src/main.ae:17)
+        own blocking               100 us  (uses block(100 us))
+        interference health_check  200 us  (higher priority, 1 release)
+help: relax the deadline to at least 1.3 ms, or reduce the execution time of `sample` or of higher-priority tasks
+```
+
+### And two more
 
 Remove `@derive(Copy)` from `Reading`, so readings move instead of copying:
 
@@ -294,24 +365,8 @@ error[E0301]: use of moved value `r`
 24 |         to_health.tx.send(r)
    |                           ^ value used after move
    |
-help: `Reading` is not `Copy`; derive it with `@derive(Copy)`, or send `r.clone()`
+help: `Reading` is not `Copy`; add `@derive(Copy)` to its declaration
 ```
-
-### 2. Writing to a read-only register
-
-In the ADC driver, try to clear the status flag by writing it:
-
-```diag
-error[E0701]: register `Adc.SR` is read-only
-  --> src/drivers/adc.ae:31:12
-   |
-31 |     self.SR.write(|r| r.eoc = false)
-   |             ^^^^^ `write` requires `write` or `read_write` access
-   |
-help: on this device, `eoc` is cleared by reading `DR`
-```
-
-### 3. Sending the wrong message type
 
 Send the housekeeping packet itself instead of a pooled frame:
 
@@ -322,25 +377,9 @@ error[E0602]: message type does not match channel `frames`
 51 |         frames.tx.send(hk)
    |                        ^^ expected `Owned<TelemetryFrame>`, found `Housekeeping`
    |
-note: `frames` is declared as Channel<Owned<TelemetryFrame>, capacity = 8, overflow = reject>
-      at src/main.ae:13
+note: `frames` is declared as `Channel<Owned<TelemetryFrame>, capacity = 8, overflow = reject>` at src/main.ae:13
 ```
 
-### 4. Exceeding the memory budget
+Writing to a read-only register (`E0701`, see [Devices and registers](../hardware/devices-and-registers.md#what-the-compiler-rejects)) and exceeding a memory budget (`E0502`, see [Memory budgets](../memory/budgets.md#when-a-budget-is-exceeded)) are caught the same way.
 
-Double the frame pool to 64 slots:
-
-```diag
-error[E0502]: pool memory exceeds the system budget
-  --> src/main.ae:14:5
-   |
- 7 | @budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)
-   |                        -------------- budget declared here
-...
-14 |     pool frame_pool: Pool<TelemetryFrame, 64>
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 64 × 260 B = 16.3 KiB
-   |
-help: reduce the capacity to 63 or fewer, or raise the pool budget
-```
-
-Each of these mistakes would compile in C. Several would compile in Rust. In Aether, all four are caught before the program ever runs, and the message points at the line that has to change.
+Each of these mistakes would compile in C, and several would compile in Rust. In Aether, all of them are caught before the program ever runs, and the message points at the line that has to change.

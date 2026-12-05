@@ -1,0 +1,37 @@
+import types.{Mode, Reading}
+
+@ccsds(apid = 0x042, kind = telemetry)
+pub packet Housekeeping {
+    mode: Mode as UInt8
+    temp: Celsius as Int16 per 0.01 degC
+    battery: Volt as UInt16 per 1 mV
+    samples: UInt8
+    faults: UInt16
+}
+
+pub struct TelemetryFrame {
+    pub bytes: [UInt8; 256]
+    pub len: Size
+}
+
+extend TelemetryFrame {
+    pub fn empty() -> TelemetryFrame { TelemetryFrame { bytes: [0; 256], len: 0 } }
+}
+
+comptime assert Housekeeping.WIRE_SIZE <= 256
+
+/// Averages a window of readings into one housekeeping packet.
+pub fn summarise(window: &Ring<Reading, 10>, mode: Mode, faults: UInt16) -> Housekeeping? {
+    let n = window.len()
+    if n == 0 { return None }
+
+    // Absolute temperatures can't be added, so sum their differences from 0 °C.
+    var total = 0.0 K
+    var battery = 100.0 V
+    for r in window {
+        total += r.temp - 0.0 degC
+        if r.battery < battery { battery = r.battery }
+    }
+    let temp = 0.0 degC + total / (n as Float)
+    Some(Housekeeping { mode, temp, battery, samples: n as UInt8, faults })
+}

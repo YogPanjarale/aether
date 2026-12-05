@@ -1,0 +1,25 @@
+//@ check-fail
+//@ known-bug: sittings 18-25 (moves and owns)
+// Demo rejection 1: two tasks take the same pin.
+
+import boards.SimSat
+
+@profile(realtime)
+system HelloSat {
+    board = SimSat.take()
+
+    task heartbeat every 1 s deadline 100 ms priority 1
+        owns led = board.pins.pa5.into_output()
+        state beats: UInt32 = 0
+    {
+        led.toggle()
+        beats += 1
+        log.info("heartbeat {beats}")
+    }
+
+    task blink_fast every 100 ms deadline 10 ms priority 2
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+    }
+}

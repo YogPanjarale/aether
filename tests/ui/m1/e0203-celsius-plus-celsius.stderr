@@ -1,0 +1,10 @@
+error[E0203]: cannot add two absolute temperatures
+ --> tests/ui/m1/e0203-celsius-plus-celsius.ae:6:8
+  |
+6 |     (a + b) / 2.0
+  |      - `Celsius`
+  |        ^
+  |          - `Celsius`
+  |
+note: a `Celsius` value is a point on a scale, so only differences between temperatures can be added
+help: average through the difference instead: `a + (b - a) / 2.0`

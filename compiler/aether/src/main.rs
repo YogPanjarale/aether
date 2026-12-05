@@ -1,8 +1,9 @@
 //! The `aether` command.
 //!
-//! Sitting 1 provides only the shell: `--version`, `--help` and a `check`
-//! command that accepts files without code and rejects everything else with
-//! a "not implemented" diagnostic. The front end replaces that in sittings 4+.
+//! So far only the shell exists: `--version`, `--help`, and `check` and
+//! `report` commands that accept files without code and reject everything
+//! else with a "not implemented" diagnostic. The front end replaces that in
+//! sittings 4+. The commands are specified in SPEC.md section 11.
 
 use std::process::ExitCode;
 
@@ -14,7 +15,9 @@ const HELP: &str = "\
 Usage: aether <command> [options]
 
 Commands:
-  check <file.ae>    Check a program without building it
+  check <file.ae>              Check a program without building it
+  report memory <file.ae>      Check, then print the memory report
+  report schedule <file.ae>    Check, then print the schedule report
 
 Options:
   -V, --version      Print the version
@@ -38,6 +41,11 @@ fn main() -> ExitCode {
         }
         ["check", file] => check(file),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
+        ["report", "memory" | "schedule", file] => check(file),
+        ["report", kind, _] => usage(&format!(
+            "unknown report `{kind}`; reports are `memory` and `schedule`"
+        )),
+        ["report", ..] => usage("`report` needs a kind and a file, e.g. `aether report schedule main.ae`"),
         [other, ..] => usage(&format!("unknown command `{other}`")),
     }
 }
@@ -46,7 +54,7 @@ fn usage(message: &str) -> ExitCode {
     eprint!(
         "{}",
         Diagnostic::error(message)
-            .with_note("run `aether --help` for usage")
+            .note("run `aether --help` for usage")
             .render(None)
     );
     ExitCode::from(EXIT_USAGE)
@@ -71,9 +79,9 @@ fn check(file: &str) -> ExitCode {
     };
     let diag = Diagnostic::error("checking is not implemented yet")
         .with_code("E0001")
-        .at(file, line_no, column)
-        .with_label(column, width, "the checker stops here")
-        .with_note("sitting 1 only accepts files without code");
+        .in_file(file)
+        .primary(line_no, column, width, "the checker stops here")
+        .note("only files without code are accepted until the front end exists");
     eprint!("{}", diag.render(Some(&source)));
     ExitCode::from(EXIT_ERRORS)
 }

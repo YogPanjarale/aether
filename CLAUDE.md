@@ -4,7 +4,7 @@ Aether is a systems programming language for satellites, robots and flight contr
 
 ## Start here
 
-1. Read `PLAN.md` (milestones and sittings).
+1. Read `PLAN.md` (milestones and sittings), and `SPEC.md` for anything the compiler does.
 2. Read the brief for the current sitting in `sessions/` (the highest number without a "Done" section is the current one).
 3. Do the work in the brief, then append a "Done" section to it: what was built, what was decided, what's left.
 
@@ -29,6 +29,8 @@ Aether is a systems programming language for satellites, robots and flight contr
 | Path | Contents |
 | --- | --- |
 | `PLAN.md` | Milestones M1 (satellite demo), M2 (browser), M3 (native), sitting by sitting |
+| `SPEC.md` | The M1 language: what the compiler accepts, rejects and prints. Wins over the guide for M1 |
+| `examples/obc/` | The M1 demo program |
 | `sessions/` | One brief per sitting, plus what was done |
 | `docs/` | The language guide (the design reference for the compiler) |
 | `design-system/`, `proposal/` | Brand files and the competition proposal; leave alone unless asked |

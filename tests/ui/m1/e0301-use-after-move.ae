@@ -1,0 +1,24 @@
+//@ check-fail
+//@ known-bug: sittings 18-25 (moves)
+// Extra: a value that isn't `Copy` moves into the first channel.
+
+import boards.SimSat
+
+struct Reading {
+    temp: Celsius
+    battery: Volt
+}
+
+@profile(realtime)
+system Moves {
+    board = SimSat.take()
+
+    channel a: Channel<Reading, capacity = 4, overflow = drop_oldest>
+    channel b: Channel<Reading, capacity = 4, overflow = drop_oldest>
+
+    task sample every 100 ms deadline 20 ms priority 3 {
+        let r = Reading { temp: 21.0 degC, battery: 3.9 V }
+        a.tx.send(r)
+        b.tx.send(r)
+    }
+}

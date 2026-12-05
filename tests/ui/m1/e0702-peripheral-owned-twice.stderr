@@ -1,0 +1,10 @@
+error[E0702]: peripheral `board.pins.pa5` is already owned
+  --> tests/ui/m1/e0702-peripheral-owned-twice.ae:21:20
+   |
+12 |         owns led = board.pins.pa5.into_output()
+   |                    -------------- first taken by task `heartbeat`
+...
+21 |         owns led = board.pins.pa5.into_output()
+   |                    ^^^^^^^^^^^^^^ taken again by task `blink_fast`
+   |
+help: give the pin to one task, and send that task commands through a channel

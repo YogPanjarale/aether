@@ -4,4 +4,4 @@ error[E0001]: checking is not implemented yet
 4 | system Demo {}
   | ^^^^^^ the checker stops here
   |
-  = note: sitting 1 only accepts files without code
+note: only files without code are accepted until the front end exists

@@ -1,0 +1,68 @@
+import boards.SimSat
+import types.{Reading, Mode, SensorFault, PowerFault, TelemetryFault}
+import telemetry.{TelemetryFrame, summarise}
+import sensors
+
+@profile(realtime)
+@budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)
+system Obc {
+    board = SimSat.take()
+
+    channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>
+    channel to_health: Channel<Reading, capacity = 4, overflow = drop_oldest>
+    channel frames: Channel<Owned<TelemetryFrame>, capacity = 8, overflow = reject>
+    pool frame_pool: Pool<TelemetryFrame, 32>
+
+    @wcet(1 ms)
+    task sample every 100 ms deadline 20 ms priority 3
+        owns adc = board.adc1
+        on fault restart
+    {
+        let r = sensors.read(&var adc).or_raise(SensorFault.ReadFailed)
+        readings.tx.send(r)
+        to_health.tx.send(r)
+    }
+
+    @wcet(200 us)
+    task health_check on to_health.rx min_interval 100 ms deadline 50 ms priority 4
+        on fault ignore
+    {
+        let r = to_health.rx.take()
+        if r.temp > 120.0 degC or r.temp < -60.0 degC {
+            raise SensorFault.Implausible(r.temp)
+        }
+        if r.battery < 3.3 V {
+            raise PowerFault.LowBattery(r.battery)
+        }
+    }
+
+    @wcet(5 ms)
+    task build_telemetry every 1 s deadline 200 ms priority 2
+        state window: Ring<Reading, 10> = Ring.new()
+        state dropped: UInt32 = 0
+        on fault restart
+    {
+        for r in readings.rx.drain() { window.push_overwrite(r) }
+        let Some(hk) = summarise(&window, Mode.Nominal, fault_log.count()) else { return }
+
+        let Some(var frame) = frame_pool.take(TelemetryFrame.empty()) else {
+            dropped += 1
+            return
+        }
+        frame.len = hk.encode(&var frame.bytes).or_raise(TelemetryFault.Encode)
+        if let Err(Full(_)) = frames.tx.send(frame) {
+            dropped += 1
+        }
+    }
+
+    @wcet(2 ms)
+    task downlink every 100 ms deadline 100 ms priority 1
+        owns uart = board.uart1
+    {
+        for frame in frames.rx.drain() {
+            if let Err(e) = uart.write(&frame.bytes[0..frame.len]) {
+                log.warn("downlink failed: {e:?}")
+            }
+        }   // each frame is dropped at the end of its iteration, returning its slot to frame_pool
+    }
+}

@@ -1,0 +1,10 @@
+error[E0603]: task `slow` can miss its deadline
+  --> tests/ui/m1/e0603-deadline-miss.ae:15:27
+   |
+15 |     task slow every 20 ms deadline 5 ms priority 2 {}
+   |                           ^^^^^^^^^^^^^ deadline 5 ms
+   |
+note: worst-case response time is 8 ms:
+        own execution      4 ms  (@wcet, tests/ui/m1/e0603-deadline-miss.ae:14)
+        interference fast  4 ms  (higher priority, 2 releases)
+help: relax the deadline to at least 8 ms, or reduce the execution time of `slow` or of higher-priority tasks

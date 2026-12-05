@@ -1,0 +1,11 @@
+Schedule report · system Two · profile realtime
+
+  task  prio  period  deadline  wcet  blocking  response  slack
+  fast  3     5 ms    5 ms      1 ms  0         1 ms      4 ms
+  slow  2     20 ms   20 ms     4 ms  0         5 ms      15 ms
+
+  utilisation 40.0 % · all deadlines met
+
+  assumptions (2):
+    fast  @wcet(1 ms)  tests/ui/m1/report-schedule.ae:10
+    slow  @wcet(4 ms)  tests/ui/m1/report-schedule.ae:13

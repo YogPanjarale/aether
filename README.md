@@ -13,6 +13,7 @@ Aether is a systems programming language for machines that can't afford surprise
 | `docs/art/` | Ori the mascot (`mascots.js` draws every image), earlier explorations in `archive/` and `concepts/` |
 | `design-system/` | The guide's design system: colour, type, spacing and radius tokens, brand book, component previews, logo and mascot files |
 | `compiler/`, `tests/ui/` | The compiler, just started (sitting 1): see `DEVELOPING.md` |
+| `SPEC.md`, `examples/obc/` | The M1 language specification and the demo program it targets |
 | `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native) in about 113 working sessions |
 | `REVIEW.md` | What to check before the first commit, and the open decisions |
 

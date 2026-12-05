@@ -1,0 +1,30 @@
+//@ report: memory
+//@ known-bug: sittings 18-25 (memory report)
+
+import boards.SimSat
+
+@derive(Copy)
+struct Reading {
+    temp: Celsius
+    battery: Volt
+}
+
+struct Frame {
+    bytes: [UInt8; 120]
+    len: Size
+}
+
+@profile(realtime)
+@budget(pool = 4 KiB, static = 2 KiB)
+system Mem {
+    board = SimSat.take()
+
+    channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>
+    pool frames: Pool<Frame, 8>
+
+    task sample every 100 ms deadline 20 ms priority 3
+        state count: UInt32 = 0
+    {
+        count += 1
+    }
+}

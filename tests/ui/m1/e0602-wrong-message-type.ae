@@ -1,0 +1,16 @@
+//@ check-fail
+//@ known-bug: sittings 11-17 (types)
+// Extra: a channel only carries its declared message type.
+
+import boards.SimSat
+
+@profile(realtime)
+system Temps {
+    board = SimSat.take()
+
+    channel temps: Channel<Celsius, capacity = 8, overflow = drop_oldest>
+
+    task sample every 100 ms deadline 20 ms priority 3 {
+        temps.tx.send(3.3 V)
+    }
+}

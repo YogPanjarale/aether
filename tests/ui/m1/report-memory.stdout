@@ -1,0 +1,12 @@
+Memory report · system Mem · profile realtime
+
+  stack: computed by `aether build` from the compiled code
+
+  pools   slots  slot size  bitmap  total
+  frames  8      128 B      8 B     1.0 KiB
+  total                             1.0 KiB of 4.0 KiB
+
+  static      item      size
+  channel     readings  144 B
+  task state  sample    4 B
+  total                 148 B of 2.0 KiB

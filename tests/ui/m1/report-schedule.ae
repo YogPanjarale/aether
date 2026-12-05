@@ -1,0 +1,15 @@
+//@ report: schedule
+//@ known-bug: sittings 18-25 (schedule report)
+
+import boards.SimSat
+
+@profile(realtime)
+system Two {
+    board = SimSat.take()
+
+    @wcet(1 ms)
+    task fast every 5 ms priority 3 {}
+
+    @wcet(4 ms)
+    task slow every 20 ms priority 2 {}
+}

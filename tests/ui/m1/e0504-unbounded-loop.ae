@@ -1,0 +1,18 @@
+//@ check-fail
+//@ known-bug: sittings 18-25 (real-time rules)
+// Demo rejection 2a: a real-time task must finish, so it can't loop forever.
+
+import boards.SimSat
+
+@profile(realtime)
+system Poller {
+    board = SimSat.take()
+
+    task sample every 100 ms deadline 20 ms priority 3
+        owns adc = board.adc1
+    {
+        loop {
+            let _ = adc.read(0)
+        }
+    }
+}

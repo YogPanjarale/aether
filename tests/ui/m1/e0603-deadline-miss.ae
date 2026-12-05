@@ -1,0 +1,16 @@
+//@ check-fail
+//@ known-bug: sittings 18-25 (schedule analysis)
+// Demo rejection 4: `slow` can be preempted by `fast` twice before it finishes.
+
+import boards.SimSat
+
+@profile(realtime)
+system Tight {
+    board = SimSat.take()
+
+    @wcet(2 ms)
+    task fast every 5 ms deadline 5 ms priority 3 {}
+
+    @wcet(4 ms)
+    task slow every 20 ms deadline 5 ms priority 2 {}
+}

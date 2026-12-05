@@ -1,0 +1,7 @@
+//@ check-fail
+//@ known-bug: sittings 11-17 (units)
+// Absolute temperatures can't be added either, only subtracted.
+
+fn average(a: Celsius, b: Celsius) -> Celsius {
+    (a + b) / 2.0
+}

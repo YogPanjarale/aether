@@ -1,0 +1,858 @@
+# Aether M1 specification
+
+**Status: draft for review (sitting 2).** This document fixes the part of Aether that milestone M1 builds: what the compiler accepts, what it rejects, and exactly what it prints. Where it differs from the guide in `docs/`, this document wins for M1, and section 13 lists every difference.
+
+The guide describes the whole language. This spec is deliberately smaller: it is the target for sittings 4–47. Anything not described here is **not in M1**, and the compiler reports it with `E0190` ("not supported yet") rather than guessing.
+
+Decisions made with the owner before drafting (sitting 2):
+
+- The M1 demo shows the plan's four rejections (`E0702`, `E0504`/`E0402`, `E0203`, `E0603`) plus two that come almost free (`E0301`, `E0602`).
+- The demo program follows the roadmap's "minimum demo" cuts: no closures, iterators, user generics, `async` or `shared`; modes and `supervise` only if the M1 buffer allows.
+- Diagnostics follow the guide's layout, except that labels on the same line are drawn on separate rows instead of being joined with `|` connectors.
+
+## 1. Programs and files
+
+- A **program** is one entry file plus the files it imports. `aether check <file.ae>` and `aether report <kind> <file.ae>` take the entry file directly. Project mode (`aether.toml`, `src/main.ae`) is added with `aether build` and `aether sim` in sittings 43–47 and uses the same rules.
+- Each file is a **module**. `import sensors` in `obc/main.ae` loads `obc/sensors.ae`, and `import drivers.adc` loads `obc/drivers/adc.ae`. Paths are relative to the entry file's directory.
+- The standard modules `core.*` and `boards.*` ship with the compiler (Appendix B). A user file with the same name as a standard module is an error (`E0112`).
+- An executable program contains **exactly one** `system`, in any of its files. `aether check` also accepts a program with no system, which is a library check.
+- Source is UTF-8. A byte-order mark is ignored. Line endings are `\n` or `\r\n`.
+
+## 2. Lexical structure
+
+### 2.1 Comments and whitespace
+
+`//` starts a comment that runs to the end of the line. `///` is a doc comment, attached to the next item or field. M1 stores doc comments but does not otherwise use them. There are no block comments.
+
+Spaces and tabs separate tokens. **Newlines are tokens** (section 2.6).
+
+### 2.2 Identifiers and keywords
+
+An identifier is a letter or `_` followed by letters, digits or `_`, using ASCII only in M1. Unicode identifiers are not in M1 (`E0101`).
+
+All the guide's reserved keywords are reserved in M1, including those for features M1 lacks, so later milestones cannot break M1 programs. The reserved keywords are:
+`and as assert assume async await board bound break bus channel comptime const continue device dyn else ensures enter enum extend extern false field fn for from if impl import in initial interrupt invariant let link loop match message mode not or otherwise owns packet pool protocol pub quantity raise reg requires return schema select Self self service shared state static struct supervise system task test trait true type unit unsafe uses var where while`
+
+Contextual keywords M1 recognises in their positions: `every deadline priority min_interval on background` (task headers), `fault restart ignore` (after `on` in task headers), `range` (types), `per` (packet fields), `read write read_write write_only` (device declarations), `capacity overflow drop_oldest reject block` (channel types).
+
+### 2.3 Numeric literals
+
+| Form | Examples | Notes |
+| --- | --- | --- |
+| Decimal integer | `0`, `42`, `1_000_000` | `_` allowed between digits |
+| Hex, binary | `0x4001_2000`, `0b1010` | |
+| Float | `3.14`, `1.0e-3`, `2.5E6` | Must have digits on both sides of `.` |
+
+An integer literal larger than `UInt64::MAX` is `E0102`.
+
+### 2.4 Quantity literals
+
+A numeric literal followed by a **unit symbol** is one quantity-literal token. Spaces or tabs between them are allowed, but a newline is not. The symbol is matched greedily against this table, longest first:
+
+| Quantity type | Dimension | Symbols (scale relative to the base unit) |
+| --- | --- | --- |
+| `Duration` | time | `ns` 1e-9, `us` 1e-6, `ms` 1e-3, `s` 1, `min` 60, `h` 3600 |
+| `Hertz` | 1/time | `Hz` 1, `kHz` 1e3, `MHz` 1e6 |
+| `Volt` | voltage | `mV` 1e-3, `V` 1 |
+| `Ampere` | current | `mA` 1e-3, `A` 1 |
+| `Watt` | power | `mW` 1e-3, `W` 1 |
+| `Celsius` | absolute temperature | `degC` |
+| `TempDelta` | temperature difference | `K` 1 |
+| `Meter` | length | `mm` 1e-3, `m` 1, `km` 1e3 |
+| `MeterPerSecond` | length/time | `m/s` 1, `km/s` 1e3 |
+| `Radian` | angle | `rad` 1, `deg` π/180 |
+| `Bytes` | data size | `B` 1, `KiB` 1024, `MiB` 1048576 |
+
+- An identifier that directly follows a numeric literal and spells a unit symbol is always read as the unit. `let m = 3` followed by `2 m` means two metres, not 2 times `m`.
+- `m/s` and `km/s` are only read as units when written without spaces. `7.66 km / 1 s` is a division.
+- An identifier after a numeric literal that is not a unit symbol is `E0102`, with the help "unknown unit `x`; units in M1 are: …".
+
+### 2.5 Other literals
+
+- **Booleans:** `true`, `false`.
+- **Characters:** `'A'`, `'\n'`. The escapes are `\n \r \t \\ \' \" \0` and `\u{XXXX}`.
+- **Strings:** `"..."`, with the same escapes. An unterminated string is `E0103`.
+  - Inside the format string of `log.*` calls, `{path}` and `{path:?}` interpolate (section 9.4). `{{` and `}}` are literal braces.
+  - In any other string, `{` and `}` are ordinary characters.
+- **Arrays:** `[1, 2, 3]` and the repeat form `[0; 256]`. These are expressions, not tokens.
+- Tagged literals (`hex"…"`, `ip"…"`) are not in M1 (`E0190`).
+
+### 2.6 Newlines
+
+Newlines end statements, and they separate struct fields, enum variants, system items and packet fields. The lexer emits a newline token. The parser ignores it in these places:
+
+1. Inside `( )` and `[ ]`.
+2. After a token that cannot end a statement: a binary operator, `=`, `+=` and the other assignment operators, `,`, `.`, `->`, `=>`, `:`, `(`, `[`, `{`, `&`, `&var`, `not`, `uses`, `requires`.
+3. Before `else`, so `}` and `else` can be on different lines.
+4. Between the parts of an item header, from the item's first keyword or attribute to its opening `{`. Task headers and function signatures can therefore span lines.
+
+`;` can be used anywhere a newline separates two statements or members, as in `enum Align { Right = 0; Left = 1 }`.
+
+## 3. Items
+
+```text
+file      = { import | item }
+item      = { attribute } [ "pub" ] ( const | type_alias | struct | enum | fn | extend
+            | device | board | packet | system | comptime_assert )
+import    = "import" path [ "." "{" ident { "," ident } "}" ]
+path      = ident { "." ident }
+```
+
+Items can appear in any order and can refer to each other in any order.
+
+### 3.1 Imports
+
+- `import boards.SimSat` binds the module's last segment, `SimSat`.
+- `import types.{Reading, Mode}` binds those items.
+- `as` renames and `*` imports are not in M1.
+- Importing a private item is `E0114`. An unknown module or item is `E0112`.
+
+The **prelude** is in scope everywhere without imports. It contains:
+
+- the built-in types in section 4;
+- `Option`, `Some`, `None`, `Result`, `Ok`, `Err` and `Full`;
+- the ambient services `log`, `clock` and `fault_log` (section 9.4).
+
+### 3.2 `const` and `comptime assert`
+
+```aether
+const BATTERY_CH: UInt8 = 0
+const FRAME_BYTES = 256
+comptime assert Housekeeping.WIRE_SIZE <= FRAME_BYTES
+```
+
+The initializer must be a **constant expression**. That means literals, other constants, arithmetic, comparison and boolean operators, `as` between numeric types, and the packet constants `WIRE_SIZE` and `DATA_SIZE`. Anything else is `E0131`. A false `comptime assert` is `E0130`.
+
+### 3.3 `type`
+
+```aether
+type Celsius16 = Int16                       // alias
+type BatteryPct = Int range 0..=100          // range type (section 5.4)
+```
+
+### 3.4 `struct`
+
+```aether
+@derive(Copy, Eq, Debug)
+pub struct Reading {
+    pub temp: Celsius
+    pub battery: Volt
+    pub taken_at: Instant
+}
+```
+
+- Fields are separated by newlines (or `;`), and they're private to the module unless marked `pub`.
+- Fields cannot hold borrows (`E0190`).
+- Tuple structs, unit structs and `invariant` are not in M1.
+
+### 3.5 `enum`
+
+```aether
+@repr(UInt8)
+@derive(Copy, Eq, Debug)
+pub enum Mode {
+    Nominal = 1
+    Safe = 2
+}
+
+@fault
+pub enum SensorFault {
+    ReadFailed
+    Implausible(Celsius)
+}
+```
+
+- Variants can carry one or more positional payloads: `Fault(Code, UInt8)`. Variants with named fields are not in M1.
+- `@repr(T)` fixes the discriminant type to an integer type and lets the enum be written to packets.
+  - Each `= value` must fit `T` (`E0102`).
+  - Variants without a value count up from the previous one, starting at 0.
+  - `@repr` is only allowed on enums whose variants have no payloads (`E0190`).
+- `@fault` marks a type that can be raised (section 8).
+
+### 3.6 Functions
+
+```text
+fn     = "fn" ident "(" [ param { "," param } ] ")" [ "->" type ] [ "uses" effect { "," effect } ] block
+param  = ident ":" type | "self" | "&self" | "&var self"
+```
+
+- Parameter types are required. Without `->`, the return type is `()`.
+- The block's final expression is the result (section 6.1), and `return` exits early.
+- **Calls:** positional arguments come first, then named arguments (`name: expr`).
+  - An unknown name, a duplicated name or a missing argument is `E0202`.
+  - Default values are not in M1.
+- **Not in M1** (`E0190`):
+  - generic parameters on user functions;
+  - `requires`, `ensures`, `@recursion` and `const fn`;
+  - returning a borrow (a return type containing `&`);
+  - closures.
+- **Recursion:** any cycle in the call graph is `E0503`, since `@recursion` isn't available.
+
+### 3.7 `extend`
+
+```aether
+extend TelemetryFrame {
+    pub fn empty() -> TelemetryFrame { TelemetryFrame { bytes: [0; 256], len: 0 } }
+    pub fn clear(&var self) { self.len = 0 }
+}
+```
+
+- `extend` adds methods and associated functions to a struct or enum declared **in the same module** (otherwise `E0190`).
+- A first parameter of `self`, `&self` or `&var self` makes the function a method. Without one, it's an associated function, called as `Type.name(...)`.
+
+### 3.8 `device`
+
+M1 parses `device` declarations and checks that they are well formed, but generates no register access. The SimSat peripherals are built-in types (Appendix B).
+
+```aether
+device Adc {
+    reg SR @ 0x00: UInt32 read {
+        field eoc: Bool @ 1
+    }
+    reg DR @ 0x4C: UInt16 read
+}
+```
+
+The well-formedness checks are `E0703`:
+
+- offsets are unique and aligned to the register size;
+- fields fit inside their register;
+- fields in a register don't overlap;
+- a field's access mode doesn't exceed its register's.
+
+### 3.9 `board`
+
+User-written boards are parsed and checked like devices. M1 runs on `SimSat` only, which is declared in `boards.SimSat` (Appendix B).
+
+### 3.10 `packet`
+
+```aether
+@ccsds(apid = 0x042, kind = telemetry)
+pub packet Housekeeping {
+    mode: Mode as UInt8
+    temp: Celsius as Int16 per 0.01 degC
+    battery: Volt as UInt16 per 1 mV
+    samples: UInt8
+    faults: UInt16
+}
+```
+
+Each field is written `name: ValueType [as WireType [per scale]]`.
+
+**Wire types.** The wire type must be an integer type, from `UInt8` to `UInt64` or `Int8` to `Int64`.
+
+- If `as` is omitted, the value type must itself be an integer type, and it is written as is.
+- An enum field needs `@repr` on the enum, and `as` must name exactly that repr type.
+
+**Scaling.** A quantity field needs both `as` and `per`. `per` must have the same dimension as the field (`E0203`). The wire value is `round_half_even(value / per)`.
+
+**Generated API:**
+
+| Name | Meaning |
+| --- | --- |
+| `Housekeeping { ... }` | Construct, like a struct (all fields are public) |
+| `Housekeeping.DATA_SIZE` | Bytes of field data: here 1 + 2 + 2 + 1 + 2 = 8 |
+| `Housekeeping.WIRE_SIZE` | `6` (primary header) + `DATA_SIZE` + `2` (CRC) = 16 |
+| `hk.encode(&var buf) -> Result<Size, EncodeError>` | Writes the whole packet to the start of `buf` and returns the bytes written |
+
+`EncodeError` has two variants:
+
+- `Range`: a field's wire value doesn't fit its wire type.
+- `BufferTooSmall`: `buf.len() < WIRE_SIZE`.
+
+`decode` is planned for M2, where the browser needs it.
+
+**Encoding**, all big-endian:
+
+1. **CCSDS primary header (6 bytes):**
+   - version `000`;
+   - type `0` for `kind = telemetry`, `1` for `telecommand`;
+   - secondary header flag `0`;
+   - the APID (11 bits, `E0102` if out of range);
+   - sequence flags `11`;
+   - the sequence count (14 bits, wrapping);
+   - the data length, which is the number of bytes after the primary header, minus 1.
+2. **The fields**, in declaration order.
+3. **CRC-16/CCITT-FALSE** (polynomial 0x1021, initial value 0xFFFF, no reflection, no final XOR) over the header and fields.
+
+The sequence count is kept per APID by the runtime. It starts at 0 and increments on every successful `encode`.
+
+Other packet formats (`@can`, `@frame`, `@spacewire`) and `@endian` are not in M1.
+
+### 3.11 Attributes
+
+| Attribute | On | Meaning in M1 |
+| --- | --- | --- |
+| `@profile(realtime)` | system | Required on a system. Other profiles are `E0190` |
+| `@budget(stack = , pool = , static = )` | system | Each part is optional; values are `Bytes` constants |
+| `@wcet(t)` | task | Declared worst-case execution time, a `Duration` constant |
+| `@derive(Copy, Eq, Debug)` | struct, enum | Section 5.6 |
+| `@repr(T)` | enum | Section 3.5 |
+| `@fault` | enum | Section 8 |
+| `@ccsds(apid = , kind = )` | packet | Section 3.10 |
+
+Any other attribute is `E0190`. An attribute on the wrong kind of item is `E0115`.
+
+## 4. Built-in types
+
+| Type | Representation (host, x86-64) | Notes |
+| --- | --- | --- |
+| `Int8` … `Int64`, `UInt8` … `UInt64` | 1–8 bytes | `Int` = `Int32` |
+| `Size` | 8 bytes, unsigned | Indices and lengths |
+| `Float32`, `Float64` | 4, 8 bytes | `Float` = `Float32` |
+| `Bool` | 1 byte | |
+| `Char` | 4 bytes | A Unicode scalar value |
+| `Str` | 16 bytes (pointer, length) | String literals only in M1 |
+| Quantities (section 5.3) | 4 bytes (`Float32`) | Except `Duration`: 8 bytes, `Int64` nanoseconds |
+| `Instant` | 8 bytes, `Int64` nanoseconds since system start | `clock.now()`. `Instant - Instant = Duration`, `Instant + Duration = Instant` |
+| `[T; N]` | N × size(T) | `N` is a constant |
+| `&T`, `&var T` | 8 bytes | `&[T]`: 16 bytes |
+| `(A, B, ...)` | Fields in order, naturally aligned | |
+| `()` | 0 bytes | |
+| `T?` | `Option<T>` | |
+| `Option<T>`, `Result<T, E>` | Tag + payload | Ordinary enums with built-in definitions |
+| `Full<T>` | as `T` | Returned by `send` and `push` when full; pattern `Full(x)` |
+| `Vec<T, N>`, `Ring<T, N>` | N × size(T) + 8 | Fixed capacity; Appendix A |
+| `Channel<T, capacity = N, overflow = P>` | Section 7.2 | Only in a system's `channel` items |
+| `Pool<T, N>`, `Owned<T>` | Section 7.3 | `Owned<T>` is 8 bytes |
+| SimSat peripheral types | Built in | Appendix B |
+
+**Layout:** in M1, struct fields stay in declaration order, with natural alignment and tail padding. The compiler does not reorder them. Memory reports use these sizes.
+
+The only generic types in M1 are the built-in ones in the table above. User-written generic types are not in M1.
+
+## 5. Types and expressions
+
+### 5.1 Inference and conversions
+
+- Local types are inferred from initializers and uses. Function signatures, struct fields, constants with non-literal initializers, task `state` and system items need written types.
+- An integer literal takes the type its context expects: any integer type, any float type, or `Size`. If nothing constrains it, it is `Int`. A float literal does the same with float types, defaulting to `Float`.
+- There are **no implicit numeric conversions**. `x + y` with `x: UInt8` and `y: UInt16` is `E0201`.
+- `as` converts between numeric types only when no value can be lost: widening integer to integer, and integer to float when the float holds every value exactly, so up to 24 bits into `Float32` and 53 into `Float64`.
+  - The source's range type counts: a `Size range 0..=10` can be cast `as UInt8`.
+  - Float to int is not done with `as`. Use `x.round()`, `x.floor()` or `x.ceil()`, which return `Int`, saturating.
+  - Other uses of `as` are `E0205`.
+  - Casting into a range type follows section 5.4.
+- `T.try_from(x) -> Result<T, RangeError>` converts with a runtime check. It is available for every integer and range type.
+
+### 5.2 Operators
+
+Precedence, highest first. Every binary level is left-associative, except comparison, which doesn't associate: `a < b < c` is `E0101`.
+
+| Level | Operators |
+| --- | --- |
+| Postfix | call `f(x)`, method `x.m()`, field `x.f`, index `x[i]`, slice `x[a..b]`, `?` |
+| Prefix | `-x`, `not x`, `~x`, `&x`, `&var x`, `*x` |
+| Cast | `x as T` |
+| Multiplicative | `*`, `/`, `%` |
+| Additive | `+`, `-` |
+| Shift | `<<`, `>>` |
+| Bitwise | `&`, then `^`, then `\|` |
+| Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| Logical | `and`, then `or` |
+
+- `and` and `or` short-circuit, and take and give `Bool`.
+- Bitwise and shift operators apply to integers only.
+- `==` and `!=` need `@derive(Eq)` on user types. Ordering comparisons apply to numbers and same-type quantities.
+- Assignment (`=`, `+=`, `-=`, `*=`, `/=`) is a statement, not an expression.
+- A quantity literal is one token, so `1.0 / 10 Hz` is `1.0 / (10 Hz)`.
+- Ranges (`a..b`, `a..=b`) appear only in `for`, slices, patterns and range types.
+
+### 5.3 Quantities and dimensions
+
+Every quantity type has a dimension vector over seven base dimensions: time, length, voltage, current, temperature, angle and data. M1 uses voltage and current as base dimensions instead of mass and charge, which keeps electrical code readable.
+
+| Expression | Result |
+| --- | --- |
+| `a + b`, `a - b`, comparison | Both must have the same quantity type, otherwise `E0203` |
+| `a * b`, `a / b` | Dimensions add or subtract; the result type is the named quantity with that dimension, or `Float` if dimensionless |
+| `q * x`, `x * q`, `q / x` with `x` a float | Same type as `q` |
+| `x / q` | The inverse dimension (`1.0 / 10 Hz` is a `Duration`) |
+
+- **Named results:** `Volt * Ampere` gives `Watt`, and `Meter / Duration` gives `MeterPerSecond`.
+- **Unnamed results:** a product with no named quantity in the table is `E0190` in M1, with a note naming the dimension. User-declared units come later.
+
+**Temperatures are affine.**
+
+| Expression | Result |
+| --- | --- |
+| `Celsius - Celsius` | `TempDelta` |
+| `Celsius ± TempDelta` | `Celsius` |
+| `TempDelta ± TempDelta` | `TempDelta` |
+| `Celsius + Celsius` | `E0203`, with a note to subtract them or add a `TempDelta` |
+| `Celsius` multiplied or divided by anything | `E0203` |
+
+**Durations** are `Int64` nanoseconds. Arithmetic that produces a `Duration` from floats rounds to the nearest nanosecond.
+
+**Built-in quantity functions:**
+
+- `Volt.from_counts(raw: UInt16, full_scale: Volt, bits: UInt8) -> Volt`, which is `raw / (2^bits - 1) * full_scale`. It's pure.
+- `q.value_in(unit)`, giving a `Float` in the named unit, for example `v.value_in(mV)`.
+
+### 5.4 Range types
+
+`T range lo..hi` or `T range lo..=hi`, where `T` is an integer type and the bounds are constants. A range type has the same representation as `T`.
+
+Every integer expression has a **known interval**, computed by the following rules:
+
+| Expression | Interval |
+| --- | --- |
+| A constant | Exactly its value |
+| A value of a range type | That range |
+| A value of a plain integer type | That type's full range |
+| `len()` of a fixed-capacity collection | `0..=N` |
+| Arithmetic | The interval of the result |
+| Anything else | The full range of its type |
+
+There is no flow sensitivity in M1. A test like `if x < 10` doesn't narrow `x`.
+
+- **Into a range type:** a value converts implicitly, at assignment, argument passing and return, or with `as`, only if its known interval lies inside the range. Otherwise it's `E0802`, with help suggesting `T.try_from(x)` or `T.clamp(x)`.
+- **Out of a range type:** a range type converts freely to its base type.
+- **Arithmetic** on range types gives the base type.
+
+### 5.5 Indexing and slicing
+
+- `a[i]` and `a[lo..hi]` on arrays and slices need `Size` (or range-of-`Size`) indices.
+- If the known interval proves the access is in bounds, no check is generated. Otherwise a runtime check is inserted, and a failure raises `ContractFault` in the current task.
+- This is a deliberate M1 simplification of the guide's `E0801` (section 13).
+
+### 5.6 `@derive`
+
+| Derive | Effect |
+| --- | --- |
+| `Copy` | Values copy instead of moving. Every field must be `Copy` (`E0304`). Peripherals, channel endpoints, `Owned<T>`, `Vec` and `Ring` are never `Copy` |
+| `Eq` | Enables `==` and `!=`, comparing field by field |
+| `Debug` | Enables `{x:?}` in log formats |
+
+## 6. Statements, blocks and control flow
+
+### 6.1 Blocks and values
+
+A block is `{ statement* }`. If its last statement is an expression with no newline-terminated statement after it, that expression is the block's value. Otherwise the value is `()`.
+
+**Unused values:** an expression statement whose value is neither `()` nor `!` (never) is `E0206`. This covers results from `send` on a `reject` channel, from `push`, and from any call. Use the value, or discard it explicitly with `let _ = expr`. Nothing is dropped silently.
+
+### 6.2 Bindings
+
+```aether
+let x = 5            // immutable
+var n: UInt32 = 0    // mutable
+let _ = frames.tx.send(f)
+let (a, b) = pair
+let Some(frame) = pool.take(init) else { return }
+```
+
+- Assigning to a `let` binding, or through a `&` borrow, is `E0305`.
+- Shadowing is allowed.
+- In `let ... else`, the `else` block must not complete normally: it must end with `return`, `break`, `continue` or `raise`, otherwise `E0201`.
+
+### 6.3 Control flow
+
+| Form | Notes |
+| --- | --- |
+| `if c { } else if c { } else { }` | An expression; `c` must be `Bool`. Struct literals are not allowed directly in `c` |
+| `if let p = e { } else { }` | |
+| `match e { p => e ... }` | Arms are separated by newlines; section 6.4 |
+| `for x in e { }` | `e` is a range of integers, an array, `&array`, `&Vec`, `&Ring` or `ch.rx.drain()`. Iterating `&c` yields `&T` |
+| `while c bound N { }` | `N` is a constant. The expression's value is `true` if the loop ended because `c` became false, and `false` if it hit the bound |
+| `while c { }` | Unbounded |
+| `loop { }` | Unbounded. `break value` gives the loop a value |
+| `break`, `continue`, `return [e]` | `break value` only in `loop` |
+
+### 6.4 Patterns
+
+| Pattern | Notes |
+| --- | --- |
+| Literals: integers, `true`/`false`, characters | |
+| Integer ranges `a..=b`, `a..b` | |
+| `x`, `var x`, `_` | `var x` binds mutably |
+| `.Variant`, `.Variant(p, ...)`, `Enum.Variant(...)` | `.Variant` needs a known type |
+| `(p, q)` | |
+| `Name { field, field: p, .. }` | Struct patterns |
+| `Full(p)`, `Some(p)`, `None`, `Ok(p)`, `Err(p)` | |
+| `p \| q`, `p if cond` | |
+
+Quantity range patterns and slice patterns are not in M1.
+
+**Exhaustiveness:** a `match` must cover every value, or it's `E0207`, with the missing patterns listed. Integers are never fully covered by ranges in M1, so they need a `_` arm.
+
+**Moves:** matching a non-`Copy` payload moves it. Matching on `&e` borrows it.
+
+## 7. Systems
+
+```text
+system      = { attribute } "system" ident "{" { system_item } "}"
+system_item = "board" "=" expr
+            | "channel" ident ":" type
+            | "pool" ident ":" type
+            | { attribute } "task" ident task_release [ "deadline" expr ] [ "priority" expr ]
+                { "owns" ident "=" expr | "state" ident ":" type "=" expr | "on" "fault" ( "restart" | "ignore" ) }
+                block
+task_release = "every" expr | "on" path "min_interval" expr
+```
+
+**Not in M1** (`E0190`): `async task`, `interrupt`, `shared`, `mode`, `initial`, `supervise`, `topic`, `link`, `bus`, `network` and `params`. `priority background` is also out, since there are no async tasks.
+
+### 7.1 Board and tasks
+
+- **`board = SimSat.take()`** must be the first system item, and `take()` is only valid there.
+- **Constants in headers:** `every`, `deadline`, `min_interval` and `@wcet` take `Duration` constants. `priority` takes a constant `UInt8`; a higher number means a higher priority.
+- **Default deadline:** the period, or the `min_interval` for sporadic tasks. A deadline longer than the period is `E0605`.
+- **Default priorities:** if any task omits `priority`, the compiler assigns deadline-monotonic priorities to the tasks without one, below every explicit priority. Shorter deadlines get higher priorities, and ties go by declaration order.
+- **`owns x = expr`** runs once at system start, in task declaration order. `expr` is evaluated with `board` in scope. It usually moves a peripheral out of `board`, possibly through a method such as `into_output()`.
+- **`state x: T = expr`** holds task-local state, initialised at start and kept between activations. `expr` must be a constant expression or a call to a pure associated function, such as `Ring.new()`.
+- **Inside a task body**, these are in scope: the task's `owns` and `state` names (mutable), the system's channels and pools, `log`, `clock` and `fault_log`. Using `board` is `E0190` in M1; take peripherals with `owns`.
+- **Sporadic tasks** (`on ch.rx min_interval T`) are released when a message arrives, at most once per `T`. In the body, `ch.rx.take()` returns the message that released the task. `take()` anywhere else is `E0604`.
+
+### 7.2 Channels
+
+`Channel<T, capacity = N, overflow = P>` with `P` one of `drop_oldest`, `reject` or `block`.
+
+| Operation | Type | Notes |
+| --- | --- | --- |
+| `ch.tx.send(x)` | `()` for `drop_oldest`; `Result<(), Full<T>>` for `reject`; `()` with effect `block` for `block` | |
+| `ch.tx.try_send(x)` | `Result<(), Full<T>>` | Never blocks |
+| `ch.rx.try_recv()` | `T?` | |
+| `for x in ch.rx.drain()` | | At most `N` iterations |
+| `ch.rx.take()` | `T` | Sporadic tasks only (section 7.1) |
+
+- **Endpoint ownership:** each of `ch.tx` and `ch.rx` may be used by at most one task, otherwise `E0601`. `senders = many` is not in M1.
+- **Message type:** passing a value whose type isn't `T` to `send` or `try_send` is `E0602`, a specialised form of `E0201`.
+- **Static size:** N × size(T) + 16 bytes of header.
+
+### 7.3 Pools
+
+`pool p: Pool<T, N>`.
+
+- `p.take(init: T) -> Owned<T>?` moves `init` into a free slot, or returns `None` with `init` dropped. It has the effect `alloc(p)`.
+- `Owned<T>` gives field access and method calls on the `T` inside, both automatically. Dropping it returns the slot to its pool. It moves, and is never `Copy`.
+- **Pool size:** N × size(T) + 8 × ceil(N / 64) bytes (the slots plus a free-slot bitmap). This counts toward the `pool` budget.
+
+## 8. Effects and faults
+
+### 8.1 Effects
+
+| Effect | Produced by |
+| --- | --- |
+| `hw` | Calls to SimSat peripheral methods |
+| `block` | `send` on a `block` channel; any call to a function with unbounded `block` |
+| `block(t)` | Calls to functions declaring `block(t)`, such as `adc.read` (`block(50 us)`) |
+| `alloc(p)` | `p.take(...)` |
+| `raise(F)` | `raise F.X`, `.or_raise(F.X)`, and calls to functions with `raise(F)` |
+
+- **Inference for private functions:** effects are computed from their bodies. A private function may still declare `uses`, and a declaration is checked the same way as on a public one.
+- **Bounded blocking adds up.** Sequential `block(a)` and `block(b)` give `block(a + b)`. A `block(t)` inside a loop with a known bound `N` gives `block(N × t)`. Known bounds come from `for` over constant ranges, arrays and collections (their capacity), `drain()` (the channel capacity), and `while … bound N`. Inside a loop without a known bound, `block(t)` becomes unbounded `block`.
+- **Public functions** must declare their effects with `uses`. An undeclared effect is `E0401`. Declaring `block(t)` when the inferred bound is larger is also `E0401`, with both bounds in the note.
+- `log`, `clock` and `fault_log` have no effects in M1.
+
+### 8.2 Context rules (profile `realtime`)
+
+Every M1 task is a real-time task.
+
+| Rule | Error |
+| --- | --- |
+| A task body, or any function it calls, has an unbounded `block` | `E0402`, pointing at the call in the task body, with a note naming the blocking operation |
+| A task body, or any function it calls, contains `loop` or `while` without `bound` | `E0504`, pointing at the loop if it's in the body, or at the call with the path to the loop |
+
+Each task's total blocking bound is used by the schedule analysis (section 10).
+
+### 8.3 Faults
+
+- **Fault types:** an enum marked `@fault` is a fault type.
+- **Raising:** `raise e`, where `e` is a fault value, ends the current activation. Its type is `!`.
+  - Values owned by the activation are dropped, so pool slots return.
+  - `owns` resources and `state` keep their values.
+- **`r.or_raise(f)`** on `r: Result<T, E>` gives `T`, or raises `f`.
+- **Per-task policy:**
+  - `on fault restart`: reset the task's `state` to its initial values, and release it again at its next period.
+  - `on fault ignore`: skip the rest of this activation and keep the state.
+
+  Either way the fault is recorded in the fault log.
+- **Handlers are required:** a task that can raise any user fault type (through its body or anything it calls) needs an `on fault` clause, otherwise `E0901`, which lists the fault types and where each is raised.
+- **Runtime faults:** the runtime raises `ContractFault` (a failed index or slice check), `ArithmeticFault` (integer overflow or division by zero; always checked in M1) and `TimingFault` (an activation still running at its deadline, in the simulator).
+  - A task with `on fault` handles these too.
+  - A task without one **stops the simulation** with a message naming the fault and the task. M1 has no `supervise` yet.
+
+## 9. Ownership and borrowing
+
+### 9.1 Moves
+
+Values of non-`Copy` types move on assignment, argument passing, `send`, `return` and pattern binding.
+
+- Using a moved value is `E0301`, with a secondary label at the move.
+- **Branches:** a value moved in one branch of an `if` or `match` counts as moved after it.
+- **Loops:** moving inside a loop a value declared outside the loop is `E0301`, pointing at the second iteration's use.
+
+### 9.2 Borrows (lexical in M1)
+
+- A borrow `&x` or `&var x` that is passed directly as an argument lasts for the call.
+- A borrow bound to a name with `let` lasts until the end of that name's block.
+- `for x in &c` borrows `c` for the whole loop.
+- At any point a value has one `&var` borrow or any number of `&` borrows. A conflict is `E0302`. While a borrow is live, the value can't be moved (`E0302`).
+- **Fields through borrows:** reading a field through `&T`, `&var T` or `Owned<T>` copies it if its type is `Copy`. Moving a non-`Copy` field out of a borrow is `E0306`.
+- **Reborrowing:** passing a `&var T` binding to a `&var T` parameter reborrows it for the call. The binding stays usable afterwards.
+- **Method receivers** borrow automatically, as `&self` or `&var self`. The receiver must be a `var` binding, a `&var` borrow, or `Owned<T>` reached through one of those, otherwise `E0305`.
+- **Not in M1:** returning borrows, and borrows stored in structs, tuples or collections (`E0190`).
+
+Some valid programs are rejected because borrows are lexical. Flow-sensitive borrows come after M3 (`PLAN.md`).
+
+### 9.3 Peripherals and `owns`
+
+`board` is a struct of peripherals. `board.adc1` moves the ADC out of it, and `board.pins.pa5` moves one pin out of `pins`.
+
+Taking the same peripheral path twice, or a path and its parent (`board.pins` after `board.pins.pa5`), is **`E0702`**. The error has a secondary label on the first `owns` that took it.
+
+### 9.4 Ambient services
+
+- `log.debug(fmt)`, `log.info(fmt)`, `log.warn(fmt)` and `log.error(fmt)` take a string literal.
+  - `{path}` interpolates a local, a field path or a `state` name. `{path:?}` uses `Debug`.
+  - Printable without `:?` are integers, floats, `Bool`, `Char`, `Str` and quantities.
+  - **Quantities** print in their base unit with up to 3 decimals, trailing zeros trimmed, and a space before the symbol: `3.95 V`, `21.48 °C`, `100 ms`. Durations use the largest of `ns`, `us`, `ms`, `s` that gives a value of at least 1. A zero duration prints as `0`.
+- `clock.now() -> Instant`.
+- `fault_log.count() -> UInt16` returns the number of faults recorded since start, saturating.
+
+## 10. Analyses and their errors
+
+### 10.1 Memory budgets
+
+- **Static memory** is the sum of all channel buffers and all task `state`. **Pool memory** is the sum of all pool sizes, bitmaps included. These follow the sizes in sections 4 and 7.
+- Pool memory over `@budget(pool = …)` is `E0502`. Static memory over `@budget(static = …)` is `E0505`. The label is on the largest contributor, with a note listing every contributor.
+- **Stack** (`E0501`) is checked after code generation from LLVM's stack-size section. A task's stack is its deepest call path.
+  - The system's stack is the sum over all tasks. M1 runs every task on its own stack in the simulator; there are no interrupts.
+
+### 10.2 Schedule (response-time analysis)
+
+For each task `i`:
+
+| Symbol | Meaning |
+| --- | --- |
+| `Cᵢ` | `@wcet` |
+| `Sᵢ` | The total blocking bound from section 8.1 |
+| `Tᵢ` | The period (`every`), or `min_interval` for sporadic tasks |
+| `Dᵢ` | The deadline |
+
+`hp(i)` is the set of tasks with priority greater than or equal to `i`'s, excluding `i`. Including equal priorities is pessimistic, and safe.
+
+```text
+R⁰ = Cᵢ + Sᵢ
+Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
+```
+
+- **Iteration:** repeat until `Rⁿ⁺¹ = Rⁿ` (the result), or until `Rⁿ > Tᵢ`, which reports the response time as "more than Tᵢ".
+- **Arithmetic** is in whole nanoseconds.
+- **Missed deadlines:** `R > D` is **`E0603`**. The primary label is on `deadline …` in the task header, or on the period if no deadline was written.
+  - The note starts `worst-case response time is R:` and then breaks `R` down as a table (section 12.2), indented two spaces inside the note.
+  - The table has one row per non-zero term: `own execution` with `(@wcet, file:line)`, `own blocking` with `(uses block(t))`, and `interference <task>` with `(higher priority, N releases)`, or `1 release`.
+  - The help says: "relax the deadline to at least R, or reduce the execution time of `i` or of higher-priority tasks".
+  - `tests/ui/m1/e0603-deadline-miss.stderr` is the reference.
+- **Tasks without `@wcet`** are not analysed. They are listed in the schedule report as assumptions with `?` in place of numbers. A task with any higher-priority unanalysed task is also unanalysed. The host-simulator estimate the guide describes comes with the simulator (sittings 38–42).
+
+## 11. Command line
+
+| Command | Does |
+| --- | --- |
+| `aether --version`, `aether --help` | As in sitting 1 |
+| `aether check <file.ae>` | Parse, resolve, type-check and run every analysis except stack. Prints diagnostics to stderr |
+| `aether report memory <file.ae>` | Runs `check`, then prints the memory report to stdout |
+| `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout |
+| `aether build`, `aether sim` | Sittings 29–47; specified in their briefs |
+
+**Exit codes:** 0 for success (warnings allowed), 1 if the program has errors, 2 if the command was used wrongly. The `report` commands print nothing to stdout if `check` finds errors.
+
+## 12. Output formats
+
+### 12.1 Diagnostics
+
+```text
+error[E0702]: peripheral `board.pins.pa5` is already owned
+  --> tests/ui/m1/e0702-peripheral-owned-twice.ae:21:20
+   |
+12 |         owns led = board.pins.pa5.into_output()
+   |                    -------------- first taken by task `heartbeat`
+...
+21 |         owns led = board.pins.pa5.into_output()
+   |                    ^^^^^^^^^^^^^^ taken again by task `blink_fast`
+   |
+help: give the pin to one task, and send that task commands through a channel
+```
+
+1. **Headline:** `error[CODE]: message` or `warning[CODE]: message`.
+2. **Location:** if the diagnostic has a location, `{pad}--> file:line:column` comes next, where `pad` is spaces as wide as the widest line number shown. Columns count characters from 1. `file` is the path as given on the command line, or for imported files, that path's directory joined with the import path. `/` is the separator on every platform.
+3. **Snippet:** if there are labels, an empty gutter line `{pad} |` comes first. Then each labelled source line follows, in line order, as `{n:>pad} | {text}` with trailing whitespace removed.
+   - Under each source line comes one row per label on that line, in column order: `{pad} | {spaces}{marks} {text}`.
+   - The primary label's marks are `^` and secondary marks are `-`. There's at least one mark, and the space and text are left out if the label has no text.
+   - **Gaps:** if two shown lines are 2 apart, the line between them is shown with no labels. If they are further apart, a line containing only `...` goes between them.
+4. **Notes and help:** if there are any notes or help, an empty gutter line comes first (or nothing, if there's no snippet). Then come the notes, as `note: text`, then the help, as `help: text`. In multi-line text, each continuation line is indented by 6 spaces.
+5. **Spacing:** each diagnostic ends with a newline, and multiple diagnostics are separated by one blank line.
+6. **Order:** diagnostics are ordered by file, then line and column of the primary label.
+7. **Stopping:** after 20 errors the compiler stops and prints `error: too many errors; stopping after 20`.
+8. **No wrapping:** the renderer never wraps lines. A message spans several lines only when its text contains newlines.
+9. **Cascades:** an expression that already has an error has an error type. The error type is compatible with everything, so one mistake produces one diagnostic.
+
+The expected `.stderr` files in `tests/ui/m1/` are the reference examples. `compiler/aether_diag/tests/m1_examples.rs` checks that the renderer reproduces each one exactly.
+
+### 12.2 Tables in reports
+
+- Each column is left-aligned and padded to its widest cell, and columns are separated by two spaces.
+- Table rows are indented two spaces, and trailing spaces are removed.
+- **Sizes** print as `N B` below 1 KiB, and otherwise in KiB or MiB with one decimal: `1.0 KiB`, `16.3 KiB`.
+- **Durations** print as in section 9.4.
+- **Percentages** print with one decimal.
+
+### 12.3 `aether report schedule`
+
+```text
+Schedule report · system Two · profile realtime
+
+  task  prio  period  deadline  wcet  blocking  response  slack
+  fast  3     5 ms    5 ms      1 ms  0         1 ms      4 ms
+  slow  2     20 ms   20 ms     4 ms  0         5 ms      15 ms
+
+  utilisation 40.0 % · all deadlines met
+
+  assumptions (2):
+    fast  @wcet(1 ms)  tests/ui/m1/report-schedule.ae:10
+    slow  @wcet(4 ms)  tests/ui/m1/report-schedule.ae:13
+```
+
+**Rows:**
+
+- Tasks are sorted by priority, highest first; ties go by declaration order.
+- `period` is written `≥ T` for sporadic tasks.
+- `slack` is `D − R`.
+- An unanalysed task shows `?` for `wcet`, `response` and `slack`.
+
+**Summary line:**
+
+- `utilisation` is Σ (Cⱼ + Sⱼ) / Tⱼ over analysed tasks.
+- The line ends with `all deadlines met`, or with `N task(s) not analysed` when some aren't. (A missed deadline is an error, so it never reaches the report.)
+
+**Assumptions:** the section lists every `@wcet` and every task without one (`no @wcet`). It's left out if there are none.
+
+### 12.4 `aether report memory`
+
+```text
+Memory report · system Mem · profile realtime
+
+  stack: computed by `aether build` from the compiled code
+
+  pools   slots  slot size  bitmap  total
+  frames  8      128 B      8 B     1.0 KiB
+  total                             1.0 KiB of 4.0 KiB
+
+  static      item      size
+  channel     readings  144 B
+  task state  sample    4 B
+  total                 148 B of 2.0 KiB
+```
+
+- Each `total` row ends with `of <budget>` when a budget is declared.
+- The static table lists each channel (with its N × size(T) + 16 bytes) and each task's state. A pool's bitmap is included in its pool row, not here.
+- Sections with nothing in them are left out.
+- After `aether build`, the stack line becomes a table. Its format is set in the backend sittings.
+
+## 13. Differences from the guide in M1
+
+| Area | Guide | M1 |
+| --- | --- | --- |
+| Index out of bounds | `E0801` unless provable | Runtime check raising `ContractFault` (section 5.5) |
+| Contracts (`requires`, `ensures`, `invariant`, `assume`) | Proven, checked or assumed | Not in M1 |
+| Closures, iterators, user generics, traits, `impl` | Yes | Not in M1. Use `for` loops |
+| `async` tasks, `await` | Yes | Not in M1. The demo's `downlink` is a low-priority periodic task |
+| `shared`, modes, `supervise` | Yes | Not in M1 (buffer goal). Per-task `on fault restart` or `ignore` only |
+| Register access, `E0701` | Yes | `device` is parsed and validated; SimSat peripherals are built-in types |
+| `restart` | Also re-initialises owned peripherals | Resets `state` only |
+| Integer overflow | A fault in debug, checked statically where possible | Always a runtime `ArithmeticFault` (new name) |
+| Struct layout | May reorder fields | Declaration order |
+| `Duration` representation | Not stated | `Int64` nanoseconds |
+| `Kelvin` (absolute) | Listed | Not in M1. `K` literals are `TempDelta` |
+| Unknown WCET | Host-simulator estimate | Task not analysed until the simulator exists |
+| Packet CRC | "Per format" | Always CRC-16/CCITT-FALSE after the fields |
+| Fault count in telemetry | `log.count()` (packets chapter) | `fault_log.count()` |
+| `E0603` headline | "... in mode `nominal`" | No mode in M1 |
+| Notes and help | `= note:` style in places | Always `note:`/`help:` at column 0 |
+
+## 14. Diagnostic codes in M1
+
+Codes the guide already defines: `E0110` (not used in M1), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`.
+
+New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics.md` once the spec is agreed.
+
+| Code | Message |
+| --- | --- |
+| `E0001` | Not implemented yet. Internal; removed once every stage exists |
+| `E0101` | Syntax error: unexpected token, or a missing token |
+| `E0102` | Invalid literal: too large, a bad escape, an unknown unit, or an out-of-range discriminant or APID |
+| `E0103` | Unterminated string or character literal |
+| `E0111` | Unresolved name |
+| `E0112` | Unresolved import or module |
+| `E0113` | Duplicate definition |
+| `E0114` | Item is private |
+| `E0115` | Attribute not allowed here |
+| `E0130` | `comptime assert` failed |
+| `E0131` | Not a constant expression |
+| `E0190` | Not supported yet. Names the feature and the milestone that adds it |
+| `E0201` | Mismatched types |
+| `E0202` | Wrong arguments: count, unknown name or duplicate name |
+| `E0204` | No such field or method |
+| `E0205` | Invalid `as` conversion |
+| `E0206` | Unused value |
+| `E0304` | `Copy` derived on a type with a non-`Copy` field |
+| `E0305` | Cannot assign or mutably borrow through an immutable binding |
+| `E0306` | Cannot move out of a borrow |
+| `E0505` | Static memory exceeds the budget |
+| `E0604` | `rx.take()` outside a task released by that channel |
+| `E0605` | Deadline longer than the period |
+| `E0703` | Malformed device declaration |
+
+## 15. Open questions
+
+1. **`ArithmeticFault`** is a new name. The guide says overflow is "a fault" without naming it. Keep it, or fold overflow into `ContractFault`?
+2. **Fault count in telemetry:** `fault_log.count()` is new API, needed because `shared` isn't in M1. Is the name right?
+3. **Report formats:** sections 12.3 and 12.4 add a `blocking` column, and a memory layout that differs slightly from the guide's illustrative examples. Should the guide be updated to match once these are built?
+
+## Appendix A. Collections in M1
+
+| Type | Members |
+| --- | --- |
+| `Vec<T, N>` | `Vec.new()`, `push(&var self, x: T) -> Result<(), Full<T>>`, `len(&self) -> Size range 0..=N`, `get(&self, i: Size) -> T?` (needs `T: Copy`), iteration with `for x in &v` |
+| `Ring<T, N>` | `Ring.new()`, `push_overwrite(&var self, x: T)` (drops the oldest when full), `len(&self) -> Size range 0..=N`, iteration with `for x in &r` (oldest first) |
+
+`get` returns a copy because M1 can't return borrows. The guide's `&T?` form arrives with returned borrows.
+
+## Appendix B. `boards.SimSat`
+
+The module `boards.SimSat` declares the board below, its peripheral types, and a built-in `take()` that is valid only as `board = SimSat.take()` in a system. After `import boards.SimSat`, `SimSat` names the module, so `SimSat.take()` and `SimSat.Adc` resolve through it.
+
+```aether
+board SimSat {
+    adc1: Adc           // channels 0 to 18, 12-bit, 3.3 V full scale
+    uart1: Uart
+    uart2: Uart
+    pins: Gpio          // pa0 … pa15, pb0 … pb15
+}
+```
+
+| Type | Members |
+| --- | --- |
+| `Adc` | `read(&var self, ch: UInt8 range 0..19) -> Result<UInt16, AdcError> uses hw, block(50 us)` |
+| `AdcError` | `Timeout`, with `@derive(Copy, Eq, Debug)` |
+| `Uart` | `write(&var self, bytes: &[UInt8]) -> Result<(), UartError> uses hw`. Never blocks: it queues bytes on the simulated link and returns `Err(.Busy)` if the 1 KiB transmit buffer is full |
+| `UartError` | `Busy`, `Disconnected`, with `@derive(Copy, Eq, Debug)` |
+| `Gpio` | Fields `pa0` … `pa15` and `pb0` … `pb15` of type `Pin` |
+| `Pin` | `into_output(self) -> OutputPin uses hw` |
+| `OutputPin` | `set_high(&var self)`, `set_low(&var self)`, `toggle(&var self)`, all `uses hw` |
+
+## Appendix C. The M1 demo program
+
+This is the satellite onboard computer from the guide, cut to M1. The source lives in `examples/obc/`. The cuts are:
+
+- **`downlink`:** a periodic task at the lowest priority instead of `async`.
+- **`summarise`:** a `for` loop instead of an iterator chain.
+- **Mode in telemetry:** always `Mode.Nominal`, since there are no modes yet.
+- **Fault count:** read from `fault_log` instead of `shared` status.
+- **Fault handling:** per-task `on fault` policies instead of `supervise`.
+
+The `summarise` loop averages temperatures as differences from 0 °C, because absolute temperatures can't be added (section 5.3). It's a small, honest demonstration of affine units.
+
+See `examples/obc/src/*.ae` for the full text, which `aether check` must accept by the end of sitting 25.

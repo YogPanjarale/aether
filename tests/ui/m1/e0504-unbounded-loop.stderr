@@ -1,0 +1,9 @@
+error[E0504]: unbounded loop in real-time task `sample`
+  --> tests/ui/m1/e0504-unbounded-loop.ae:14:9
+   |
+14 |         loop {
+   |         ^^^^ this loop has no bound
+   |
+note: real-time task bodies must finish before their deadline (20 ms)
+help: a periodic task already repeats; move the body out of the loop,
+      or write `while cond bound N { ... }`
