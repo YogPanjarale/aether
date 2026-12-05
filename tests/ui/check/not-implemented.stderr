@@ -1,7 +1,7 @@
-error[E0001]: checking is not implemented yet
+error[E0001]: parsing is not implemented yet
  --> tests/ui/check/not-implemented.ae:4:1
   |
 4 | system Demo {}
   | ^^^^^^ the checker stops here
   |
-note: only files without code are accepted until the front end exists
+note: the lexer accepted this file; the parser arrives in sittings 5-10

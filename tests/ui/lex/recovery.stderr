@@ -1,0 +1,27 @@
+error[E0101]: unexpected character `$`
+ --> tests/ui/lex/recovery.ae:4:9
+  |
+4 | let a = $
+  |         ^ not part of Aether's syntax
+
+error[E0102]: character literal holds more than one character
+ --> tests/ui/lex/recovery.ae:5:9
+  |
+5 | let b = 'xy'
+  |         ^^^^
+  |
+help: for text, use a string: "..."
+
+error[E0102]: invalid binary literal
+ --> tests/ui/lex/recovery.ae:6:9
+  |
+6 | let c = 0b2
+  |         ^^^ `0b` takes only binary digits and `_`
+
+error[E0101]: identifier `tempé` contains non-ASCII characters
+ --> tests/ui/lex/recovery.ae:7:9
+  |
+7 | let d = tempé
+  |         ^^^^^
+  |
+help: identifiers use ASCII letters, digits and `_` in M1

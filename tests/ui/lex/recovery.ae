@@ -1,0 +1,7 @@
+//@ check-fail
+// The lexer keeps going after an error, so each mistake is reported once.
+
+let a = $
+let b = 'xy'
+let c = 0b2
+let d = tempé

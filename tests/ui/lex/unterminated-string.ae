@@ -1,0 +1,6 @@
+//@ check-fail
+// A string must close on the line it starts.
+
+fn status() -> Str {
+    "nominal
+}

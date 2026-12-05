@@ -7,12 +7,20 @@ name = "aether"
 version = "0.0.1"
 dependencies = [
  "aether_diag",
+ "aether_syntax",
  "aether_tests",
 ]
 
 [[package]]
 name = "aether_diag"
 version = "0.0.1"
+
+[[package]]
+name = "aether_syntax"
+version = "0.0.1"
+dependencies = [
+ "aether_diag",
+]
 
 [[package]]
 name = "aether_tests"

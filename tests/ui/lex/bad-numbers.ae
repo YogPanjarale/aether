@@ -1,0 +1,4 @@
+//@ check-fail
+
+const BIG: UInt64 = 18_446_744_073_709_551_616
+const MASK: UInt32 = 0xFFFF_FFFF_

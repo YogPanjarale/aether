@@ -93,7 +93,8 @@ AIR stays in every case: every target depends on it.
 ## Check-ins
 
 - **Sitting 1:** done. Compiler development is in WSL; the LLVM spike works with LLVM 23.1, `inkwell` 0.11 and lld 23.1. The sitting took one sitting, as planned.
-- **Sittings 2–3:** done in one session. `SPEC.md` drafted, waiting for the owner's agreement before sitting 4.
+- **Sittings 2–3:** done in one session. `SPEC.md` was agreed when the owner started sitting 4. The open questions in SPEC 15 keep their drafted defaults until answered.
+- **Sitting 4:** lexer done, on plan.
 - **Sitting 10:** is the front end on pace? If not, apply the cuts.
 - **End of M1:** stop for the competition, or add the real board.
 - **End of M2:** re-estimate M3 from actual pace.

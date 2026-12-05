@@ -1,0 +1,6 @@
+//@ check-fail
+// Aether's boolean operators are words.
+
+fn ok(a: Bool, b: Bool, c: Bool) -> Bool {
+    a && b || !c
+}

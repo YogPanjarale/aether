@@ -1,0 +1,10 @@
+[package]
+name = "aether_syntax"
+description = "Source files, spans, tokens and the lexer (later: the parser and AST)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aether_diag.workspace = true

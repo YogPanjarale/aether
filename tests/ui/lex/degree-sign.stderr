@@ -1,0 +1,7 @@
+error[E0101]: unexpected character `°`
+ --> tests/ui/lex/degree-sign.ae:4:30
+  |
+4 | const LIMIT: Celsius = 120.0 °C
+  |                              ^ not part of Aether's syntax
+  |
+help: write degrees Celsius as `degC`, for example `21.5 degC`

@@ -34,7 +34,7 @@ Aether is a systems programming language for satellites, robots and flight contr
 | `sessions/` | One brief per sitting, plus what was done |
 | `docs/` | The language guide (the design reference for the compiler) |
 | `design-system/`, `proposal/` | Brand files and the competition proposal; leave alone unless asked |
-| `compiler/` | The Rust workspace: `aether` (the command), `aether_diag`, `aether_tests` |
+| `compiler/` | The Rust workspace: `aether` (the command), `aether_syntax` (spans, tokens, lexer, then the parser), `aether_diag`, `aether_tests` |
 | `spikes/` | Throwaway experiments (`llvm_hello`: the LLVM spike) |
 | `tests/ui/` | `.ae` test programs with expected output (see `DEVELOPING.md`) |
 

@@ -1,0 +1,11 @@
+error[E0102]: integer literal is too large
+ --> tests/ui/lex/bad-numbers.ae:3:21
+  |
+3 | const BIG: UInt64 = 18_446_744_073_709_551_616
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^ larger than `UInt64` can hold
+
+error[E0102]: invalid number
+ --> tests/ui/lex/bad-numbers.ae:4:22
+  |
+4 | const MASK: UInt32 = 0xFFFF_FFFF_
+  |                      ^^^^^^^^^^^^ `_` can only sit between digits

@@ -65,7 +65,8 @@ A numeric literal followed by a **unit symbol** is one quantity-literal token. S
 
 - An identifier that directly follows a numeric literal and spells a unit symbol is always read as the unit. `let m = 3` followed by `2 m` means two metres, not 2 times `m`.
 - `m/s` and `km/s` are only read as units when written without spaces. `7.66 km / 1 s` is a division.
-- An identifier after a numeric literal that is not a unit symbol is `E0102`, with the help "unknown unit `x`; units in M1 are: …".
+- A word after a numeric literal that is not a unit symbol (or is a keyword) is left as a separate token, because headers such as `priority 3 owns adc` are legal on one line. If the result doesn't parse, the parser's error lists the M1 units (`E0101`).
+- Units are case-sensitive: `5 MS` is the number 5 followed by the identifier `MS`.
 
 ### 2.5 Other literals
 
@@ -85,6 +86,8 @@ Newlines end statements, and they separate struct fields, enum variants, system 
 2. After a token that cannot end a statement: a binary operator, `=`, `+=` and the other assignment operators, `,`, `.`, `->`, `=>`, `:`, `(`, `[`, `{`, `&`, `&var`, `not`, `uses`, `requires`.
 3. Before `else`, so `}` and `else` can be on different lines.
 4. Between the parts of an item header, from the item's first keyword or attribute to its opening `{`. Task headers and function signatures can therefore span lines.
+
+The lexer collapses each run of line breaks, including blank and comment-only lines between them, into one newline token.
 
 `;` can be used anywhere a newline separates two statements or members, as in `enum Align { Right = 0; Left = 1 }`.
 

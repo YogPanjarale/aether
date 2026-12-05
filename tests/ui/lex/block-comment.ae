@@ -1,0 +1,4 @@
+//@ check-fail
+
+/* Aether has only line comments. */
+const A: Int = 1

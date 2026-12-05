@@ -1,0 +1,7 @@
+error[E0190]: tagged literals are not supported yet
+ --> tests/ui/lex/tagged-literal.ae:4:26
+  |
+4 | const SYNC: [UInt8; 4] = hex"1ACFFC1D"
+  |                          ^^^^^^^^^^^^^ `hex"..."` is a tagged literal
+  |
+help: tagged literals are planned for Aether 0.2; use an ordinary value for now

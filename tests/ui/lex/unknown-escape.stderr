@@ -1,0 +1,7 @@
+error[E0102]: unknown escape `\q`
+ --> tests/ui/lex/unknown-escape.ae:3:25
+  |
+3 | const BANNER: Str = "obc\q ready"
+  |                         ^^
+  |
+help: the escapes are \n \r \t \\ \' \" \0 and \u{...}

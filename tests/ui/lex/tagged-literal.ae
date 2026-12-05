@@ -1,0 +1,4 @@
+//@ check-fail
+// Tagged literals arrive in Aether 0.2.
+
+const SYNC: [UInt8; 4] = hex"1ACFFC1D"

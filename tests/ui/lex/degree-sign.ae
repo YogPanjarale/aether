@@ -1,0 +1,4 @@
+//@ check-fail
+// The degree sign is not a unit; Celsius is written degC.
+
+const LIMIT: Celsius = 120.0 °C

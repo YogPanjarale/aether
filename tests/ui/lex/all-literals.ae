@@ -1,0 +1,10 @@
+//@ check-fail
+// Clean lexing: every literal form the lexer knows. Parsing comes next.
+
+const ADDR: UInt32 = 0x4001_2000
+const FLAGS: UInt8 = 0b1010_0001
+const PERIOD: Duration = 100 ms
+const SPEED: MeterPerSecond = 7.66 km/s
+const SMALL: Float = 1.0e-3
+const NL: Char = '\n'
+const MSG: Str = "temp = {t} \u{B0}C"

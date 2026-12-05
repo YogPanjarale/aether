@@ -1,13 +1,14 @@
 //! The `aether` command.
 //!
-//! So far only the shell exists: `--version`, `--help`, and `check` and
-//! `report` commands that accept files without code and reject everything
-//! else with a "not implemented" diagnostic. The front end replaces that in
-//! sittings 4+. The commands are specified in SPEC.md section 11.
+//! `check` and `report` lex the file and report lexical errors. A file that
+//! lexes cleanly is rejected with a "not implemented" diagnostic at its first
+//! token until the parser exists (sittings 5-10). The commands are specified
+//! in SPEC.md section 11.
 
 use std::process::ExitCode;
 
 use aether_diag::Diagnostic;
+use aether_syntax::{SourceFile, TokenKind};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -71,31 +72,32 @@ fn check(file: &str) -> ExitCode {
             return ExitCode::from(EXIT_ERRORS);
         }
     };
+    let file = SourceFile::new(file.replace('\\', "/"), source);
 
-    // Until there is a lexer: a file holding only blank lines and `//`
-    // comments is accepted; anything else stops at its first code token.
-    let Some((line_no, column, width)) = first_code(&source) else {
+    let (tokens, errors) = aether_syntax::lex(&file);
+    if !errors.is_empty() {
+        eprint!("{}", aether_diag::render_all(&errors, Some(&file.text)));
+        return ExitCode::from(EXIT_ERRORS);
+    }
+
+    // Until there is a parser: a file without tokens is accepted; anything
+    // else stops at its first token.
+    let first = tokens.iter().find(|t| {
+        !matches!(
+            t.kind,
+            TokenKind::Newline | TokenKind::DocComment(_) | TokenKind::Eof
+        )
+    });
+    let Some(first) = first else {
         return ExitCode::SUCCESS;
     };
-    let diag = Diagnostic::error("checking is not implemented yet")
-        .with_code("E0001")
-        .in_file(file)
-        .primary(line_no, column, width, "the checker stops here")
-        .note("only files without code are accepted until the front end exists");
-    eprint!("{}", diag.render(Some(&source)));
+    let diag = file
+        .primary(
+            Diagnostic::error("parsing is not implemented yet").with_code("E0001"),
+            first.span,
+            "the checker stops here",
+        )
+        .note("the lexer accepted this file; the parser arrives in sittings 5-10");
+    eprint!("{}", diag.render(Some(&file.text)));
     ExitCode::from(EXIT_ERRORS)
-}
-
-/// Line, column and width (in characters) of the first non-comment word.
-fn first_code(source: &str) -> Option<(u32, u32, u32)> {
-    for (i, line) in source.lines().enumerate() {
-        let trimmed = line.trim_start();
-        if trimmed.is_empty() || trimmed.starts_with("//") {
-            continue;
-        }
-        let column = line.chars().count() - trimmed.chars().count() + 1;
-        let width = trimmed.chars().take_while(|c| !c.is_whitespace()).count().max(1);
-        return Some((i as u32 + 1, column as u32, width as u32));
-    }
-    None
 }

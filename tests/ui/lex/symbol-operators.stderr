@@ -1,0 +1,23 @@
+error[E0101]: `&&` is not an operator
+ --> tests/ui/lex/symbol-operators.ae:5:7
+  |
+5 |     a && b || !c
+  |       ^^
+  |
+help: Aether's boolean operators are words: use `and`
+
+error[E0101]: `||` is not an operator
+ --> tests/ui/lex/symbol-operators.ae:5:12
+  |
+5 |     a && b || !c
+  |            ^^
+  |
+help: Aether's boolean operators are words: use `or`
+
+error[E0101]: unexpected character `!`
+ --> tests/ui/lex/symbol-operators.ae:5:15
+  |
+5 |     a && b || !c
+  |               ^
+  |
+help: use `not` for boolean negation; `!=` is not-equal
