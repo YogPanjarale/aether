@@ -1,0 +1,46 @@
+error[E0115]: `@repr` is not allowed on a struct
+ --> tests/ui/types/derives.ae:4:1
+  |
+4 | @repr(UInt8)
+  | ^^^^^^^^^^^^ not allowed here
+  |
+note: `@repr` goes on an enum
+
+error[E0304]: `Window` derives `Copy`, but its field `samples` is `Vec<UInt16, 8>`
+  --> tests/ui/types/derives.ae:11:18
+   |
+ 9 | @derive(Copy, Eq, Debug)
+   |         ---- `Copy` derived here
+10 | struct Window {
+11 |     pub samples: Vec<UInt16, 8>
+   |                  ^^^^^^^^^^^^^^ `Vec<UInt16, 8>` is not `Copy`
+   |
+note: every field of a type that derives `Copy` must be `Copy` too
+
+error[E0304]: `Window` derives `Eq`, but its field `samples` is `Vec<UInt16, 8>`
+  --> tests/ui/types/derives.ae:11:18
+   |
+ 9 | @derive(Copy, Eq, Debug)
+   |               -- `Eq` derived here
+10 | struct Window {
+11 |     pub samples: Vec<UInt16, 8>
+   |                  ^^^^^^^^^^^^^^ `Vec<UInt16, 8>` is not `Eq`
+   |
+note: every field of a type that derives `Eq` must be `Eq` too
+
+error[E0206]: unused value of type `Result<(), Full<UInt16>>`
+  --> tests/ui/types/derives.ae:20:5
+   |
+20 |     window.samples.push(raw)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^ this value is never used
+   |
+note: a `Result` can hold an error: handle it with `match`, `?` or `or_raise`
+help: use it, or discard it explicitly with `let _ = ...`
+
+error[E0201]: `==` needs `Mode` to be `Eq`
+  --> tests/ui/types/derives.ae:21:16
+   |
+21 |     if current == Mode.Safe {
+   |                ^^ `Mode` is not `Eq`
+   |
+help: add `@derive(Eq)` to `Mode`

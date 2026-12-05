@@ -84,6 +84,8 @@ pub struct Types {
     /// Every expression's type in checked bodies, by file and span. Filled
     /// in by [`crate::check::check`].
     pub exprs: HashMap<(FileId, u32, u32), Ty>,
+    /// The `@derive`s on each struct and enum.
+    pub derives: HashMap<DefId, crate::attrs::Derives>,
 }
 
 /// Lowers every item's written types.

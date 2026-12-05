@@ -178,14 +178,14 @@ fn e0301_use_after_move() {
 #[test]
 fn e0602_wrong_message_type() {
     let c = Case::load("e0602-wrong-message-type");
-    let (col, w) = c.find(14, "3.3 V", 0);
+    let (col, w) = c.find(13, "3.3 V", 0);
     c.check(
         Diagnostic::error("message type does not match channel `temps`")
             .with_code("E0602")
             .in_file(c.file())
-            .primary(14, col, w, "expected `Celsius`, found `Volt`")
+            .primary(13, col, w, "expected `Celsius`, found `Volt`")
             .note(format!(
-                "`temps` is declared as `Channel<Celsius, capacity = 8, overflow = drop_oldest>` at {}:11",
+                "`temps` is declared as `Channel<Celsius, capacity = 8, overflow = drop_oldest>` at {}:10",
                 c.file()
             )),
     );

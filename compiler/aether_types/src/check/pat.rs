@@ -791,6 +791,9 @@ impl Cx<'_> {
                 None => rows.push(p),
             }
             let t = self.expr_with(&arm.body, expected, used);
+            if !used {
+                self.unused(&arm.body, &t);
+            }
             if self.shallow(&t) == Ty::Never {
                 continue;
             }

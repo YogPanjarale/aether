@@ -33,23 +33,23 @@ error[E0201]: `range` needs an integer type, found `Volt`
 help: range types are for integers in M1; check a quantity's bounds with a comparison
 
 error[E0202]: `Channel` needs `overflow`
-  --> tests/ui/types/type-errors.ae:15:16
+  --> tests/ui/types/type-errors.ae:16:16
    |
-15 |     channel a: Channel<UInt8, capacity = 4>
+16 |     channel a: Channel<UInt8, capacity = 4>
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Channel<T, capacity = N, overflow = P>`
 
 error[E0202]: unknown overflow policy `drop_newest`
-  --> tests/ui/types/type-errors.ae:16:56
+  --> tests/ui/types/type-errors.ae:17:56
    |
-16 |     channel b: Channel<UInt8, capacity = 4, overflow = drop_newest>
+17 |     channel b: Channel<UInt8, capacity = 4, overflow = drop_newest>
    |                                                        ^^^^^^^^^^^ not a policy
    |
 help: the policies are `drop_oldest`, `reject` and `block`
 
 error[E0202]: `Channel` has no argument `size`
-  --> tests/ui/types/type-errors.ae:17:31
+  --> tests/ui/types/type-errors.ae:18:31
    |
-17 |     channel c: Channel<UInt8, size = 4, overflow = reject>
+18 |     channel c: Channel<UInt8, size = 4, overflow = reject>
    |                               ^^^^ unknown argument
    |
 help: the arguments are `capacity` and `overflow`

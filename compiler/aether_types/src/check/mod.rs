@@ -18,6 +18,7 @@ use aether_resolve::{DefId, DefKind, FileId, LocalId, LocalKind, ModuleId, Progr
 use aether_syntax::ast::*;
 use aether_syntax::{Number, Span};
 
+use crate::attrs::{Trait, supports};
 use crate::consts::{Value, int_range};
 use crate::lower::{FnSig, ItemSig, Types};
 use crate::ops::{self, Side, base_symbol};
@@ -469,16 +470,62 @@ impl Cx<'_> {
                     ..
                 } => self.let_stmt(pat, ty.as_ref(), value, else_.as_ref()),
                 StmtKind::Assign { target, op, value } => self.assign(target, *op, value),
-                StmtKind::Expr(e) if i + 1 == n => return self.expr_with(e, expected, used),
+                StmtKind::Expr(e) if i + 1 == n => {
+                    let t = self.expr_with(e, expected, used);
+                    if !used {
+                        self.unused(e, &t);
+                    }
+                    return t;
+                }
                 StmtKind::Expr(e) => {
-                    if self.expr_with(e, None, false) == Ty::Never {
+                    let t = self.expr_with(e, None, false);
+                    if t == Ty::Never {
                         diverges = true;
                     }
+                    self.unused(e, &t);
                 }
                 StmtKind::Error => {}
             }
         }
         if diverges { Ty::Never } else { Ty::unit() }
+    }
+
+    /// `E0206`: an expression whose value isn't used must be `()` or `!`
+    /// (SPEC 6.1). `if`, `match`, blocks and loops are skipped: their own
+    /// branches and bodies are checked.
+    fn unused(&mut self, e: &Expr, t: &Ty) {
+        if matches!(
+            strip(e).kind,
+            ExprKind::If { .. }
+                | ExprKind::Match { .. }
+                | ExprKind::Block(_)
+                | ExprKind::Loop(_)
+                | ExprKind::While { .. }
+                | ExprKind::For { .. }
+        ) {
+            return;
+        }
+        self.default_var(t);
+        let t = self.resolve(t);
+        if matches!(t, Ty::Error | Ty::Never) || t == Ty::unit() {
+            return;
+        }
+        let shown = self.show(&t);
+        let i = self.error(
+            e.span,
+            "E0206",
+            format!("unused value of type `{shown}`"),
+            "this value is never used",
+        );
+        let result = matches!(t, Ty::Result(..));
+        self.add(i, |d| {
+            let d = d.help("use it, or discard it explicitly with `let _ = ...`");
+            if result {
+                d.note("a `Result` can hold an error: handle it with `match`, `?` or `or_raise`")
+            } else {
+                d
+            }
+        });
     }
 
     fn let_stmt(&mut self, pat: &Pat, ty: Option<&Type>, value: &Expr, else_: Option<&Block>) {
@@ -1715,7 +1762,48 @@ impl Cx<'_> {
             (l, r)
         };
         self.halving = None;
-        self.operate(op, lhs, rhs, &l, &r, halving.as_deref())
+        let t = self.operate(op, lhs, rhs, &l, &r, halving.as_deref());
+        if matches!(op, BinOp::Eq | BinOp::Ne) && t == Ty::Bool {
+            let at = ops::op_span(&self.program.file(self.file).source, op, lhs.span, rhs.span);
+            let at = Span::new(at.lo as usize, at.lo as usize + op.as_str().len());
+            self.require(at, &l, Trait::Eq, &format!("`{}` needs", op.as_str()));
+        }
+        t
+    }
+
+    /// Reports a type that doesn't support a derive a use needs (SPEC
+    /// 5.6): `==` needs `Eq`, `{x:?}` needs `Debug`, `get` needs `Copy`.
+    /// `what` starts the message, as in "`==` needs".
+    fn require(&mut self, at: Span, t: &Ty, tr: Trait, what: &str) -> bool {
+        let t = self.resolve(t);
+        if supports(self.types, self.res, &t, tr) {
+            return true;
+        }
+        let (shown, n) = (self.show(&t), tr.name());
+        let i = self.error(
+            at,
+            "E0201",
+            format!("{what} `{shown}` to be `{n}`"),
+            &format!("`{shown}` is not `{n}`"),
+        );
+        match t {
+            Ty::Adt(id) => {
+                let name = self.res.def(id).name.clone();
+                self.add(i, |d| d.help(format!("add `@derive({n})` to `{name}`")));
+            }
+            Ty::Tuple(_)
+            | Ty::Array(..)
+            | Ty::Slice(_)
+            | Ty::Option(_)
+            | Ty::Result(..)
+            | Ty::Full(_)
+            | Ty::Vec(..)
+            | Ty::Ring(..)
+            | Ty::Owned(_)
+            | Ty::Ref { .. } => self.add(i, |d| d.note(format!("every part of `{shown}` must be `{n}`"))),
+            _ => self.add(i, |d| d.note(format!("`{shown}` is never `{n}`"))),
+        }
+        false
     }
 
     /// The type of `l op r`, reporting operators that don't apply.

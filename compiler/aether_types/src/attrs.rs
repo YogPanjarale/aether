@@ -1,0 +1,374 @@
+//! Attributes (SPEC.md 3.11) and `@derive` (SPEC 5.6): where each
+//! attribute may go, which derives a type has, and what supports them.
+
+use std::collections::HashMap;
+
+use aether_diag::Diagnostic;
+use aether_resolve::{DefId, DefKind, FileId, Program, Resolution};
+use aether_syntax::Span;
+use aether_syntax::ast::*;
+
+use crate::lower::{ItemSig, Types};
+use crate::ty::Ty;
+
+/// What `@derive` can give a type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trait {
+    Copy,
+    Eq,
+    Debug,
+}
+
+impl Trait {
+    pub fn name(self) -> &'static str {
+        match self {
+            Trait::Copy => "Copy",
+            Trait::Eq => "Eq",
+            Trait::Debug => "Debug",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Trait> {
+        Some(match name {
+            "Copy" => Trait::Copy,
+            "Eq" => Trait::Eq,
+            "Debug" => Trait::Debug,
+            _ => return None,
+        })
+    }
+}
+
+/// A type's derives, with where each was written.
+pub type Derives = Vec<(Trait, Span)>;
+
+/// The attributes of M1, and the kinds of item each goes on.
+const PLACES: &[(&str, &[&str])] = &[
+    ("profile", &["system"]),
+    ("budget", &["system"]),
+    ("wcet", &["task"]),
+    ("derive", &["struct", "enum"]),
+    ("repr", &["enum"]),
+    ("fault", &["enum"]),
+    ("ccsds", &["packet"]),
+];
+
+fn kind_name(kind: &ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Const { .. } => "constant",
+        ItemKind::ComptimeAssert(_) => "`comptime assert`",
+        ItemKind::TypeAlias { .. } => "type alias",
+        ItemKind::Struct { .. } => "struct",
+        ItemKind::Enum { .. } => "enum",
+        ItemKind::Fn(_) => "function",
+        ItemKind::System { .. } => "system",
+        ItemKind::Device { .. } => "device",
+        ItemKind::Board { .. } => "board",
+        ItemKind::Packet { .. } => "packet",
+        ItemKind::Extend { .. } => "`extend`",
+        ItemKind::Error => "item",
+    }
+}
+
+fn article(what: &str) -> &'static str {
+    if what.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    }
+}
+
+struct Attrs<'a> {
+    program: &'a Program,
+    file: FileId,
+    diags: Vec<Diagnostic>,
+}
+
+impl Attrs<'_> {
+    fn error(&mut self, span: Span, code: &'static str, message: String, label: &str) -> usize {
+        let diag = Diagnostic::error(message).with_code(code);
+        self.diags
+            .push(self.program.file(self.file).source.primary(diag, span, label));
+        self.diags.len() - 1
+    }
+
+    fn add(&mut self, index: usize, f: impl FnOnce(Diagnostic) -> Diagnostic) {
+        let d = std::mem::replace(&mut self.diags[index], Diagnostic::error(""));
+        self.diags[index] = f(d);
+    }
+
+    /// Checks the attributes on one item or task, `what` being its kind.
+    fn place(&mut self, attrs: &[Attribute], what: &str) {
+        let mut seen: Vec<&str> = Vec::new();
+        for a in attrs {
+            let name = a.name.name.as_str();
+            let Some((_, places)) = PLACES.iter().find(|p| p.0 == name) else {
+                let i = self.error(
+                    a.name.span,
+                    "E0190",
+                    format!("the attribute `@{name}` is not supported yet"),
+                    "not an M1 attribute",
+                );
+                self.add(i, |d| {
+                    d.note("M1 has `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault` and `@ccsds`")
+                });
+                continue;
+            };
+            if !places.contains(&what) {
+                let i = self.error(
+                    a.span,
+                    "E0115",
+                    format!("`@{name}` is not allowed on {} {what}", article(what)),
+                    "not allowed here",
+                );
+                let goes = places.join(" or ");
+                self.add(i, |d| {
+                    d.note(format!("`@{name}` goes on {} {goes}", article(goes.as_str())))
+                });
+                continue;
+            }
+            if seen.contains(&name) {
+                self.error(
+                    a.span,
+                    "E0115",
+                    format!("`@{name}` is given twice"),
+                    "given again here",
+                );
+                continue;
+            }
+            seen.push(name);
+            match name {
+                "profile" => self.profile(a),
+                "derive" => self.derive_names(a),
+                _ => {}
+            }
+        }
+    }
+
+    fn profile(&mut self, a: &Attribute) {
+        let value = match &a.args[..] {
+            [Arg { name: None, value }] => match &value.kind {
+                ExprKind::Name(id) => Some(id),
+                _ => None,
+            },
+            _ => None,
+        };
+        match value {
+            Some(id) if id.name == "realtime" => {}
+            Some(id) => {
+                let i = self.error(
+                    id.span,
+                    "E0190",
+                    format!("the profile `{}` is not supported yet", id.name),
+                    "not in M1",
+                );
+                self.add(i, |d| d.note("M1 has only `@profile(realtime)`"));
+            }
+            None => {
+                self.error(
+                    a.span,
+                    "E0115",
+                    "`@profile` takes one profile name, as in `@profile(realtime)`".into(),
+                    "malformed",
+                );
+            }
+        }
+    }
+
+    fn derive_names(&mut self, a: &Attribute) {
+        let mut seen = Vec::new();
+        for arg in &a.args {
+            let ExprKind::Name(id) = &arg.value.kind else {
+                self.error(
+                    arg.value.span,
+                    "E0115",
+                    "`@derive` takes names, as in `@derive(Copy, Eq)`".into(),
+                    "not a name",
+                );
+                continue;
+            };
+            if Trait::parse(&id.name).is_none() {
+                let i = self.error(
+                    id.span,
+                    "E0190",
+                    format!("deriving `{}` is not supported yet", id.name),
+                    "not in M1",
+                );
+                self.add(i, |d| d.note("M1 can derive `Copy`, `Eq` and `Debug`"));
+            } else if seen.contains(&id.name) {
+                self.error(
+                    id.span,
+                    "E0115",
+                    format!("`{}` is derived twice", id.name),
+                    "again here",
+                );
+            } else {
+                seen.push(id.name.clone());
+            }
+        }
+    }
+}
+
+/// Checks where every attribute is written, and that each system has
+/// `@profile(realtime)`.
+pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
+    let mut diags = Vec::new();
+    for (f, file) in program.files.iter().enumerate() {
+        let mut cx = Attrs {
+            program,
+            file: FileId(f as u32),
+            diags: Vec::new(),
+        };
+        for item in &file.ast.items {
+            cx.place(&item.attrs, kind_name(&item.kind));
+            match &item.kind {
+                ItemKind::Extend { items, .. } => {
+                    for m in items {
+                        cx.place(&m.attrs, kind_name(&m.kind));
+                    }
+                }
+                ItemKind::System { name, members } => {
+                    if !item.attrs.iter().any(|a| a.name.name == "profile") {
+                        let i = cx.error(
+                            name.span,
+                            "E0115",
+                            format!("the system `{}` needs `@profile(realtime)`", name.name),
+                            "no profile",
+                        );
+                        cx.add(i, |d| {
+                            d.help("write `@profile(realtime)` on the line before `system`")
+                        });
+                    }
+                    for m in members {
+                        if let SystemMember::Task(t) = m {
+                            cx.place(&t.attrs, "task");
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        diags.extend(cx.diags);
+    }
+    diags
+}
+
+/// The derives written on each struct and enum.
+pub fn derives(program: &Program, res: &Resolution) -> HashMap<DefId, Derives> {
+    let mut out = HashMap::new();
+    for (i, def) in res.defs.iter().enumerate() {
+        if !matches!(def.kind, DefKind::Struct | DefKind::Enum) {
+            continue;
+        }
+        let Some(path) = def.item else { continue };
+        let item = &program.file(path.file).ast.items[path.index];
+        let mut list = Vec::new();
+        for a in item.attrs.iter().filter(|a| a.name.name == "derive") {
+            for arg in &a.args {
+                if let ExprKind::Name(id) = &arg.value.kind
+                    && let Some(t) = Trait::parse(&id.name)
+                {
+                    list.push((t, id.span));
+                }
+            }
+        }
+        out.insert(DefId(i as u32), list);
+    }
+    out
+}
+
+/// Does a type support `Copy`, `Eq` or `Debug` (SPEC 5.6)?
+pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
+    let all = |ts: &[Ty]| ts.iter().all(|t| supports(types, res, t, tr));
+    match t {
+        Ty::Int(_)
+        | Ty::Float(_)
+        | Ty::Bool
+        | Ty::Char
+        | Ty::Str
+        | Ty::Instant
+        | Ty::Quantity(_)
+        | Ty::Range { .. }
+        | Ty::Std(_)
+        | Ty::Never
+        | Ty::Var(..)
+        | Ty::Error => true,
+        Ty::Tuple(ts) => all(ts),
+        Ty::Array(x, _) | Ty::Option(x) | Ty::Full(x) => supports(types, res, x, tr),
+        Ty::Result(a, b) => supports(types, res, a, tr) && supports(types, res, b, tr),
+        Ty::Ref { mutable, inner } => match tr {
+            Trait::Copy => !mutable,
+            _ => supports(types, res, inner, tr),
+        },
+        Ty::Slice(x) | Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::Owned(x) => {
+            tr == Trait::Debug && supports(types, res, x, tr)
+        }
+        Ty::Adt(id) => types
+            .derives
+            .get(id)
+            .is_some_and(|d| d.iter().any(|(x, _)| *x == tr)),
+        // The SimSat error enums derive all three (Appendix B); peripherals
+        // and the board derive nothing.
+        Ty::Builtin(id) => matches!(res.def(*id).name.as_str(), "AdcError" | "UartError"),
+        Ty::Channel { .. } | Ty::Pool(..) | Ty::Endpoint { .. } | Ty::Drain(_) => false,
+    }
+}
+
+/// `E0304`: a derive on a type with a field that doesn't support it.
+pub fn check_derives(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
+    let mut diags = Vec::new();
+    for (id, list) in &types.derives {
+        let def = res.def(*id);
+        let Some(path) = def.item else { continue };
+        let file = program.file(path.file);
+        // Each field or payload: its description, written type span and type.
+        let mut fields: Vec<(String, Span, Ty)> = Vec::new();
+        match (&file.ast.items[path.index].kind, types.items.get(id)) {
+            (ItemKind::Struct { fields: fs, .. }, Some(ItemSig::Struct(sigs))) => {
+                for (f, s) in fs.iter().zip(sigs) {
+                    fields.push((format!("its field `{}`", f.name.name), f.ty.span, s.ty.clone()));
+                }
+            }
+            (ItemKind::Enum { variants, .. }, Some(ItemSig::Enum(sigs))) => {
+                for (v, s) in variants.iter().zip(sigs) {
+                    for (t, ty) in v.payload.iter().zip(&s.payload) {
+                        fields.push((
+                            format!("its variant `{}` carries", v.name.name),
+                            t.span,
+                            ty.clone(),
+                        ));
+                    }
+                }
+            }
+            _ => continue,
+        }
+        for (tr, at) in list {
+            for (what, span, ty) in &fields {
+                if supports(types, res, ty, *tr) {
+                    continue;
+                }
+                let shown = ty.display(res);
+                let n = tr.name();
+                let message = if what.ends_with("carries") {
+                    format!("`{}` derives `{n}`, but {what} `{shown}`", def.name)
+                } else {
+                    format!("`{}` derives `{n}`, but {what} is `{shown}`", def.name)
+                };
+                let diag = Diagnostic::error(message).with_code("E0304");
+                let mut diag = file
+                    .source
+                    .primary(diag, *span, format!("`{shown}` is not `{n}`"));
+                diag = file.source.secondary(diag, *at, format!("`{n}` derived here"));
+                diag = match ty {
+                    Ty::Adt(inner) if res.def(*inner).item.is_some() => {
+                        diag.help(format!("add `{n}` to the `@derive` of `{shown}`"))
+                    }
+                    _ => diag.note(format!(
+                        "every field of a type that derives `{n}` must be `{n}` too"
+                    )),
+                };
+                diags.push(diag);
+            }
+        }
+    }
+    diags
+}

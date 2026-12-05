@@ -11,6 +11,7 @@ fn not_generic(x: UInt16<UInt8>) { }
 
 fn quantity_range(v: Volt range 0..5) { }
 
+@profile(realtime)
 system S {
     channel a: Channel<UInt8, capacity = 4>
     channel b: Channel<UInt8, capacity = 4, overflow = drop_newest>

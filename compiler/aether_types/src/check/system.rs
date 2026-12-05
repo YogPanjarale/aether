@@ -243,7 +243,17 @@ impl Cx<'_> {
         };
         Some(match (rx, name.name.as_str()) {
             (false, "send" | "try_send") => {
-                self.message(span, &chan, channel, &elem, name, args);
+                let decl = match &strip(receiver).kind {
+                    ExprKind::Field { base, .. } => match &strip(base).kind {
+                        ExprKind::Name(id) => match self.res.get(self.file, id.span) {
+                            Some(Res::Local(l)) => Some(l),
+                            _ => None,
+                        },
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                self.message(span, &chan, decl, channel, &elem, name, args);
                 if name.name == "try_send" || *overflow == Overflow::Reject {
                     full()
                 } else {
@@ -295,7 +305,17 @@ impl Cx<'_> {
     }
 
     /// The value given to `send` or `try_send`: a mismatch is `E0602`.
-    fn message(&mut self, span: Span, chan: &str, channel: &Ty, elem: &Ty, name: &Ident, args: &[Arg]) {
+    #[allow(clippy::too_many_arguments)]
+    fn message(
+        &mut self,
+        span: Span,
+        chan: &str,
+        decl: Option<LocalId>,
+        channel: &Ty,
+        elem: &Ty,
+        name: &Ident,
+        args: &[Arg],
+    ) {
         let [Arg { name: None, value }] = args else {
             self.error(
                 span,
@@ -318,8 +338,17 @@ impl Cx<'_> {
                 format!("message type does not match channel `{chan}`"),
                 &format!("expected `{want}`, found `{got}`"),
             );
-            self.add(i, |d| d.note(format!("`{chan}` is declared as `{shown}`")));
+            let at = decl.map(|l| self.declared_at(l)).unwrap_or_default();
+            self.add(i, |d| d.note(format!("`{chan}` is declared as `{shown}`{at}")));
         }
+    }
+
+    /// " at src/main.ae:11": where a local is declared, for notes.
+    fn declared_at(&self, l: LocalId) -> String {
+        let local = self.res.local(l);
+        let source = &self.program.file(local.file).source;
+        let (line, _) = source.line_col(local.span.lo);
+        format!(" at {}:{line}", source.name)
     }
 
     // ---- faults ----------------------------------------------------------------
@@ -450,6 +479,12 @@ impl Cx<'_> {
         let e = expr.expect("at least one segment");
         let t = self.expr(&e, None);
         if debug {
+            self.require(
+                e.span,
+                &t,
+                crate::attrs::Trait::Debug,
+                &format!("`{{{path}:?}}` needs"),
+            );
             return;
         }
         let mut inner = self.shallow(&t);

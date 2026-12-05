@@ -310,7 +310,7 @@ Other packet formats (`@can`, `@frame`, `@spacewire`) and `@endian` are not in M
 | `@fault` | enum | Section 8 |
 | `@ccsds(apid = , kind = )` | packet | Section 3.10 |
 
-Any other attribute is `E0190`. An attribute on the wrong kind of item is `E0115`.
+Any other attribute is `E0190`, and so is deriving anything but `Copy`, `Eq` and `Debug`. An attribute on the wrong kind of item, the same attribute given twice, and a system without `@profile` are `E0115`.
 
 ## 4. Built-in types
 
@@ -442,8 +442,11 @@ There is no flow sensitivity in M1. A test like `if x < 10` doesn't narrow `x`.
 | Derive | Effect |
 | --- | --- |
 | `Copy` | Values copy instead of moving. Every field must be `Copy` (`E0304`). Peripherals, channel endpoints, `Owned<T>`, `Vec` and `Ring` are never `Copy` |
-| `Eq` | Enables `==` and `!=`, comparing field by field |
-| `Debug` | Enables `{x:?}` in log formats |
+| `Eq` | Enables `==` and `!=`, comparing field by field. Every field must be `Eq` (`E0304`) |
+| `Debug` | Enables `{x:?}` in log formats. Every field must be `Debug` (`E0304`) |
+
+- **Built in:** numbers, quantities, `Bool`, `Char`, `Str`, `Instant` and range types are `Copy`, `Eq` and `Debug`, and so are the SimSat error enums, `RangeError` and `EncodeError`. Tuples, arrays, options, results and `Full` are whatever their parts all are. `&T` is `Copy`, and `Eq` or `Debug` if `T` is; `&var T` isn't `Copy`. `Vec`, `Ring`, slices and `Owned<T>` are `Debug` if `T` is. Peripherals, channels, endpoints and pools are none of the three.
+- **Uses:** `==` or `!=` on a type that isn't `Eq`, `{x:?}` on one that isn't `Debug`, and `get` on a `Vec` whose element isn't `Copy` are `E0201`, with help to add the derive.
 
 ## 6. Statements, blocks and control flow
 
@@ -451,7 +454,7 @@ There is no flow sensitivity in M1. A test like `if x < 10` doesn't narrow `x`.
 
 A block is `{ statement* }`. If its last statement is an expression with no newline-terminated statement after it, that expression is the block's value. Otherwise the value is `()`.
 
-**Unused values:** an expression statement whose value is neither `()` nor `!` (never) is `E0206`. This covers results from `send` on a `reject` channel, from `push`, and from any call. Use the value, or discard it explicitly with `let _ = expr`. Nothing is dropped silently.
+**Unused values:** an expression statement whose value is neither `()` nor `!` (never) is `E0206`. This covers results from `send` on a `reject` channel, from `push`, and from any call. Use the value, or discard it explicitly with `let _ = expr`. Nothing is dropped silently. The last expression of a block whose value isn't used counts too: the body of a function returning `()`, a loop body, or a branch or `match` arm in statement position.
 
 ### 6.2 Bindings
 
@@ -823,7 +826,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0112` | Unresolved import or module |
 | `E0113` | Duplicate definition |
 | `E0114` | Item, field or function is private |
-| `E0115` | Attribute not allowed here |
+| `E0115` | Attribute not allowed here, given twice, or required and missing |
 | `E0116` | A type alias or constant refers to itself |
 | `E0130` | `comptime assert` failed |
 | `E0131` | Not a constant expression |
@@ -833,7 +836,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0204` | No such field, variant, method or associated function; or a method called through its type, or an associated function called on a value |
 | `E0205` | Invalid `as` conversion |
 | `E0206` | Unused value |
-| `E0304` | `Copy` derived on a type with a non-`Copy` field |
+| `E0304` | A derive on a type with a field that doesn't support it |
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow |
 | `E0505` | Static memory exceeds the budget |

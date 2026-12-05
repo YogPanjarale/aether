@@ -5,6 +5,7 @@
 //! (sittings 13–19) works from these. [`consts`] evaluates every constant
 //! and puts the values into the types.
 
+pub mod attrs;
 pub mod check;
 pub mod consts;
 pub mod dump;
@@ -22,7 +23,12 @@ use aether_resolve::{Program, Resolution};
 /// found no errors) constant evaluation and checking bodies.
 pub fn analyse(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) {
     let (mut types, mut errors) = collect(program, res);
-    if errors.is_empty() {
+    // Attribute mistakes don't stop the later stages.
+    let lowered = errors.is_empty();
+    errors.extend(attrs::check_attributes(program));
+    types.derives = attrs::derives(program, res);
+    errors.extend(attrs::check_derives(program, res, &types));
+    if lowered {
         errors.extend(evaluate(program, res, &mut types));
         errors.extend(check(program, res, &mut types));
     }

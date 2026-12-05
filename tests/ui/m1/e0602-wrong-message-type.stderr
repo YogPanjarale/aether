@@ -1,7 +1,7 @@
 error[E0602]: message type does not match channel `temps`
-  --> tests/ui/m1/e0602-wrong-message-type.ae:14:23
+  --> tests/ui/m1/e0602-wrong-message-type.ae:13:23
    |
-14 |         temps.tx.send(3.3 V)
+13 |         temps.tx.send(3.3 V)
    |                       ^^^^^ expected `Celsius`, found `Volt`
    |
-note: `temps` is declared as `Channel<Celsius, capacity = 8, overflow = drop_oldest>` at tests/ui/m1/e0602-wrong-message-type.ae:11
+note: `temps` is declared as `Channel<Celsius, capacity = 8, overflow = drop_oldest>` at tests/ui/m1/e0602-wrong-message-type.ae:10

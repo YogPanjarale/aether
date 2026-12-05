@@ -110,6 +110,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 15:** enums, patterns, `match` with exhaustiveness (`E0207`), `if let`, `let ... else`, `Option`/`Result` and `?` done, on plan. The demo still has no errors.
 - **Sitting 16:** methods and associated functions (user `extend`, collections, SimSat peripherals, packets' `encode`, number and quantity functions, services) and the known intervals of arithmetic and casts done, on plan. Every function in the demo is fully typed; task bodies remain.
 - **Sitting 17:** systems and tasks done, on plan: the board, `owns`, `state`, task bodies, channels (`E0601`, `E0602`, `E0604`), pools, `raise` and `or_raise`, and `log` formats. The whole demo, task bodies included, type-checks with no errors.
+- **Sitting 18:** attributes (`E0115`), `@derive` and its uses (`E0304`, `==`, `{x:?}`, `get`), unused values (`E0206`), and `E0602`'s note done, on plan. The `e0602` expected output is met, so its `known-bug` line is gone. Every type rule in SPEC.md is checked and the demo has no errors, so the type-checker row (sittings 12–19) is done one sitting early; sitting 19, its buffer, is unused and M1 is one sitting ahead.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

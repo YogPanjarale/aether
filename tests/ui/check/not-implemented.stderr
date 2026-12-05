@@ -1,2 +1,2 @@
 error[E0001]: type checking is not implemented yet
-note: the program passed every check built so far; `@derive` and unused values are checked from sitting 18, and moves, borrows and effects from sitting 20
+note: the program passed every type check; moves, borrows, effects and the system analyses are checked from sitting 20

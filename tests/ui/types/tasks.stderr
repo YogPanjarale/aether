@@ -4,7 +4,7 @@ error[E0602]: message type does not match channel `readings`
 29 |         readings.tx.send(raw)
    |                          ^^^ expected `Reading`, found `UInt16`
    |
-note: `readings` is declared as `Channel<Reading, capacity = 4, overflow = drop_oldest>`
+note: `readings` is declared as `Channel<Reading, capacity = 4, overflow = drop_oldest>` at tests/ui/types/tasks.ae:22
 
 error[E0604]: `readings.rx.take()` is only allowed in a task released by `readings`
   --> tests/ui/types/tasks.ae:35:17

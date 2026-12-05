@@ -930,7 +930,7 @@ fn channels() {
     assert_eq!(
         errors(&system("c.tx.send(true)", "")),
         [
-            "E0602: message type does not match channel `c` @ 16:11 (expected `UInt8`, found `Bool`) note: `c` is declared as `Channel<UInt8, capacity = 4, overflow = drop_oldest>`"
+            "E0602: message type does not match channel `c` @ 16:11 (expected `UInt8`, found `Bool`) note: `c` is declared as `Channel<UInt8, capacity = 4, overflow = drop_oldest>` at main.ae:8"
         ]
     );
     assert_eq!(
@@ -988,7 +988,7 @@ fn faults() {
 #[test]
 fn log_formats() {
     ok(&system(
-        "log.info(\"n is {n}, {{literal}}\")\n log.warn(\"adc {adc:?}\")",
+        "log.info(\"n is {n}, {{literal}}\")\n log.warn(\"n {n:?}\")",
         "",
     ));
     ok("struct P { pub x: Volt }\nfn f(p: &P, t: (UInt8, Bool)) { log.debug(\"x = {p.x}, {t.0}\") }");
@@ -1012,4 +1012,136 @@ fn log_formats() {
         errors("fn f(n: UInt8) { log.info(\"{n\") }"),
         ["E0102: unclosed `{` in a format string @ 1:28 (never closed) help: write `{{` for a literal brace"]
     );
+}
+
+// ---- sitting 18: attributes, derives, unused values ------------------------
+
+#[test]
+fn attributes() {
+    assert_eq!(
+        errors("@repr(UInt8)\nstruct S { pub x: UInt8 }"),
+        ["E0115: `@repr` is not allowed on a struct @ 1:1 (not allowed here) note: `@repr` goes on an enum"]
+    );
+    assert_eq!(
+        errors("@wcet(1 ms)\nfn f() { }"),
+        ["E0115: `@wcet` is not allowed on a function @ 1:1 (not allowed here) note: `@wcet` goes on a task"]
+    );
+    assert_eq!(
+        errors("@inline\nfn f() { }"),
+        [
+            "E0190: the attribute `@inline` is not supported yet @ 1:2 (not an M1 attribute) note: M1 has `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault` and `@ccsds`"
+        ]
+    );
+    assert_eq!(
+        errors("@fault\n@fault\nenum F { A }"),
+        ["E0115: `@fault` is given twice @ 2:1 (given again here)"]
+    );
+    assert_eq!(
+        errors("system S { }"),
+        [
+            "E0115: the system `S` needs `@profile(realtime)` @ 1:8 (no profile) help: write `@profile(realtime)` on the line before `system`"
+        ]
+    );
+    assert_eq!(
+        errors("@profile(browser)\nsystem S { }"),
+        [
+            "E0190: the profile `browser` is not supported yet @ 1:10 (not in M1) note: M1 has only `@profile(realtime)`"
+        ]
+    );
+    assert_eq!(
+        errors("@profile(realtime)\nsystem S {\n @derive(Copy)\n task a every 1 s { }\n}"),
+        [
+            "E0115: `@derive` is not allowed on a task @ 3:2 (not allowed here) note: `@derive` goes on a struct or enum"
+        ]
+    );
+    assert_eq!(
+        errors("@derive(Copy, Hash)\nstruct S { pub x: UInt8 }"),
+        [
+            "E0190: deriving `Hash` is not supported yet @ 1:15 (not in M1) note: M1 can derive `Copy`, `Eq` and `Debug`"
+        ]
+    );
+    // An attribute mistake doesn't hide the type errors after it.
+    assert_eq!(errors("@inline\nfn f() -> UInt8 { true }").len(), 2);
+}
+
+#[test]
+fn derives() {
+    ok(
+        "@derive(Copy, Eq, Debug)\nstruct P { pub x: UInt8\n pub v: Volt\n pub t: (Bool, [Char; 2]) }\n@derive(Copy, Eq)\nenum E { A(P); B(UInt8?) }",
+    );
+    assert_eq!(
+        errors("@derive(Copy)\nstruct S { pub v: Vec<UInt8, 4> }"),
+        [
+            "E0304: `S` derives `Copy`, but its field `v` is `Vec<UInt8, 4>` @ 2:19 (`Vec<UInt8, 4>` is not `Copy`) note: every field of a type that derives `Copy` must be `Copy` too"
+        ]
+    );
+    assert_eq!(
+        errors("struct Inner { pub x: UInt8 }\n@derive(Eq)\nenum E { A(Inner) }"),
+        [
+            "E0304: `E` derives `Eq`, but its variant `A` carries `Inner` @ 3:12 (`Inner` is not `Eq`) help: add `Eq` to the `@derive` of `Inner`"
+        ]
+    );
+    assert_eq!(
+        first("import boards.SimSat.{Adc}\n@derive(Debug)\nstruct S { pub a: &var Adc }"),
+        "E0304: `S` derives `Debug`, but its field `a` is `&var Adc` @ 3:19"
+    );
+}
+
+#[test]
+fn uses_of_derives() {
+    ok("@derive(Eq)\nenum M { A; B }\nfn f(a: M, b: M) -> Bool { a == b and Some(a) != None }");
+    assert_eq!(
+        errors("enum M { A; B }\nfn f(a: M, b: M) -> Bool { a == b }"),
+        ["E0201: `==` needs `M` to be `Eq` @ 2:30 (`M` is not `Eq`) help: add `@derive(Eq)` to `M`"]
+    );
+    assert_eq!(
+        errors("enum M { A }\nfn f(a: M?) -> Bool { a != None }"),
+        ["E0201: `!=` needs `M?` to be `Eq` @ 2:25 (`M?` is not `Eq`) note: every part of `M?` must be `Eq`"]
+    );
+    assert_eq!(
+        errors("struct P { pub x: UInt8 }\nfn f(p: P) { log.info(\"{p:?}\") }"),
+        [
+            "E0201: `{p:?}` needs `P` to be `Debug` @ 2:25 (`P` is not `Debug`) help: add `@derive(Debug)` to `P`"
+        ]
+    );
+    ok("import boards.SimSat.{UartError}\nfn f(e: UartError, n: UInt8?) { log.warn(\"{e:?} {n:?}\") }");
+    assert_eq!(
+        errors("struct P { pub x: UInt8 }\nfn f(v: &Vec<P, 4>) -> P? { v.get(0) }"),
+        ["E0201: `get` needs `P` to be `Copy` @ 2:31 (`P` is not `Copy`) help: add `@derive(Copy)` to `P`"]
+    );
+    ok("fn f(v: &Vec<UInt8, 4>) -> UInt8? { v.get(0) }");
+}
+
+#[test]
+fn unused_values() {
+    assert_eq!(
+        errors("fn f(v: &var Vec<UInt8, 4>) {\n v.push(1)\n}"),
+        [
+            "E0206: unused value of type `Result<(), Full<UInt8>>` @ 2:2 (this value is never used) note: a `Result` can hold an error: handle it with `match`, `?` or `or_raise` help: use it, or discard it explicitly with `let _ = ...`"
+        ]
+    );
+    assert_eq!(
+        errors("fn g() -> UInt8 { 1 }\nfn f() {\n g()\n let x = 2\n}"),
+        [
+            "E0206: unused value of type `UInt8` @ 3:2 (this value is never used) help: use it, or discard it explicitly with `let _ = ...`"
+        ]
+    );
+    assert_eq!(
+        first("fn f(x: UInt8) {\n x == 3\n}"),
+        "E0206: unused value of type `Bool` @ 2:2"
+    );
+    // Branches, arms and loop bodies in statement position.
+    assert_eq!(
+        errors("fn g() -> UInt8 { 1 }\nfn f(c: Bool, o: UInt8?) {\n if c { g() }\n match o { Some(n) => g()\n None => {} }\n for i in 0..3 { g() }\n}")
+            .iter()
+            .map(|e| e.split(" (").next().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "E0206: unused value of type `UInt8` @ 3:9",
+            "E0206: unused value of type `UInt8` @ 4:23",
+            "E0206: unused value of type `UInt8` @ 6:18",
+        ]
+    );
+    ok("fn g() -> UInt8 { 1 }\nfn f(v: &var Vec<UInt8, 4>) {\n let _ = v.push(1)\n let _ = g()\n}");
+    ok("fn g() -> UInt8 { 1 }\nfn f(c: Bool) -> UInt8 { if c { g() } else { 2 } }");
 }

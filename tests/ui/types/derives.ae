@@ -1,0 +1,24 @@
+//@ check-fail
+// Mistakes with attributes, derives and unused values.
+
+@repr(UInt8)
+struct Sample {
+    pub raw: UInt16
+}
+
+@derive(Copy, Eq, Debug)
+struct Window {
+    pub samples: Vec<UInt16, 8>
+}
+
+enum Mode {
+    Nominal
+    Safe
+}
+
+fn record(window: &var Window, raw: UInt16, current: Mode) {
+    window.samples.push(raw)
+    if current == Mode.Safe {
+        log.warn("in safe mode")
+    }
+}
