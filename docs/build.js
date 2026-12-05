@@ -3,7 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { Marked } = require("marked");
-const { highlight } = require("./theme/highlight");
+const { highlight, init: initHighlight } = require("./theme/highlight");
 
 const ROOT = __dirname;
 const SRC = path.join(ROOT, "src");
@@ -225,16 +225,18 @@ function build() {
   console.log(`built ${index.length} pages into ${path.relative(process.cwd(), OUT) || OUT} in ${Date.now() - t0} ms`);
 }
 
-build();
-if (process.argv.includes("--watch")) {
-  let timer = null;
-  for (const dir of [SRC, THEME, ART]) {
-    fs.watch(dir, { recursive: true }, () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        try { build(); } catch (e) { console.error(e.message); }
-      }, 150);
-    });
+initHighlight().then(() => {
+  build();
+  if (process.argv.includes("--watch")) {
+    let timer = null;
+    for (const dir of [SRC, THEME, ART]) {
+      fs.watch(dir, { recursive: true }, () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          try { build(); } catch (e) { console.error(e.message); }
+        }, 150);
+      });
+    }
+    console.log("watching src/ and theme/ ...");
   }
-  console.log("watching src/ and theme/ ...");
-}
+});

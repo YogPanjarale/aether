@@ -8,6 +8,8 @@
     "watch": "node build.js --watch"
   },
   "dependencies": {
-    "marked": "12.0.2"
+    "marked": "12.0.2",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.0"
   }
 }

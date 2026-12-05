@@ -1,0 +1,428 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Aether",
+  "scopeName": "source.aether",
+  "fileTypes": [
+    "ae"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#macros"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#chars"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#task-header"
+    },
+    {
+      "include": "#device"
+    },
+    {
+      "include": "#packet"
+    },
+    {
+      "include": "#later-declarations"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#prelude"
+    },
+    {
+      "include": "#range-type"
+    },
+    {
+      "include": "#variant-shorthand"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#calls"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.aether",
+          "match": "///(?!/).*$"
+        },
+        {
+          "name": "comment.line.double-slash.aether",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "attributes": {
+      "match": "(@)([A-Za-z_]\\w*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.attribute.aether"
+        },
+        "2": {
+          "name": "entity.other.attribute-name.aether"
+        }
+      }
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.aether",
+          "match": "\\\\(?:[nrt0\\\\'\\\"]|u\\{[0-9A-Fa-f]{1,6}\\})"
+        },
+        {
+          "name": "invalid.illegal.escape.aether",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.aether",
+      "begin": "(?:\\b([a-z][a-z0-9_]*))?(\\\")",
+      "end": "\"|$",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.string.tag.aether"
+        },
+        "2": {
+          "name": "punctuation.definition.string.begin.aether"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.aether"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#escapes"
+        },
+        {
+          "name": "constant.character.escape.brace.aether",
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "name": "meta.interpolation.aether",
+          "match": "(\\{)([A-Za-z_][\\w.]*)(:\\?)?(\\})",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.interpolation.begin.aether"
+            },
+            "2": {
+              "name": "variable.other.interpolated.aether"
+            },
+            "3": {
+              "name": "storage.modifier.format.aether"
+            },
+            "4": {
+              "name": "punctuation.section.interpolation.end.aether"
+            }
+          }
+        }
+      ],
+      "comment": "Strings; a lowercase word glued to the quote is a tag (`hex\"...\"`, planned for 0.2)."
+    },
+    "chars": {
+      "name": "string.quoted.single.aether",
+      "match": "'(?:[^'\\\\\\n]|\\\\(?:[nrt0\\\\'\\\"]|u\\{[0-9A-Fa-f]{1,6}\\}))'"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "comment": "A quantity literal (SPEC 2.4): a number, optional spaces or tabs, then a unit symbol.",
+          "match": "(\\d[\\d_]*(?:\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?)?)[ \\t]*(km/s|m/s|degC|KiB|MiB|kHz|MHz|min|rad|deg|ns|us|ms|Hz|mV|mA|mW|mm|km|s|h|V|A|W|K|m|B)(?![A-Za-z0-9_])",
+          "captures": {
+            "1": {
+              "name": "constant.numeric.aether"
+            },
+            "2": {
+              "name": "keyword.other.unit.aether"
+            }
+          }
+        },
+        {
+          "name": "constant.numeric.hex.aether",
+          "match": "\\b0[xX][0-9A-Fa-f_]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.aether",
+          "match": "\\b0[bB][01_]+\\b"
+        },
+        {
+          "name": "constant.numeric.aether",
+          "match": "\\b\\d[\\d_]*(?:\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?)?\\b"
+        }
+      ]
+    },
+    "task-header": {
+      "comment": "From `task name` (or `interrupt name`) to the body's `{`: the contextual words of SPEC 2.2 are keywords here.",
+      "begin": "\\b(task|interrupt)\\s+([A-Za-z_]\\w*)",
+      "end": "(?=\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.declaration.aether"
+        },
+        "2": {
+          "name": "entity.name.function.task.aether"
+        }
+      },
+      "patterns": [
+        {
+          "name": "keyword.other.task.aether",
+          "match": "\\b(?:every|deadline|priority|min_interval|on|fault|restart|ignore|background)\\b"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "device": {
+      "begin": "\\b(device)\\s+([A-Za-z_]\\w*)\\s*(\\{)",
+      "end": "\\}",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.declaration.aether"
+        },
+        "2": {
+          "name": "entity.name.type.aether"
+        },
+        "3": {
+          "name": "punctuation.section.braces.begin.aether"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.braces.end.aether"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#device-body"
+        }
+      ]
+    },
+    "device-body": {
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#device-body"
+            }
+          ]
+        },
+        {
+          "name": "storage.modifier.access.aether",
+          "match": "\\b(?:read|write|read_write|write_only)\\b"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "packet": {
+      "begin": "\\b(packet)\\s+([A-Za-z_]\\w*)\\s*(\\{)",
+      "end": "\\}",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.declaration.aether"
+        },
+        "2": {
+          "name": "entity.name.type.aether"
+        },
+        "3": {
+          "name": "punctuation.section.braces.begin.aether"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.braces.end.aether"
+        }
+      },
+      "patterns": [
+        {
+          "name": "keyword.other.per.aether",
+          "match": "\\bper\\b"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.aether"
+            },
+            "2": {
+              "name": "entity.name.function.aether"
+            }
+          }
+        },
+        {
+          "match": "\\b(struct|enum|type|extend|board|system)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.aether"
+            },
+            "2": {
+              "name": "entity.name.type.aether"
+            }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+(?!fn\\b)([A-Za-z_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.aether"
+            },
+            "2": {
+              "name": "variable.other.constant.aether"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "comment": "All 75 reserved keywords (SPEC 2.2). A Rust test checks this list against `Keyword::ALL`.",
+      "patterns": [
+        {
+          "name": "keyword.control.aether",
+          "match": "\\b(?:if|else|match|for|in|while|loop|break|continue|return|raise|bound|select|otherwise)\\b"
+        },
+        {
+          "name": "keyword.other.declaration.aether",
+          "match": "\\b(?:fn|struct|enum|const|type|let|var|pub|import|extend|device|board|packet|system|task|channel|pool|reg|field|static|mode|state|owns|uses|comptime|unit|quantity|trait|impl|protocol|schema|service|message|link|bus|interrupt|extern|unsafe|dyn|async|await|shared|supervise|initial|enter|requires|ensures|invariant|assert|assume|test|where|from)\\b"
+        },
+        {
+          "name": "keyword.operator.word.aether",
+          "match": "\\b(?:and|or|not|as)\\b"
+        },
+        {
+          "name": "constant.language.boolean.aether",
+          "match": "\\b(?:true|false)\\b"
+        },
+        {
+          "name": "variable.language.self.aether",
+          "match": "\\b(?:self|Self)\\b"
+        }
+      ]
+    },
+    "prelude": {
+      "name": "support.constant.variant.aether",
+      "match": "\\b(?:Some|None|Ok|Err)\\b"
+    },
+    "range-type": {
+      "comment": "`UInt8 range 0..19`: `range` is a keyword only after a type (SPEC 5.4).",
+      "match": "\\b([A-Z][A-Za-z0-9_]*)\\s+(range)\\b",
+      "captures": {
+        "1": {
+          "name": "entity.name.type.aether"
+        },
+        "2": {
+          "name": "keyword.other.range.aether"
+        }
+      }
+    },
+    "variant-shorthand": {
+      "match": "(?<![\\w)\\]}])(\\.)([A-Z]\\w*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.aether"
+        },
+        "2": {
+          "name": "variable.other.enummember.aether"
+        }
+      }
+    },
+    "constants": {
+      "name": "variable.other.constant.aether",
+      "match": "\\b[A-Z][A-Z0-9]*_[A-Z0-9_]*\\b|\\b[A-Z][A-Z0-9]+\\b"
+    },
+    "types": {
+      "name": "entity.name.type.aether",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    "calls": {
+      "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.call.aether"
+        }
+      }
+    },
+    "operators": {
+      "name": "keyword.operator.aether",
+      "match": "\\.\\.=|\\.\\.|==|!=|<=|>=|=>|->|<<|>>|\\+=|-=|\\*=|/=|[-+*/%&|^~<>=?]"
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.aether",
+          "match": "[,;:]"
+        },
+        {
+          "name": "punctuation.accessor.aether",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.section.brackets.aether",
+          "match": "[{}()\\[\\]]"
+        }
+      ]
+    },
+    "macros": {
+      "comment": "`#name`: macros, planned for 0.2.",
+      "name": "entity.name.function.macro.aether",
+      "match": "#[A-Za-z_]\\w*"
+    },
+    "later-declarations": {
+      "comment": "Words the guide uses for later milestones (services, parameters, network topics). Not reserved, so only coloured where they start a declaration line. Also `stream T`, `par for`, `quote {` and `provides {`.",
+      "patterns": [
+        {
+          "match": "^\\s*(rpc|params|topic|network|slot|provides|reserved)\\b(?=\\s+[@\\w])",
+          "captures": {
+            "1": {
+              "name": "keyword.other.declaration.later.aether"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.declaration.later.aether",
+          "match": "\\bstream\\b(?=\\s+[A-Z])|\\bpar\\b(?=\\s+for\\b)|\\b(?:quote|provides)\\b(?=\\s*\\{)"
+        }
+      ]
+    }
+  }
+}

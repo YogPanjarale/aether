@@ -1,60 +1,99 @@
 // Build-time syntax highlighting for the guide's code blocks.
-// Languages: aether, diag (compiler output), sh, toml, text.
+// Languages: aether (via the editor grammar), diag (compiler output), sh, toml, text.
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const span = (cls, s) => `<span class="${cls}">${esc(s)}</span>`;
 
-const KEYWORDS = new Set(`
-  and as async await bound break comptime const continue deadline device board else ensures enum every extend
-  false field fn for if impl import in invariant let loop match mode not or owns packet pool priority protocol pub raise reg
-  requires return self Self shared state static struct supervise system task test trait true type unit uses var while channel
-  quantity interrupt otherwise enter assume assert bus link message initial select from where
-  extern topic network quote schema service rpc stream reserved params slot provides unsafe dyn par
-`.trim().split(/\s+/));
+// Aether is highlighted with the VS Code extension's TextMate grammar
+// (editors/vscode/syntaxes), so the guide and the editor always agree. The
+// grammar's scopes map onto the site's token classes below.
+const fs = require("fs");
+const path = require("path");
+const vsctm = require("vscode-textmate");
+const oniguruma = require("vscode-oniguruma");
 
-const LITERAL_WORDS = new Set(["true", "false", "Some", "None", "Ok", "Err"]);
+const GRAMMAR = path.join(__dirname, "..", "..", "editors", "vscode", "syntaxes", "aether.tmLanguage.json");
+let grammar = null;
 
-const UNIT = "(?:KiB|MiB|B|ms|us|ns|s|min|h|kHz|MHz|Hz|mV|V|mA|A|mW|W|degC|K|km|mm|m|rad|deg|bps|kbps|Mbps)";
-const TOKEN = new RegExp(
-  [
-    "(\\/\\/[^\\n]*)", // 1 comment
-    '((?:\\b[a-z][a-z0-9_]*)?"(?:[^"\\\\\\n]|\\\\.)*")', // 2 string, optionally tagged: url"..."
-    "('(?:[^'\\\\\\n]|\\\\.)')", // 3 char
-    "([@#][A-Za-z_]\\w*)", // 4 attribute or #macro
-    `(\\b0x[0-9A-Fa-f_]+\\b|\\b0b[01_]+\\b|\\b\\d[\\d_]*(?:\\.\\d+)?(?:[ ]?${UNIT}\\b(?:\\/${UNIT}\\b)?)?)`, // 5 number (+unit)
-    "(\\b[A-Za-z_]\\w*\\b)", // 6 identifier
-    "([^\\s\\w])", // 7 punctuation
-  ].join("|"),
-  "g"
-);
+// Loads the grammar once; call before the first highlight().
+async function init() {
+  const wasm = fs.readFileSync(require.resolve("vscode-oniguruma/release/onig.wasm"));
+  await oniguruma.loadWASM(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
+  const registry = new vsctm.Registry({
+    onigLib: Promise.resolve({
+      createOnigScanner: (patterns) => new oniguruma.OnigScanner(patterns),
+      createOnigString: (s) => new oniguruma.OnigString(s),
+    }),
+    loadGrammar: async (scope) =>
+      scope === "source.aether" ? vsctm.parseRawGrammar(fs.readFileSync(GRAMMAR, "utf8"), GRAMMAR) : null,
+  });
+  grammar = await registry.loadGrammar("source.aether");
+}
+
+// Scope prefix -> class, checked from the innermost scope outwards; the
+// first scope with a match decides.
+const SCOPE_CLASSES = [
+  ["comment.line.documentation", "c doc"],
+  ["comment", "c"],
+  ["storage.type.string.tag", "tl"],
+  ["string", "s"],
+  ["constant.numeric", "n"],
+  ["keyword.other.unit", "n"],
+  ["entity.name.function.macro", "mac"],
+  ["entity.other.attribute-name", "at"],
+  ["punctuation.definition.attribute", "at"],
+  ["constant.language", "lit"],
+  ["support.constant.variant", "lit"],
+  ["variable.language", "k"],
+  ["keyword.operator.word", "k"],
+  ["keyword.operator", "o"],
+  ["keyword", "k"],
+  ["storage.modifier.access", "k"],
+  ["entity.name.function", "f"],
+  ["entity.name.type", "t"],
+  ["variable.other.constant", "t"],
+  ["variable.other.enummember", "t"],
+  ["punctuation.accessor", "o"],
+];
+
+function classFor(scopes, text) {
+  if (text === ":" && scopes.some((s) => s.startsWith("punctuation.separator"))) return "o";
+  for (let i = scopes.length - 1; i >= 0; i--) {
+    for (const [prefix, cls] of SCOPE_CLASSES) {
+      if (scopes[i] === prefix || scopes[i].startsWith(prefix + ".")) return cls;
+    }
+  }
+  return null;
+}
 
 function aether(code) {
-  let out = "";
-  let last = 0;
-  let m;
-  TOKEN.lastIndex = 0;
-  while ((m = TOKEN.exec(code))) {
-    out += esc(code.slice(last, m.index));
-    last = TOKEN.lastIndex;
-    const [tok, comment, str, chr, attr, num, ident, punct] = m;
-    if (comment) out += span(comment.startsWith("///") ? "c doc" : "c", comment);
-    else if (str) {
-      const q = str.indexOf('"');
-      out += (q > 0 ? span("tl", str.slice(0, q)) : "") + span("s", str.slice(q));
+  if (!grammar) throw new Error("highlight.init() must run before highlighting Aether");
+  let stack = vsctm.INITIAL;
+  const lines = [];
+  for (const line of code.split("\n")) {
+    const result = grammar.tokenizeLine(line, stack);
+    stack = result.ruleStack;
+    // Merge neighbouring tokens with the same class into one span.
+    let html = "";
+    let cls = null;
+    let text = "";
+    const flush = () => {
+      if (text) html += cls ? span(cls, text) : esc(text);
+      text = "";
+    };
+    for (const t of result.tokens) {
+      const piece = line.slice(t.startIndex, t.endIndex);
+      const c = /^\s*$/.test(piece) && cls !== "c" && cls !== "c doc" && cls !== "s" ? cls : classFor(t.scopes, piece);
+      if (c !== cls) {
+        flush();
+        cls = c;
+      }
+      text += piece;
     }
-    else if (chr) out += span("s", chr);
-    else if (attr) out += span(attr[0] === "#" ? "mac" : "at", attr);
-    else if (num) out += span("n", num);
-    else if (ident) {
-      if (LITERAL_WORDS.has(ident)) out += span("lit", ident);
-      else if (KEYWORDS.has(ident)) out += span("k", ident);
-      else if (/^[A-Z]/.test(ident)) out += span("t", ident);
-      else if (code[TOKEN.lastIndex] === "(") out += span("f", ident);
-      else out += esc(ident);
-    } else if (punct) out += /[=<>!+\-*/%&|?^~.:]/.test(punct) ? span("o", punct) : esc(punct);
-    else out += esc(tok);
+    flush();
+    lines.push(html);
   }
-  return out + esc(code.slice(last));
+  return lines.join("\n");
 }
 
 function diag(code) {
@@ -123,4 +162,4 @@ function highlight(code, lang) {
   }
 }
 
-module.exports = { highlight };
+module.exports = { highlight, init };

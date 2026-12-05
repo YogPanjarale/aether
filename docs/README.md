@@ -5,7 +5,7 @@ Source for the Aether guide, a design-stage language guide in the style of the R
 ## Build
 
 ```sh
-npm install        # once: installs `marked`
+npm install        # once: installs `marked` and the TextMate tokenizer
 npm run build      # src/**/*.md -> book/**/*.html
 npm run watch      # rebuild on every change to src/ or theme/
 ```
@@ -19,6 +19,7 @@ Open `book/index.html` in a browser. The site is fully static and works from `fi
 | `src/SUMMARY.md` | Chapter order and sidebar sections (`# Section`, then `- [Title](file.md)`) |
 | `src/**/*.md` | Chapters |
 | `theme/` | `style.css`, `app.js` (search, theme, nav), `highlight.js` (build-time highlighting), logo |
+| `../editors/vscode/syntaxes/aether.tmLanguage.json` | The grammar `highlight.js` uses for `aether` blocks, shared with the VS Code extension. Change colours by changing scopes there, then the scope-to-class table in `highlight.js` |
 | `build.js` | The site generator |
 | `art/mascots.js` | Draws Ori, the mascot; `build.js` exports the SVGs into `book/assets/mascots/` |
 | `art/archive/`, `art/concepts/` | Earlier mascot explorations and concept screenshots; not used by the build |

@@ -35,6 +35,7 @@ Aether is a systems programming language for satellites, robots and flight contr
 | `docs/` | The language guide (the design reference for the compiler) |
 | `design-system/`, `proposal/` | Brand files and the competition proposal; leave alone unless asked |
 | `compiler/` | The Rust workspace: `aether` (the command), `aether_syntax` (spans, tokens, lexer, then the parser), `aether_diag`, `aether_tests` |
+| `editors/vscode/` | The VS Code extension: TextMate grammar, file icon, grammar tests. The guide highlights with the same grammar |
 | `spikes/` | Throwaway experiments (`llvm_hello`: the LLVM spike) |
 | `tests/ui/` | `.ae` test programs with expected output (see `DEVELOPING.md`) |
 

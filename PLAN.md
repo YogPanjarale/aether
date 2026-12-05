@@ -102,6 +102,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 7:** `device`, `board` and `packet` done, on plan. Every item kind except `system` parses. The demo's remaining parse errors are all the open `mode` keyword question.
 - **Sitting 8:** systems and tasks done, on plan. Every M1 item kind parses; `main.ae`, `types.ae` and `sensors.ae` parse. `telemetry.ae` waits only on the `mode` keyword question.
 - **Sitting 9:** done, on plan. The whole demo parses; the parser milestone row (sittings 4–9) is complete. The owner settled the keyword question: keywords are never names, and the demo's `mode` is now `op_mode`.
+- **Sitting 10:** editor support built, on plan. Waiting for the owner's check-in: install `editors/vscode/aether.vsix` and adjust colours.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts.

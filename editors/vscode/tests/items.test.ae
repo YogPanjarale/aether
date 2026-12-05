@@ -1,0 +1,56 @@
+// SYNTAX TEST "source.aether" "systems, tasks, devices and packets"
+
+system Obc {
+// <------ keyword.other.declaration.aether
+//     ^^^ entity.name.type.aether
+    task sample every 100 ms deadline 20 ms priority 3
+//  ^^^^ keyword.other.declaration.aether
+//       ^^^^^^ entity.name.function.task.aether
+//              ^^^^^ keyword.other.task.aether
+//                           ^^^^^^^^ keyword.other.task.aether
+//                                          ^^^^^^^^ keyword.other.task.aether
+//                        ^^ keyword.other.unit.aether
+        owns adc = board.adc1
+//      ^^^^ keyword.other.declaration.aether
+//                 ^^^^^ keyword.other.declaration.aether
+        on fault restart
+//      ^^ keyword.other.task.aether
+//         ^^^^^ keyword.other.task.aether
+//               ^^^^^^^ keyword.other.task.aether
+    {
+        let every = 1
+//          ^^^^^ - keyword.other.task.aether
+    }
+    task h on to_health.rx min_interval 100 ms
+//         ^^ keyword.other.task.aether
+//                         ^^^^^^^^^^^^ keyword.other.task.aether
+    { }
+    interrupt uart_rx on board.uart1.rx priority 5 { }
+//  ^^^^^^^^^ keyword.other.declaration.aether
+//                                      ^^^^^^^^ keyword.other.task.aether
+}
+device Adc {
+// <------ keyword.other.declaration.aether
+//     ^^^ entity.name.type.aether
+    reg SR @ 0x00: UInt32 read {
+//  ^^^ keyword.other.declaration.aether
+//                        ^^^^ storage.modifier.access.aether
+        field eoc: Bool @ 1 write_only
+//      ^^^^^ keyword.other.declaration.aether
+//                          ^^^^^^^^^^ storage.modifier.access.aether
+    }
+    reg DR @ 0x4C: UInt16 read_write
+//                        ^^^^^^^^^^ storage.modifier.access.aether
+}
+let read = 1
+//  ^^^^ - storage.modifier.access.aether
+packet Hk {
+// <------ keyword.other.declaration.aether
+//     ^^ entity.name.type.aether
+    temp: Celsius as Int16 per 0.01 degC
+//                         ^^^ keyword.other.per.aether
+//                             ^^^^ constant.numeric.aether
+//                                  ^^^^ keyword.other.unit.aether
+}
+let per = 2
+//  ^^^ - keyword.other.per.aether

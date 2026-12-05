@@ -1,0 +1,78 @@
+// SYNTAX TEST "source.aether" "keywords, operators and names"
+
+/// Doc comment.
+// <---------------- comment.line.documentation.aether
+//// Four slashes are an ordinary comment.
+// <---- comment.line.double-slash.aether
+pub fn read(adc: &var Adc) -> Result<Reading, AdcError> uses hw {
+// <--- keyword.other.declaration.aether
+//  ^^ keyword.other.declaration.aether
+//     ^^^^ entity.name.function.aether
+//                ^^^ keyword.other.declaration.aether
+//                    ^^^ entity.name.type.aether
+//                         ^^ keyword.operator.aether
+//                            ^^^^^^ entity.name.type.aether
+//                                                      ^^^^ keyword.other.declaration.aether
+    if a and not b or c { return } else { raise F.X }
+//  ^^ keyword.control.aether
+//       ^^^ keyword.operator.word.aether
+//           ^^^ keyword.operator.word.aether
+//                 ^^ keyword.operator.word.aether
+//                        ^^^^^^ keyword.control.aether
+//                                 ^^^^ keyword.control.aether
+//                                        ^^^^^ keyword.control.aether
+    while busy bound 64 { loop { break } }
+//  ^^^^^ keyword.control.aether
+//             ^^^^^ keyword.control.aether
+//                        ^^^^ keyword.control.aether
+//                               ^^^^^ keyword.control.aether
+    let ok = true
+//  ^^^ keyword.other.declaration.aether
+//           ^^^^ constant.language.boolean.aether
+    self.count = Self.empty()
+//  ^^^^ variable.language.self.aether
+//               ^^^^ variable.language.self.aether
+//                    ^^^^^ entity.name.function.call.aether
+    let m = Some(x) as UInt8
+//          ^^^^ support.constant.variant.aether
+//                  ^^ keyword.operator.word.aether
+//                     ^^^^^ entity.name.type.aether
+    let s = .Nominal
+//          ^ punctuation.accessor.aether
+//           ^^^^^^^ variable.other.enummember.aether
+    let q = Mode.Safe
+//          ^^^^ entity.name.type.aether
+//               ^^^^ entity.name.type.aether
+//               ^^^^ - variable.other.enummember.aether
+    x += BATTERY_CH
+//    ^^ keyword.operator.aether
+//       ^^^^^^^^^^ variable.other.constant.aether
+@derive(Copy, Eq)
+// <- punctuation.definition.attribute.aether
+// <~------ entity.other.attribute-name.aether
+const LIMIT: UInt8 range 0..19 = 5
+// <----- keyword.other.declaration.aether
+//    ^^^^^ variable.other.constant.aether
+//           ^^^^^ entity.name.type.aether
+//                 ^^^^^ keyword.other.range.aether
+let range = 1
+//  ^^^^^ - keyword.other.range.aether
+const fn crc(x: UInt8) -> UInt16 { }
+// <----- keyword.other.declaration.aether
+//    ^^ keyword.other.declaration.aether
+//    ^^ - variable.other.constant.aether
+//       ^^^ entity.name.function.aether
+    rpc list(Query) -> List
+//  ^^^ keyword.other.declaration.later.aether
+let rpc = 1
+//  ^^^ - keyword.other.declaration.later.aether
+    rpc watch(F) -> stream Housekeeping
+//                  ^^^^^^ keyword.other.declaration.later.aether
+let stream = accept()
+//  ^^^^^^ - keyword.other.declaration.later.aether
+struct Reading { }
+// <------ keyword.other.declaration.aether
+//     ^^^^^^^ entity.name.type.aether
+match m { _ => 0 }
+// <----- keyword.control.aether
+//          ^^ keyword.operator.aether

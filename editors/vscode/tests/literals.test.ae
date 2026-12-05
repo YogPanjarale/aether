@@ -1,0 +1,49 @@
+// SYNTAX TEST "source.aether" "numbers, quantities, strings and characters"
+
+let a = 42
+//      ^^ constant.numeric.aether
+let b = 0x4001_2000
+//      ^^^^^^^^^^^ constant.numeric.hex.aether
+let c = 0b1010
+//      ^^^^^^ constant.numeric.binary.aether
+let d = 1.0e-3
+//      ^^^^^^ constant.numeric.aether
+let e = 100 ms
+//      ^^^ constant.numeric.aether
+//          ^^ keyword.other.unit.aether
+let f = 3.7V
+//      ^^^ constant.numeric.aether
+//         ^ keyword.other.unit.aether
+let g = 7.66 km/s
+//           ^^^^ keyword.other.unit.aether
+let h = 21.5 degC
+//           ^^^^ keyword.other.unit.aether
+let i = 5 kg
+//      ^ constant.numeric.aether
+//        ^^ - keyword.other.unit.aether
+let j = 16 KiB
+//         ^^^ keyword.other.unit.aether
+let r = 0..19
+//      ^ constant.numeric.aether
+//       ^^ keyword.operator.aether
+//         ^^ constant.numeric.aether
+let s = "a\n\u{1F600}b"
+//      ^ punctuation.definition.string.begin.aether
+//        ^^ constant.character.escape.aether
+//          ^^^^^^^^^ constant.character.escape.aether
+let t = "bad \q"
+//           ^^ invalid.illegal.escape.aether
+log.info("got {n} frames, {e:?}, {{literal}}")
+//            ^^^ meta.interpolation.aether
+//   ^ - meta.interpolation.aether
+//                          ^^ storage.modifier.format.aether
+//                               ^^ constant.character.escape.brace.aether
+let u = 'A'
+//      ^^^ string.quoted.single.aether
+let k = hex"00ff"
+//      ^^^ storage.type.string.tag.aether
+//         ^^^^^^ string.quoted.double.aether
+#emit(x)
+// <----- entity.name.function.macro.aether
+let v = '\n'
+//      ^^^^ string.quoted.single.aether
