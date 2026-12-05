@@ -1,0 +1,39 @@
+error[E0190]: explicit type arguments are not supported yet
+ --> tests/ui/parse/outside-m1.ae:5:32
+  |
+5 | comptime assert size_of<Reading>() == 16
+  |                                ^ `<` ... `>` here reads as two comparisons
+  |
+help: M1 infers type arguments; for comparisons, write `a < b and b > c`
+
+error[E0190]: closures are not supported yet
+ --> tests/ui/parse/outside-m1.ae:8:17
+  |
+8 |     status.with(|s| s.dropped += 1)
+  |                 ^ a closure starts here
+  |
+help: closures arrive after M1; use a `for` loop or a named function
+
+error[E0190]: `.await` is not supported yet
+ --> tests/ui/parse/outside-m1.ae:9:29
+  |
+9 |     let passes = res.json().await?
+  |                             ^^^^^ async code
+  |
+help: M1 has no async code; tasks block for a bounded time instead
+
+error[E0190]: `async` is not supported yet
+  --> tests/ui/parse/outside-m1.ae:12:1
+   |
+12 | async fn fetch() { }
+   | ^^^^^ not in M1
+   |
+help: async functions and tasks are not in M1
+
+error[E0101]: a task must be inside a `system`
+  --> tests/ui/parse/outside-m1.ae:14:1
+   |
+14 | task blink every 500 ms { }
+   | ^^^^ task outside a system
+   |
+help: declare tasks in a system: `system Name { task ... }`

@@ -46,6 +46,7 @@ fn not_in_m1(kw: K) -> Option<&'static str> {
         K::Extern | K::Unsafe => "foreign code is not in M1",
         K::Interrupt | K::Bus | K::Link => "this hardware item is planned for after M1",
         K::Test => "`test` items are not in M1",
+        K::Async => "async functions and tasks are not in M1",
         _ => return None,
     })
 }
@@ -72,6 +73,7 @@ fn starts_item(kind: &T) -> bool {
                     | K::Let
                     | K::Var
                     | K::System
+                    | K::Task
             ) || not_in_m1(*kw).is_some()
         }
         _ => false,
@@ -335,6 +337,23 @@ impl<'a> Parser<'a> {
             T::Keyword(K::Board) => self.parse_board(),
             T::Keyword(K::Packet) => self.parse_packet(),
             T::Keyword(K::System) => self.parse_system(),
+            T::Keyword(K::Task) => {
+                let span = self.peek_span();
+                self.error(
+                    "E0101",
+                    "a task must be inside a `system`",
+                    span,
+                    "task outside a system",
+                    Some("declare tasks in a system: `system Name { task ... }`"),
+                );
+                self.skip_item();
+                return Item {
+                    attrs,
+                    is_pub,
+                    kind: ItemKind::Error,
+                    span: start.to(self.prev_span),
+                };
+            }
             T::Keyword(kw) if not_in_m1(*kw).is_some() => {
                 let kw = *kw;
                 let span = self.peek_span();

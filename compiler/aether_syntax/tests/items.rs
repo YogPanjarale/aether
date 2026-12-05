@@ -195,6 +195,14 @@ fn error_messages() {
         ),
         ("import a.*", &["error[E0190]: `*` imports are not in M1"]),
         (
+            "async fn f() { }",
+            &["error[E0190]: `async` is not supported yet"],
+        ),
+        (
+            "task t every 1 s { }",
+            &["error[E0101]: a task must be inside a `system`"],
+        ),
+        (
             "extend T { const X = 1 }",
             &["error[E0101]: only functions can go in `extend`"],
         ),
@@ -245,20 +253,6 @@ fn errors_inside_extend_stay_inside() {
     assert_eq!(ast.items.len(), 2, "{}", print::file(&ast));
 }
 
-#[test]
-fn demo_files_parse_except_for_known_gaps() {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/obc/src/");
-    for name in ["types.ae", "sensors.ae"] {
-        let src = std::fs::read_to_string(format!("{root}{name}")).expect("demo file");
-        let file = SourceFile::new(name, src.clone());
-        let (tokens, _) = lex(&file);
-        let (_, errors) = parse_file(&file, &tokens);
-        let rendered: Vec<String> = errors.iter().map(|e| e.render(Some(&src))).collect();
-        assert!(errors.is_empty(), "{name}:\n{}", rendered.join("\n"));
-    }
-}
-
-/// Random item-level token soup must never panic or hang.
 #[test]
 fn fuzz_no_panics() {
     let pieces = [

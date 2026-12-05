@@ -363,3 +363,37 @@ fn fuzz_no_panics() {
         }
     }
 }
+
+#[test]
+fn features_outside_m1_get_one_clear_error() {
+    let cases: &[(&str, &[&str])] = &[
+        (
+            "let n = size_of<Reading>() == 16",
+            &["error[E0190]: explicit type arguments are not supported yet"],
+        ),
+        (
+            "let x = a < b < c < d",
+            &["error[E0101]: comparison operators cannot be chained"],
+        ),
+        (
+            "status.with(|s| s.dropped += 1)",
+            &["error[E0190]: closures are not supported yet"],
+        ),
+        (
+            "let hot = xs.filter(|r| { r.temp > t })",
+            &["error[E0190]: closures are not supported yet"],
+        ),
+        (
+            "let p = res.json().await?",
+            &["error[E0190]: `.await` is not supported yet"],
+        ),
+    ];
+    for (src, want) in cases {
+        assert_eq!(headlines(src), *want, "{src}");
+    }
+    // After a closure, the rest of the line still parses.
+    let file = SourceFile::new("t.ae", "f(|x| x + 1, done)");
+    let (tokens, _) = lex(&file);
+    let (stmts, _) = parse_stmts(&file, &tokens);
+    assert_eq!(print::stmts(&stmts), "(call f <error> done)");
+}

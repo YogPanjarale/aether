@@ -248,7 +248,7 @@ User-written boards are parsed and checked like devices. `retained` memory regio
 ```aether
 @ccsds(apid = 0x042, kind = telemetry)
 pub packet Housekeeping {
-    mode: Mode as UInt8
+    op_mode: Mode as UInt8
     temp: Celsius as Int16 per 0.01 degC
     battery: Volt as UInt16 per 1 mV
     samples: UInt8
@@ -788,6 +788,7 @@ Memory report · system Mem · profile realtime
 | Struct layout | May reorder fields | Declaration order |
 | `Duration` representation | Not stated | `Int64` nanoseconds |
 | `Kelvin` (absolute) | Listed | Not in M1. `K` literals are `TempDelta` |
+| Keywords as names | Examples use `mode` as a field and parameter name, though `mode` is reserved | Reserved keywords are never names. The demo's `mode` field and parameter are `op_mode` |
 | Unknown WCET | Host-simulator estimate | Task not analysed until the simulator exists |
 | Packet CRC | "Per format" | Always CRC-16/CCITT-FALSE after the fields |
 | Fault count in telemetry | `log.count()` (packets chapter) | `fault_log.count()` |

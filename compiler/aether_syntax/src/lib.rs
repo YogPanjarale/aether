@@ -15,9 +15,9 @@ pub use token::{Keyword, Number, Token, TokenKind};
 
 use aether_diag::Diagnostic;
 
-/// Joins lexer and parser errors, dropping parser errors on lines where the
-/// lexer already reported something: those are usually knock-on effects of
-/// the same mistake.
+/// Joins lexer and parser errors in source order, dropping parser errors on
+/// lines where the lexer already reported something: those are usually
+/// knock-on effects of the same mistake.
 pub fn merge_errors(lex_errors: Vec<Diagnostic>, parse_errors: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let line = |d: &Diagnostic| d.main_label().map(|l| l.line);
     let bad_lines: Vec<_> = lex_errors.iter().filter_map(line).collect();
@@ -27,6 +27,9 @@ pub fn merge_errors(lex_errors: Vec<Diagnostic>, parse_errors: Vec<Diagnostic>) 
             .into_iter()
             .filter(|d| !line(d).is_some_and(|l| bad_lines.contains(&l))),
     );
+    // Report in source order. The sort is stable, so errors at the same
+    // place keep the order they were found in.
+    all.sort_by_key(|d| d.main_label().map(|l| (l.line, l.column)));
     all
 }
 

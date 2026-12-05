@@ -1,0 +1,14 @@
+//@ check-fail
+// Common slips, each with one error and a hint.
+
+fn check(level: UInt8) -> Bool {
+    if level = 3 {
+        return true
+    }
+    let ok = level > 1 && level < 5
+    false
+}
+
+struct Point { x: Int32, y: Int32 }
+
+fn after() -> UInt8 { 1 }

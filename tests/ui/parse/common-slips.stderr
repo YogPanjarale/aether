@@ -1,0 +1,21 @@
+error[E0101]: expected `{`, found `=`
+ --> tests/ui/parse/common-slips.ae:5:14
+  |
+5 |     if level = 3 {
+  |              ^ expected `{`
+  |
+help: to compare, use `==`
+
+error[E0101]: `&&` is not an operator
+ --> tests/ui/parse/common-slips.ae:8:24
+  |
+8 |     let ok = level > 1 && level < 5
+  |                        ^^
+  |
+help: Aether's boolean operators are words: use `and`
+
+error[E0101]: members are separated by new lines or `;`, not `,`
+  --> tests/ui/parse/common-slips.ae:12:24
+   |
+12 | struct Point { x: Int32, y: Int32 }
+   |                        ^ write `;` or start a new line

@@ -347,6 +347,10 @@ impl<'a> Parser<'a> {
             found.span,
             format!("expected {what}"),
         );
+        // `if x = 1 {`: assignment where a comparison was meant.
+        if what == "`{`" && found.kind == T::Eq {
+            d = d.help("to compare, use `==`");
+        }
         // `mode: Mode`: a reserved keyword where a name belongs.
         if let T::Keyword(k) = &found.kind
             && what.ends_with("name")
@@ -446,13 +450,24 @@ impl<'a> Parser<'a> {
 
     pub fn parse_block(&mut self) -> Block {
         let start = self.peek_span();
-        if !self.open(&T::LBrace, true) {
-            self.pop_bracket();
-            return Block {
-                stmts: Vec::new(),
-                span: start,
-            };
+        if !self.at(&T::LBrace) {
+            self.error_expected("`{`");
+            // `if x = 1 {`: if a `{` follows later on the same line, the
+            // block starts there; the tokens before it were the mistake.
+            let mut i = self.pos;
+            while !matches!(self.tokens[i].kind, T::LBrace | T::Newline | T::Eof | T::RBrace) {
+                i += 1;
+            }
+            if self.tokens[i].kind != T::LBrace {
+                return Block {
+                    stmts: Vec::new(),
+                    span: start,
+                };
+            }
+            self.pos = i;
         }
+        let start = self.peek_span();
+        self.open(&T::LBrace, true);
         let stmts = self.with_no_struct(false, |p| {
             let mut stmts = Vec::new();
             loop {
@@ -587,13 +602,32 @@ impl<'a> Parser<'a> {
                 && inner.is_comparison()
                 && !matches!(lhs.kind, ExprKind::Paren(_))
             {
-                self.error(
-                    "E0101",
-                    "comparison operators cannot be chained",
-                    op_span,
-                    "second comparison",
-                    Some("compare twice and combine the results: `a < b and b < c`"),
-                );
+                if *inner == BinOp::Lt && op == BinOp::Gt {
+                    // `size_of<Reading>()`: explicit type arguments, which
+                    // read as two comparisons.
+                    self.error(
+                        "E0190",
+                        "explicit type arguments are not supported yet",
+                        op_span,
+                        "`<` ... `>` here reads as two comparisons",
+                        Some("M1 infers type arguments; for comparisons, write `a < b and b > c`"),
+                    );
+                } else {
+                    self.error(
+                        "E0101",
+                        "comparison operators cannot be chained",
+                        op_span,
+                        "second comparison",
+                        Some("compare twice and combine the results: `a < b and b < c`"),
+                    );
+                }
+                // Reported once; an error node keeps further operators on
+                // this expression from reporting it again.
+                lhs = Expr {
+                    kind: ExprKind::Error,
+                    span,
+                };
+                continue;
             }
             lhs = Expr {
                 kind: ExprKind::Binary {
@@ -666,6 +700,17 @@ impl<'a> Parser<'a> {
             match self.peek() {
                 T::Dot => {
                     self.bump();
+                    if self.at_kw(K::Await) {
+                        let span = self.bump().span;
+                        self.error(
+                            "E0190",
+                            "`.await` is not supported yet",
+                            span,
+                            "async code",
+                            Some("M1 has no async code; tasks block for a bounded time instead"),
+                        );
+                        continue;
+                    }
                     let Some(name) = self.ident("a field or method name") else {
                         return Expr {
                             kind: ExprKind::Error,
@@ -989,9 +1034,10 @@ impl<'a> Parser<'a> {
                     "a closure starts here",
                     Some("closures arrive after M1; use a `for` loop or a named function"),
                 );
+                self.skip_closure();
                 Expr {
                     kind: ExprKind::Error,
-                    span: start,
+                    span: start.to(self.prev_span),
                 }
             }
             T::Hash => {
@@ -1013,6 +1059,31 @@ impl<'a> Parser<'a> {
                     kind: ExprKind::Error,
                     span: start,
                 }
+            }
+        }
+    }
+
+    /// After reporting a closure: skips `|params|` and its body, so the
+    /// rest of the line (usually a call's `)`) parses normally.
+    fn skip_closure(&mut self) {
+        self.bump();
+        while !matches!(self.tokens[self.pos].kind, T::Pipe | T::Newline | T::Eof) {
+            self.pos += 1;
+        }
+        if !self.eat(&T::Pipe) {
+            return;
+        }
+        if self.at(&T::LBrace) {
+            self.parse_block();
+        } else {
+            self.parse_expr();
+            // Closure bodies often assign: `|s| s.count += 1`.
+            if matches!(
+                self.peek(),
+                T::Eq | T::PlusEq | T::MinusEq | T::StarEq | T::SlashEq
+            ) {
+                self.bump();
+                self.parse_expr();
             }
         }
     }
