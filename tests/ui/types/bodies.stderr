@@ -1,0 +1,57 @@
+error[E0305]: cannot assign to `scale`: it's a `let` binding
+  --> tests/ui/types/bodies.ae:25:5
+   |
+24 |     let scale = 3.3 V
+   |         ----- declared here
+25 |     scale = 5.0 V
+   |     ^^^^^ not mutable
+   |
+help: declare it with `var scale`
+
+error[E0802]: this `UInt8` might be outside `UInt8 range 0..19`
+  --> tests/ui/types/bodies.ae:26:23
+   |
+26 |     let ch: Channel = n
+   |                       ^ can be from 0 to 255
+   |
+help: convert it with a runtime check, using `try_from` or `clamp` on the range type
+
+error[E0205]: `UInt16` can't be converted to `UInt8` with `as`
+  --> tests/ui/types/bodies.ae:27:16
+   |
+27 |     let wide = raw as UInt8
+   |                ^^^^^^^^^^^^ this conversion could lose the value
+   |
+help: use `UInt8.try_from(x)` to convert with a check
+
+error[E0202]: `sample` has no parameter named `gain`
+  --> tests/ui/types/bodies.ae:28:38
+   |
+28 |     let s = sample(ch, volts: scale, gain: 2)
+   |                                      ^^^^ unknown parameter
+   |
+note: its parameters are `ch` and `volts`
+
+error[E0203]: cannot add `Volt` and `UInt16`
+  --> tests/ui/types/bodies.ae:29:25
+   |
+29 |     let level = s.volts + raw
+   |                 ------- `Volt`
+   |                         ^
+   |                           --- `UInt16`
+   |
+note: `UInt16` has no unit; to make a `Volt` from it, scale a float: `(raw as Float) * 1.0 V`
+
+error[E0204]: `Sample` has no field `volt`
+  --> tests/ui/types/bodies.ae:30:15
+   |
+30 |     let t = s.volt
+   |               ^^^^ unknown field
+   |
+note: its fields are `ch` and `volts`
+
+error[E0802]: 19 is outside `UInt8 range 0..19`
+  --> tests/ui/types/bodies.ae:31:12
+   |
+31 |     sample(19, scale)
+   |            ^^ must be from 0 to 18

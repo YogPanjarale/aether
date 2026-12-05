@@ -133,7 +133,7 @@ fn errors_in_constants() {
         ),
         (
             "const A: UInt8 = 1\nconst B: UInt16 = 2\nconst C = A + B",
-            "E0201: `+` needs operands of the same type, found `UInt8` and `UInt16` @ 3:11 (mismatched types) note: there are no implicit conversions; convert one side with `as`",
+            "E0201: `+` needs operands of the same type, found `UInt8` and `UInt16` @ 3:13 () note: there are no implicit conversions; convert one side with `as`",
         ),
         (
             "const A = 1 / 0",
@@ -149,11 +149,11 @@ fn errors_in_constants() {
         ),
         (
             "const T = 20.0 degC + 21.0 degC",
-            "E0203: cannot add `Celsius` to `Celsius` @ 1:11 (absolute temperatures can't be added) note: subtract them to get a `TempDelta`, or add a `TempDelta` to one",
+            "E0203: cannot add two absolute temperatures @ 1:21 () note: a `Celsius` value is a point on a scale, so only differences between temperatures can be added",
         ),
         (
             "const T = 3.3 V + 10 ms",
-            "E0203: `Volt + Duration` has no meaning @ 1:11 (mismatched quantities)",
+            "E0203: cannot add `Volt` and `Duration` @ 1:17 () note: `Volt` is a voltage and `Duration` is a duration; adding needs the same kind of quantity",
         ),
         (
             "type C = UInt8 range 0..19\nconst A: C = 19",

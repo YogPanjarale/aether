@@ -107,16 +107,16 @@ fn e0402_blocking_call() {
 #[test]
 fn e0203_celsius_plus_volt() {
     let c = Case::load("e0203-celsius-plus-volt");
-    let (t, _) = c.find(6, "t", 0);
-    let (op, _) = c.find(6, "+", 0);
-    let (v, _) = c.find(6, "v", 0);
+    let (t, _) = c.find(5, "t", 0);
+    let (op, _) = c.find(5, "+", 0);
+    let (v, _) = c.find(5, "v", 0);
     c.check(
         Diagnostic::error("cannot add `Celsius` and `Volt`")
             .with_code("E0203")
             .in_file(c.file())
-            .primary(6, op, 1, "")
-            .secondary(6, t, 1, "`Celsius`")
-            .secondary(6, v, 1, "`Volt`")
+            .primary(5, op, 1, "")
+            .secondary(5, t, 1, "`Celsius`")
+            .secondary(5, v, 1, "`Volt`")
             .note(
                 "`Celsius` is a temperature and `Volt` is a voltage; adding needs the same kind of quantity",
             ),
@@ -126,16 +126,16 @@ fn e0203_celsius_plus_volt() {
 #[test]
 fn e0203_celsius_plus_celsius() {
     let c = Case::load("e0203-celsius-plus-celsius");
-    let (a, _) = c.find(6, "a", 0);
-    let (op, _) = c.find(6, "+", 0);
-    let (b, _) = c.find(6, "b", 0);
+    let (a, _) = c.find(5, "a", 0);
+    let (op, _) = c.find(5, "+", 0);
+    let (b, _) = c.find(5, "b", 0);
     c.check(
         Diagnostic::error("cannot add two absolute temperatures")
             .with_code("E0203")
             .in_file(c.file())
-            .primary(6, op, 1, "")
-            .secondary(6, a, 1, "`Celsius`")
-            .secondary(6, b, 1, "`Celsius`")
+            .primary(5, op, 1, "")
+            .secondary(5, a, 1, "`Celsius`")
+            .secondary(5, b, 1, "`Celsius`")
             .note("a `Celsius` value is a point on a scale, so only differences between temperatures can be added")
             .help("average through the difference instead: `a + (b - a) / 2.0`"),
     );

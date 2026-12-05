@@ -7,6 +7,7 @@ pub mod print;
 pub mod source;
 pub mod token;
 pub mod units;
+pub mod visit;
 
 pub use lexer::lex;
 pub use parser::{Parser, parse_file, parse_stmts};

@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use aether_resolve::{FileId, Program, Res, Resolution};
+use aether_resolve::{FileId, LocalId, LocalKind, Program, Res, Resolution};
 use aether_syntax::ast::{ItemKind, SelfParam, SystemMember};
 
 use crate::lower::{ItemSig, Types};
@@ -26,6 +26,7 @@ pub fn dump(program: &Program, res: &Resolution, types: &Types) -> String {
                                 &format!("{}.{}", ty.name, decl.name.name),
                             );
                             out.push_str(&line);
+                            out.push_str(&bindings(res, types, fid, decl.body.span));
                         }
                     }
                 }
@@ -103,8 +104,36 @@ pub fn dump(program: &Program, res: &Resolution, types: &Types) -> String {
                     if let Some(name) = name_span(kind) {
                         out.push_str(&sig_of(res, types, fid, name.0, &name.1));
                     }
+                    if let ItemKind::Fn(decl) = kind {
+                        out.push_str(&bindings(res, types, fid, decl.body.span));
+                    }
                 }
             }
+        }
+    }
+    out
+}
+
+/// The local bindings declared inside a body, with their checked types.
+fn bindings(res: &Resolution, types: &Types, file: FileId, body: aether_syntax::Span) -> String {
+    let mut out = String::new();
+    for (i, local) in res.locals.iter().enumerate() {
+        let LocalKind::Binding { mutable } = local.kind else {
+            continue;
+        };
+        if local.file != file || local.span.lo < body.lo || local.span.hi > body.hi {
+            continue;
+        }
+        if let Some(t) = types.locals.get(&LocalId(i as u32)) {
+            let kw = if mutable { "var" } else { "let" };
+            // Expressions typed in later sittings leave their bindings
+            // unknown for now.
+            let shown = if t.is_error() {
+                "{unknown}".to_string()
+            } else {
+                t.display(res)
+            };
+            let _ = writeln!(out, "    {kw} {}: {shown}", local.name);
         }
     }
     out

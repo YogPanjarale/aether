@@ -12,6 +12,7 @@ use aether_resolve::{DefId, DefKind, FileId, LocalId, Program, Res, Resolution};
 use aether_syntax::Span;
 use aether_syntax::ast::{self, Expr, ExprKind, GenericArg, Item, ItemKind, SelfParam, Type, TypeKind};
 use aether_syntax::units::QuantityKind;
+use aether_syntax::visit::{Visitor, walk_expr};
 
 use crate::ty::{Const, FloatTy, IntTy, Overflow, Ty};
 
@@ -75,8 +76,14 @@ pub struct Types {
     /// Constants inside types that wait for evaluation, by file and span:
     /// the expression and the type it must have.
     pub pending: HashMap<(FileId, u32, u32), (Expr, Ty)>,
+    /// Types written inside bodies (`let x: T`, `as T`), by file and the
+    /// type's span.
+    pub written: HashMap<(FileId, u32, u32), Ty>,
     /// Filled in by [`crate::consts::evaluate`].
     pub consts: crate::consts::Values,
+    /// Every expression's type in checked bodies, by file and span. Filled
+    /// in by [`crate::check::check`].
+    pub exprs: HashMap<(FileId, u32, u32), Ty>,
 }
 
 /// Lowers every item's written types.
@@ -101,8 +108,65 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
             types.items.insert(id, sig);
         }
     }
+    for (f, file) in program.files.iter().enumerate() {
+        let mut v = Bodies {
+            cx: &mut cx,
+            file: FileId(f as u32),
+            written: &mut types.written,
+        };
+        for item in &file.ast.items {
+            v.item(item);
+        }
+    }
     types.pending = cx.pending;
     (types, cx.diags)
+}
+
+/// Lowers the types written inside bodies, and records the constants there
+/// (`[x; N]`, `while … bound N`) for evaluation.
+struct Bodies<'a, 'b> {
+    cx: &'a mut Lower<'b>,
+    file: FileId,
+    written: &'a mut HashMap<(FileId, u32, u32), Ty>,
+}
+
+impl Bodies<'_, '_> {
+    fn item(&mut self, item: &Item) {
+        match &item.kind {
+            ItemKind::Fn(decl) => self.visit_block(&decl.body),
+            ItemKind::Extend { items, .. } => items.iter().for_each(|i| self.item(i)),
+            ItemKind::System { members, .. } => {
+                for m in members {
+                    if let ast::SystemMember::Task(task) = m {
+                        task.owns.iter().for_each(|o| self.visit_expr(&o.value));
+                        task.state.iter().for_each(|s| self.visit_expr(&s.value));
+                        self.visit_block(&task.body);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Visitor for Bodies<'_, '_> {
+    fn visit_type(&mut self, t: &Type) {
+        let ty = self.cx.ty(self.file, t);
+        self.written.insert((self.file, t.span.lo, t.span.hi), ty);
+    }
+
+    fn visit_expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::ArrayRepeat { count, .. } => {
+                self.cx.constant(self.file, count, SIZE);
+            }
+            ExprKind::While { bound: Some(b), .. } => {
+                self.cx.constant(self.file, b, SIZE);
+            }
+            _ => {}
+        }
+        walk_expr(self, e);
+    }
 }
 
 enum AliasState {

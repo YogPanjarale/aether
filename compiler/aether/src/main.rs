@@ -184,7 +184,7 @@ fn check(file: &str, json: bool) -> ExitCode {
     let diag = Diagnostic::error("type checking is not implemented yet")
         .with_code("E0001")
         .in_file(entry.source.name.clone())
-        .note("the program parsed and resolved, its declared types and constants are valid; checking expressions starts in sitting 14");
+        .note("the program passed every check built so far; enums and `match`, methods, and task bodies are checked from sitting 15");
     if json {
         println!("{}", diag.to_json());
     } else {
@@ -193,16 +193,13 @@ fn check(file: &str, json: bool) -> ExitCode {
     ExitCode::from(EXIT_ERRORS)
 }
 
-/// Loads, resolves and lowers the written types; each stage runs only if
-/// the one before it found no errors.
+/// Loads, resolves and type-checks; each stage runs only if the one before
+/// it found no errors.
 fn front_end(file: SourceFile) -> (Program, Vec<Diagnostic>) {
     let (program, res, mut errors) = aether_resolve::check(file, &RealFs);
     if let (Some(res), true) = (&res, errors.is_empty()) {
-        let (mut types, more) = aether_types::collect(&program, res);
+        let (_, more) = aether_types::analyse(&program, res);
         errors.extend(more);
-        if errors.is_empty() {
-            errors.extend(aether_types::evaluate(&program, res, &mut types));
-        }
         aether_resolve::sort(&program, &mut errors);
     }
     (program, errors)
@@ -218,11 +215,8 @@ fn debug_types(file: &str) -> ExitCode {
         print_diagnostics(&program, &errors, false);
         return ExitCode::from(EXIT_ERRORS);
     };
-    let (mut types, more) = aether_types::collect(&program, &res);
+    let (types, more) = aether_types::analyse(&program, &res);
     errors.extend(more);
-    if errors.is_empty() {
-        errors.extend(aether_types::evaluate(&program, &res, &mut types));
-    }
     if !errors.is_empty() {
         aether_resolve::sort(&program, &mut errors);
         print_diagnostics(&program, &errors, false);

@@ -1,0 +1,32 @@
+//@ check-fail
+// Mistakes in function bodies.
+
+type Channel = UInt8 range 0..19
+
+struct Sample {
+    pub ch: Channel
+    pub volts: Volt
+}
+
+fn sample(ch: Channel, volts: Volt) -> Sample {
+    Sample { ch, volts }
+}
+
+fn average(samples: &[Sample; 4]) -> Volt {
+    var total = 0.0 V
+    for s in samples {
+        total += s.volts
+    }
+    total / 4
+}
+
+fn mistakes(raw: UInt16, n: UInt8, index: UInt8) -> Sample {
+    let scale = 3.3 V
+    scale = 5.0 V
+    let ch: Channel = n
+    let wide = raw as UInt8
+    let s = sample(ch, volts: scale, gain: 2)
+    let level = s.volts + raw
+    let t = s.volt
+    sample(19, scale)
+}

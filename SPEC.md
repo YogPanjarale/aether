@@ -819,14 +819,14 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0111` | Unresolved name |
 | `E0112` | Unresolved import or module |
 | `E0113` | Duplicate definition |
-| `E0114` | Item is private |
+| `E0114` | Item or field is private |
 | `E0115` | Attribute not allowed here |
 | `E0116` | A type alias or constant refers to itself |
 | `E0130` | `comptime assert` failed |
 | `E0131` | Not a constant expression |
 | `E0190` | Not supported yet. Names the feature and the milestone that adds it |
 | `E0201` | Mismatched types |
-| `E0202` | Wrong arguments: count, unknown name or duplicate name |
+| `E0202` | Wrong arguments or struct fields: count, unknown name, duplicate name, or a missing one |
 | `E0204` | No such field or method |
 | `E0205` | Invalid `as` conversion |
 | `E0206` | Unused value |

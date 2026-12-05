@@ -1,5 +1,4 @@
 //@ check-fail
-//@ known-bug: sittings 12-19 (units)
 // Demo rejection 3: a temperature and a voltage can't be added.
 
 fn reading_sum(t: Celsius, v: Volt) -> Celsius {

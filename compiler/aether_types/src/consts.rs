@@ -10,7 +10,7 @@
 //! operation's operands must have the same type, so a constant's value comes
 //! with its type.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use aether_diag::Diagnostic;
 use aether_resolve::{DefId, DefKind, FileId, Program, Res, Resolution};
@@ -19,6 +19,7 @@ use aether_syntax::units::QuantityKind;
 use aether_syntax::{Number, Span};
 
 use crate::lower::{ItemSig, Types, scalar};
+use crate::ops::{self, base_symbol};
 use crate::ty::{Const, FloatTy, IntTy, Ty};
 
 /// A constant's value. Quantities are in their base unit (SPEC 2.4):
@@ -80,22 +81,6 @@ pub fn duration(seconds: f64) -> String {
     format!("{} {unit}", trim(v))
 }
 
-fn base_symbol(k: QuantityKind) -> &'static str {
-    match k {
-        QuantityKind::Duration => "s",
-        QuantityKind::Hertz => "Hz",
-        QuantityKind::Volt => "V",
-        QuantityKind::Ampere => "A",
-        QuantityKind::Watt => "W",
-        QuantityKind::Celsius => "°C",
-        QuantityKind::TempDelta => "K",
-        QuantityKind::Meter => "m",
-        QuantityKind::MeterPerSecond => "m/s",
-        QuantityKind::Radian => "rad",
-        QuantityKind::Bytes => "B",
-    }
-}
-
 /// A task's header constants (SPEC 7.1), in nanoseconds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TaskConsts {
@@ -129,6 +114,9 @@ pub struct Values {
     pub apids: HashMap<DefId, u16>,
     /// Each packet's `DATA_SIZE` and `WIRE_SIZE`, when they can be computed.
     pub packet_sizes: HashMap<DefId, (u64, u64)>,
+    /// Constants inside types and bodies (lengths, capacities, bounds,
+    /// `[x; N]`, `while … bound N`), by file and span.
+    pub exprs: HashMap<(FileId, u32, u32), i128>,
 }
 
 /// The full range of an integer type.
@@ -198,11 +186,12 @@ pub fn evaluate(program: &Program, res: &Resolution, types: &mut Types) -> Vec<D
         program,
         values: &pending,
         diags: &mut diags,
+        reported: HashSet::new(),
     };
     for sig in types.items.values_mut() {
         sub.sig(sig);
     }
-    for t in types.locals.values_mut() {
+    for t in types.locals.values_mut().chain(types.written.values_mut()) {
         sub.ty(t);
     }
     for (id, (_, ty)) in &values.consts {
@@ -210,6 +199,7 @@ pub fn evaluate(program: &Program, res: &Resolution, types: &mut Types) -> Vec<D
             *slot = Some(ty.clone());
         }
     }
+    values.exprs = pending;
     types.consts = values;
     diags
 }
@@ -897,38 +887,33 @@ impl Eval<'_> {
             let r = self.eval(file, rhs, Some(&l.1))?;
             (l, r)
         };
-        let mismatch = |this: &mut Self| {
-            let (l, r) = (this.show(&ta), this.show(&tb));
-            let i = this.error(
-                file,
-                span,
-                "E0201",
-                format!(
-                    "`{}` needs operands of the same type, found `{l}` and `{r}`",
-                    op.as_str()
-                ),
-                "mismatched types",
-            );
-            this.add(i, |d| {
-                d.note("there are no implicit conversions; convert one side with `as`")
-            });
-            None
+        let _ = span;
+        let rt = match ops::binary(op, &ta, &tb) {
+            Ok(t) => t,
+            Err(err) => {
+                let source = &self.program.file(file).source;
+                let (l, r) = (self.show(&ta), self.show(&tb));
+                let d = ops::report(
+                    source,
+                    op,
+                    ops::op_span(source, op, lhs.span, rhs.span),
+                    ops::Side {
+                        span: lhs.span,
+                        ty: &l,
+                    },
+                    ops::Side {
+                        span: rhs.span,
+                        ty: &r,
+                    },
+                    &err,
+                    None,
+                );
+                self.diags.push(d);
+                return None;
+            }
         };
 
         if op.is_comparison() {
-            let ok = match (&a, &b) {
-                (Value::Int(_), Value::Int(_)) => base_int(&ta) == base_int(&tb),
-                (Value::Float(_), Value::Float(_)) => ta == tb,
-                (Value::Quantity(_, k1), Value::Quantity(_, k2)) => k1 == k2,
-                (Value::Char(_), Value::Char(_)) => true,
-                (Value::Bool(_), Value::Bool(_)) | (Value::Str(_), Value::Str(_)) => {
-                    matches!(op, BinOp::Eq | BinOp::Ne)
-                }
-                _ => false,
-            };
-            if !ok {
-                return mismatch(self);
-            }
             let ord = match (&a, &b) {
                 (Value::Int(x), Value::Int(y)) => x.partial_cmp(y),
                 (Value::Float(x), Value::Float(y)) | (Value::Quantity(x, _), Value::Quantity(y, _)) => {
@@ -951,15 +936,14 @@ impl Eval<'_> {
             return Some((Value::Bool(r), Ty::Bool));
         }
 
+        let quantity = |v: f64| match rt {
+            Ty::Quantity(k) => Some((Value::Quantity(v, k), rt.clone())),
+            Ty::Float(_) => Some((Value::Float(v), rt.clone())),
+            _ => None,
+        };
         match (&a, &b) {
             (&Value::Int(x), &Value::Int(y)) => {
-                let (Some(bx), Some(by)) = (base_int(&ta), base_int(&tb)) else {
-                    return None;
-                };
-                let shift = matches!(op, BinOp::Shl | BinOp::Shr);
-                if bx != by && !shift {
-                    return mismatch(self);
-                }
+                let bx = base_int(&rt)?;
                 if matches!(op, BinOp::Div | BinOp::Rem) && y == 0 {
                     self.error(
                         file,
@@ -994,100 +978,31 @@ impl Eval<'_> {
                         }
                         if op == BinOp::Shl { x << y } else { x >> y }
                     }
-                    _ => unreachable!(),
+                    _ => return None,
                 };
                 self.fits(file, span, Value::Int(r), Ty::Int(bx))
             }
             (&Value::Float(x), &Value::Float(y)) => {
-                if ta != tb {
-                    return mismatch(self);
-                }
                 let r = match op {
                     BinOp::Add => x + y,
                     BinOp::Sub => x - y,
                     BinOp::Mul => x * y,
                     BinOp::Div => x / y,
                     BinOp::Rem => x % y,
-                    _ => return mismatch(self),
+                    _ => return None,
                 };
-                Some((Value::Float(r), ta))
+                Some((Value::Float(r), rt))
             }
-            (Value::Quantity(..), _) | (_, Value::Quantity(..)) => {
-                self.quantity(file, span, op, (a, ta), (b, tb))
-            }
-            _ => mismatch(self),
-        }
-    }
-
-    /// Quantity arithmetic in constants (SPEC 5.3).
-    fn quantity(
-        &mut self,
-        file: FileId,
-        span: Span,
-        op: BinOp,
-        (a, ta): (Value, Ty),
-        (b, tb): (Value, Ty),
-    ) -> Option<(Value, Ty)> {
-        use QuantityKind::{Celsius, TempDelta};
-        let q = |v: f64, k: QuantityKind| Some((Value::Quantity(v, k), Ty::Quantity(k)));
-        let (l, r) = (self.show(&ta), self.show(&tb));
-        match (op, a, b) {
-            (BinOp::Add, Value::Quantity(x, Celsius), Value::Quantity(_, Celsius)) => {
-                let i = self.error(
-                    file,
-                    span,
-                    "E0203",
-                    "cannot add `Celsius` to `Celsius`".into(),
-                    "absolute temperatures can't be added",
-                );
-                self.add(i, |d| {
-                    d.note("subtract them to get a `TempDelta`, or add a `TempDelta` to one")
-                });
-                let _ = x;
-                None
-            }
-            (BinOp::Sub, Value::Quantity(x, Celsius), Value::Quantity(y, Celsius)) => q(x - y, TempDelta),
-            (BinOp::Add, Value::Quantity(x, Celsius), Value::Quantity(y, TempDelta))
-            | (BinOp::Add, Value::Quantity(x, TempDelta), Value::Quantity(y, Celsius)) => q(x + y, Celsius),
-            (BinOp::Sub, Value::Quantity(x, Celsius), Value::Quantity(y, TempDelta)) => q(x - y, Celsius),
-            (BinOp::Add | BinOp::Sub, Value::Quantity(x, k1), Value::Quantity(y, k2)) if k1 == k2 => {
-                q(if op == BinOp::Add { x + y } else { x - y }, k1)
-            }
-            (BinOp::Div, Value::Quantity(x, k1), Value::Quantity(y, k2)) if k1 == k2 && k1 != Celsius => {
-                Some((Value::Float(x / y), Ty::Float(FloatTy::F32)))
-            }
-            (BinOp::Mul, Value::Quantity(x, k), Value::Float(y))
-            | (BinOp::Mul, Value::Float(y), Value::Quantity(x, k))
-                if k != Celsius =>
-            {
-                q(x * y, k)
-            }
-            (BinOp::Div, Value::Quantity(x, k), Value::Float(y)) if k != Celsius => q(x / y, k),
-            (BinOp::Mul | BinOp::Div, Value::Quantity(_, k1), Value::Quantity(_, k2))
-                if k1 != Celsius && k2 != Celsius =>
-            {
-                self.error(
-                    file,
-                    span,
-                    "E0190",
-                    format!("`{l} {} {r}` in a constant is not supported yet", op.as_str()),
-                    "multiplying or dividing different quantities",
-                );
-                None
-            }
-            _ => {
-                let i = self.error(
-                    file,
-                    span,
-                    "E0203",
-                    format!("`{l} {} {r}` has no meaning", op.as_str()),
-                    "mismatched quantities",
-                );
-                if l == "Celsius" || r == "Celsius" {
-                    self.add(i, |d| d.note("an absolute temperature can only be compared, subtracted, or moved by a `TempDelta`"));
-                }
-                None
-            }
+            (&Value::Quantity(x, _), &Value::Quantity(y, _))
+            | (&Value::Quantity(x, _), &Value::Float(y))
+            | (&Value::Float(x), &Value::Quantity(y, _)) => quantity(match op {
+                BinOp::Add => x + y,
+                BinOp::Sub => x - y,
+                BinOp::Mul => x * y,
+                BinOp::Div => x / y,
+                _ => return None,
+            }),
+            _ => None,
         }
     }
 
@@ -1163,6 +1078,9 @@ struct Subst<'a> {
     program: &'a Program,
     values: &'a HashMap<(FileId, u32, u32), i128>,
     diags: &'a mut Vec<Diagnostic>,
+    /// An alias used twice puts the same constant in two types; report it
+    /// once.
+    reported: HashSet<(FileId, u32)>,
 }
 
 impl Subst<'_> {
@@ -1183,7 +1101,9 @@ impl Subst<'_> {
     }
 
     fn report(&mut self, at: Option<(FileId, Span)>, message: String, label: &str) {
-        if let Some((file, span)) = at {
+        if let Some((file, span)) = at
+            && self.reported.insert((file, span.lo))
+        {
             let d = Diagnostic::error(message).with_code("E0102");
             self.diags
                 .push(self.program.file(file).source.primary(d, span, label));

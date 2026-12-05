@@ -107,6 +107,15 @@ impl Const {
     }
 }
 
+/// What a number literal can still become.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum VarKind {
+    /// An integer literal: any integer or float type.
+    Int,
+    /// A float literal: any float type.
+    Float,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Ty {
     Int(IntTy),
@@ -150,6 +159,10 @@ pub enum Ty {
     /// The type of `return`, `raise` and other expressions that never
     /// finish.
     Never,
+    /// A number literal's type while it waits for its context to decide
+    /// it (SPEC 5.1). Only the body checker makes these, and it replaces
+    /// them all before it finishes.
+    Var(u32, VarKind),
     /// The type of something that already has an error. It's compatible
     /// with everything, so one mistake gives one diagnostic (SPEC 12.1).
     Error,
@@ -211,6 +224,8 @@ impl Ty {
             ),
             Ty::Adt(id) | Ty::Builtin(id) => res.def(*id).name.clone(),
             Ty::Never => "!".into(),
+            Ty::Var(_, VarKind::Int) => "{integer}".into(),
+            Ty::Var(_, VarKind::Float) => "{float}".into(),
             Ty::Error => "{error}".into(),
         }
     }

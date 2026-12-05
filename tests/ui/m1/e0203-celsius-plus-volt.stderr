@@ -1,7 +1,7 @@
 error[E0203]: cannot add `Celsius` and `Volt`
- --> tests/ui/m1/e0203-celsius-plus-volt.ae:6:7
+ --> tests/ui/m1/e0203-celsius-plus-volt.ae:5:7
   |
-6 |     t + v
+5 |     t + v
   |     - `Celsius`
   |       ^
   |         - `Volt`
