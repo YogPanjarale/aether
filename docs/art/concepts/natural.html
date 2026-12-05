@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8">
+<style>
+body{margin:0;background:#f5f7fb;font:15px system-ui,"Segoe UI",sans-serif;color:#586174}
+.row{display:grid;grid-template-columns:repeat(4,1fr)}
+.row div{height:330px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.row svg{height:290px;width:auto}
+.small{display:flex;gap:26px;align-items:end;justify-content:center;padding:6px 0 18px;background:#fff}
+.small span{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px}
+.dark{background:#0d1222}
+</style>
+<div class="row" id="big"></div>
+<div class="row" id="exp"></div>
+<div class="small" id="small"></div>
+<script src="../archive/mascots-natural.js"></script>
+<script>
+const M = AetherMascots;
+big.innerHTML = [M.oriSprite({ expr: "wave" }), M.oriKid({ expr: "wave" }), `<div class="dark" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center">${M.oriSprite({ expr: "happy" })}</div>`, `<div class="dark" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center">${M.oriKid({ expr: "joy" })}</div>`].map(s => `<div>${s}</div>`).join("");
+exp.innerHTML = ["confused", "sleepy", "panic", "joy"].map(e => `<div>${M.oriSprite({ expr: e })}</div>`).join("");
+small.innerHTML = [[M.oriSprite, "confused", 30], [M.oriSprite, "happy", 48], [M.oriSprite, "sleepy", 64], [M.oriKid, "wave", 90], [M.pico, "happy", 64], [M.wisp, "happy", 64], [M.forge, "happy", 64]]
+  .map(([f, e, s]) => `<span>${f({ expr: e }).replace("<svg", `<svg width="${s}" height="${s}"`)}${s}px</span>`).join("");
+</script>

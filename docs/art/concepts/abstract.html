@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8">
+<style>
+body{margin:0;background:#fff;font:15px system-ui,"Segoe UI",sans-serif;color:#161b26}
+.dir{display:grid;grid-template-columns:200px 260px 260px 1fr;align-items:center;border-bottom:1px solid #e2e6ee}
+.dir > div{height:250px;display:flex;align-items:center;justify-content:center}
+.dir svg{height:220px;width:auto}
+.name{flex-direction:column;align-items:flex-start!important;padding-left:28px}
+.name b{font:700 24px "Iowan Old Style","Palatino Linotype",Georgia,serif}
+.name small{color:#586174;font-size:13.5px;line-height:1.4;margin-top:4px}
+.light{background:#f5f7fb}.dark{background:#0d1222}
+.exp{display:flex!important;gap:6px;justify-content:space-around!important;padding:0 16px}
+.exp span{display:flex;flex-direction:column;align-items:center;font-size:12px;color:#586174}
+.exp svg{height:92px}
+.icons{display:flex!important;flex-direction:column;gap:10px}
+.code{background:#0b1430;border-radius:8px;padding:6px 10px;display:flex;align-items:center;gap:8px;color:#9aa5bd;font:12px ui-monospace,Consolas,monospace}
+.code svg{height:28px;width:28px}
+.badge{font:600 11px system-ui;color:#ffb4ac;background:#3a1418;border-radius:999px;padding:2px 8px}
+</style>
+<div id="rows"></div>
+<script src="abstract.js"></script>
+<script>
+const A = AbstractMascots;
+const dirs = [
+  ["1 Orbit", "The logo's planet and ring, given two dot eyes. Closest to the brand; reads like a sticker.", A.orbit],
+  ["2 Probe", "A small satellite with one lens for an eye. The most technical; no human face at all.", A.probe],
+  ["3 Spark", "A comet with a trail. The most energetic; ties to the idea of things in motion.", A.spark]
+];
+const exps = [["happy", "default"], ["confused", "doesn't compile"], ["sleepy", "nothing here"], ["joy", "it works"], ["panic", "fault"]];
+rows.innerHTML = dirs.map(([n, d, f]) => `<div class="dir">
+  <div class="name"><b>${n}</b><small>${d}</small></div>
+  <div class="light">${f()}</div>
+  <div class="dark">${f({ expr: "wave" })}</div>
+  <div class="exp">${exps.map(([e, l]) => `<span>${f({ expr: e })}${l}</span>`).join("")}
+    <span class="icons"><span class="code">src/main.ae&nbsp;&nbsp;${f({ expr: "confused" })}<span class="badge">Does not compile</span></span>${f({ expr: "happy" }).replace("<svg", '<svg style="height:40px"')}</span></div>
+</div>`).join("");
+</script>

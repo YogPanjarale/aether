@@ -1,0 +1,6 @@
+node_modules/
+docs/book/
+docs/art/concepts/mock/
+.DS_Store
+Thumbs.db
+/target/

@@ -1,0 +1,13 @@
+<!-- @dsCard group="Navigation" height=170 subtitle="Chapter cards" -->
+<div class="cards">
+  <a class="card" href="#"><strong>Ownership and memory</strong><span>Moves, borrows, pools, effects and memory budgets.</span></a>
+  <a class="card hover" href="#"><strong>Networking and the web</strong><span>HTTP, MQTT and typed pub/sub, and WebAssembly for the browser.</span></a>
+  <a class="card" href="#"><strong>Building databases</strong><span>A Redis-like store, a document database and a graph database.</span></a>
+</div>
+<style>
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 16px; background: var(--bg); }
+.card { display: block; padding: 16px 18px; border: 1px solid var(--rule); border-radius: var(--radius-xl); background: var(--bg-soft); color: var(--text); text-decoration: none; }
+.card.hover, .card:hover { border-color: var(--link); }
+.card strong { display: block; font: 700 18px/1.3 var(--font-serif); margin-bottom: 4px; }
+.card span { display: block; font: 14px/1.5 var(--font-sans); color: var(--muted); }
+</style>

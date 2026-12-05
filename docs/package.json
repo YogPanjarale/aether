@@ -1,0 +1,13 @@
+{
+  "name": "aether-guide",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Aether Programming Language guide (design draft)",
+  "scripts": {
+    "build": "node build.js",
+    "watch": "node build.js --watch"
+  },
+  "dependencies": {
+    "marked": "12.0.2"
+  }
+}

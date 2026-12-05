@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Ori, the Aether mascot">
+      <ellipse cx="100" cy="184" rx="44" ry="6" fill="#0B1430" opacity=".12"/>
+      <g transform="rotate(-12 100 100)">
+        <path d="M56 100 H44 M144 100 H156" stroke="#16203D" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="M14 66 H44 V134 H14 Z" fill="#4C6FCF" stroke="#16203D" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M29 67 V133 M15 89 H43 M15 111 H43" stroke="#8FB0FF" stroke-width="2" stroke-linecap="round"/><path d="M156 66 H186 V134 H156 Z" fill="#4C6FCF" stroke="#16203D" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M171 67 V133 M157 89 H185 M157 111 H185" stroke="#8FB0FF" stroke-width="2" stroke-linecap="round"/>
+        <path d="M100 58 V42" stroke="#16203D" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="100" cy="38" r="5" fill="#F2A541" stroke="#16203D" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="M66 64 C76 58 124 58 134 64 C142 68 144 78 144 92 L144 120 C144 134 136 142 122 143 C108 144 92 144 78 143 C64 142 56 134 56 120 L56 92 C56 78 58 68 66 64 Z" fill="#F4EBDD"/>
+        <path d="M144 100 L144 120 C144 134 136 142 122 143 C108 144 92 144 78 143 C70 142 64 139 60 133 C88 138 128 132 144 100 Z" fill="#D9D0C2"/>
+        <path d="M66 64 C76 58 124 58 134 64 C142 68 144 78 144 92 L144 120 C144 134 136 142 122 143 C108 144 92 144 78 143 C64 142 56 134 56 120 L56 92 C56 78 58 68 66 64 Z" fill="none" stroke="#16203D" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+        <rect x="67" y="82" width="66" height="28" rx="14" fill="#0B1430" stroke="#16203D" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="M75 87 H89" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".25"/>
+        <path d="M84 93 Q91 102 98 93 M102 93 Q109 102 116 93" fill="none" stroke="#F2A541" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="M70 126 H84" stroke="#8C97B8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="128" cy="126" r="3.5" fill="#6FD6B4"/>
+      </g>
+      
+    </svg>

@@ -1,0 +1,98 @@
+# Aether implementation plan
+
+A plan in **sittings**: focused blocks of 3–4 hours, working with Claude Code, that each end with all tests passing and a commit. Three milestones in priority order; each ends in a demo, so work can stop after any of them.
+
+| Milestone | Demo at the end | Sittings | Running total |
+| --- | --- | --- | --- |
+| **M1 Satellite demo** | The satellite program runs in the simulator; four broken programs are rejected; memory and schedule reports | ~56 | 56 |
+| **M2 Browser** | Live satellite telemetry decoded and shown on a page compiled from Aether to WebAssembly | ~25 | ~81 |
+| **M3 Native** | A ground-station server in Aether: simulated satellite → ground station → browser dashboard | ~32 | ~113 |
+
+Fast track (see "Cuts if behind"): about 42 + 21 + 27 = **~90 sittings**.
+
+## Architecture decisions
+
+| Decision | Choice |
+| --- | --- |
+| Compiler language | Rust |
+| Pipeline | Source → AST → typed AST → **AIR** → backend interface → **LLVM** → object files → **lld** |
+| Backend | LLVM directly through `inkwell`, behind a small backend interface (as rustc does with `rustc_codegen_ssa`), so a Cranelift debug backend can be added later. No C backend. |
+| Targets from one backend | `SimSat` host simulator (M1), `wasm32` (M2), the host OS (M3) |
+| Runtime | Rust `no_std`, in two layers: a portable core (scheduler, channels, pools, faults) and a platform layer (simulator, browser, OS) |
+| Profiles | `@profile` exists from sitting 2; real-time, browser and native rules are checked per profile |
+| Ownership checking | Lexical, on the typed AST, for M1. Moves to AIR when flow-sensitive borrows arrive (the step Rust took in 2018 with non-lexical lifetimes) |
+| Stack sizes | LLVM's stack-size section, fed back into the memory report |
+| Releases (after M3) | LLVM and lld linked into the `aether` binary, so users never install LLVM |
+
+## M1: Satellite demo (sittings 1–56)
+
+| Sittings | Work | Done when |
+| --- | --- | --- |
+| 1 | Repo, Rust workspace, test runner for `.ae` files; **LLVM spike**: pin a version, build `inkwell`, emit and link a "hello" object | `aether --version` runs; the spike links a binary |
+| 2–3 | Core spec (`SPEC.md`) with profiles, the four rejections and two reports; error-message rendering | Spec agreed; a sample error matches its expected-output test |
+| 4–10 | Lexer with unit literals; parser for expressions, functions, structs, enums, match, bounded loops, systems, tasks, channels, `device`, `board`, `packet`; error recovery; name resolution | The demo parses and resolves; 20+ syntax-error tests pass |
+| 11–17 | Types: inference, structs and enums, **units**, range types with runtime checks, built-in `Vec`/`Channel`/`Option`/`Result`, `?` and faults, systems and tasks | The demo type-checks; the units rejection fires |
+| 18–25 | Moves and lexical borrows, peripheral `owns`, effects and `uses`, real-time rules, memory budgets, schedule analysis, `report memory` and `report schedule` | All four rejections fire; both reports print |
+| 26–28 | AIR design and lowering; backend interface | AIR dump of the demo is correct |
+| 29–37 | LLVM backend: functions, data types, control flow, overflow traps and range checks, runtime calls for tasks and channels, linking with lld, stack sizes into the report, end-to-end tests | Compiled programs run with expected output |
+| 38–42 | Runtime: scheduler on simulated time, channels with overflow policies, pools, fault restarts, `SimSat` board, CCSDS packets | The demo runs for 10 simulated seconds and emits telemetry frames |
+| 43–47 | Demo program, polished rejections, `aether sim` traces, README and quickstart, demo script | A repeatable 5-minute demo |
+| 48–56 | Buffer | |
+
+The four rejections: two tasks owning one peripheral; an unbounded loop or blocking call in a real-time task; adding Celsius to Volts; a task set that misses its deadlines.
+
+## M2: Browser (~25 sittings)
+
+| Sittings | Work |
+| --- | --- |
+| 2 | `wasm-browser` profile rules (no blocking calls); LLVM `wasm32` output linked with `wasm-ld`; runtime built for `wasm32-unknown-unknown` |
+| 5 | Async tasks: state-machine lowering in AIR; executor on the browser event loop |
+| 4 | `extern "js"`, `@export(js)`, generated JavaScript glue |
+| 2 | Minimal DOM layer: create elements, set text, handle events |
+| 2 | WebSocket client |
+| 3 | Dashboard: a WebSocket bridge from the simulator; the page decodes telemetry with the same `packet` definition as the satellite |
+| 1 | Download-size report |
+| 6 | Buffer |
+
+**Done when** the dashboard shows live housekeeping from the simulated satellite and the build reports the page's download size.
+
+## M3: Native (~32 sittings)
+
+| Sittings | Work |
+| --- | --- |
+| 6 | `native` profile: declared heaps, the `alloc` effect, growable `List`, `HashMap`, `Text` |
+| 3 | OS platform layer on Linux; async executor on `epoll` |
+| 3 | TCP sockets and a server-side WebSocket |
+| 3 | Files and `Durable` tokens |
+| 5 | Scoped threads with `Send` and `Share` checks |
+| 2 | Debug information, so native programs work in gdb, lldb and Visual Studio |
+| 5 | Ground-station demo: receive telemetry, store it durably, serve it to the M2 dashboard |
+| 5 | Buffer |
+
+**Done when** the three-part demo runs from Aether source that shares one `packet` definition.
+
+## Cuts if behind
+
+Use these only if the check-in at sitting 10 shows M1 behind pace:
+
+- Range types deferred (units stay).
+- Borrow checking limited to moves and `owns`.
+- No fault restarts in the simulator; a fault stops it.
+- `packet` without CCSDS encoding.
+- Smaller buffers.
+
+AIR stays in every case: every target depends on it.
+
+## Deferred until after M3
+
+- A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
+- A Cranelift backend for fast debug builds.
+- User-written generics, flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
+- Release packaging with LLVM and lld bundled: about 3–4 sittings.
+
+## Check-ins
+
+- **Sitting 1:** compiler development is in WSL (decided before starting). Record the LLVM and `inkwell` versions chosen.
+- **Sitting 10:** is the front end on pace? If not, apply the cuts.
+- **End of M1:** stop for the competition, or add the real board.
+- **End of M2:** re-estimate M3 from actual pace.

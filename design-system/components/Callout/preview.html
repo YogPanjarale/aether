@@ -1,0 +1,20 @@
+<!-- @dsCard group="Content" height=360 subtitle="Five kinds" -->
+<div class="wrap">
+  <aside class="co note"><p class="t">Note</p><p>Every code sample in this guide is illustrative.</p></aside>
+  <aside class="co tip"><p class="t">Tip</p><p>Run <code>aether report size --why</code> to see what pulled code in.</p></aside>
+  <aside class="co warning"><p class="t">Warning</p><p>Acknowledging a write before it is durable loses data on power failure.</p></aside>
+  <aside class="co design"><p class="t">Design note</p><p>Allocation is an effect so it shows up in every signature that uses it.</p></aside>
+  <aside class="co planned"><p class="t">Planned</p><p>Trait objects on embedded targets are not designed yet.</p></aside>
+</div>
+<style>
+.wrap { display: grid; gap: 10px; padding: 16px; background: var(--bg); font: 15px/1.6 var(--font-sans); color: var(--text); }
+.co { margin: 0; padding: 10px 16px; border-radius: var(--radius-lg); }
+.co p { margin: 0; }
+.t { font-weight: 700; font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 2px !important; }
+.note { background: var(--note-bg); } .note .t { color: var(--note); }
+.tip { background: var(--tip-bg); } .tip .t { color: var(--tip); }
+.warning { background: var(--warning-bg); } .warning .t { color: var(--warning); }
+.design { background: var(--design-bg); } .design .t { color: var(--design); }
+.planned { background: var(--planned-bg); } .planned .t { color: var(--planned); }
+code { font: 0.88em var(--font-mono); background: var(--inline-code-bg); color: var(--inline-code-text); padding: 2px 6px; border-radius: var(--radius-sm); }
+</style>

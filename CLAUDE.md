@@ -1,0 +1,39 @@
+# Aether: notes for Claude
+
+Aether is a systems programming language for satellites, robots and flight controllers, then WebAssembly and native servers. Memory, timing, concurrency, hardware access and physical units are checked by the compiler. **Status:** the design is written (`docs/`); the compiler is being built now, following `PLAN.md`.
+
+## Start here
+
+1. Read `PLAN.md` (milestones and sittings).
+2. Read the brief for the current sitting in `sessions/` (the highest number without a "Done" section is the current one).
+3. Do the work in the brief, then append a "Done" section to it: what was built, what was decided, what's left.
+
+## Working rules
+
+- **Never commit or push.** The owner reviews and commits. Leave changes in the working tree and list them at the end.
+- Every sitting ends with `cargo test` passing. If something can't be finished, say so plainly and write it in the brief.
+- Ask before big downloads (over about 1 GB), before installing system packages with `sudo`, and before changing anything outside this folder.
+- Don't invent results, benchmarks or team members in docs. Don't claim guaranteed safety or hard real-time guarantees.
+- Keep the plan honest: if a sitting takes longer than planned, update the running count in `PLAN.md` rather than hiding it.
+
+## Environment
+
+- Development happens in **WSL (Ubuntu)**. The repo lives on the Windows drive at `/mnt/d/Projects/fun/langs/bank`.
+- Builds on `/mnt/d` are slow, so put build output on the Linux file system: `export CARGO_TARGET_DIR=$HOME/.cache/aether-target` (add it to `~/.bashrc`).
+- Line endings are LF (`.gitattributes`). Don't let tools write CRLF.
+- The guide in `docs/` is built with Node (`cd docs && npm install && npm run build`). It's separate from the compiler.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `PLAN.md` | Milestones M1 (satellite demo), M2 (browser), M3 (native), sitting by sitting |
+| `sessions/` | One brief per sitting, plus what was done |
+| `docs/` | The language guide (the design reference for the compiler) |
+| `design-system/`, `proposal/` | Brand files and the competition proposal; leave alone unless asked |
+| `compiler/` | The Rust workspace members (created in sitting 1) |
+| `tests/ui/` | `.ae` test programs with expected output (created in sitting 1) |
+
+## Architecture (decided, see `PLAN.md`)
+
+Rust compiler. Source → AST → typed AST → AIR → backend interface → LLVM through `inkwell` → object files → `lld`. No C backend. Runtime in Rust `no_std`: a portable core plus a platform layer (simulator, browser, OS).
