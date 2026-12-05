@@ -4,6 +4,7 @@ members = [
     "compiler/aether",
     "compiler/aether_diag",
     "compiler/aether_resolve",
+    "compiler/aether_types",
     "compiler/aether_syntax",
     "compiler/aether_tests",
     "spikes/llvm_hello",
@@ -18,6 +19,7 @@ publish = false
 [workspace.dependencies]
 aether_diag = { path = "compiler/aether_diag" }
 aether_resolve = { path = "compiler/aether_resolve" }
+aether_types = { path = "compiler/aether_types" }
 aether_syntax = { path = "compiler/aether_syntax" }
 aether_tests = { path = "compiler/aether_tests" }
 # LLVM 23.1, matching the system LLVM (see DEVELOPING.md). Only the x86 and

@@ -1,8 +1,8 @@
 {
   "name": "aether-lang",
   "displayName": "Aether",
-  "description": "Syntax colouring and file icons for the Aether programming language",
-  "version": "0.1.0",
+  "description": "Syntax colouring, file icons and inline errors for the Aether programming language",
+  "version": "0.2.0",
   "publisher": "aether-lang",
   "private": true,
   "engines": {
@@ -10,6 +10,10 @@
   },
   "categories": [
     "Programming Languages"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onLanguage:aether"
   ],
   "contributes": {
     "languages": [
@@ -45,10 +49,32 @@
           "meta.embedded.block.aether": "aether"
         }
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "aether.checkFile",
+        "title": "Check File",
+        "category": "Aether"
+      }
+    ],
+    "configuration": {
+      "title": "Aether",
+      "properties": {
+        "aether.path": {
+          "type": "string",
+          "default": "aether",
+          "markdownDescription": "Path to the `aether` compiler. Errors are shown by running `aether check --message-format json` on the saved file."
+        },
+        "aether.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check Aether files when they are opened or saved."
+        }
+      }
+    }
   },
   "scripts": {
-    "test": "vscode-tmgrammar-test -g syntaxes/aether.tmLanguage.json \"tests/*.test.ae\"",
+    "test": "vscode-tmgrammar-test -g syntaxes/aether.tmLanguage.json \"tests/*.test.ae\" && node --test tests/*.test.js",
     "package": "vsce package --skip-license --allow-missing-repository -o aether.vsix"
   },
   "devDependencies": {

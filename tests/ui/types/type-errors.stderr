@@ -1,0 +1,55 @@
+error[E0116]: the type alias `Loop` refers to itself
+ --> tests/ui/types/type-errors.ae:4:14
+  |
+4 | type Loop = [Loop; 2]
+  |              ^^^^ used inside its own definition
+
+error[E0202]: `Option` takes 1 positional argument, but 0 were given
+ --> tests/ui/types/type-errors.ae:6:15
+  |
+6 | fn missing(x: Option) { }
+  |               ^^^^^^ expected `Option<T>`
+  |
+help: write it as `Option<T>`
+
+error[E0202]: `Result` takes 2 positional arguments, but 3 were given
+ --> tests/ui/types/type-errors.ae:8:13
+  |
+8 | fn extra(x: Result<UInt8, Bool, Char>) { }
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Result<T, E>`
+
+error[E0202]: `UInt16` takes no type arguments
+  --> tests/ui/types/type-errors.ae:10:19
+   |
+10 | fn not_generic(x: UInt16<UInt8>) { }
+   |                   ^^^^^^^^^^^^^ remove the `<...>`
+
+error[E0201]: `range` needs an integer type, found `Volt`
+  --> tests/ui/types/type-errors.ae:12:22
+   |
+12 | fn quantity_range(v: Volt range 0..5) { }
+   |                      ^^^^ not an integer type
+   |
+help: range types are for integers in M1; check a quantity's bounds with a comparison
+
+error[E0202]: `Channel` needs `overflow`
+  --> tests/ui/types/type-errors.ae:15:16
+   |
+15 |     channel a: Channel<UInt8, capacity = 4>
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Channel<T, capacity = N, overflow = P>`
+
+error[E0202]: unknown overflow policy `drop_newest`
+  --> tests/ui/types/type-errors.ae:16:56
+   |
+16 |     channel b: Channel<UInt8, capacity = 4, overflow = drop_newest>
+   |                                                        ^^^^^^^^^^^ not a policy
+   |
+help: the policies are `drop_oldest`, `reject` and `block`
+
+error[E0202]: `Channel` has no argument `size`
+  --> tests/ui/types/type-errors.ae:17:31
+   |
+17 |     channel c: Channel<UInt8, size = 4, overflow = reject>
+   |                               ^^^^ unknown argument
+   |
+help: the arguments are `capacity` and `overflow`

@@ -10,6 +10,7 @@ dependencies = [
  "aether_resolve",
  "aether_syntax",
  "aether_tests",
+ "aether_types",
 ]
 
 [[package]]
@@ -34,6 +35,15 @@ dependencies = [
 [[package]]
 name = "aether_tests"
 version = "0.0.1"
+
+[[package]]
+name = "aether_types"
+version = "0.0.1"
+dependencies = [
+ "aether_diag",
+ "aether_resolve",
+ "aether_syntax",
+]
 
 [[package]]
 name = "anyhow"

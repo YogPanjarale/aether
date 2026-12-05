@@ -28,8 +28,9 @@ Commands:
   report schedule <file.ae>    Check, then print the schedule report
 
 Options:
-  -V, --version      Print the version
-  -h, --help         Print this help
+  --message-format json   With `check`: print diagnostics as JSON lines on stdout
+  -V, --version           Print the version
+  -h, --help              Print this help
 ";
 
 /// Exit codes: 0 success, 1 the program has errors, 2 the command was used wrongly.
@@ -37,7 +38,27 @@ const EXIT_ERRORS: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `--message-format json` (or `=json`) may go anywhere after `check`.
+    let mut json = false;
+    if let Some(i) = args.iter().position(|a| a.starts_with("--message-format")) {
+        let value = match args[i].strip_prefix("--message-format=") {
+            Some(v) => Some(v.to_string()),
+            None if i + 1 < args.len() => Some(args.remove(i + 1)),
+            None => None,
+        };
+        args.remove(i);
+        match value.as_deref() {
+            Some("json") => json = true,
+            Some("human") => {}
+            Some(other) => {
+                return usage(&format!(
+                    "unknown message format `{other}`; formats are `human` and `json`"
+                ));
+            }
+            None => return usage("`--message-format` needs a value: `human` or `json`"),
+        }
+    }
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["-V" | "--version"] => {
             println!("aether {VERSION}");
@@ -47,12 +68,13 @@ fn main() -> ExitCode {
             print!("{HELP}");
             ExitCode::SUCCESS
         }
-        ["check", file] => check(file),
+        ["check", file] => check(file, json),
         ["debug", "parse-stmts", file] => debug_parse(file, true),
         ["debug", "parse", file] => debug_parse(file, false),
         ["debug", "resolve", file] => debug_resolve(file),
+        ["debug", "types", file] => debug_types(file),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
-        ["report", "memory" | "schedule", file] => check(file),
+        ["report", "memory" | "schedule", file] => check(file, false),
         ["report", kind, _] => usage(&format!(
             "unknown report `{kind}`; reports are `memory` and `schedule`"
         )),
@@ -111,8 +133,15 @@ fn debug_parse(file: &str, stmts: bool) -> ExitCode {
 /// The most errors printed before stopping (SPEC 12.1 rule 7).
 const MAX_ERRORS: usize = 20;
 
-/// Prints diagnostics, each with its own file's source.
-fn print_diagnostics(program: &Program, diags: &[Diagnostic]) {
+/// Prints diagnostics, each with its own file's source. As JSON, every
+/// diagnostic goes to stdout, one per line, with no cap.
+fn print_diagnostics(program: &Program, diags: &[Diagnostic], json: bool) {
+    if json {
+        for d in diags {
+            println!("{}", d.to_json());
+        }
+        return;
+    }
     let shown = &diags[..diags.len().min(MAX_ERRORS)];
     let rendered: Vec<String> = shown
         .iter()
@@ -134,15 +163,15 @@ fn print_diagnostics(program: &Program, diags: &[Diagnostic]) {
     }
 }
 
-fn check(file: &str) -> ExitCode {
+fn check(file: &str, json: bool) -> ExitCode {
     let file = match read(file) {
         Ok(f) => f,
         Err(code) => return code,
     };
 
-    let (program, _, errors) = aether_resolve::check(file, &RealFs);
+    let (program, errors) = front_end(file);
     if !errors.is_empty() {
-        print_diagnostics(&program, &errors);
+        print_diagnostics(&program, &errors, json);
         return ExitCode::from(EXIT_ERRORS);
     }
 
@@ -155,9 +184,46 @@ fn check(file: &str) -> ExitCode {
     let diag = Diagnostic::error("type checking is not implemented yet")
         .with_code("E0001")
         .in_file(entry.source.name.clone())
-        .note("the program parsed and resolved without errors; type checking starts in sitting 12");
-    eprint!("{}", diag.render(None));
+        .note("the program parsed and resolved, and its declared types are valid; checking expressions starts in sitting 13");
+    if json {
+        println!("{}", diag.to_json());
+    } else {
+        eprint!("{}", diag.render(None));
+    }
     ExitCode::from(EXIT_ERRORS)
+}
+
+/// Loads, resolves and lowers the written types; each stage runs only if
+/// the one before it found no errors.
+fn front_end(file: SourceFile) -> (Program, Vec<Diagnostic>) {
+    let (program, res, mut errors) = aether_resolve::check(file, &RealFs);
+    if let (Some(res), true) = (&res, errors.is_empty()) {
+        let (_, more) = aether_types::collect(&program, res);
+        errors.extend(more);
+        aether_resolve::sort(&program, &mut errors);
+    }
+    (program, errors)
+}
+
+fn debug_types(file: &str) -> ExitCode {
+    let file = match read(file) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let (program, res, mut errors) = aether_resolve::check(file, &RealFs);
+    let Some(res) = res.filter(|_| errors.is_empty()) else {
+        print_diagnostics(&program, &errors, false);
+        return ExitCode::from(EXIT_ERRORS);
+    };
+    let (types, more) = aether_types::collect(&program, &res);
+    errors.extend(more);
+    if !errors.is_empty() {
+        aether_resolve::sort(&program, &mut errors);
+        print_diagnostics(&program, &errors, false);
+        return ExitCode::from(EXIT_ERRORS);
+    }
+    print!("{}", aether_types::dump::dump(&program, &res, &types));
+    ExitCode::SUCCESS
 }
 
 fn debug_resolve(file: &str) -> ExitCode {
@@ -167,7 +233,7 @@ fn debug_resolve(file: &str) -> ExitCode {
     };
     let (program, res, errors) = aether_resolve::check(file, &RealFs);
     if !errors.is_empty() {
-        print_diagnostics(&program, &errors);
+        print_diagnostics(&program, &errors, false);
         return ExitCode::from(EXIT_ERRORS);
     }
     if let Some(res) = res {

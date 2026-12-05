@@ -1098,6 +1098,20 @@ impl<'c, 'p> Walker<'c, 'p> {
                 }
                 for a in args {
                     match a {
+                        // `Vec<T, N>`: a lone name in an argument list may
+                        // be a constant (a capacity), which parses as a type.
+                        GenericArg::Type(Type {
+                            kind: TypeKind::Path { segments, args },
+                            ..
+                        }) if segments.len() == 1
+                            && args.is_empty()
+                            && matches!(
+                                self.lookup(&segments[0].name),
+                                Some(Res::Def(id)) if self.cx.res.def(id).kind == DefKind::Const
+                            ) =>
+                        {
+                            self.value_name(&segments[0]);
+                        }
                         GenericArg::Type(t) => self.ty(t),
                         GenericArg::Const(e) => {
                             self.expr(e);

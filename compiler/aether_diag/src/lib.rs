@@ -228,6 +228,72 @@ impl Diagnostic {
 }
 
 /// Renders several diagnostics for one file, separated by blank lines.
+impl Diagnostic {
+    /// The diagnostic as one line of JSON, for editors (`aether check
+    /// --message-format json`, SPEC 12.1). Labels keep their 1-based lines
+    /// and character columns.
+    pub fn to_json(&self) -> String {
+        let mut out = String::from("{");
+        let _ = write!(out, "\"severity\":{}", json_str(self.severity.as_str()));
+        match self.code {
+            Some(code) => {
+                let _ = write!(out, ",\"code\":{}", json_str(code));
+            }
+            None => out.push_str(",\"code\":null"),
+        }
+        let _ = write!(out, ",\"message\":{}", json_str(&self.message));
+        match &self.file {
+            Some(file) => {
+                let _ = write!(out, ",\"file\":{}", json_str(file));
+            }
+            None => out.push_str(",\"file\":null"),
+        }
+        out.push_str(",\"labels\":[");
+        for (i, l) in self.labels.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            let _ = write!(
+                out,
+                "{{\"line\":{},\"column\":{},\"width\":{},\"text\":{},\"primary\":{}}}",
+                l.line,
+                l.column,
+                l.width,
+                json_str(&l.text),
+                l.primary
+            );
+        }
+        out.push(']');
+        for (key, list) in [("notes", &self.notes), ("help", &self.help)] {
+            let items: Vec<String> = list.iter().map(|t| json_str(t)).collect();
+            let _ = write!(out, ",\"{key}\":[{}]", items.join(","));
+        }
+        out.push('}');
+        out
+    }
+}
+
+/// A JSON string literal.
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 pub fn render_all(diagnostics: &[Diagnostic], source: Option<&str>) -> String {
     diagnostics
         .iter()

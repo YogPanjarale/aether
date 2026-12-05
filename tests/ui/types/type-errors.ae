@@ -1,0 +1,18 @@
+//@ check-fail
+// Mistakes in written types: generic arguments, range types, alias cycles.
+
+type Loop = [Loop; 2]
+
+fn missing(x: Option) { }
+
+fn extra(x: Result<UInt8, Bool, Char>) { }
+
+fn not_generic(x: UInt16<UInt8>) { }
+
+fn quantity_range(v: Volt range 0..5) { }
+
+system S {
+    channel a: Channel<UInt8, capacity = 4>
+    channel b: Channel<UInt8, capacity = 4, overflow = drop_newest>
+    channel c: Channel<UInt8, size = 4, overflow = reject>
+}

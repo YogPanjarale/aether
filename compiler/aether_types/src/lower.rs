@@ -1,0 +1,632 @@
+//! Lowering written types into [`Ty`], and the signature of every item.
+//!
+//! Names in types are already resolved; this pass checks the built-in
+//! generic types' arguments (SPEC 4, 7.2, 7.3), expands aliases, and checks
+//! that `range` is applied to an integer type (SPEC 5.4).
+
+use std::collections::HashMap;
+
+use aether_diag::Diagnostic;
+use aether_resolve::builtins::PreludeKind;
+use aether_resolve::{DefId, DefKind, FileId, LocalId, Program, Res, Resolution};
+use aether_syntax::ast::{self, Expr, ExprKind, GenericArg, Item, ItemKind, SelfParam, Type, TypeKind};
+use aether_syntax::units::QuantityKind;
+use aether_syntax::{Number, Span};
+
+use crate::ty::{Const, FloatTy, IntTy, Overflow, Ty};
+
+#[derive(Clone, Debug)]
+pub struct FieldSig {
+    pub name: String,
+    pub ty: Ty,
+    pub is_pub: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct VariantSig {
+    pub name: String,
+    pub payload: Vec<Ty>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FnSig {
+    pub self_param: Option<SelfParam>,
+    pub params: Vec<(String, Ty)>,
+    pub ret: Ty,
+}
+
+#[derive(Clone, Debug)]
+pub struct PacketFieldSig {
+    pub name: String,
+    pub ty: Ty,
+    pub wire: Option<Ty>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RegisterSig {
+    pub name: String,
+    pub ty: Ty,
+    pub fields: Vec<(String, Ty)>,
+}
+
+/// The types an item declares.
+#[derive(Clone, Debug)]
+pub enum ItemSig {
+    /// A constant; `None` when the type is left to inference.
+    Const(Option<Ty>),
+    Alias(Ty),
+    Struct(Vec<FieldSig>),
+    Enum(Vec<VariantSig>),
+    Fn(FnSig),
+    Packet(Vec<PacketFieldSig>),
+    Device(Vec<RegisterSig>),
+    Board(Vec<(String, Ty)>),
+    /// A system's typed names (channels, pools, task `state`) are in
+    /// [`Types::locals`].
+    System,
+}
+
+/// Every declared type in a program.
+#[derive(Default)]
+pub struct Types {
+    pub items: HashMap<DefId, ItemSig>,
+    /// The written types of channels, pools and task `state`.
+    pub locals: HashMap<LocalId, Ty>,
+}
+
+/// Lowers every item's written types.
+pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) {
+    let mut cx = Lower {
+        program,
+        res,
+        diags: Vec::new(),
+        aliases: HashMap::new(),
+    };
+    let mut types = Types::default();
+    for (i, def) in res.defs.iter().enumerate() {
+        let id = DefId(i as u32);
+        let Some(path) = def.item else { continue };
+        let item = &program.file(path.file).ast.items[path.index];
+        let item = match (&item.kind, path.member) {
+            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            _ => item,
+        };
+        if let Some(sig) = cx.item(path.file, id, item, &mut types) {
+            types.items.insert(id, sig);
+        }
+    }
+    (types, cx.diags)
+}
+
+enum AliasState {
+    InProgress,
+    Done(Ty),
+}
+
+/// What a built-in generic type takes: positional type arguments, then
+/// positional constants, then named arguments.
+struct Shape {
+    types: usize,
+    consts: usize,
+    named: &'static [&'static str],
+    written: &'static str,
+}
+
+fn shape(name: &str) -> Option<Shape> {
+    let s = |types, consts, named, written| Shape {
+        types,
+        consts,
+        named,
+        written,
+    };
+    Some(match name {
+        "Option" => s(1, 0, &[], "Option<T>"),
+        "Result" => s(2, 0, &[], "Result<T, E>"),
+        "Full" => s(1, 0, &[], "Full<T>"),
+        "Owned" => s(1, 0, &[], "Owned<T>"),
+        "Vec" => s(1, 1, &[], "Vec<T, N>"),
+        "Ring" => s(1, 1, &[], "Ring<T, N>"),
+        "Pool" => s(1, 1, &[], "Pool<T, N>"),
+        "Channel" => s(
+            1,
+            0,
+            &["capacity", "overflow"],
+            "Channel<T, capacity = N, overflow = P>",
+        ),
+        _ => return None,
+    })
+}
+
+/// "`a`", "`a` and `b`", "`a`, `b` and `c`".
+fn list(items: &[&str]) -> String {
+    let quoted: Vec<String> = items.iter().map(|i| format!("`{i}`")).collect();
+    match quoted.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => quoted.join(""),
+    }
+}
+
+fn scalar(name: &str) -> Option<Ty> {
+    Some(match name {
+        "Int8" => Ty::Int(IntTy::I8),
+        "Int16" => Ty::Int(IntTy::I16),
+        "Int32" | "Int" => Ty::Int(IntTy::I32),
+        "Int64" => Ty::Int(IntTy::I64),
+        "UInt8" => Ty::Int(IntTy::U8),
+        "UInt16" => Ty::Int(IntTy::U16),
+        "UInt32" => Ty::Int(IntTy::U32),
+        "UInt64" => Ty::Int(IntTy::U64),
+        "Size" => Ty::Int(IntTy::Size),
+        "Float32" | "Float" => Ty::Float(FloatTy::F32),
+        "Float64" => Ty::Float(FloatTy::F64),
+        "Bool" => Ty::Bool,
+        "Char" => Ty::Char,
+        "Str" => Ty::Str,
+        "Instant" => Ty::Instant,
+        _ => return None,
+    })
+}
+
+fn quantity(name: &str) -> Option<QuantityKind> {
+    use QuantityKind::*;
+    [
+        Duration,
+        Hertz,
+        Volt,
+        Ampere,
+        Watt,
+        Celsius,
+        TempDelta,
+        Meter,
+        MeterPerSecond,
+        Radian,
+        Bytes,
+    ]
+    .into_iter()
+    .find(|q| q.name() == name)
+}
+
+struct Lower<'a> {
+    program: &'a Program,
+    res: &'a Resolution,
+    diags: Vec<Diagnostic>,
+    aliases: HashMap<DefId, AliasState>,
+}
+
+impl Lower<'_> {
+    fn error(&mut self, file: FileId, span: Span, code: &'static str, message: String, label: &str) -> usize {
+        let diag = Diagnostic::error(message).with_code(code);
+        self.diags
+            .push(self.program.file(file).source.primary(diag, span, label));
+        self.diags.len() - 1
+    }
+
+    fn help(&mut self, index: usize, text: String) {
+        let d = std::mem::replace(&mut self.diags[index], Diagnostic::error(""));
+        self.diags[index] = d.help(text);
+    }
+
+    fn item(&mut self, file: FileId, id: DefId, item: &Item, types: &mut Types) -> Option<ItemSig> {
+        Some(match &item.kind {
+            ItemKind::Const { ty, .. } => ItemSig::Const(ty.as_ref().map(|t| self.ty(file, t))),
+            ItemKind::TypeAlias { .. } => ItemSig::Alias(self.alias(id)),
+            ItemKind::Struct { fields, .. } => ItemSig::Struct(
+                fields
+                    .iter()
+                    .map(|f| FieldSig {
+                        name: f.name.name.clone(),
+                        ty: self.ty(file, &f.ty),
+                        is_pub: f.is_pub,
+                    })
+                    .collect(),
+            ),
+            ItemKind::Enum { variants, .. } => ItemSig::Enum(
+                variants
+                    .iter()
+                    .map(|v| VariantSig {
+                        name: v.name.name.clone(),
+                        payload: v.payload.iter().map(|t| self.ty(file, t)).collect(),
+                    })
+                    .collect(),
+            ),
+            ItemKind::Fn(decl) => ItemSig::Fn(FnSig {
+                self_param: decl.self_param,
+                params: decl
+                    .params
+                    .iter()
+                    .map(|p| (p.name.name.clone(), self.ty(file, &p.ty)))
+                    .collect(),
+                ret: decl.ret.as_ref().map_or_else(Ty::unit, |t| self.ty(file, t)),
+            }),
+            ItemKind::Packet { fields, .. } => ItemSig::Packet(
+                fields
+                    .iter()
+                    .map(|f| PacketFieldSig {
+                        name: f.name.name.clone(),
+                        ty: self.ty(file, &f.ty),
+                        wire: f.wire.as_ref().map(|w| self.ty(file, w)),
+                    })
+                    .collect(),
+            ),
+            ItemKind::Device { regs, .. } => ItemSig::Device(
+                regs.iter()
+                    .map(|r| RegisterSig {
+                        name: r.name.name.clone(),
+                        ty: self.ty(file, &r.ty),
+                        fields: r
+                            .fields
+                            .iter()
+                            .map(|f| (f.name.name.clone(), self.ty(file, &f.ty)))
+                            .collect(),
+                    })
+                    .collect(),
+            ),
+            ItemKind::Board { members, .. } => ItemSig::Board(
+                members
+                    .iter()
+                    .filter_map(|m| match m {
+                        ast::BoardMember::Peripheral { name, ty, .. } => {
+                            Some((name.name.clone(), self.ty(file, ty)))
+                        }
+                        ast::BoardMember::Setting { .. } => None,
+                    })
+                    .collect(),
+            ),
+            ItemKind::System { members, .. } => {
+                for m in members {
+                    match m {
+                        ast::SystemMember::Channel { name, ty, .. }
+                        | ast::SystemMember::Pool { name, ty, .. } => {
+                            let t = self.ty(file, ty);
+                            if let Some(Res::Local(l)) = self.res.get(file, name.span) {
+                                types.locals.insert(l, t);
+                            }
+                        }
+                        ast::SystemMember::Task(task) => {
+                            for s in &task.state {
+                                let t = self.ty(file, &s.ty);
+                                if let Some(Res::Local(l)) = self.res.get(file, s.name.span) {
+                                    types.locals.insert(l, t);
+                                }
+                            }
+                        }
+                        ast::SystemMember::Board { .. } => {}
+                    }
+                }
+                ItemSig::System
+            }
+            ItemKind::ComptimeAssert(_) | ItemKind::Extend { .. } | ItemKind::Error => return None,
+        })
+    }
+
+    /// Expands a type alias, reporting one that refers to itself.
+    fn alias(&mut self, id: DefId) -> Ty {
+        match self.aliases.get(&id) {
+            Some(AliasState::Done(t)) => return t.clone(),
+            Some(AliasState::InProgress) => return Ty::Error,
+            None => {}
+        }
+        let Some(path) = self.res.def(id).item else {
+            return Ty::Error;
+        };
+        let ItemKind::TypeAlias { ty, .. } = &self.program.file(path.file).ast.items[path.index].kind else {
+            return Ty::Error;
+        };
+        self.aliases.insert(id, AliasState::InProgress);
+        let t = self.ty(path.file, ty);
+        self.aliases.insert(id, AliasState::Done(t.clone()));
+        t
+    }
+
+    /// Lowers a written type.
+    pub fn ty(&mut self, file: FileId, ty: &Type) -> Ty {
+        match &ty.kind {
+            TypeKind::Path { segments, args } => self.path(file, ty.span, segments, args),
+            TypeKind::Array { elem, len } => {
+                Ty::Array(Box::new(self.ty(file, elem)), self.constant(file, len))
+            }
+            TypeKind::Slice(t) => Ty::Slice(Box::new(self.ty(file, t))),
+            TypeKind::Ref { mutable, inner } => Ty::Ref {
+                mutable: *mutable,
+                inner: Box::new(self.ty(file, inner)),
+            },
+            TypeKind::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.ty(file, t)).collect()),
+            TypeKind::Option(t) => Ty::Option(Box::new(self.ty(file, t))),
+            TypeKind::Range {
+                base,
+                lo,
+                hi,
+                inclusive,
+            } => {
+                let b = self.ty(file, base);
+                let base = match b {
+                    Ty::Int(i) => i,
+                    // Narrowing a range type again keeps its base.
+                    Ty::Range { base, .. } => base,
+                    Ty::Error => return Ty::Error,
+                    other => {
+                        let shown = other.display(self.res);
+                        let i = self.error(
+                            file,
+                            base.span,
+                            "E0201",
+                            format!("`range` needs an integer type, found `{shown}`"),
+                            "not an integer type",
+                        );
+                        if matches!(other, Ty::Quantity(_) | Ty::Float(_)) {
+                            self.help(
+                                i,
+                                "range types are for integers in M1; check a quantity's bounds with a comparison".into(),
+                            );
+                        }
+                        return Ty::Error;
+                    }
+                };
+                Ty::Range {
+                    base,
+                    lo: self.constant(file, lo),
+                    hi: self.constant(file, hi),
+                    inclusive: *inclusive,
+                }
+            }
+            TypeKind::Error => Ty::Error,
+        }
+    }
+
+    fn constant(&mut self, file: FileId, e: &Expr) -> Const {
+        match &e.kind {
+            ExprKind::Number(Number::Int(v)) => Const::Value(i128::from(*v)),
+            _ => Const::Expr {
+                file,
+                span: e.span,
+                text: self.program.file(file).source.slice(e.span).to_string(),
+            },
+        }
+    }
+
+    fn path(&mut self, file: FileId, span: Span, segments: &[ast::Ident], args: &[GenericArg]) -> Ty {
+        // The resolver recorded every segment it used; the last one is
+        // what the type names.
+        let Some(res) = segments.iter().rev().find_map(|s| self.res.get(file, s.span)) else {
+            return Ty::Error;
+        };
+        let name = segments.last().map_or("", |s| s.name.as_str());
+        match res {
+            Res::Prelude(p) if p.kind == PreludeKind::Type => {
+                if let Some(t) = scalar(p.name).or_else(|| quantity(p.name).map(Ty::Quantity)) {
+                    if !args.is_empty() {
+                        self.no_args(file, span, p.name);
+                    }
+                    return t;
+                }
+                match shape(p.name) {
+                    Some(shape) => self.generic(file, span, p.name, &shape, args),
+                    None => Ty::Error,
+                }
+            }
+            Res::Def(id) | Res::SelfType(id) => {
+                let def = self.res.def(id);
+                let t = match def.kind {
+                    DefKind::TypeAlias => self.alias_use(file, span, id),
+                    DefKind::Struct | DefKind::Enum | DefKind::Packet | DefKind::Device | DefKind::Board => {
+                        Ty::Adt(id)
+                    }
+                    DefKind::Builtin(_) => Ty::Builtin(id),
+                    _ => Ty::Error,
+                };
+                if !args.is_empty() && !t.is_error() {
+                    self.no_args(file, span, name);
+                }
+                t
+            }
+            _ => Ty::Error,
+        }
+    }
+
+    fn alias_use(&mut self, file: FileId, span: Span, id: DefId) -> Ty {
+        if let Some(AliasState::InProgress) = self.aliases.get(&id) {
+            let name = self.res.def(id).name.clone();
+            self.error(
+                file,
+                span,
+                "E0116",
+                format!("the type alias `{name}` refers to itself"),
+                "used inside its own definition",
+            );
+            // Report the cycle once.
+            self.aliases.insert(id, AliasState::Done(Ty::Error));
+            return Ty::Error;
+        }
+        self.alias(id)
+    }
+
+    fn no_args(&mut self, file: FileId, span: Span, name: &str) {
+        self.error(
+            file,
+            span,
+            "E0202",
+            format!("`{name}` takes no type arguments"),
+            "remove the `<...>`",
+        );
+    }
+
+    /// Checks and lowers a built-in generic type's arguments.
+    fn generic(&mut self, file: FileId, span: Span, name: &str, shape: &Shape, args: &[GenericArg]) -> Ty {
+        let positional: Vec<&GenericArg> = args
+            .iter()
+            .filter(|a| !matches!(a, GenericArg::Named { .. }))
+            .collect();
+        let wanted = shape.types + shape.consts;
+        if positional.len() != wanted {
+            let i = self.error(
+                file,
+                span,
+                "E0202",
+                format!(
+                    "`{name}` takes {wanted} positional argument{}, but {} {} given",
+                    if wanted == 1 { "" } else { "s" },
+                    positional.len(),
+                    if positional.len() == 1 { "was" } else { "were" }
+                ),
+                &format!("expected `{}`", shape.written),
+            );
+            if args.is_empty() && shape.named.is_empty() {
+                self.help(i, format!("write it as `{}`", shape.written));
+            }
+            return Ty::Error;
+        }
+        let mut types = Vec::new();
+        let mut consts = Vec::new();
+        for (i, a) in positional.iter().enumerate() {
+            if i < shape.types {
+                match a {
+                    GenericArg::Type(t) => types.push(self.ty(file, t)),
+                    GenericArg::Const(e) => {
+                        self.error(
+                            file,
+                            e.span,
+                            "E0202",
+                            format!("expected a type argument for `{name}`, found a value"),
+                            "not a type",
+                        );
+                        return Ty::Error;
+                    }
+                    GenericArg::Named { .. } => unreachable!(),
+                }
+            } else {
+                match self.const_arg(file, name, a) {
+                    Some(c) => consts.push(c),
+                    None => return Ty::Error,
+                }
+            }
+        }
+
+        // Named arguments: each known, at most once, all present.
+        let mut named: HashMap<&str, &Expr> = HashMap::new();
+        for a in args {
+            let GenericArg::Named { name: n, value } = a else {
+                continue;
+            };
+            if !shape.named.contains(&n.name.as_str()) {
+                let i = self.error(
+                    file,
+                    n.span,
+                    "E0202",
+                    format!("`{name}` has no argument `{}`", n.name),
+                    "unknown argument",
+                );
+                let help = match aether_resolve::resolve::similar(&n.name, shape.named.iter().copied()) {
+                    Some(s) => format!("a similar name exists: `{s}`"),
+                    None if shape.named.is_empty() => format!("`{name}` takes no named arguments"),
+                    None => format!("the arguments are {}", list(shape.named)),
+                };
+                self.help(i, help);
+                return Ty::Error;
+            }
+            if named.insert(n.name.as_str(), value).is_some() {
+                self.error(
+                    file,
+                    n.span,
+                    "E0202",
+                    format!("`{}` is given more than once", n.name),
+                    "given again here",
+                );
+                return Ty::Error;
+            }
+        }
+        for want in shape.named {
+            if !named.contains_key(want) {
+                self.error(
+                    file,
+                    span,
+                    "E0202",
+                    format!("`{name}` needs `{want}`"),
+                    &format!("expected `{}`", shape.written),
+                );
+                return Ty::Error;
+            }
+        }
+
+        let mut types = types.into_iter();
+        let mut consts = consts.into_iter();
+        let mut next_ty = || Box::new(types.next().unwrap_or(Ty::Error));
+        match name {
+            "Option" => Ty::Option(next_ty()),
+            "Result" => {
+                let t = next_ty();
+                Ty::Result(t, next_ty())
+            }
+            "Full" => Ty::Full(next_ty()),
+            "Owned" => Ty::Owned(next_ty()),
+            "Vec" => Ty::Vec(next_ty(), consts.next().unwrap_or(Const::Value(0))),
+            "Ring" => Ty::Ring(next_ty(), consts.next().unwrap_or(Const::Value(0))),
+            "Pool" => Ty::Pool(next_ty(), consts.next().unwrap_or(Const::Value(0))),
+            "Channel" => {
+                let elem = next_ty();
+                let capacity = self.constant(file, named["capacity"]);
+                let overflow = self.overflow(file, named["overflow"]);
+                match overflow {
+                    Some(overflow) => Ty::Channel {
+                        elem,
+                        capacity,
+                        overflow,
+                    },
+                    None => Ty::Error,
+                }
+            }
+            _ => Ty::Error,
+        }
+    }
+
+    /// A constant argument (a capacity). A bare name like `N` parses as a
+    /// type, so a path that resolved to a constant is accepted too.
+    fn const_arg(&mut self, file: FileId, name: &str, arg: &GenericArg) -> Option<Const> {
+        match arg {
+            GenericArg::Const(e) => Some(self.constant(file, e)),
+            GenericArg::Type(t) => {
+                if let TypeKind::Path { segments, args } = &t.kind
+                    && args.is_empty()
+                {
+                    match segments.last().and_then(|s| self.res.get(file, s.span)) {
+                        Some(Res::Def(id)) if self.res.def(id).kind == DefKind::Const => {
+                            return Some(Const::Expr {
+                                file,
+                                span: t.span,
+                                text: self.program.file(file).source.slice(t.span).to_string(),
+                            });
+                        }
+                        None | Some(Res::Error) => return None,
+                        _ => {}
+                    }
+                }
+                self.error(
+                    file,
+                    t.span,
+                    "E0202",
+                    format!("expected a capacity for `{name}`, found a type"),
+                    "not a constant",
+                );
+                None
+            }
+            GenericArg::Named { .. } => None,
+        }
+    }
+
+    fn overflow(&mut self, file: FileId, value: &Expr) -> Option<Overflow> {
+        if let ExprKind::Name(id) = &value.kind
+            && let Some(o) = Overflow::from_name(&id.name)
+        {
+            return Some(o);
+        }
+        let shown = self.program.file(file).source.slice(value.span).to_string();
+        let i = self.error(
+            file,
+            value.span,
+            "E0202",
+            format!("unknown overflow policy `{shown}`"),
+            "not a policy",
+        );
+        self.help(i, "the policies are `drop_oldest`, `reject` and `block`".into());
+        None
+    }
+}

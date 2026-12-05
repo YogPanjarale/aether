@@ -1,0 +1,10 @@
+--- tests/ui/types/ok-signatures.ae
+const SAMPLES: Size
+type Channel8 = UInt8 range 0..19
+struct Reading { pub volts: Volt, pub taken_at: Instant }
+enum ReadFault { Adc(AdcError), Stale(Duration) }
+fn read(adc: &var Adc, ch: UInt8 range 0..19) -> Result<Reading, AdcError>
+system Probe
+    channel out: Channel<Reading, capacity = 4, overflow = drop_oldest>
+    pool buffers: Pool<[UInt8; 64], 4>
+    task sample state recent: Ring<Reading, SAMPLES>

@@ -675,6 +675,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | --- | --- |
 | `aether --version`, `aether --help` | As in sitting 1 |
 | `aether check <file.ae>` | Parse, resolve, type-check and run every analysis except stack. Prints diagnostics to stderr |
+| `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout |
 | `aether build`, `aether sim` | Sittings 31–49; specified in their briefs |
@@ -710,6 +711,14 @@ help: give the pin to one task, and send that task commands through a channel
 7. **Stopping:** after 20 errors the compiler stops and prints `error: too many errors; stopping after 20`.
 8. **No wrapping:** the renderer never wraps lines. A message spans several lines only when its text contains newlines.
 9. **Cascades:** an expression that already has an error has an error type. The error type is compatible with everything, so one mistake produces one diagnostic.
+
+**JSON form.** With `--message-format json`, each diagnostic is one line on stdout:
+
+```text
+{"severity":"error","code":"E0111","message":"cannot find `totl` in this scope","file":"src/main.ae","labels":[{"line":3,"column":5,"width":4,"text":"not found","primary":true}],"notes":[],"help":["a similar name exists: `total`"]}
+```
+
+`code` and `file` may be `null`. Lines and columns count as in the text form, from 1, with columns in characters. The order is the same as the text form's, and there's no cap of 20.
 
 The expected `.stderr` files in `tests/ui/m1/` are the reference examples. `compiler/aether_diag/tests/m1_examples.rs` checks that the renderer reproduces each one exactly.
 
@@ -812,6 +821,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0113` | Duplicate definition |
 | `E0114` | Item is private |
 | `E0115` | Attribute not allowed here |
+| `E0116` | A type alias refers to itself |
 | `E0130` | `comptime assert` failed |
 | `E0131` | Not a constant expression |
 | `E0190` | Not supported yet. Names the feature and the milestone that adds it |

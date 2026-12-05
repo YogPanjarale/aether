@@ -1,0 +1,44 @@
+//@ check-pass
+//@ debug: types
+// Every written type, lowered: built-ins, quantities, aliases, ranges,
+// collections, channels, and SimSat peripherals.
+
+import boards.SimSat
+import boards.SimSat.{Adc, AdcError}
+
+const SAMPLES: Size = 8
+type Channel8 = UInt8 range 0..19
+
+@derive(Copy)
+struct Reading {
+    pub volts: Volt
+    pub taken_at: Instant
+}
+
+@fault
+enum ReadFault {
+    Adc(AdcError)
+    Stale(Duration)
+}
+
+fn read(adc: &var Adc, ch: Channel8) -> Result<Reading, AdcError> uses hw, block(50 us) {
+    let raw = adc.read(ch)?
+    Ok(Reading { volts: Volt.from_counts(raw, full_scale: 3.3 V, bits: 12), taken_at: clock.now() })
+}
+
+@profile(realtime)
+system Probe {
+    board = SimSat.take()
+    channel out: Channel<Reading, capacity = 4, overflow = drop_oldest>
+    pool buffers: Pool<[UInt8; 64], 4>
+
+    task sample every 100 ms
+        owns adc = board.adc1
+        state recent: Ring<Reading, SAMPLES> = Ring.new()
+        on fault ignore
+    {
+        let r = read(&var adc, 1).or_raise(ReadFault.Stale(0 s))
+        recent.push_overwrite(r)
+        out.tx.send(r)
+    }
+}

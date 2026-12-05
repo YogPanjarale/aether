@@ -1,8 +1,6 @@
 # Aether for VS Code
 
-Syntax colouring and a file icon for the Aether programming language (`.ae` files). It also colours `aether` code blocks in Markdown files.
-
-This version has no language server: errors in the editor come in a later version (sitting 12 of `PLAN.md`).
+Syntax colouring, a file icon and inline errors for the Aether programming language (`.ae` files). It also colours `aether` code blocks in Markdown files.
 
 ## What gets coloured
 
@@ -25,6 +23,17 @@ code --install-extension aether.vsix
 
 From WSL, run the last command in a terminal where `code` opens your Windows VS Code, or use **Extensions: Install from VSIX...** in the command palette.
 
+## Inline errors
+
+When you open or save an `.ae` file, the extension runs `aether check --message-format json` on it. The errors show as squiggles and in the Problems panel.
+
+- **What you see:** the squiggle marks the error's main label. Notes and help are added to the message, and other labels (such as "first defined here") appear as related locations. Errors in imported files appear on those files.
+- **When it runs:** only on the file as saved, so the squiggles update when you save, not while you type.
+- **Finding the compiler:** set **`aether.path`** to the compiler if `aether` isn't on your `PATH`. For a build from this repository that's `~/.cache/aether-target/debug/aether`.
+- **WSL:** the compiler is a Linux binary, so open the folder in VS Code through the WSL remote (**WSL: Open Folder in WSL**). The extension then runs inside WSL, next to the compiler.
+- **Turning it off:** use `aether.checkOnSave`. **Aether: Check File** runs a check by hand.
+- **Program-level messages aren't shown:** "type checking is not implemented yet" (`E0001`) is about the compiler, not your code, so it isn't displayed.
+
 ## The file icon
 
 `.ae` files show Ori's visor: a navy pill with two amber eyes. VS Code shows a language's own icon only when the active file icon theme has nothing more specific for the file. The default theme, Seti, falls back to it. If your theme shows a generic icon instead, switch with **Preferences: File Icon Theme**.
@@ -35,4 +44,6 @@ From WSL, run the last command in a terminal where `code` opens your Windows VS 
 npm test
 ```
 
-The tests in `tests/*.test.ae` check the scope of each token kind. They are generated from readable cases in `tests/gen.py`: edit the cases there and run `python3 tests/gen.py`.
+- **Grammar tests:** `tests/*.test.ae` check the scope of each token kind. They are generated from readable cases in `tests/gen.py`: edit the cases there and run `python3 tests/gen.py`.
+- **Error-conversion tests:** `tests/diagnostics.test.js` checks how compiler JSON becomes editor diagnostics.
+- **Extension tests:** `tests/extension.test.js` runs the extension against a stand-in for VS Code and a fake compiler.
