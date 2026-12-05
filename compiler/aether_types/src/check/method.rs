@@ -71,12 +71,25 @@ impl Cx<'_> {
         if owner == "Gpio" && is_pin(&name.name) {
             return self.simsat("Pin");
         }
+        if owner == "SimSat" {
+            match name.name.as_str() {
+                "adc1" => return self.simsat("Adc"),
+                "uart1" | "uart2" => return self.simsat("Uart"),
+                "pins" => return self.simsat("Gpio"),
+                _ => {}
+            }
+        }
         let i = self.error(
             name.span,
             "E0204",
             format!("`{owner}` has no field `{}`", name.name),
             "unknown field",
         );
+        if owner == "SimSat" {
+            self.add(i, |d| {
+                d.note("its fields are `adc1`, `uart1`, `uart2` and `pins`")
+            });
+        }
         if owner == "Gpio" {
             self.add(i, |d| {
                 d.note("its fields are `pa0` to `pa15` and `pb0` to `pb15`")
@@ -85,7 +98,7 @@ impl Cx<'_> {
         Ty::Error
     }
 
-    fn skip_args(&mut self, args: &[Arg]) {
+    pub(super) fn skip_args(&mut self, args: &[Arg]) {
         for a in args {
             self.expr(&a.value, None);
         }
@@ -142,10 +155,22 @@ impl Cx<'_> {
                 self.arguments(span, &name.name, &params, args);
                 ret
             }
-            // `SimSat.take()` is checked with systems.
+            // `SimSat.take()`, only in `board = SimSat.take()` (SPEC 7.1).
             DefKind::Builtin(BuiltinItemKind::Fn) => {
-                self.skip_args(args);
-                Ty::Error
+                self.arguments(span, "SimSat.take", &[], args);
+                if !self.take_allowed {
+                    let i = self.error(
+                        span,
+                        "E0190",
+                        "`SimSat.take()` is only supported as `board = SimSat.take()` in a system".into(),
+                        "not in a system's `board` item",
+                    );
+                    self.add(i, |d| {
+                        d.help("take peripherals with `owns x = board.adc1` in a task")
+                    });
+                    return Ty::Error;
+                }
+                self.simsat("SimSat")
             }
             kind => {
                 self.error(
@@ -183,7 +208,9 @@ impl Cx<'_> {
         }
         if service == "log" {
             match args {
-                [Arg { name: None, value }] if matches!(strip(value).kind, ExprKind::Str(_)) => {}
+                [Arg { name: None, value }] if matches!(strip(value).kind, ExprKind::Str(_)) => {
+                    self.log_format(strip(value).span);
+                }
                 _ => {
                     self.error(
                         span,
@@ -424,6 +451,11 @@ impl Cx<'_> {
                     inclusive: true,
                 },
             ),
+            (Ty::Pool(x, _), "take") => method(
+                Recv::Ref,
+                &[("init", (**x).clone())],
+                Ty::Option(Box::new(Ty::Owned(x.clone()))),
+            ),
             (Ty::Adt(id), "encode") if self.res.def(*id).kind == DefKind::Packet => method(
                 Recv::Ref,
                 &[(
@@ -479,6 +511,10 @@ impl Cx<'_> {
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Float(_) => vec!["round", "floor", "ceil"],
             Ty::Adt(id) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
+            Ty::Result(..) => vec!["or_raise"],
+            Ty::Pool(..) => vec!["take"],
+            Ty::Endpoint { rx: false, .. } => vec!["send", "try_send"],
+            Ty::Endpoint { rx: true, .. } => vec!["try_recv", "drain", "take"],
             Ty::Builtin(id) => match self.res.def(*id).name.as_str() {
                 "Adc" => vec!["read"],
                 "Uart" => vec!["write"],
@@ -496,10 +532,34 @@ impl Cx<'_> {
             t = self.shallow(&x);
         }
         match (&t, name.name.as_str()) {
-            // Channels and pools are checked with systems.
-            (Ty::Error | Ty::Never | Ty::Var(_, VarKind::Any) | Ty::Channel { .. } | Ty::Pool(..), _) => {
+            (Ty::Error | Ty::Never | Ty::Var(_, VarKind::Any), _) => {
                 self.skip_args(args);
                 return Ty::Error;
+            }
+            (Ty::Endpoint { rx, channel }, _) => {
+                let (rx, channel) = (*rx, (**channel).clone());
+                if let Some(t) = self.endpoint_method(span, receiver, rx, &channel, name, args) {
+                    return t;
+                }
+            }
+            (Ty::Result(v, _), "or_raise") => {
+                let v = (**v).clone();
+                match args {
+                    [Arg { name: None, value }] => {
+                        let f = self.expr(value, None);
+                        self.fault_value(value, &f, "`or_raise`");
+                    }
+                    _ => {
+                        self.error(
+                            span,
+                            "E0202",
+                            "`or_raise` takes one fault value".into(),
+                            "needs one value",
+                        );
+                        self.skip_args(args);
+                    }
+                }
+                return v;
             }
             (Ty::Quantity(q), "value_in") => return self.value_in(span, *q, args),
             (Ty::Float(_) | Ty::Var(_, VarKind::Float), "round" | "floor" | "ceil") => {

@@ -1,0 +1,45 @@
+//@ check-fail
+// Mistakes in a system's tasks: channels, faults and log formats.
+
+import boards.SimSat
+
+struct Reading {
+    pub volts: Volt
+}
+
+@fault
+enum SensorFault {
+    ReadFailed
+}
+
+enum Status {
+    Ok
+}
+
+@profile(realtime)
+system Probe {
+    board = SimSat.take()
+    channel readings: Channel<Reading, capacity = 4, overflow = drop_oldest>
+
+    task sample every 100 ms
+        owns adc = board.adc1
+        on fault restart
+    {
+        let raw = adc.read(1).or_raise(SensorFault.ReadFailed)
+        readings.tx.send(raw)
+    }
+
+    task report every 1 s
+        on fault ignore
+    {
+        let r = readings.rx.take()
+        log.info("volts: {r}")
+        raise Status.Ok
+    }
+
+    task fake every 1 s
+        on fault ignore
+    {
+        readings.tx.send(Reading { volts: 0.0 V })
+    }
+}

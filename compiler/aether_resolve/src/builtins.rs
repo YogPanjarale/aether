@@ -131,6 +131,8 @@ pub const STANDARD_MODULES: &[BuiltinModule] = &[BuiltinModule {
     path: "boards.SimSat",
     items: &[
         ("take", BuiltinItemKind::Fn),
+        // The board type that `take()` gives.
+        ("SimSat", BuiltinItemKind::Type),
         ("Adc", BuiltinItemKind::Type),
         ("AdcError", BuiltinItemKind::Type),
         ("Uart", BuiltinItemKind::Type),

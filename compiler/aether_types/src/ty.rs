@@ -172,6 +172,14 @@ pub enum Ty {
     },
     Pool(Box<Ty>, Const),
     Owned(Box<Ty>),
+    /// `ch.tx` (`rx: false`) or `ch.rx` of a channel; `channel` is the
+    /// `Channel` type (SPEC 7.2).
+    Endpoint {
+        rx: bool,
+        channel: Box<Ty>,
+    },
+    /// What `ch.rx.drain()` gives: iterated with `for`, it yields `T`.
+    Drain(Box<Ty>),
     /// `UInt8 range 0..19`
     Range {
         base: IntTy,
@@ -239,6 +247,8 @@ impl Ty {
             ),
             Ty::Pool(t, n) => format!("Pool<{}, {}>", show(t), n.text()),
             Ty::Owned(t) => format!("Owned<{}>", show(t)),
+            Ty::Endpoint { rx, channel } => format!("{}.{}", show(channel), if *rx { "rx" } else { "tx" }),
+            Ty::Drain(t) => format!("Drain<{}>", show(t)),
             Ty::Range {
                 base,
                 lo,

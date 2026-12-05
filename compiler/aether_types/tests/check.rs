@@ -844,3 +844,172 @@ fn known_intervals() {
         "E0205: `UInt16` can't be converted to `UInt8` with `as` @ 1:39"
     );
 }
+
+// ---- sitting 17: systems and tasks -----------------------------------------
+
+/// A system with two tasks: `a` (with `owns adc` and `state n`) and `b`,
+/// released by `c.rx`. Their bodies are line 16 and line 21.
+fn system(a: &str, b: &str) -> String {
+    format!(
+        "import boards.SimSat\n\
+         @fault\nenum F {{ Bad; Hot(UInt8) }}\n\
+         enum Plain {{ A }}\n\
+         @profile(realtime)\nsystem S {{\n\
+         board = SimSat.take()\n\
+         channel c: Channel<UInt8, capacity = 4, overflow = drop_oldest>\n\
+         channel r: Channel<UInt8, capacity = 4, overflow = reject>\n\
+         pool p: Pool<UInt16, 2>\n\
+         task a every 10 ms\n owns adc = board.adc1\n state n: UInt8 = 0\n on fault restart\n{{\n\
+         {a}\n}}\n\
+         task b on c.rx min_interval 10 ms\n on fault ignore\n{{\n\
+         {b}\n}}\n}}\n"
+    )
+}
+
+#[test]
+fn tasks() {
+    assert_eq!(
+        bindings(&system(
+            "n += 1\n c.tx.send(n)\n let sent = r.tx.send(n)\n let got = r.rx.try_recv()\n let s = p.take(7)",
+            "let x = c.rx.take()"
+        )),
+        [
+            "let sent: Result<(), Full<UInt8>>",
+            "let got: UInt8?",
+            "let s: Owned<UInt16>?",
+            "let x: UInt8",
+        ]
+    );
+    let (listing, _) = run(&system("", ""));
+    assert!(listing.contains("task a owns adc: Adc"), "{listing}");
+    ok(&system(
+        "for v in r.rx.drain() { n += v }\n let w = adc.read(1)",
+        "",
+    ));
+    assert_eq!(
+        first(&system("n = true", "")),
+        "E0201: expected `UInt8`, found `Bool` @ 16:5"
+    );
+}
+
+#[test]
+fn board_and_state() {
+    ok(
+        "import boards.SimSat\n@profile(realtime)\nsystem S {\n board = SimSat.take()\n task a every 10 ms\n owns led = board.pins.pa5.into_output()\n owns u = board.uart2\n { led.toggle() }\n}",
+    );
+    assert_eq!(
+        errors(
+            "import boards.SimSat\n@profile(realtime)\nsystem S {\n board = SimSat.take()\n task a every 10 ms\n owns x = board.can1\n { }\n}"
+        ),
+        [
+            "E0204: `SimSat` has no field `can1` @ 6:17 (unknown field) note: its fields are `adc1`, `uart1`, `uart2` and `pins`"
+        ]
+    );
+    assert_eq!(
+        errors("import boards.SimSat\nfn f() { let b = SimSat.take() }"),
+        [
+            "E0190: `SimSat.take()` is only supported as `board = SimSat.take()` in a system @ 2:18 (not in a system's `board` item) help: take peripherals with `owns x = board.adc1` in a task"
+        ]
+    );
+    assert_eq!(
+        errors(
+            "fn g() -> UInt8 { 3 }\n@profile(realtime)\nsystem S {\n task a every 10 ms\n state n: UInt8 = g()\n { }\n}"
+        ),
+        [
+            "E0131: a `state` initializer must be a constant or an associated function call @ 5:19 (not a constant) note: it runs once at system start, before any task, as in `Ring.new()`"
+        ]
+    );
+    assert_eq!(
+        first("@profile(realtime)\nsystem S {\n task a every 10 ms\n state n: UInt8 = 300\n { }\n}"),
+        "E0102: 300 doesn't fit `UInt8` @ 4:19"
+    );
+}
+
+#[test]
+fn channels() {
+    assert_eq!(
+        errors(&system("c.tx.send(true)", "")),
+        [
+            "E0602: message type does not match channel `c` @ 16:11 (expected `UInt8`, found `Bool`) note: `c` is declared as `Channel<UInt8, capacity = 4, overflow = drop_oldest>`"
+        ]
+    );
+    assert_eq!(
+        errors(&system("let x = r.rx.take()", "")),
+        [
+            "E0604: `r.rx.take()` is only allowed in a task released by `r` @ 16:9 (this task isn't released by `r`) help: release the task with `on r.rx min_interval ...`, or use `try_recv()`"
+        ]
+    );
+    assert_eq!(
+        errors(&system("c.tx.send(1)", "c.tx.send(2)")),
+        [
+            "E0601: channel endpoint `c.tx` is used by two tasks @ 21:1 (also used by task `b`) help: `senders = many` is not in M1; give each task its own channel"
+        ]
+    );
+    assert_eq!(
+        errors(&system("let x = c.rx.try_recv()", "")),
+        [
+            "E0601: channel endpoint `c.rx` is used by two tasks @ 18:11 (also used by task `b`) help: only one task can receive from a channel; give each task its own channel"
+        ]
+    );
+    assert_eq!(
+        errors(&system("r.rx.send(1)", "")),
+        [
+            "E0204: `Channel<UInt8, capacity = 4, overflow = reject>.rx` has no method `send` @ 16:6 (unknown method) note: its methods are `try_recv`, `drain` and `take`"
+        ]
+    );
+    assert_eq!(
+        errors(&system("c.out.send(1)", "")),
+        [
+            "E0204: `Channel<UInt8, capacity = 4, overflow = drop_oldest>` has no field `out` @ 16:3 (unknown field) note: a channel's endpoints are `tx` and `rx`"
+        ]
+    );
+}
+
+#[test]
+fn faults() {
+    ok(&system("raise F.Hot(n)", ""));
+    ok(&system("let v = adc.read(1).or_raise(F.Bad)", ""));
+    assert_eq!(
+        errors(&system("raise Plain.A", "")),
+        [
+            "E0201: `raise` needs a fault value, found `Plain` @ 16:7 (this is `Plain`) help: mark `Plain` with `@fault` to raise its values"
+        ]
+    );
+    assert_eq!(
+        errors(&system("let v = adc.read(1).or_raise(3)", "")),
+        [
+            "E0201: `or_raise` needs a fault value, found `Int32` @ 16:30 (this is `Int32`) note: fault values are variants of an enum marked `@fault`"
+        ]
+    );
+    // Functions can raise too; requiring a handler is checked with effects.
+    ok("@fault\nenum F { Bad }\nfn f(x: UInt8) -> UInt8 { if x > 3 { raise F.Bad }\n x }");
+}
+
+#[test]
+fn log_formats() {
+    ok(&system(
+        "log.info(\"n is {n}, {{literal}}\")\n log.warn(\"adc {adc:?}\")",
+        "",
+    ));
+    ok("struct P { pub x: Volt }\nfn f(p: &P, t: (UInt8, Bool)) { log.debug(\"x = {p.x}, {t.0}\") }");
+    assert_eq!(
+        errors("struct P { pub x: Volt }\nfn f(p: P) { log.info(\"p = {p}\") }"),
+        [
+            "E0201: `P` can't be formatted with `{p}` @ 2:29 (this is `P`) help: print it with `{p:?}`, which uses `Debug`"
+        ]
+    );
+    assert_eq!(
+        errors("struct P { pub x: Volt }\nfn f(p: P) { log.info(\"{p.y}\") }"),
+        ["E0204: `P` has no field `y` @ 2:27 (unknown field) note: its fields are `x`"]
+    );
+    assert_eq!(
+        errors("fn f(n: UInt8) { log.info(\"{n:>4}\") }"),
+        [
+            "E0190: the placeholder `{n:>4}` is not supported @ 1:28 (not `{name}` or `{name:?}`) note: M1 formats a name or a field path: `{x}`, `{r.temp}` or `{e:?}`"
+        ]
+    );
+    assert_eq!(
+        errors("fn f(n: UInt8) { log.info(\"{n\") }"),
+        ["E0102: unclosed `{` in a format string @ 1:28 (never closed) help: write `{{` for a literal brace"]
+    );
+}

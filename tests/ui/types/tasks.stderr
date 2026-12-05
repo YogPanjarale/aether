@@ -1,0 +1,42 @@
+error[E0602]: message type does not match channel `readings`
+  --> tests/ui/types/tasks.ae:29:26
+   |
+29 |         readings.tx.send(raw)
+   |                          ^^^ expected `Reading`, found `UInt16`
+   |
+note: `readings` is declared as `Channel<Reading, capacity = 4, overflow = drop_oldest>`
+
+error[E0604]: `readings.rx.take()` is only allowed in a task released by `readings`
+  --> tests/ui/types/tasks.ae:35:17
+   |
+35 |         let r = readings.rx.take()
+   |                 ^^^^^^^^^^^^^^^^^^ this task isn't released by `readings`
+   |
+help: release the task with `on readings.rx min_interval ...`, or use `try_recv()`
+
+error[E0201]: `Reading` can't be formatted with `{r}`
+  --> tests/ui/types/tasks.ae:36:27
+   |
+36 |         log.info("volts: {r}")
+   |                           ^ this is `Reading`
+   |
+help: print it with `{r:?}`, which uses `Debug`
+
+error[E0201]: `raise` needs a fault value, found `Status`
+  --> tests/ui/types/tasks.ae:37:15
+   |
+37 |         raise Status.Ok
+   |               ^^^^^^^^^ this is `Status`
+   |
+help: mark `Status` with `@fault` to raise its values
+
+error[E0601]: channel endpoint `readings.tx` is used by two tasks
+  --> tests/ui/types/tasks.ae:43:9
+   |
+29 |         readings.tx.send(raw)
+   |         ----------- used by task `sample`
+...
+43 |         readings.tx.send(Reading { volts: 0.0 V })
+   |         ^^^^^^^^^^^ also used by task `fake`
+   |
+help: `senders = many` is not in M1; give each task its own channel

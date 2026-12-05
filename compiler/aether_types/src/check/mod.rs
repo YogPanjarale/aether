@@ -25,6 +25,7 @@ use crate::ty::{Const, FloatTy, IntTy, Ty, VarKind};
 
 mod method;
 mod pat;
+mod system;
 
 type Key = (FileId, u32, u32);
 
@@ -91,27 +92,29 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
         let Some(ItemSig::Fn(sig)) = types.items.get(&id) else {
             continue;
         };
-        let mut cx = Cx {
+        let mut cx = Cx::new(
             program,
             res,
             types,
-            file: path.file,
-            module: def.module,
-            diags: Vec::new(),
-            exprs: HashMap::new(),
-            locals: HashMap::new(),
-            vars: Vec::new(),
-            literals: Vec::new(),
-            ret: sig.ret.clone(),
-            fn_name: decl.name.name.clone(),
-            self_ty: None,
-            loops: Vec::new(),
-            halving: None,
-        };
+            path.file,
+            def.module,
+            sig.ret.clone(),
+            &decl.name.name,
+        );
         cx.function(decl, sig, owner);
         diags.extend(cx.diags);
         exprs.extend(cx.exprs);
         locals.extend(cx.locals);
+    }
+    for (f, file) in program.files.iter().enumerate() {
+        for item in &file.ast.items {
+            if let ItemKind::System { members, .. } = &item.kind {
+                let found = system::system(program, res, types, FileId(f as u32), file.module, members);
+                diags.extend(found.diags);
+                exprs.extend(found.exprs);
+                locals.extend(found.locals);
+            }
+        }
     }
     types.exprs = exprs;
     types.locals.extend(locals);
@@ -160,6 +163,53 @@ struct Cx<'a> {
     loops: Vec<LoopCx>,
     /// The divisor's text while checking `(a + b)` in `(a + b) / d`.
     halving: Option<String>,
+    /// The type of `board` in a system's `board =` item and `owns` clauses.
+    board: Option<Ty>,
+    /// Set while checking `board = SimSat.take()`, the only place for
+    /// `take()` (SPEC 7.1).
+    take_allowed: bool,
+    /// In a task body: the channel whose `rx` releases the task, if any.
+    released_by: Option<LocalId>,
+    in_task: bool,
+    /// Channel endpoints used in a task body, for `E0601`: the channel,
+    /// whether it's `rx`, and where.
+    endpoints: Vec<(LocalId, bool, Span)>,
+}
+
+impl<'a> Cx<'a> {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        program: &'a Program,
+        res: &'a Resolution,
+        types: &'a Types,
+        file: FileId,
+        module: ModuleId,
+        ret: Ty,
+        fn_name: &str,
+    ) -> Cx<'a> {
+        Cx {
+            program,
+            res,
+            types,
+            file,
+            module,
+            diags: Vec::new(),
+            exprs: HashMap::new(),
+            locals: HashMap::new(),
+            vars: Vec::new(),
+            literals: Vec::new(),
+            ret,
+            fn_name: fn_name.to_string(),
+            self_ty: None,
+            loops: Vec::new(),
+            halving: None,
+            board: None,
+            take_allowed: false,
+            released_by: None,
+            in_task: false,
+            endpoints: Vec::new(),
+        }
+    }
 }
 
 impl Cx<'_> {
@@ -1029,7 +1079,8 @@ impl Cx<'_> {
                 Ty::Never
             }
             ExprKind::Raise(x) => {
-                self.expr(x, None);
+                let t = self.expr(x, None);
+                self.fault_value(x, &t, "`raise`");
                 Ty::Never
             }
             ExprKind::MethodCall { receiver, name, args } => {
@@ -1103,6 +1154,7 @@ impl Cx<'_> {
                 .cloned()
                 .unwrap_or(Ty::Error),
             Some(Res::SelfValue) => self.self_ty.clone().unwrap_or(Ty::Error),
+            Some(Res::Board) => self.board.clone().unwrap_or(Ty::Error),
             Some(Res::Def(d)) => match self.res.def(d).kind {
                 DefKind::Const => match (self.types.consts.consts.get(&d), self.types.items.get(&d)) {
                     (Some((_, t)), _) => t.clone(),
@@ -1202,8 +1254,8 @@ impl Cx<'_> {
                 };
             }
             Ty::Builtin(id) => return self.peripheral_field(*id, name),
-            // Channel endpoints come with systems.
-            Ty::Error | Ty::Channel { .. } => return Ty::Error,
+            Ty::Channel { .. } => return self.endpoint(base, &t, name),
+            Ty::Error => return Ty::Error,
             _ => {
                 let shown = self.show(&t);
                 self.error(
@@ -1926,7 +1978,7 @@ impl Cx<'_> {
         }
         let t = self.expr(iter, None);
         match self.shallow(&t) {
-            Ty::Array(e, _) => *e,
+            Ty::Array(e, _) | Ty::Drain(e) => *e,
             Ty::Ref { mutable, inner } => match self.shallow(&inner) {
                 Ty::Array(e, _) | Ty::Slice(e) | Ty::Vec(e, _) | Ty::Ring(e, _) => {
                     Ty::Ref { mutable, inner: e }

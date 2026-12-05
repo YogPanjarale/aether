@@ -10,3 +10,5 @@ system Probe
     pool buffers: Pool<[UInt8; 64], 4>
     task sample: every 100 ms
     task sample state recent: Ring<Reading, 8>
+    task sample owns adc: Adc
+    let r: Reading

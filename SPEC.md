@@ -519,12 +519,12 @@ The clauses after the release may come in any order. `deadline`, `priority` and 
 
 ### 7.1 Board and tasks
 
-- **`board = SimSat.take()`** must be the first system item, and `take()` is only valid there.
+- **`board = SimSat.take()`** must be the first system item, and `take()` is only valid there (`E0190` elsewhere). `board` has the fields `adc1: Adc`, `uart1: Uart`, `uart2: Uart` and `pins: Gpio`.
 - **Constants in headers:** `every`, `deadline`, `min_interval` and `@wcet` take `Duration` constants. `priority` takes a constant `UInt8`; a higher number means a higher priority.
 - **Default deadline:** the period, or the `min_interval` for sporadic tasks. A deadline longer than the period is `E0605`.
 - **Default priorities:** if any task omits `priority`, the compiler assigns deadline-monotonic priorities to the tasks without one, below every explicit priority. Shorter deadlines get higher priorities, and ties go by declaration order.
 - **`owns x = expr`** runs once at system start, in task declaration order. `expr` is evaluated with `board` in scope. It usually moves a peripheral out of `board`, possibly through a method such as `into_output()`.
-- **`state x: T = expr`** holds task-local state, initialised at start and kept between activations. `expr` must be a constant expression or a call to a pure associated function, such as `Ring.new()`.
+- **`state x: T = expr`** holds task-local state, initialised at start and kept between activations. `expr` must be a constant expression or a call to a pure associated function, such as `Ring.new()`; otherwise it's `E0131`.
 - **Inside a task body**, these are in scope: the task's `owns` and `state` names (mutable), the system's channels and pools, `log`, `clock` and `fault_log`. Using `board` is `E0190` in M1; take peripherals with `owns`.
 - **Sporadic tasks** (`on ch.rx min_interval T`) are released when a message arrives, at most once per `T`. In the body, `ch.rx.take()` returns the message that released the task. `take()` anywhere else is `E0604`.
 
@@ -540,7 +540,7 @@ The clauses after the release may come in any order. `deadline`, `priority` and 
 | `for x in ch.rx.drain()` | | At most `N` iterations |
 | `ch.rx.take()` | `T` | Sporadic tasks only (section 7.1) |
 
-- **Endpoint ownership:** each of `ch.tx` and `ch.rx` may be used by at most one task, otherwise `E0601`. `senders = many` is not in M1.
+- **Endpoint ownership:** each of `ch.tx` and `ch.rx` may be used by at most one task, otherwise `E0601`. A task released by `on ch.rx` uses `ch.rx`. `senders = many` is not in M1.
 - **Message type:** passing a value whose type isn't `T` to `send` or `try_send` is `E0602`, a specialised form of `E0201`.
 - **Static size:** N × size(T) + 16 bytes of header.
 
@@ -587,6 +587,7 @@ Each task's total blocking bound is used by the schedule analysis (section 10).
   - Values owned by the activation are dropped, so pool slots return.
   - `owns` resources and `state` keep their values.
 - **`r.or_raise(f)`** on `r: Result<T, E>` gives `T`, or raises `f`.
+- The value given to `raise` or `or_raise` must be a variant of a fault type, otherwise `E0201`.
 - **Per-task policy:**
   - `on fault restart`: reset the task's `state` to its initial values, and release it again at its next period.
   - `on fault ignore`: skip the rest of this activation and keep the state.
@@ -629,8 +630,8 @@ Taking the same peripheral path twice, or a path and its parent (`board.pins` af
 ### 9.4 Ambient services
 
 - `log.debug(fmt)`, `log.info(fmt)`, `log.warn(fmt)` and `log.error(fmt)` take a string literal.
-  - `{path}` interpolates a local, a field path or a `state` name. `{path:?}` uses `Debug`.
-  - Printable without `:?` are integers, floats, `Bool`, `Char`, `Str` and quantities.
+  - `{path}` interpolates a local, a field path or a `state` name. `{path:?}` uses `Debug`. Other placeholder forms are `E0190`; an unclosed `{` is `E0102`, and `{{` is a literal brace.
+  - Printable without `:?` are integers (range types included), floats, `Bool`, `Char`, `Str` and quantities. Anything else is `E0201`, with help to use `:?`.
   - **Quantities** print in their base unit with up to 3 decimals, trailing zeros trimmed, and a space before the symbol: `3.95 V`, `21.48 °C`, `100 ms`. Durations use the largest of `ns`, `us`, `ms`, `s` that gives a value of at least 1. A zero duration prints as `0`.
 - `clock.now() -> Instant`.
 - `fault_log.count() -> UInt16` returns the number of faults recorded since start, saturating.

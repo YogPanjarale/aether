@@ -95,6 +95,16 @@ pub fn dump(program: &Program, res: &Resolution, types: &Types) -> String {
                                         task.name.name, s.name.name
                                     );
                                 }
+                                for o in &task.owns {
+                                    if let Some(t) = local(o.name.span) {
+                                        let _ = writeln!(
+                                            out,
+                                            "    task {} owns {}: {t}",
+                                            task.name.name, o.name.name
+                                        );
+                                    }
+                                }
+                                out.push_str(&bindings(res, types, fid, task.body.span));
                             }
                             SystemMember::Board { .. } => {}
                         }
