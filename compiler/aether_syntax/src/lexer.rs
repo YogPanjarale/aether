@@ -56,6 +56,15 @@ impl Lexer<'_> {
                         "",
                         Some("use `//` at the start of each line"),
                     );
+                    // Skip the comment so its text isn't read as code. Keep
+                    // a line break if it spanned lines.
+                    let rest = &self.file.text[self.pos..];
+                    let len = rest.find("*/").map_or(rest.len(), |i| i + 2);
+                    let spans_lines = rest[..len].contains('\n');
+                    self.pos += len;
+                    if spans_lines {
+                        self.newline(self.pos);
+                    }
                 }
                 b'0'..=b'9' => self.number(),
                 b'"' => self.string(),
@@ -168,6 +177,7 @@ impl Lexer<'_> {
             let label = format!("`{text}\"...\"` is a tagged literal");
             self.string();
             self.tokens.pop();
+            self.push(TokenKind::Error, start, self.pos);
             self.error(
                 "E0190",
                 "tagged literals are not supported yet",
@@ -262,6 +272,7 @@ impl Lexer<'_> {
                     &format!("`{prefix}` takes only {what} digits and `_`"),
                     None,
                 );
+                self.push(TokenKind::Error, start, self.pos);
                 return;
             }
             self.parse_int(&body, radix, start)
@@ -280,6 +291,7 @@ impl Lexer<'_> {
                 let text = self.text(start, self.pos).to_string();
                 if !underscores_ok(&text) {
                     self.bad_underscore(start);
+                    self.push(TokenKind::Error, start, self.pos);
                     return;
                 }
                 text.replace('_', "").parse::<f64>().ok().map(Number::Float)
@@ -288,7 +300,10 @@ impl Lexer<'_> {
                 self.parse_int(&body, 10, start)
             }
         };
-        let Some(value) = value else { return };
+        let Some(value) = value else {
+            self.push(TokenKind::Error, start, self.pos);
+            return;
+        };
         self.quantity_or_number(value, start);
     }
 
@@ -499,6 +514,7 @@ impl Lexer<'_> {
                         "this character has no closing `'`",
                         Some("for text, use a string: \"...\""),
                     );
+                    self.push(TokenKind::Error, start, self.pos);
                     return;
                 }
                 Some(b'\'') => {
@@ -518,7 +534,7 @@ impl Lexer<'_> {
         }
         match (chars.as_slice(), escape_failed) {
             ([ch], false) => self.push(TokenKind::Char(*ch), start, self.pos),
-            (_, true) => {}
+            (_, true) => self.push(TokenKind::Error, start, self.pos),
             ([], false) => self.error(
                 "E0102",
                 "empty character literal",
@@ -533,6 +549,9 @@ impl Lexer<'_> {
                 "",
                 Some("for text, use a string: \"...\""),
             ),
+        }
+        if !matches!(self.tokens.last(), Some(t) if t.span.lo as usize == start) {
+            self.push(TokenKind::Error, start, self.pos);
         }
     }
 

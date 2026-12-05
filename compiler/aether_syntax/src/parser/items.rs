@@ -1,0 +1,760 @@
+//! Items: imports, `const`, `comptime assert`, `type`, `struct`, `enum`,
+//! `fn`, `extend` and attributes (SPEC.md section 3).
+//!
+//! Item headers follow newline rule 4 (SPEC 2.6): from an item's first
+//! attribute or keyword to its opening `{`, newlines are ignored, so
+//! signatures can span lines. Items without a body (`const`, `type`,
+//! `comptime assert`, `import`) end at the newline.
+
+use aether_diag::Diagnostic;
+
+use super::Parser;
+use crate::ast::*;
+use crate::source::{SourceFile, Span};
+use crate::token::{Keyword as K, Token, TokenKind as T};
+
+/// Parses a whole file.
+pub fn parse_file(file: &SourceFile, tokens: &[Token]) -> (File, Vec<Diagnostic>) {
+    let mut p = Parser::new(file, tokens);
+    let mut imports = Vec::new();
+    let mut items = Vec::new();
+    loop {
+        p.skip_separators();
+        if *p.peek() == T::Eof {
+            break;
+        }
+        let before = p.pos;
+        if p.at_kw(K::Import) {
+            imports.push(p.parse_import());
+            p.expect_item_end(false);
+        } else {
+            items.push(p.parse_item(false));
+        }
+        p.ensure_progress(before);
+    }
+    (File { imports, items }, p.errors)
+}
+
+/// Item keywords M1 doesn't parse yet, and the sitting that adds them.
+fn later_sitting(kw: K) -> Option<&'static str> {
+    match kw {
+        K::Device | K::Board | K::Packet => Some("sitting 7"),
+        K::System => Some("sitting 8"),
+        _ => None,
+    }
+}
+
+/// Item keywords for features outside M1 (`E0190`).
+fn not_in_m1(kw: K) -> Option<&'static str> {
+    Some(match kw {
+        K::Trait => "traits are not in M1",
+        K::Impl => "`impl` is not in M1; use `extend` to add methods",
+        K::Static => "`static` items are not in M1; use `const`, or `state` inside a task",
+        K::Unit | K::Quantity => "user-defined units and quantities are not in M1",
+        K::Protocol | K::Schema | K::Service | K::Message => "this item is planned for a later milestone",
+        K::Extern | K::Unsafe => "foreign code is not in M1",
+        K::Interrupt | K::Bus | K::Link => "this hardware item is planned for after M1",
+        K::Test => "`test` items are not in M1",
+        _ => return None,
+    })
+}
+
+/// Whether a token at the start of a line begins an item; used for recovery.
+fn starts_item(kind: &T) -> bool {
+    match kind {
+        T::At => true,
+        T::Keyword(kw) => {
+            matches!(
+                kw,
+                K::Pub
+                    | K::Fn
+                    | K::Struct
+                    | K::Enum
+                    | K::Const
+                    | K::Type
+                    | K::Comptime
+                    | K::Import
+                    | K::Extend
+                    | K::Let
+                    | K::Var
+            ) || later_sitting(*kw).is_some()
+                || not_in_m1(*kw).is_some()
+        }
+        _ => false,
+    }
+}
+
+impl<'a> Parser<'a> {
+    /// Runs `f` with newlines ignored, for an item header (rule 4).
+    fn header<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.newline_stack.push(false);
+        self.open_spans.push(Span::default());
+        let r = f(self);
+        self.pop_bracket();
+        r
+    }
+
+    /// After an item: a newline, `;`, the end of the file, or the `}` of an
+    /// enclosing `extend`.
+    fn expect_item_end(&mut self, nested: bool) {
+        let mut i = self.pos;
+        while matches!(self.tokens[i].kind, T::DocComment(_)) {
+            i += 1;
+        }
+        match self.tokens[i].kind {
+            T::Newline | T::Semi => {
+                self.pos = i + 1;
+                self.after_continuation = false;
+            }
+            T::RBrace | T::Eof => self.pos = i,
+            _ => {
+                self.pos = i;
+                self.error_expected("end of line");
+                self.recover(nested);
+            }
+        }
+    }
+
+    fn recover(&mut self, nested: bool) {
+        if nested {
+            self.recover_to_stmt_end();
+        } else {
+            self.recover_to_item();
+        }
+    }
+
+    /// Skips to the next line whose first token, in column 1, starts an item.
+    fn recover_to_item(&mut self) {
+        loop {
+            let tok = &self.tokens[self.pos];
+            if tok.kind == T::Eof {
+                return;
+            }
+            if self.pos > 0
+                && self.tokens[self.pos - 1].kind == T::Newline
+                && starts_item(&tok.kind)
+                && self.file.line_col(tok.span.lo).1 == 1
+            {
+                self.after_continuation = false;
+                return;
+            }
+            self.pos += 1;
+        }
+    }
+
+    /// Skips an item we don't parse: up to the `}` matching its first `{`,
+    /// or to the next item if it has no braces.
+    fn skip_item(&mut self) {
+        let mut depth = 0usize;
+        // Step past the item's keyword, which would otherwise match below.
+        self.skip_trivia();
+        self.pos += 1;
+        loop {
+            let tok = &self.tokens[self.pos];
+            match tok.kind {
+                T::Eof => return,
+                T::LBrace => depth += 1,
+                T::RBrace if depth > 0 => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.pos += 1;
+                        self.after_continuation = false;
+                        return;
+                    }
+                }
+                _ if depth == 0
+                    && self.tokens[self.pos - 1].kind == T::Newline
+                    && starts_item(&tok.kind)
+                    && self.file.line_col(tok.span.lo).1 == 1 =>
+                {
+                    return;
+                }
+                _ => {}
+            }
+            self.pos += 1;
+        }
+    }
+
+    fn parse_import(&mut self) -> Import {
+        let start = self.bump().span;
+        let mut path = Vec::new();
+        let mut names = Vec::new();
+        if let Some(first) = self.ident("a module name") {
+            path.push(first);
+            while self.eat(&T::Dot) {
+                if self.at(&T::LBrace) {
+                    self.open(&T::LBrace, false);
+                    while !matches!(self.peek(), T::RBrace | T::Eof) {
+                        let before = self.pos;
+                        if let Some(name) = self.ident("a name to import") {
+                            names.push(name);
+                        }
+                        if !self.eat(&T::Comma) && !self.at(&T::RBrace) {
+                            self.error_expected("`,` or `}`");
+                            self.ensure_progress(before);
+                            break;
+                        }
+                    }
+                    self.close(&T::RBrace);
+                    break;
+                }
+                if self.at(&T::Star) {
+                    let span = self.bump().span;
+                    self.error(
+                        "E0190",
+                        "`*` imports are not in M1",
+                        span,
+                        "glob import",
+                        Some("name the items: `import a.{B, C}`"),
+                    );
+                    break;
+                }
+                match self.ident("a module or item name") {
+                    Some(seg) => path.push(seg),
+                    None => break,
+                }
+            }
+        }
+        if self.at_kw(K::As) {
+            let span = self.bump().span;
+            self.error(
+                "E0190",
+                "renaming imports with `as` is not in M1",
+                span,
+                "rename",
+                None,
+            );
+            self.ident("a name");
+        }
+        Import {
+            path,
+            names,
+            span: start.to(self.prev_span),
+        }
+    }
+
+    fn parse_attribute(&mut self) -> Attribute {
+        let start = self.bump().span;
+        let name = self.ident("an attribute name").unwrap_or(Ident {
+            name: String::new(),
+            span: start,
+        });
+        let mut args = Vec::new();
+        if self.at(&T::LParen) {
+            self.open(&T::LParen, false);
+            while !matches!(self.peek(), T::RParen | T::Eof) {
+                let before = self.pos;
+                // `name = value`; the name may be a keyword, as in `@budget(pool = 16 KiB)`.
+                let arg_name = match self.peek() {
+                    T::Ident(_) | T::Keyword(_) if *self.nth(1) == T::Eq => {
+                        let tok = self.bump();
+                        let text = match &tok.kind {
+                            T::Ident(s) => s.clone(),
+                            T::Keyword(k) => k.as_str().to_string(),
+                            _ => unreachable!(),
+                        };
+                        self.bump();
+                        Some(Ident {
+                            name: text,
+                            span: tok.span,
+                        })
+                    }
+                    _ => None,
+                };
+                let value = self.parse_expr();
+                args.push(Arg {
+                    name: arg_name,
+                    value,
+                });
+                if !self.eat(&T::Comma) && !self.at(&T::RParen) {
+                    self.error_expected("`,` or `)`");
+                    self.ensure_progress(before);
+                    break;
+                }
+            }
+            self.close(&T::RParen);
+        }
+        Attribute {
+            name,
+            args,
+            span: start.to(self.prev_span),
+        }
+    }
+
+    /// One item. `nested` is true inside `extend`, where recovery must stop
+    /// at the closing `}` instead of looking for the next top-level item.
+    pub(super) fn parse_item(&mut self, nested: bool) -> Item {
+        let start = self.peek_span();
+        let mut attrs = Vec::new();
+        while self.at(&T::At) {
+            attrs.push(self.parse_attribute());
+            // Attributes may sit on their own lines above the item.
+            while matches!(self.tokens[self.pos].kind, T::Newline | T::DocComment(_)) {
+                self.pos += 1;
+            }
+            self.after_continuation = false;
+        }
+        let is_pub = self.eat_kw(K::Pub);
+        let errors_before = self.errors.len();
+        let kind = match self.peek() {
+            T::Keyword(K::Const) => {
+                self.bump();
+                let name = self.ident("a constant name");
+                let ty = if self.eat(&T::Colon) {
+                    Some(self.parse_type())
+                } else {
+                    None
+                };
+                self.expect(&T::Eq);
+                let value = self.parse_expr();
+                match name {
+                    Some(name) => ItemKind::Const { name, ty, value },
+                    None => ItemKind::Error,
+                }
+            }
+            T::Keyword(K::Comptime) => {
+                self.bump();
+                if self.expect_kw(K::Assert) {
+                    ItemKind::ComptimeAssert(self.parse_expr())
+                } else {
+                    ItemKind::Error
+                }
+            }
+            T::Keyword(K::Type) => {
+                self.bump();
+                let name = self.ident("a type name");
+                self.expect(&T::Eq);
+                let ty = self.parse_type();
+                match name {
+                    Some(name) => ItemKind::TypeAlias { name, ty },
+                    None => ItemKind::Error,
+                }
+            }
+            T::Keyword(K::Struct) => self.parse_struct(),
+            T::Keyword(K::Enum) => self.parse_enum(),
+            T::Keyword(K::Fn) => match self.parse_fn() {
+                Some(f) => ItemKind::Fn(f),
+                None => ItemKind::Error,
+            },
+            T::Keyword(K::Extend) => self.parse_extend(),
+            T::Keyword(kw) if later_sitting(*kw).is_some() => {
+                let kw = *kw;
+                let span = self.peek_span();
+                let when = later_sitting(kw).expect("checked");
+                self.error(
+                    "E0001",
+                    format!("`{}` items are not implemented yet", kw.as_str()),
+                    span,
+                    &format!("skipped until {when}"),
+                    None,
+                );
+                self.skip_item();
+                return Item {
+                    attrs,
+                    is_pub,
+                    kind: ItemKind::Error,
+                    span: start.to(self.prev_span),
+                };
+            }
+            T::Keyword(kw) if not_in_m1(*kw).is_some() => {
+                let kw = *kw;
+                let span = self.peek_span();
+                self.error(
+                    "E0190",
+                    format!("`{}` is not supported yet", kw.as_str()),
+                    span,
+                    "not in M1",
+                    not_in_m1(kw),
+                );
+                self.skip_item();
+                return Item {
+                    attrs,
+                    is_pub,
+                    kind: ItemKind::Error,
+                    span: start.to(self.prev_span),
+                };
+            }
+            T::Keyword(K::Let | K::Var) => {
+                let span = self.peek_span();
+                self.error(
+                    "E0101",
+                    "expected an item, found a variable declaration",
+                    span,
+                    "not allowed outside a function",
+                    Some("values at the top of a file are `const`"),
+                );
+                self.bump();
+                self.recover(nested);
+                return Item {
+                    attrs,
+                    is_pub,
+                    kind: ItemKind::Error,
+                    span: start.to(self.prev_span),
+                };
+            }
+            _ => {
+                self.error_expected("an item");
+                self.recover(nested);
+                return Item {
+                    attrs,
+                    is_pub,
+                    kind: ItemKind::Error,
+                    span: start.to(self.prev_span),
+                };
+            }
+        };
+        let span = start.to(self.prev_span);
+        if self.errors.len() > errors_before {
+            // The error already said what went wrong; resume at the next item.
+            self.recover(nested);
+        } else {
+            self.expect_item_end(nested);
+        }
+        Item {
+            attrs,
+            is_pub,
+            kind,
+            span,
+        }
+    }
+
+    /// `<T>` after an item name: generics on user items are not in M1.
+    fn reject_generics(&mut self, what: &str) {
+        if !self.at(&T::Lt) {
+            return;
+        }
+        let span = self.peek_span();
+        self.error(
+            "E0190",
+            format!("generic parameters on {what} are not supported yet"),
+            span,
+            "generic parameters",
+            Some("M1 has generics only on built-in types such as `Vec` and `Channel`"),
+        );
+        let mut depth = 0;
+        loop {
+            match self.peek() {
+                T::Lt => depth += 1,
+                T::Gt => depth -= 1,
+                T::Shr => depth -= 2,
+                T::Eof | T::LBrace | T::LParen => return,
+                _ => {}
+            }
+            self.bump();
+            if depth <= 0 {
+                return;
+            }
+        }
+    }
+
+    /// Fields or variants: one per line or `;`, until `}`. `each` parses
+    /// one entry and returns false if it failed.
+    fn member_list(&mut self, mut each: impl FnMut(&mut Self) -> bool) {
+        if !self.open(&T::LBrace, true) {
+            self.pop_bracket();
+            return;
+        }
+        loop {
+            self.skip_separators();
+            if matches!(self.peek(), T::RBrace | T::Eof) {
+                break;
+            }
+            let before = self.pos;
+            if each(self) {
+                let next = &self.tokens[self.pos].kind;
+                if !matches!(next, T::Newline | T::Semi | T::RBrace | T::Eof | T::DocComment(_)) {
+                    if *next == T::Comma {
+                        let span = self.tokens[self.pos].span;
+                        self.error(
+                            "E0101",
+                            "members are separated by new lines or `;`, not `,`",
+                            span,
+                            "write `;` or start a new line",
+                            None,
+                        );
+                        self.pos += 1;
+                    } else {
+                        self.error_expected("end of line");
+                        self.recover_to_stmt_end();
+                    }
+                }
+            } else {
+                self.recover_to_stmt_end();
+            }
+            self.ensure_progress(before);
+        }
+        self.close(&T::RBrace);
+    }
+
+    fn parse_struct(&mut self) -> ItemKind {
+        let name = self.header(|p| {
+            p.bump();
+            let name = p.ident("a struct name");
+            p.reject_generics("structs");
+            name
+        });
+        let mut fields = Vec::new();
+        self.member_list(|p| {
+            let is_pub = p.eat_kw(K::Pub);
+            let Some(name) = p.ident("a field name") else {
+                return false;
+            };
+            if !p.expect(&T::Colon) {
+                return false;
+            }
+            let ty = p.parse_type();
+            fields.push(FieldDef { is_pub, name, ty });
+            true
+        });
+        match name {
+            Some(name) => ItemKind::Struct { name, fields },
+            None => ItemKind::Error,
+        }
+    }
+
+    fn parse_enum(&mut self) -> ItemKind {
+        let name = self.header(|p| {
+            p.bump();
+            let name = p.ident("an enum name");
+            p.reject_generics("enums");
+            name
+        });
+        let mut variants = Vec::new();
+        self.member_list(|p| {
+            let Some(name) = p.ident("a variant name") else {
+                return false;
+            };
+            let mut payload = Vec::new();
+            if p.at(&T::LParen) {
+                p.open(&T::LParen, false);
+                while !matches!(p.peek(), T::RParen | T::Eof) {
+                    let before = p.pos;
+                    payload.push(p.parse_type());
+                    if !p.eat(&T::Comma) && !p.at(&T::RParen) {
+                        p.error_expected("`,` or `)`");
+                        p.ensure_progress(before);
+                        break;
+                    }
+                }
+                p.close(&T::RParen);
+            } else if p.at(&T::LBrace) {
+                let span = p.peek_span();
+                p.error(
+                    "E0190",
+                    "variants with named fields are not supported yet",
+                    span,
+                    "named fields",
+                    Some("use positional payloads: `Fault(Code, UInt8)`"),
+                );
+                return false;
+            }
+            let value = if p.eat(&T::Eq) { Some(p.parse_expr()) } else { None };
+            variants.push(VariantDef { name, payload, value });
+            true
+        });
+        match name {
+            Some(name) => ItemKind::Enum { name, variants },
+            None => ItemKind::Error,
+        }
+    }
+
+    fn parse_extend(&mut self) -> ItemKind {
+        let ty = self.header(|p| {
+            p.bump();
+            p.ident("a type name")
+        });
+        let mut items = Vec::new();
+        if self.open(&T::LBrace, true) {
+            loop {
+                self.skip_separators();
+                if matches!(self.peek(), T::RBrace | T::Eof) {
+                    break;
+                }
+                let before = self.pos;
+                let item = self.parse_item(true);
+                if !matches!(item.kind, ItemKind::Fn(_) | ItemKind::Error) {
+                    self.error(
+                        "E0101",
+                        "only functions can go in `extend`",
+                        item.span,
+                        "not a function",
+                        Some("declare it outside the `extend` block"),
+                    );
+                }
+                items.push(item);
+                self.ensure_progress(before);
+            }
+            self.close(&T::RBrace);
+        } else {
+            self.pop_bracket();
+        }
+        match ty {
+            Some(ty) => ItemKind::Extend { ty, items },
+            None => ItemKind::Error,
+        }
+    }
+
+    fn parse_fn(&mut self) -> Option<FnDecl> {
+        let header = self.header(|p| {
+            p.bump();
+            let name = p.ident("a function name");
+            p.reject_generics("functions");
+            let (self_param, params) = p.parse_params();
+            let ret = if p.eat(&T::Arrow) {
+                Some(p.parse_type())
+            } else {
+                None
+            };
+            let mut effects = Vec::new();
+            if p.eat_kw(K::Uses) {
+                loop {
+                    let before = p.pos;
+                    match p.parse_effect() {
+                        Some(e) => effects.push(e),
+                        None => break,
+                    }
+                    if !p.eat(&T::Comma) {
+                        break;
+                    }
+                    p.ensure_progress(before);
+                }
+            }
+            if let T::Keyword(kw @ (K::Requires | K::Ensures)) = p.peek() {
+                let kw = *kw;
+                let span = p.peek_span();
+                p.error(
+                    "E0190",
+                    format!("`{}` contracts are not supported yet", kw.as_str()),
+                    span,
+                    "contract",
+                    Some("contracts are planned for after M1; use `assert` in the body"),
+                );
+                while !matches!(p.peek(), T::LBrace | T::Eof) {
+                    p.bump();
+                }
+            }
+            (name, self_param, params, ret, effects)
+        });
+        let (name, self_param, params, ret, effects) = header;
+        let body = self.parse_block();
+        Some(FnDecl {
+            name: name?,
+            self_param,
+            params,
+            ret,
+            effects,
+            body,
+        })
+    }
+
+    fn parse_params(&mut self) -> (Option<SelfParam>, Vec<Param>) {
+        let mut self_param = None;
+        let mut params = Vec::new();
+        if !self.open(&T::LParen, false) {
+            self.pop_bracket();
+            return (None, params);
+        }
+        let mut first = true;
+        while !matches!(self.peek(), T::RParen | T::Eof) {
+            let before = self.pos;
+            let start = self.peek_span();
+            let this = match (self.peek(), self.nth(1), self.nth(2)) {
+                (T::Keyword(K::SelfValue), _, _) => Some((SelfParam::Value, 1)),
+                (T::Amp, T::Keyword(K::SelfValue), _) => Some((SelfParam::Ref, 2)),
+                (T::Amp, T::Keyword(K::Var), T::Keyword(K::SelfValue)) => Some((SelfParam::RefVar, 3)),
+                _ => None,
+            };
+            if let Some((kind, len)) = this {
+                for _ in 0..len {
+                    self.bump();
+                }
+                if first {
+                    self_param = Some(kind);
+                } else {
+                    self.error(
+                        "E0101",
+                        "`self` must be the first parameter",
+                        start.to(self.prev_span),
+                        "move this to the front",
+                        None,
+                    );
+                }
+            } else if let Some(name) = self.ident("a parameter name") {
+                if self.expect(&T::Colon) {
+                    let ty = self.parse_type();
+                    params.push(Param { name, ty });
+                } else {
+                    self.skip_to_comma_or(&T::RParen);
+                }
+            } else {
+                self.skip_to_comma_or(&T::RParen);
+            }
+            first = false;
+            if self.at(&T::LBrace) {
+                // A missing `)`: leave the `{` for the body.
+                break;
+            }
+            if !self.eat(&T::Comma) && !self.at(&T::RParen) {
+                self.error_expected("`,` or `)`");
+                self.ensure_progress(before);
+                break;
+            }
+        }
+        self.close(&T::RParen);
+        (self_param, params)
+    }
+
+    /// Skips a broken list entry: up to the next `,`, `close` or `{` outside
+    /// nested brackets.
+    fn skip_to_comma_or(&mut self, close: &T) {
+        let mut depth = 0usize;
+        loop {
+            let kind = &self.tokens[self.pos].kind;
+            match kind {
+                T::Eof => return,
+                // A `{` outside brackets is the item's body: stop there too.
+                _ if depth == 0 && (kind == &T::Comma || kind == close || kind == &T::LBrace) => return,
+                T::LParen | T::LBracket | T::LBrace => depth += 1,
+                T::RParen | T::RBracket | T::RBrace => {
+                    if depth == 0 {
+                        return;
+                    }
+                    depth -= 1;
+                }
+                _ => {}
+            }
+            self.pos += 1;
+        }
+    }
+
+    /// `hw`, `block`, `block(50 us)`, `alloc(frame_pool)`, `raise(SensorFault)`.
+    fn parse_effect(&mut self) -> Option<Effect> {
+        let span = self.peek_span();
+        let name = if self.eat_kw(K::Raise) {
+            Ident {
+                name: "raise".into(),
+                span,
+            }
+        } else {
+            self.ident("an effect")?
+        };
+        let args = if self.at(&T::LParen) {
+            self.open(&T::LParen, false);
+            let mut args = Vec::new();
+            while !matches!(self.peek(), T::RParen | T::Eof) {
+                let before = self.pos;
+                args.push(self.parse_expr());
+                if !self.eat(&T::Comma) && !self.at(&T::RParen) {
+                    self.error_expected("`,` or `)`");
+                    self.ensure_progress(before);
+                    break;
+                }
+            }
+            self.close(&T::RParen);
+            Some(args)
+        } else {
+            None
+        };
+        Some(Effect { name, args })
+    }
+}

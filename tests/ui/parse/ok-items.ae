@@ -1,0 +1,41 @@
+//@ check-pass
+//@ debug: parse
+// Every item kind of sitting 6, with headers spanning lines.
+
+import types.{Reading, Mode}
+import boards.SimSat
+
+const FRAME_BYTES: Size = 256
+comptime assert FRAME_BYTES >= 16
+type BatteryPct = Int range 0..=100
+
+@derive(Copy, Eq, Debug)
+pub struct Sample {
+    pub value: Volt
+    taken_at: Instant
+}
+
+@repr(UInt8)
+pub enum Level {
+    Low = 1
+    High
+}
+
+@fault
+enum LinkFault { Timeout; Corrupt(UInt8, UInt16) }
+
+/// Reads one sample.
+fn sample(
+    adc: &var Adc,
+    ch: UInt8 range 0..19,
+) -> Result<Sample, AdcError>
+    uses hw, block(50 us)
+{
+    let v = adc.read(ch)?
+    Ok(Sample { value: v, taken_at: clock.now() })
+}
+
+extend Sample {
+    pub fn zero() -> Sample { Sample { value: 0.0 V, taken_at: Instant.ZERO } }
+    pub fn is_low(&self) -> Bool { self.value < 3.3 V }
+}

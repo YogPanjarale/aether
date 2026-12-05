@@ -324,3 +324,18 @@ fn never_panics() {
         }
     }
 }
+
+#[test]
+fn rejected_literals_leave_an_error_token() {
+    for src in ["0xFG", "1__0", "99999999999999999999999", "''", "'ab'", "'\\q'", "hex\"00\"", "'x"] {
+        let file = SourceFile::new("t.ae", src);
+        let (tokens, errors) = lex(&file);
+        assert_eq!(errors.len(), 1, "{src}");
+        assert!(tokens.iter().any(|t| t.kind == T::Error), "{src}: {tokens:?}");
+    }
+    // A block comment is skipped whole; one spanning lines still ends the line.
+    let file = SourceFile::new("t.ae", "a /* x\ny */ b");
+    let (tokens, _) = lex(&file);
+    let kinds: Vec<_> = tokens.into_iter().map(|t| t.kind).collect();
+    assert_eq!(kinds, [ident("a"), T::Newline, ident("b"), T::Eof]);
+}

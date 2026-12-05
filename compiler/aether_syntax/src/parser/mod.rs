@@ -15,6 +15,9 @@
 
 use aether_diag::Diagnostic;
 
+mod items;
+pub use items::parse_file;
+
 use crate::ast::*;
 use crate::source::{SourceFile, Span};
 use crate::token::{Keyword as K, Token, TokenKind as T};
@@ -104,7 +107,8 @@ fn continues(kind: &T) -> bool {
 fn can_start_expr(kind: &T) -> bool {
     matches!(
         kind,
-        T::Number(_)
+        T::Error
+            | T::Number(_)
             | T::Quantity(..)
             | T::Str(_)
             | T::Char(_)
@@ -340,6 +344,15 @@ impl<'a> Parser<'a> {
             found.span,
             format!("expected {what}"),
         );
+        // `mode: Mode`: a reserved keyword where a name belongs.
+        if let T::Keyword(k) = &found.kind
+            && what.ends_with("name")
+        {
+            d = d.help(format!(
+                "`{}` is a reserved keyword and can't be used as a name",
+                k.as_str()
+            ));
+        }
         // `5 kg`: a number followed by a word that isn't a unit.
         if let (Some(T::Number(_)), T::Ident(word)) = (self.prev_kind, &found.kind)
             && self.file.line_col(self.prev_span.hi).0 == self.file.line_col(found.span.lo).0
@@ -839,6 +852,8 @@ impl<'a> Parser<'a> {
         };
         match self.peek() {
             T::Number(n) => simple(ExprKind::Number(*n), self),
+            // Already reported by the lexer.
+            T::Error => simple(ExprKind::Error, self),
             T::Quantity(n, u) => simple(ExprKind::Quantity(*n, u), self),
             T::Str(s) => simple(ExprKind::Str(s.clone()), self),
             T::Char(c) => simple(ExprKind::Char(*c), self),
@@ -1262,7 +1277,8 @@ impl<'a> Parser<'a> {
                 }
                 PatKind::Tuple(items)
             }
-            T::Number(_)
+            T::Error
+            | T::Number(_)
             | T::Quantity(..)
             | T::Str(_)
             | T::Char(_)
@@ -1303,9 +1319,12 @@ impl<'a> Parser<'a> {
             };
         }
         match self.peek() {
-            T::Number(_) | T::Quantity(..) | T::Str(_) | T::Char(_) | T::Keyword(K::True | K::False) => {
-                self.parse_primary()
-            }
+            T::Error
+            | T::Number(_)
+            | T::Quantity(..)
+            | T::Str(_)
+            | T::Char(_)
+            | T::Keyword(K::True | K::False) => self.parse_primary(),
             _ => {
                 self.error_expected("a literal");
                 Expr {

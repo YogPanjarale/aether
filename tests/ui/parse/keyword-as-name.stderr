@@ -1,0 +1,7 @@
+error[E0101]: expected a parameter name, found keyword `mode`
+ --> tests/ui/parse/keyword-as-name.ae:4:18
+  |
+4 | pub fn summarise(mode: Mode) -> UInt8 { 0 }
+  |                  ^^^^ expected a parameter name
+  |
+help: `mode` is a reserved keyword and can't be used as a name

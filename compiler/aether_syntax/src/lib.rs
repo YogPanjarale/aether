@@ -9,6 +9,30 @@ pub mod token;
 pub mod units;
 
 pub use lexer::lex;
-pub use parser::{Parser, parse_stmts};
+pub use parser::{Parser, parse_file, parse_stmts};
 pub use source::{SourceFile, Span};
 pub use token::{Keyword, Number, Token, TokenKind};
+
+use aether_diag::Diagnostic;
+
+/// Joins lexer and parser errors, dropping parser errors on lines where the
+/// lexer already reported something: those are usually knock-on effects of
+/// the same mistake.
+pub fn merge_errors(lex_errors: Vec<Diagnostic>, parse_errors: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let line = |d: &Diagnostic| d.main_label().map(|l| l.line);
+    let bad_lines: Vec<_> = lex_errors.iter().filter_map(line).collect();
+    let mut all = lex_errors;
+    all.extend(
+        parse_errors
+            .into_iter()
+            .filter(|d| !line(d).is_some_and(|l| bad_lines.contains(&l))),
+    );
+    all
+}
+
+/// Lexes and parses a file.
+pub fn parse_source(file: &SourceFile) -> (ast::File, Vec<Diagnostic>) {
+    let (tokens, lex_errors) = lex(file);
+    let (ast, parse_errors) = parse_file(file, &tokens);
+    (ast, merge_errors(lex_errors, parse_errors))
+}

@@ -176,9 +176,9 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
         }
         if let Some(what) = directive.strip_prefix("debug:") {
             let what = what.trim();
-            if what != "parse-stmts" {
+            if !matches!(what, "parse" | "parse-stmts") {
                 return Err(format!(
-                    "unknown debug stage `{what}`; the only one is `parse-stmts`"
+                    "unknown debug stage `{what}`; stages are `parse` and `parse-stmts`"
                 ));
             }
             if debug.replace(what.to_string()).is_some() {

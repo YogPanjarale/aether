@@ -98,6 +98,7 @@ AIR stays in every case: every target depends on it.
 - **Sittings 2–3:** done in one session. `SPEC.md` was agreed when the owner started sitting 4. The open questions in SPEC 15 keep their drafted defaults until answered.
 - **Sitting 4:** lexer done, on plan.
 - **Sitting 5:** expression and statement parser done, on plan. Open question for the owner: `mode` and `pool` are reserved keywords but the demo uses them as names (see the sitting 5 brief).
+- **Sitting 6:** items done, on plan. `types.ae` and `sensors.ae` from the demo parse; `telemetry.ae` waits on `packet` (sitting 7) and the keyword question.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts.

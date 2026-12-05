@@ -273,3 +273,127 @@ pub fn type_(t: &Type) -> String {
         TypeKind::Error => "<error>".into(),
     }
 }
+
+pub fn file(f: &File) -> String {
+    let mut lines: Vec<String> = f
+        .imports
+        .iter()
+        .map(|i| {
+            let mut out = format!("(import {}", path(&i.path));
+            if !i.names.is_empty() {
+                write!(
+                    out,
+                    " {{{}}}",
+                    i.names
+                        .iter()
+                        .map(|n| n.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                )
+                .unwrap();
+            }
+            out + ")"
+        })
+        .collect();
+    lines.extend(f.items.iter().map(item));
+    lines.join("\n")
+}
+
+pub fn item(it: &Item) -> String {
+    let mut out = String::new();
+    for a in &it.attrs {
+        write!(out, "@{}", a.name.name).unwrap();
+        if !a.args.is_empty() {
+            let inner: Vec<String> = a
+                .args
+                .iter()
+                .map(|arg| match &arg.name {
+                    Some(n) => format!("{} = {}", n.name, expr(&arg.value)),
+                    None => expr(&arg.value),
+                })
+                .collect();
+            write!(out, "({})", inner.join(", ")).unwrap();
+        }
+        out.push(' ');
+    }
+    if it.is_pub {
+        out.push_str("pub ");
+    }
+    let body = match &it.kind {
+        ItemKind::Const { name, ty, value } => match ty {
+            Some(t) => format!("(const {} : {} {})", name.name, type_(t), expr(value)),
+            None => format!("(const {} {})", name.name, expr(value)),
+        },
+        ItemKind::ComptimeAssert(e) => format!("(comptime-assert {})", expr(e)),
+        ItemKind::TypeAlias { name, ty } => format!("(type {} {})", name.name, type_(ty)),
+        ItemKind::Struct { name, fields } => {
+            let mut s = format!("(struct {}", name.name);
+            for f in fields {
+                write!(
+                    s,
+                    " ({}{} {})",
+                    if f.is_pub { "pub " } else { "" },
+                    f.name.name,
+                    type_(&f.ty)
+                )
+                .unwrap();
+            }
+            s + ")"
+        }
+        ItemKind::Enum { name, variants } => {
+            let mut s = format!("(enum {}", name.name);
+            for v in variants {
+                write!(s, " ({}", v.name.name).unwrap();
+                for t in &v.payload {
+                    write!(s, " {}", type_(t)).unwrap();
+                }
+                if let Some(e) = &v.value {
+                    write!(s, " = {}", expr(e)).unwrap();
+                }
+                s.push(')');
+            }
+            s + ")"
+        }
+        ItemKind::Fn(f) => {
+            let mut s = format!("(fn {}", f.name.name);
+            match f.self_param {
+                Some(SelfParam::Value) => s.push_str(" self"),
+                Some(SelfParam::Ref) => s.push_str(" &self"),
+                Some(SelfParam::RefVar) => s.push_str(" &var self"),
+                None => {}
+            }
+            for p in &f.params {
+                write!(s, " ({} {})", p.name.name, type_(&p.ty)).unwrap();
+            }
+            if let Some(r) = &f.ret {
+                write!(s, " -> {}", type_(r)).unwrap();
+            }
+            if !f.effects.is_empty() {
+                let effects: Vec<String> = f
+                    .effects
+                    .iter()
+                    .map(|e| match &e.args {
+                        Some(a) => format!(
+                            "{}({})",
+                            e.name.name,
+                            a.iter().map(expr).collect::<Vec<_>>().join(", ")
+                        ),
+                        None => e.name.name.clone(),
+                    })
+                    .collect();
+                write!(s, " uses {}", effects.join(", ")).unwrap();
+            }
+            write!(s, " {})", block(&f.body)).unwrap();
+            s
+        }
+        ItemKind::Extend { ty, items } => {
+            let mut s = format!("(extend {}", ty.name);
+            for i in items {
+                write!(s, " {}", item(i)).unwrap();
+            }
+            s + ")"
+        }
+        ItemKind::Error => "<error>".into(),
+    };
+    out + &body
+}

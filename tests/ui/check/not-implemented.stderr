@@ -1,7 +1,5 @@
-error[E0001]: parsing is not implemented yet
+error[E0001]: `system` items are not implemented yet
  --> tests/ui/check/not-implemented.ae:4:1
   |
 4 | system Demo {}
-  | ^^^^^^ the checker stops here
-  |
-note: the lexer accepted this file; the parser arrives in sittings 5-11
+  | ^^^^^^ skipped until sitting 8

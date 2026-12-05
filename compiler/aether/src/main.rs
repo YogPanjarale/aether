@@ -1,17 +1,18 @@
 //! The `aether` command.
 //!
-//! `check` and `report` lex the file and report lexical errors. A file that
-//! lexes cleanly is rejected with a "not implemented" diagnostic at its first
-//! token until the parser exists (sittings 5-11). The commands are specified
-//! in SPEC.md section 11.
+//! `check` and `report` lex and parse the file and report its errors. A file
+//! that parses cleanly is refused with a "not implemented" diagnostic until
+//! name resolution exists (sitting 11). The commands are specified in
+//! SPEC.md section 11.
 //!
-//! `aether debug parse-stmts <file>` is for compiler tests: it parses the
-//! file as a list of statements and prints the AST, or the errors.
+//! `aether debug parse <file>` and `aether debug parse-stmts <file>` are for
+//! compiler tests: they parse the file (as items, or as a list of
+//! statements) and print the AST, or the errors.
 
 use std::process::ExitCode;
 
 use aether_diag::Diagnostic;
-use aether_syntax::{SourceFile, TokenKind};
+use aether_syntax::SourceFile;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -44,7 +45,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["check", file] => check(file),
-        ["debug", "parse-stmts", file] => debug_parse_stmts(file),
+        ["debug", "parse-stmts", file] => debug_parse(file, true),
+        ["debug", "parse", file] => debug_parse(file, false),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
         ["report", "memory" | "schedule", file] => check(file),
         ["report", kind, _] => usage(&format!(
@@ -78,19 +80,24 @@ fn read(file: &str) -> Result<SourceFile, ExitCode> {
     }
 }
 
-fn debug_parse_stmts(file: &str) -> ExitCode {
+fn debug_parse(file: &str, stmts: bool) -> ExitCode {
     let file = match read(file) {
         Ok(f) => f,
         Err(code) => return code,
     };
-    let (tokens, mut errors) = aether_syntax::lex(&file);
-    let (stmts, parse_errors) = aether_syntax::parse_stmts(&file, &tokens);
-    errors.extend(parse_errors);
+    let (tokens, lex_errors) = aether_syntax::lex(&file);
+    let (printed, parse_errors) = if stmts {
+        let (stmts, errors) = aether_syntax::parse_stmts(&file, &tokens);
+        (aether_syntax::print::stmts(&stmts), errors)
+    } else {
+        let (ast, errors) = aether_syntax::parse_file(&file, &tokens);
+        (aether_syntax::print::file(&ast), errors)
+    };
+    let errors = aether_syntax::merge_errors(lex_errors, parse_errors);
     if !errors.is_empty() {
         eprint!("{}", aether_diag::render_all(&errors, Some(&file.text)));
         return ExitCode::from(EXIT_ERRORS);
     }
-    let printed = aether_syntax::print::stmts(&stmts);
     if !printed.is_empty() {
         println!("{printed}");
     }
@@ -103,30 +110,21 @@ fn check(file: &str) -> ExitCode {
         Err(code) => return code,
     };
 
-    let (tokens, errors) = aether_syntax::lex(&file);
+    let (ast, errors) = aether_syntax::parse_source(&file);
     if !errors.is_empty() {
         eprint!("{}", aether_diag::render_all(&errors, Some(&file.text)));
         return ExitCode::from(EXIT_ERRORS);
     }
 
-    // Until there is a parser: a file without tokens is accepted; anything
-    // else stops at its first token.
-    let first = tokens.iter().find(|t| {
-        !matches!(
-            t.kind,
-            TokenKind::Newline | TokenKind::DocComment(_) | TokenKind::Eof
-        )
-    });
-    let Some(first) = first else {
+    // Nothing after parsing exists yet. An empty file is fine; anything else
+    // is refused rather than accepted unchecked.
+    if ast.imports.is_empty() && ast.items.is_empty() {
         return ExitCode::SUCCESS;
-    };
-    let diag = file
-        .primary(
-            Diagnostic::error("parsing is not implemented yet").with_code("E0001"),
-            first.span,
-            "the checker stops here",
-        )
-        .note("the lexer accepted this file; the parser arrives in sittings 5-11");
+    }
+    let diag = Diagnostic::error("name resolution is not implemented yet")
+        .with_code("E0001")
+        .in_file(file.name.clone())
+        .note("the file parsed without errors; name resolution arrives in sitting 11");
     eprint!("{}", diag.render(Some(&file.text)));
     ExitCode::from(EXIT_ERRORS)
 }

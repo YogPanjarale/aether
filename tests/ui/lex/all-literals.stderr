@@ -1,7 +1,2 @@
-error[E0001]: parsing is not implemented yet
- --> tests/ui/lex/all-literals.ae:4:1
-  |
-4 | const ADDR: UInt32 = 0x4001_2000
-  | ^^^^^ the checker stops here
-  |
-note: the lexer accepted this file; the parser arrives in sittings 5-11
+error[E0001]: name resolution is not implemented yet
+note: the file parsed without errors; name resolution arrives in sitting 11

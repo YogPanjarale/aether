@@ -1,0 +1,27 @@
+error[E0101]: expected an expression, found `)`
+ --> tests/ui/parse/item-errors.ae:5:11
+  |
+5 | const A = )
+  |           ^ expected an expression
+
+error[E0101]: members are separated by new lines or `;`, not `,`
+ --> tests/ui/parse/item-errors.ae:7:20
+  |
+7 | struct P { x: Int32, y: Int32 }
+  |                    ^ write `;` or start a new line
+
+error[E0190]: generic parameters on functions are not supported yet
+ --> tests/ui/parse/item-errors.ae:9:6
+  |
+9 | fn id<T>(x: T) -> T { x }
+  |      ^ generic parameters
+  |
+help: M1 has generics only on built-in types such as `Vec` and `Channel`
+
+error[E0101]: expected an item, found a variable declaration
+  --> tests/ui/parse/item-errors.ae:11:1
+   |
+11 | let global = 5
+   | ^^^ not allowed outside a function
+   |
+help: values at the top of a file are `const`

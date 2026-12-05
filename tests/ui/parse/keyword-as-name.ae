@@ -1,0 +1,4 @@
+//@ check-fail
+//@ debug: parse
+
+pub fn summarise(mode: Mode) -> UInt8 { 0 }

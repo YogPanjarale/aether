@@ -1,0 +1,5 @@
+error[E0001]: `packet` items are not implemented yet
+ --> tests/ui/parse/later-items.ae:4:1
+  |
+4 | packet Hk {
+  | ^^^^^^ skipped until sitting 7

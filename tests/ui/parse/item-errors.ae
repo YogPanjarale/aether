@@ -1,0 +1,13 @@
+//@ check-fail
+//@ debug: parse
+// One error per broken item; the items around them still parse.
+
+const A = )
+
+struct P { x: Int32, y: Int32 }
+
+fn id<T>(x: T) -> T { x }
+
+let global = 5
+
+fn ok() -> Int32 { 1 }

@@ -378,3 +378,117 @@ pub enum PatKind {
     Or(Vec<Pat>),
     Error,
 }
+
+// ---- items -----------------------------------------------------------------
+
+/// One parsed file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct File {
+    pub imports: Vec<Import>,
+    pub items: Vec<Item>,
+}
+
+/// `import a.b` or `import a.b.{C, D}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Import {
+    pub path: Vec<Ident>,
+    /// The names in braces; empty for the plain form.
+    pub names: Vec<Ident>,
+    pub span: Span,
+}
+
+/// `@name` or `@name(args)`. Arguments are expressions, optionally named
+/// with `=`: `@budget(stack = 8 KiB)`, `@derive(Copy, Eq)`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attribute {
+    pub name: Ident,
+    pub args: Vec<Arg>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub attrs: Vec<Attribute>,
+    pub is_pub: bool,
+    pub kind: ItemKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldDef {
+    pub is_pub: bool,
+    pub name: Ident,
+    pub ty: Type,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VariantDef {
+    pub name: Ident,
+    /// Positional payload types: `Implausible(Celsius)`.
+    pub payload: Vec<Type>,
+    /// `Nominal = 1`
+    pub value: Option<Expr>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelfParam {
+    /// `self`
+    Value,
+    /// `&self`
+    Ref,
+    /// `&var self`
+    RefVar,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Param {
+    pub name: Ident,
+    pub ty: Type,
+}
+
+/// An entry in `uses`: `hw`, `block`, `block(50 us)`, `raise(SensorFault)`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Effect {
+    pub name: Ident,
+    pub args: Option<Vec<Expr>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FnDecl {
+    pub name: Ident,
+    pub self_param: Option<SelfParam>,
+    pub params: Vec<Param>,
+    pub ret: Option<Type>,
+    pub effects: Vec<Effect>,
+    pub body: Block,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ItemKind {
+    Const {
+        name: Ident,
+        ty: Option<Type>,
+        value: Expr,
+    },
+    ComptimeAssert(Expr),
+    TypeAlias {
+        name: Ident,
+        ty: Type,
+    },
+    Struct {
+        name: Ident,
+        fields: Vec<FieldDef>,
+    },
+    Enum {
+        name: Ident,
+        variants: Vec<VariantDef>,
+    },
+    Fn(FnDecl),
+    /// `extend Type { fn ... }`; the items are functions.
+    Extend {
+        ty: Ident,
+        items: Vec<Item>,
+    },
+    /// An item that was skipped: not parsed yet, or broken beyond recovery.
+    Error,
+}

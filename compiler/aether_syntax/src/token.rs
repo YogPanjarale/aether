@@ -62,6 +62,9 @@ pub enum TokenKind {
     DocComment(String),
     /// One or more line breaks, with any blank or comment-only lines between.
     Newline,
+    /// A literal the lexer rejected and reported. The parser accepts it
+    /// silently where a value can go, so one mistake gives one error.
+    Error,
 
     LParen,
     RParen,
@@ -118,6 +121,7 @@ impl TokenKind {
             TokenKind::Char(_) => "a character".into(),
             TokenKind::DocComment(_) => "a doc comment".into(),
             TokenKind::Newline => "end of line".into(),
+            TokenKind::Error => "an invalid literal".into(),
             TokenKind::Eof => "end of file".into(),
             other => format!("`{}`", other.punct_text().unwrap_or("?")),
         }
