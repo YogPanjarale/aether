@@ -4,3 +4,4 @@ docs/art/concepts/mock/
 .DS_Store
 Thumbs.db
 /target/
+llvm_hello_out/

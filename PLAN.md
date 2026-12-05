@@ -92,7 +92,7 @@ AIR stays in every case: every target depends on it.
 
 ## Check-ins
 
-- **Sitting 1:** compiler development is in WSL (decided before starting). Record the LLVM and `inkwell` versions chosen.
+- **Sitting 1:** done. Compiler development is in WSL; the LLVM spike works with LLVM 23.1, `inkwell` 0.11 and lld 23.1. The sitting took one sitting, as planned.
 - **Sitting 10:** is the front end on pace? If not, apply the cuts.
 - **End of M1:** stop for the competition, or add the real board.
 - **End of M2:** re-estimate M3 from actual pace.

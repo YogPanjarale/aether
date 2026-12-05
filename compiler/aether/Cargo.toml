@@ -1,0 +1,17 @@
+[package]
+name = "aether"
+description = "The Aether compiler driver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aether_diag.workspace = true
+
+[dev-dependencies]
+aether_tests.workspace = true
+
+[[test]]
+name = "ui"
+harness = false

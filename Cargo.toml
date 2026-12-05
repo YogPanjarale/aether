@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = [
+    "compiler/aether",
+    "compiler/aether_diag",
+    "compiler/aether_tests",
+    "spikes/llvm_hello",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+aether_diag = { path = "compiler/aether_diag" }
+aether_tests = { path = "compiler/aether_tests" }
+# LLVM 23.1, matching the system LLVM (see DEVELOPING.md). Only the x86 and
+# WebAssembly targets for now; ARM joins when a real board does.
+inkwell = { version = "0.11", default-features = false, features = ["llvm23-1", "target-x86", "target-webassembly"] }

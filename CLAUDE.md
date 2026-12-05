@@ -19,7 +19,8 @@ Aether is a systems programming language for satellites, robots and flight contr
 ## Environment
 
 - Development happens in **WSL (Ubuntu)**. The repo lives on the Windows drive at `/mnt/d/Projects/fun/langs/bank`.
-- Builds on `/mnt/d` are slow, so put build output on the Linux file system: `export CARGO_TARGET_DIR=$HOME/.cache/aether-target` (add it to `~/.bashrc`).
+- Builds on `/mnt/d` are slow, so put build output on the Linux file system: `export CARGO_TARGET_DIR=$HOME/.cache/aether-target` (add it to `~/.zshrc`; the shell is zsh).
+- Rust is pinned in `rust-toolchain.toml`. LLVM 23 and lld come from Homebrew. Setup and versions are in `DEVELOPING.md`.
 - Line endings are LF (`.gitattributes`). Don't let tools write CRLF.
 - The guide in `docs/` is built with Node (`cd docs && npm install && npm run build`). It's separate from the compiler.
 
@@ -31,8 +32,9 @@ Aether is a systems programming language for satellites, robots and flight contr
 | `sessions/` | One brief per sitting, plus what was done |
 | `docs/` | The language guide (the design reference for the compiler) |
 | `design-system/`, `proposal/` | Brand files and the competition proposal; leave alone unless asked |
-| `compiler/` | The Rust workspace members (created in sitting 1) |
-| `tests/ui/` | `.ae` test programs with expected output (created in sitting 1) |
+| `compiler/` | The Rust workspace: `aether` (the command), `aether_diag`, `aether_tests` |
+| `spikes/` | Throwaway experiments (`llvm_hello`: the LLVM spike) |
+| `tests/ui/` | `.ae` test programs with expected output (see `DEVELOPING.md`) |
 
 ## Architecture (decided, see `PLAN.md`)
 

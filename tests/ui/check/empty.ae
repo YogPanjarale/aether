@@ -1,0 +1,2 @@
+//@ check-pass
+// A file with only comments has nothing to check, so it passes.

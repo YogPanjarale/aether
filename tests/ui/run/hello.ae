@@ -1,0 +1,6 @@
+//@ run-pass
+// Ignored until the backend exists (sittings 29-37).
+
+fn main() {
+    print("hello from aether")
+}

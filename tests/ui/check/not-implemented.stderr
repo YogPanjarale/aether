@@ -1,0 +1,7 @@
+error[E0001]: checking is not implemented yet
+ --> tests/ui/check/not-implemented.ae:4:1
+  |
+4 | system Demo {}
+  | ^^^^^^ the checker stops here
+  |
+  = note: sitting 1 only accepts files without code

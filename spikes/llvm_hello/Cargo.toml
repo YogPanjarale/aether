@@ -1,0 +1,10 @@
+[package]
+name = "llvm_hello"
+description = "Sitting 1 spike: emit a hello-world object with inkwell and link it with lld"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+inkwell.workspace = true

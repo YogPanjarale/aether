@@ -68,3 +68,33 @@ Also dump the textual IR to the test's output directory. That makes checking the
 - Time taken against the plan's one sitting.
 
 Write these in a "Done" section at the end of this file. Then list the changed files for the owner to review. **Don't commit.**
+
+## Done
+
+**Built:**
+
+- **Workspace** (`Cargo.toml`, edition 2024, Rust 1.100.1 pinned in `rust-toolchain.toml`):
+  - `compiler/aether`: the `aether` command. It has `--version`, `--help` and a stub `check`, which accepts a file of only comments and otherwise stops at the first code with `E0001`. Exit codes: 0 ok, 1 errors, 2 misuse.
+  - `compiler/aether_diag`: diagnostics with codes, locations, labels and notes, rendered in a rustc-like format.
+  - `compiler/aether_tests`: the `.ae` UI test runner. It supports the `//@ check-pass | check-fail | run-pass` directives, `.stderr` and `.stdout` expectations, `BLESS=1`, path filters, and a line diff when output differs. It runs from `compiler/aether/tests/ui.rs` (with `harness = false`).
+  - `spikes/llvm_hello`: builds `main() { puts("hello from aether") }` with inkwell, verifies it, writes `.ll` and `.o`, links with `cc -fuse-ld=lld`, then runs it.
+- **Tests:** 3 seed UI tests (2 pass, and `run/hello.ae` is ignored until the backend exists), 5 unit tests, and 1 spike test. `cargo test`, `cargo clippy --all-targets` and `cargo fmt --check` are all clean. I also checked that a wrong expectation fails with a readable diff, and that the binary's `.comment` section reports Homebrew LLD as the linker.
+- **Docs:** `DEVELOPING.md` (setup, versions, commands, UI test format) and `rustfmt.toml` (max width 110).
+
+**Decided:**
+
+- **LLVM 23.1 with `inkwell` 0.11 (`llvm23-1`).** It's the newest LLVM that `inkwell` supports, and it was already installed through Homebrew, so no apt.llvm.org packages and no `sudo` were needed. lld 23.1 came from `brew install lld`.
+- **Only the x86 and WebAssembly LLVM targets are enabled for now.** ARM gets added when a real board does.
+- **The spike links through `cc`,** because it needs libc for `puts`. The real backend will call `ld.lld` directly once the runtime replaces libc.
+
+**What fought us:**
+
+- The WSL `stable` Rust toolchain was corrupted: the `rustc` binary was missing, and `rustup` hit rename conflicts when repairing it. Uninstalling it was blocked, so I installed 1.100.1 alongside it and pinned that version. The broken `stable` is still there and can be removed with `rustup toolchain uninstall stable`.
+- Nothing else: `llvm-sys` found LLVM through `llvm-config` with no extra setup. A clean build takes about 13 s, with output on the Linux file system.
+
+**Time:** one sitting, as planned.
+
+**Left for the owner:**
+
+- Add `export CARGO_TARGET_DIR=$HOME/.cache/aether-target` to `~/.zshrc`. I didn't edit files outside the repo.
+- Optionally, remove the broken `stable` toolchain.

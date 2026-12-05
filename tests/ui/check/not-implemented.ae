@@ -1,0 +1,4 @@
+//@ check-fail
+// Until the front end exists, any code stops the checker with E0001.
+
+system Demo {}
