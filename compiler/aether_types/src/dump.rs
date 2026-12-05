@@ -30,7 +30,25 @@ pub fn dump(program: &Program, res: &Resolution, types: &Types) -> String {
                     }
                 }
                 ItemKind::System { name, members } => {
-                    let _ = writeln!(out, "system {}", name.name);
+                    let budget = res
+                        .def_at(fid, name.span)
+                        .and_then(|id| types.consts.budgets.get(&id));
+                    match budget {
+                        Some(b) => {
+                            let show = |v: Option<u64>| v.map_or("-".to_string(), |v| format!("{v} B"));
+                            let _ = writeln!(
+                                out,
+                                "system {} budget stack {}, pool {}, static {}",
+                                name.name,
+                                show(b.stack),
+                                show(b.pool),
+                                show(b.static_)
+                            );
+                        }
+                        None => {
+                            let _ = writeln!(out, "system {}", name.name);
+                        }
+                    }
                     for m in members {
                         let local = |span| match res.get(fid, span) {
                             Some(Res::Local(l)) => types.locals.get(&l).map(|t| t.display(res)),
@@ -46,6 +64,28 @@ pub fn dump(program: &Program, res: &Resolution, types: &Types) -> String {
                                 let _ = writeln!(out, "    pool {}: {t}", name.name);
                             }
                             SystemMember::Task(task) => {
+                                if let Some(c) = types.consts.tasks.get(&(fid, task.name.span.lo)) {
+                                    let ns =
+                                        |v: Option<i64>| v.map(|n| crate::consts::duration(n as f64 / 1e9));
+                                    let mut parts = Vec::new();
+                                    if let Some(p) = ns(c.period_ns) {
+                                        parts.push(format!("every {p}"));
+                                    }
+                                    if let Some(p) = ns(c.min_interval_ns) {
+                                        parts.push(format!("min_interval {p}"));
+                                    }
+                                    if let Some(p) = ns(c.deadline_ns) {
+                                        parts.push(format!("deadline {p}"));
+                                    }
+                                    if let Some(p) = c.priority {
+                                        parts.push(format!("priority {p}"));
+                                    }
+                                    if let Some(p) = ns(c.wcet_ns) {
+                                        parts.push(format!("wcet {p}"));
+                                    }
+                                    let _ =
+                                        writeln!(out, "    task {}: {}", task.name.name, parts.join(", "));
+                                }
                                 for s in &task.state {
                                     let t = local(s.name.span).unwrap_or_default();
                                     let _ = writeln!(
@@ -86,21 +126,16 @@ fn name_span(kind: &ItemKind) -> Option<(aether_syntax::Span, String)> {
 }
 
 fn sig_of(res: &Resolution, types: &Types, file: FileId, span: aether_syntax::Span, name: &str) -> String {
-    let id = match res.get(file, span) {
-        Some(Res::Def(id)) => Some(id),
-        // Methods aren't in the name table; find them by their site.
-        _ => res
-            .defs
-            .iter()
-            .position(|d| d.site == Some((file, span)))
-            .map(|i| aether_resolve::DefId(i as u32)),
-    };
+    let id = res.def_at(file, span);
     let Some(sig) = id.and_then(|id| types.items.get(&id)) else {
         return String::new();
     };
     let t = |ty: &crate::Ty| ty.display(res);
     match sig {
-        ItemSig::Const(Some(ty)) => format!("const {name}: {}\n", t(ty)),
+        ItemSig::Const(Some(ty)) => match id.and_then(|id| types.consts.consts.get(&id)) {
+            Some((v, _)) => format!("const {name}: {} = {}\n", t(ty), v.display()),
+            None => format!("const {name}: {}\n", t(ty)),
+        },
         ItemSig::Const(None) => format!("const {name}: (inferred)\n"),
         ItemSig::Alias(ty) => format!("type {name} = {}\n", t(ty)),
         ItemSig::Struct(fields) => {
@@ -111,18 +146,27 @@ fn sig_of(res: &Resolution, types: &Types, file: FileId, span: aether_syntax::Sp
             format!("struct {name} {{ {} }}\n", fs.join(", "))
         }
         ItemSig::Enum(vs) => {
+            let discs = id.and_then(|id| types.consts.discriminants.get(&id));
             let vs: Vec<String> = vs
                 .iter()
-                .map(|v| {
-                    if v.payload.is_empty() {
-                        v.name.clone()
-                    } else {
+                .enumerate()
+                .map(|(i, v)| {
+                    let mut s = v.name.clone();
+                    if !v.payload.is_empty() {
                         let p: Vec<String> = v.payload.iter().map(t).collect();
-                        format!("{}({})", v.name, p.join(", "))
+                        s = format!("{s}({})", p.join(", "));
                     }
+                    if let Some(d) = discs.and_then(|d| d.get(i)) {
+                        s = format!("{s} = {d}");
+                    }
+                    s
                 })
                 .collect();
-            format!("enum {name} {{ {} }}\n", vs.join(", "))
+            let repr = match id.and_then(|id| types.consts.reprs.get(&id)) {
+                Some(r) => format!(" repr {}", r.name()),
+                None => String::new(),
+            };
+            format!("enum {name}{repr} {{ {} }}\n", vs.join(", "))
         }
         ItemSig::Fn(f) => {
             let mut ps: Vec<String> = Vec::new();
@@ -143,7 +187,16 @@ fn sig_of(res: &Resolution, types: &Types, file: FileId, span: aether_syntax::Sp
                     None => format!("{}: {}", f.name, t(&f.ty)),
                 })
                 .collect();
-            format!("packet {name} {{ {} }}\n", fs.join(", "))
+            let mut extra = String::new();
+            if let Some(id) = id {
+                if let Some(a) = types.consts.apids.get(&id) {
+                    extra.push_str(&format!(" apid {a:#05x}"));
+                }
+                if let Some((data, wire)) = types.consts.packet_sizes.get(&id) {
+                    extra.push_str(&format!(" data {data} B, wire {wire} B"));
+                }
+            }
+            format!("packet {name}{extra} {{ {} }}\n", fs.join(", "))
         }
         ItemSig::Device(regs) => {
             let rs: Vec<String> = regs

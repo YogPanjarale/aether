@@ -9,9 +9,9 @@ use std::collections::HashMap;
 use aether_diag::Diagnostic;
 use aether_resolve::builtins::PreludeKind;
 use aether_resolve::{DefId, DefKind, FileId, LocalId, Program, Res, Resolution};
+use aether_syntax::Span;
 use aether_syntax::ast::{self, Expr, ExprKind, GenericArg, Item, ItemKind, SelfParam, Type, TypeKind};
 use aether_syntax::units::QuantityKind;
-use aether_syntax::{Number, Span};
 
 use crate::ty::{Const, FloatTy, IntTy, Overflow, Ty};
 
@@ -72,6 +72,11 @@ pub struct Types {
     pub items: HashMap<DefId, ItemSig>,
     /// The written types of channels, pools and task `state`.
     pub locals: HashMap<LocalId, Ty>,
+    /// Constants inside types that wait for evaluation, by file and span:
+    /// the expression and the type it must have.
+    pub pending: HashMap<(FileId, u32, u32), (Expr, Ty)>,
+    /// Filled in by [`crate::consts::evaluate`].
+    pub consts: crate::consts::Values,
 }
 
 /// Lowers every item's written types.
@@ -81,6 +86,7 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
         res,
         diags: Vec::new(),
         aliases: HashMap::new(),
+        pending: HashMap::new(),
     };
     let mut types = Types::default();
     for (i, def) in res.defs.iter().enumerate() {
@@ -95,6 +101,7 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
             types.items.insert(id, sig);
         }
     }
+    types.pending = cx.pending;
     (types, cx.diags)
 }
 
@@ -146,7 +153,9 @@ fn list(items: &[&str]) -> String {
     }
 }
 
-fn scalar(name: &str) -> Option<Ty> {
+const SIZE: Ty = Ty::Int(IntTy::Size);
+
+pub(crate) fn scalar(name: &str) -> Option<Ty> {
     Some(match name {
         "Int8" => Ty::Int(IntTy::I8),
         "Int16" => Ty::Int(IntTy::I16),
@@ -191,6 +200,7 @@ struct Lower<'a> {
     res: &'a Resolution,
     diags: Vec<Diagnostic>,
     aliases: HashMap<DefId, AliasState>,
+    pending: HashMap<(FileId, u32, u32), (Expr, Ty)>,
 }
 
 impl Lower<'_> {
@@ -323,7 +333,7 @@ impl Lower<'_> {
         match &ty.kind {
             TypeKind::Path { segments, args } => self.path(file, ty.span, segments, args),
             TypeKind::Array { elem, len } => {
-                Ty::Array(Box::new(self.ty(file, elem)), self.constant(file, len))
+                Ty::Array(Box::new(self.ty(file, elem)), self.constant(file, len, SIZE))
             }
             TypeKind::Slice(t) => Ty::Slice(Box::new(self.ty(file, t))),
             TypeKind::Ref { mutable, inner } => Ty::Ref {
@@ -364,8 +374,8 @@ impl Lower<'_> {
                 };
                 Ty::Range {
                     base,
-                    lo: self.constant(file, lo),
-                    hi: self.constant(file, hi),
+                    lo: self.constant(file, lo, Ty::Int(base)),
+                    hi: self.constant(file, hi, Ty::Int(base)),
                     inclusive: *inclusive,
                 }
             }
@@ -373,14 +383,15 @@ impl Lower<'_> {
         }
     }
 
-    fn constant(&mut self, file: FileId, e: &Expr) -> Const {
-        match &e.kind {
-            ExprKind::Number(Number::Int(v)) => Const::Value(i128::from(*v)),
-            _ => Const::Expr {
-                file,
-                span: e.span,
-                text: self.program.file(file).source.slice(e.span).to_string(),
-            },
+    /// A constant inside a type. It's kept as an expression, and recorded
+    /// with the type it must have, until constant evaluation.
+    fn constant(&mut self, file: FileId, e: &Expr, expected: Ty) -> Const {
+        self.pending
+            .insert((file, e.span.lo, e.span.hi), (e.clone(), expected));
+        Const::Expr {
+            file,
+            span: e.span,
+            text: self.program.file(file).source.slice(e.span).to_string(),
         }
     }
 
@@ -563,7 +574,7 @@ impl Lower<'_> {
             "Pool" => Ty::Pool(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "Channel" => {
                 let elem = next_ty();
-                let capacity = self.constant(file, named["capacity"]);
+                let capacity = self.constant(file, named["capacity"], SIZE);
                 let overflow = self.overflow(file, named["overflow"]);
                 match overflow {
                     Some(overflow) => Ty::Channel {
@@ -582,18 +593,19 @@ impl Lower<'_> {
     /// type, so a path that resolved to a constant is accepted too.
     fn const_arg(&mut self, file: FileId, name: &str, arg: &GenericArg) -> Option<Const> {
         match arg {
-            GenericArg::Const(e) => Some(self.constant(file, e)),
+            GenericArg::Const(e) => Some(self.constant(file, e, SIZE)),
             GenericArg::Type(t) => {
                 if let TypeKind::Path { segments, args } = &t.kind
                     && args.is_empty()
                 {
                     match segments.last().and_then(|s| self.res.get(file, s.span)) {
                         Some(Res::Def(id)) if self.res.def(id).kind == DefKind::Const => {
-                            return Some(Const::Expr {
-                                file,
+                            // Evaluated later as a name expression.
+                            let e = Expr {
+                                kind: ExprKind::Name(segments[segments.len() - 1].clone()),
                                 span: t.span,
-                                text: self.program.file(file).source.slice(t.span).to_string(),
-                            });
+                            };
+                            return Some(self.constant(file, &e, SIZE));
                         }
                         None | Some(Res::Error) => return None,
                         _ => {}

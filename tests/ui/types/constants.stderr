@@ -1,0 +1,57 @@
+error[E0102]: this constant is 300, which doesn't fit `UInt8`
+ --> tests/ui/types/constants.ae:7:25
+  |
+7 | const TOO_MANY: UInt8 = SAMPLES + 100
+  |                         ^^^^^^^^^^^^^ `UInt8` holds 0 to 255
+
+error[E0201]: `+` needs operands of the same type, found `UInt8` and `UInt16`
+ --> tests/ui/types/constants.ae:8:15
+  |
+8 | const MIXED = SAMPLES + 1 as UInt16
+  |               ^^^^^^^^^^^^^^^^^^^^^ mismatched types
+  |
+note: there are no implicit conversions; convert one side with `as`
+
+error[E0116]: the constant `LOOP_A` refers to itself
+  --> tests/ui/types/constants.ae:10:16
+   |
+10 | const LOOP_B = LOOP_A
+   |                ^^^^^^ used inside its own definition
+
+error[E0102]: the discriminant of `Overflow` is 256, which doesn't fit `UInt8`
+  --> tests/ui/types/constants.ae:16:5
+   |
+16 |     Overflow
+   |     ^^^^^^^^ counted up from the previous variant
+   |
+help: give it an explicit value, or use a wider `@repr` type
+
+error[E0102]: APID 0x900 doesn't fit in 11 bits
+  --> tests/ui/types/constants.ae:19:15
+   |
+19 | @ccsds(apid = 0x900, kind = telemetry)
+   |               ^^^^^ too large
+   |
+note: CCSDS APIDs go from 0 to 0x7ff (2047)
+
+error[E0130]: `comptime assert` failed
+  --> tests/ui/types/constants.ae:25:17
+   |
+25 | comptime assert Status.WIRE_SIZE <= 8
+   |                 ^^^^^^^^^^^^^^^^^^^^^ this is false
+   |
+note: it compares 11 <= 8
+
+error[E0102]: a capacity must be at least 1
+  --> tests/ui/types/constants.ae:30:45
+   |
+30 |     channel none: Channel<UInt8, capacity = 0, overflow = reject>
+   |                                             ^ this is 0
+
+error[E0201]: expected `Duration`, found `Float32`
+  --> tests/ui/types/constants.ae:32:18
+   |
+32 |     task t every 5 priority 3 { }
+   |                  ^ this is `Float32`
+   |
+help: write the unit, as in `5 s`

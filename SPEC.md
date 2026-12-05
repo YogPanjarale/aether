@@ -821,7 +821,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0113` | Duplicate definition |
 | `E0114` | Item is private |
 | `E0115` | Attribute not allowed here |
-| `E0116` | A type alias refers to itself |
+| `E0116` | A type alias or constant refers to itself |
 | `E0130` | `comptime assert` failed |
 | `E0131` | Not a constant expression |
 | `E0190` | Not supported yet. Names the feature and the milestone that adds it |

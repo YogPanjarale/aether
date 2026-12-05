@@ -1,2 +1,2 @@
 error[E0001]: type checking is not implemented yet
-note: the program parsed and resolved, and its declared types are valid; checking expressions starts in sitting 13
+note: the program parsed and resolved, its declared types and constants are valid; checking expressions starts in sitting 14

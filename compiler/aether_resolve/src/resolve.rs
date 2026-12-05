@@ -189,6 +189,14 @@ impl Resolution {
         &self.locals[id.0 as usize]
     }
 
+    /// The definition declared with its name at `span` in `file`.
+    pub fn def_at(&self, file: FileId, span: Span) -> Option<DefId> {
+        self.defs
+            .iter()
+            .position(|d| d.site == Some((file, span)))
+            .map(|i| DefId(i as u32))
+    }
+
     /// What the name at `span` in `file` refers to.
     pub fn get(&self, file: FileId, span: Span) -> Option<Res> {
         self.names.get(&(file, span.lo, span.hi)).copied()

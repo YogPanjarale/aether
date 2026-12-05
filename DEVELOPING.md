@@ -74,7 +74,7 @@ Two optional modifiers:
 - `//@ debug: <stage>` runs `aether debug <stage>` instead of `check`, with `check-pass` or `check-fail`. They test one compiler stage while `check` still stops early.
   - `parse` and `parse-stmts` parse the file as items, or as a list of statements, and print the AST as S-expressions, or the errors.
   - `resolve` loads and resolves the program and lists what each name refers to, one per line: `line:column name -> meaning`.
-  - `types` prints every item's signature, with written types lowered (aliases expanded).
+  - `types` prints every item's signature, with written types lowered (aliases expanded) and constants evaluated: `const` values, enum discriminants, packet sizes, task timing and budgets.
 
 Modules that tests import go in an `auxiliary/` directory next to them (`import auxiliary.sensors`). The runner doesn't treat files there as tests.
 
