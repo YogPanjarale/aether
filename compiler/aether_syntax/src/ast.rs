@@ -484,6 +484,18 @@ pub enum ItemKind {
         variants: Vec<VariantDef>,
     },
     Fn(FnDecl),
+    Device {
+        name: Ident,
+        regs: Vec<Register>,
+    },
+    Board {
+        name: Ident,
+        members: Vec<BoardMember>,
+    },
+    Packet {
+        name: Ident,
+        fields: Vec<PacketField>,
+    },
     /// `extend Type { fn ... }`; the items are functions.
     Extend {
         ty: Ident,
@@ -491,4 +503,78 @@ pub enum ItemKind {
     },
     /// An item that was skipped: not parsed yet, or broken beyond recovery.
     Error,
+}
+
+/// A register or field access mode (SPEC 3.8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    Read,
+    Write,
+    ReadWrite,
+    WriteOnly,
+}
+
+impl Access {
+    pub fn from_word(word: &str) -> Option<Access> {
+        Some(match word {
+            "read" => Access::Read,
+            "write" => Access::Write,
+            "read_write" => Access::ReadWrite,
+            "write_only" => Access::WriteOnly,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Access::Read => "read",
+            Access::Write => "write",
+            Access::ReadWrite => "read_write",
+            Access::WriteOnly => "write_only",
+        }
+    }
+}
+
+/// `reg SR @ 0x00: UInt32 read { field eoc: Bool @ 1 }`
+#[derive(Clone, Debug, PartialEq)]
+pub struct Register {
+    pub name: Ident,
+    pub offset: Expr,
+    pub ty: Type,
+    pub access: Access,
+    pub fields: Vec<RegField>,
+    pub span: Span,
+}
+
+/// `field sq1: UInt8 range 0..19 @ 0..5`
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegField {
+    pub name: Ident,
+    pub ty: Type,
+    /// A bit number, or a `Range` expression for several bits.
+    pub bits: Expr,
+    /// When absent, the field has its register's access.
+    pub access: Option<Access>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BoardMember {
+    /// `adc1: Adc @ 0x4001_2000`; the address is optional on simulated boards.
+    Peripheral {
+        name: Ident,
+        ty: Type,
+        address: Option<Expr>,
+    },
+    /// `clock = 84 MHz`
+    Setting { name: Ident, value: Expr },
+}
+
+/// `temp: Celsius as Int16 per 0.01 degC`
+#[derive(Clone, Debug, PartialEq)]
+pub struct PacketField {
+    pub name: Ident,
+    pub ty: Type,
+    pub wire: Option<Type>,
+    pub per: Option<Expr>,
 }

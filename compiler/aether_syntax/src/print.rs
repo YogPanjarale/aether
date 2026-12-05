@@ -393,6 +393,58 @@ pub fn item(it: &Item) -> String {
             }
             s + ")"
         }
+        ItemKind::Device { name, regs } => {
+            let mut s = format!("(device {}", name.name);
+            for r in regs {
+                write!(
+                    s,
+                    " (reg {} @{} {} {}",
+                    r.name.name,
+                    expr(&r.offset),
+                    type_(&r.ty),
+                    r.access.as_str()
+                )
+                .unwrap();
+                for f in &r.fields {
+                    write!(s, " (field {} {} @{}", f.name.name, type_(&f.ty), expr(&f.bits)).unwrap();
+                    if let Some(a) = f.access {
+                        write!(s, " {}", a.as_str()).unwrap();
+                    }
+                    s.push(')');
+                }
+                s.push(')');
+            }
+            s + ")"
+        }
+        ItemKind::Board { name, members } => {
+            let mut s = format!("(board {}", name.name);
+            for m in members {
+                match m {
+                    BoardMember::Setting { name, value } => {
+                        write!(s, " ({} = {})", name.name, expr(value)).unwrap()
+                    }
+                    BoardMember::Peripheral { name, ty, address } => match address {
+                        Some(a) => write!(s, " ({} {} @{})", name.name, type_(ty), expr(a)).unwrap(),
+                        None => write!(s, " ({} {})", name.name, type_(ty)).unwrap(),
+                    },
+                }
+            }
+            s + ")"
+        }
+        ItemKind::Packet { name, fields } => {
+            let mut s = format!("(packet {}", name.name);
+            for f in fields {
+                write!(s, " ({} {}", f.name.name, type_(&f.ty)).unwrap();
+                if let Some(w) = &f.wire {
+                    write!(s, " as {}", type_(w)).unwrap();
+                }
+                if let Some(per) = &f.per {
+                    write!(s, " per {}", expr(per)).unwrap();
+                }
+                s.push(')');
+            }
+            s + ")"
+        }
         ItemKind::Error => "<error>".into(),
     };
     out + &body

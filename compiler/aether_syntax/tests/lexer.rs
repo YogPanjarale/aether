@@ -327,7 +327,16 @@ fn never_panics() {
 
 #[test]
 fn rejected_literals_leave_an_error_token() {
-    for src in ["0xFG", "1__0", "99999999999999999999999", "''", "'ab'", "'\\q'", "hex\"00\"", "'x"] {
+    for src in [
+        "0xFG",
+        "1__0",
+        "99999999999999999999999",
+        "''",
+        "'ab'",
+        "'\\q'",
+        "hex\"00\"",
+        "'x",
+    ] {
         let file = SourceFile::new("t.ae", src);
         let (tokens, errors) = lex(&file);
         assert_eq!(errors.len(), 1, "{src}");

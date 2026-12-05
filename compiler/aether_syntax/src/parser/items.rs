@@ -38,7 +38,6 @@ pub fn parse_file(file: &SourceFile, tokens: &[Token]) -> (File, Vec<Diagnostic>
 /// Item keywords M1 doesn't parse yet, and the sitting that adds them.
 fn later_sitting(kw: K) -> Option<&'static str> {
     match kw {
-        K::Device | K::Board | K::Packet => Some("sitting 7"),
         K::System => Some("sitting 8"),
         _ => None,
     }
@@ -66,7 +65,10 @@ fn starts_item(kind: &T) -> bool {
         T::Keyword(kw) => {
             matches!(
                 kw,
-                K::Pub
+                K::Device
+                    | K::Board
+                    | K::Packet
+                    | K::Pub
                     | K::Fn
                     | K::Struct
                     | K::Enum
@@ -86,7 +88,7 @@ fn starts_item(kind: &T) -> bool {
 
 impl<'a> Parser<'a> {
     /// Runs `f` with newlines ignored, for an item header (rule 4).
-    fn header<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub(super) fn header<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         self.newline_stack.push(false);
         self.open_spans.push(Span::default());
         let r = f(self);
@@ -337,6 +339,9 @@ impl<'a> Parser<'a> {
                 None => ItemKind::Error,
             },
             T::Keyword(K::Extend) => self.parse_extend(),
+            T::Keyword(K::Device) => self.parse_device(),
+            T::Keyword(K::Board) => self.parse_board(),
+            T::Keyword(K::Packet) => self.parse_packet(),
             T::Keyword(kw) if later_sitting(*kw).is_some() => {
                 let kw = *kw;
                 let span = self.peek_span();
@@ -419,7 +424,7 @@ impl<'a> Parser<'a> {
     }
 
     /// `<T>` after an item name: generics on user items are not in M1.
-    fn reject_generics(&mut self, what: &str) {
+    pub(super) fn reject_generics(&mut self, what: &str) {
         if !self.at(&T::Lt) {
             return;
         }
@@ -449,7 +454,7 @@ impl<'a> Parser<'a> {
 
     /// Fields or variants: one per line or `;`, until `}`. `each` parses
     /// one entry and returns false if it failed.
-    fn member_list(&mut self, mut each: impl FnMut(&mut Self) -> bool) {
+    pub(super) fn member_list(&mut self, mut each: impl FnMut(&mut Self) -> bool) {
         if !self.open(&T::LBrace, true) {
             self.pop_bracket();
             return;

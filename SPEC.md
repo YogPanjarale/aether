@@ -216,6 +216,16 @@ device Adc {
 }
 ```
 
+```text
+device    = "device" ident "{" { register } "}"
+register  = "reg" ident "@" expr ":" type access [ "{" { reg_field } "}" ]
+reg_field = "field" ident ":" type "@" bits [ access ]
+bits      = expr | expr ".." expr | expr "..=" expr
+access    = "read" | "write" | "read_write" | "write_only"
+```
+
+Registers and fields are separated by newlines or `;`. A bit range `a..b` covers bits `a` to `b - 1`, like every other range, so `@ 0..5` is five bits. A field without an access mode has its register's. `irq` lines are not in M1 (`E0190`).
+
 The well-formedness checks are `E0703`:
 
 - offsets are unique and aligned to the register size;
@@ -225,7 +235,13 @@ The well-formedness checks are `E0703`:
 
 ### 3.9 `board`
 
-User-written boards are parsed and checked like devices. M1 runs on `SimSat` only, which is declared in `boards.SimSat` (Appendix B).
+```text
+board  = "board" ident "{" { member } "}"
+member = ident ":" type [ "@" expr ]     // a peripheral, at an address
+       | ident "=" expr                  // a setting, such as `clock = 84 MHz`
+```
+
+User-written boards are parsed and checked like devices. `retained` memory regions are not in M1 (`E0190`). M1 runs on `SimSat` only, which is declared in `boards.SimSat` (Appendix B).
 
 ### 3.10 `packet`
 
@@ -240,7 +256,7 @@ pub packet Housekeeping {
 }
 ```
 
-Each field is written `name: ValueType [as WireType [per scale]]`.
+Each field is written `name: ValueType [as WireType [per scale]]`. `per` without `as` is a syntax error (`E0101`).
 
 **Wire types.** The wire type must be an integer type, from `UInt8` to `UInt64` or `Int8` to `Int64`.
 

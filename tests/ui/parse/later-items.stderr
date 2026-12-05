@@ -1,5 +1,5 @@
-error[E0001]: `packet` items are not implemented yet
+error[E0001]: `system` items are not implemented yet
  --> tests/ui/parse/later-items.ae:4:1
   |
-4 | packet Hk {
-  | ^^^^^^ skipped until sitting 7
+4 | system Obc {
+  | ^^^^^^ skipped until sitting 8

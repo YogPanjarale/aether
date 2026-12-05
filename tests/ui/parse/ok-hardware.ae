@@ -1,0 +1,28 @@
+//@ check-pass
+//@ debug: parse
+// The hardware items of sitting 7, from the spec and the guide.
+
+device Adc {
+    reg SR @ 0x00: UInt32 read {
+        field eoc: Bool @ 1
+    }
+    reg SQR3 @ 0x34: UInt32 read_write {
+        field sq1: UInt8 range 0..19 @ 0..5
+        field start: Bool @ 30 write_only
+    }
+    reg DR @ 0x4C: UInt16 read
+}
+
+board ObcRevB {
+    clock = 84 MHz
+    adc1: Adc @ 0x4001_2000
+    uart1: Uart
+}
+
+@ccsds(apid = 0x042, kind = telemetry)
+pub packet Housekeeping {
+    level: Level as UInt8
+    temp: Celsius as Int16 per 0.01 degC
+    battery: Volt as UInt16 per 1 mV
+    faults: UInt16
+}

@@ -1,8 +1,8 @@
 //@ check-fail
 //@ debug: parse
 
-packet Hk {
-    temp: Celsius as Int16 per 0.01 degC
+system Obc {
+    task sample every 100 ms { }
 }
 
 fn after() { }

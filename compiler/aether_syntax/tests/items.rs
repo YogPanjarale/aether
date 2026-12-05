@@ -199,10 +199,6 @@ fn error_messages() {
             &["error[E0101]: only functions can go in `extend`"],
         ),
         (
-            "packet P { a: UInt8 }",
-            &["error[E0001]: `packet` items are not implemented yet"],
-        ),
-        (
             "system S { }",
             &["error[E0001]: `system` items are not implemented yet"],
         ),

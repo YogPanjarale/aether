@@ -1,0 +1,21 @@
+error[E0101]: expected an access mode: `read`, `write`, `read_write` or `write_only`, found identifier `readonly`
+ --> tests/ui/parse/hardware-errors.ae:6:27
+  |
+6 |     reg SR @ 0x00: UInt32 readonly
+  |                           ^^^^^^^^ expected an access mode: `read`, `write`, `read_write` or `write_only`
+
+error[E0190]: interrupts are not supported yet
+ --> tests/ui/parse/hardware-errors.ae:8:5
+  |
+8 |     irq eoc = 18
+  |     ^^^ interrupt line
+  |
+help: interrupts are planned for after M1
+
+error[E0101]: `per` needs a wire type
+  --> tests/ui/parse/hardware-errors.ae:12:19
+   |
+12 |     temp: Celsius per 0.01 degC
+   |                   ^^^ scale without a wire type
+   |
+help: write the wire type first: `temp: Celsius as Int16 per 0.01 degC`

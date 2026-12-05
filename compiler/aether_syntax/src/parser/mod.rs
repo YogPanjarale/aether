@@ -15,6 +15,7 @@
 
 use aether_diag::Diagnostic;
 
+mod hardware;
 mod items;
 pub use items::parse_file;
 

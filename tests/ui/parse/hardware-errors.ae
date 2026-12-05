@@ -1,0 +1,14 @@
+//@ check-fail
+//@ debug: parse
+// One error per broken member; the rest of each item still parses.
+
+device Adc {
+    reg SR @ 0x00: UInt32 readonly
+    reg DR @ 0x4C: UInt16 read
+    irq eoc = 18
+}
+
+packet Hk {
+    temp: Celsius per 0.01 degC
+    faults: UInt16
+}

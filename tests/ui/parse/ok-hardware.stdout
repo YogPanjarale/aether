@@ -1,0 +1,3 @@
+(device Adc (reg SR @0 UInt32 read (field eoc Bool @1)) (reg SQR3 @52 UInt32 read_write (field sq1 (UInt8 range 0 .. 19) @(.. 0 5)) (field start Bool @30 write_only)) (reg DR @76 UInt16 read))
+(board ObcRevB (clock = 84MHz) (adc1 Adc @1073815552) (uart1 Uart))
+@ccsds(apid = 66, kind = telemetry) pub (packet Housekeeping (level Level as UInt8) (temp Celsius as Int16 per 0.01degC) (battery Volt as UInt16 per 1mV) (faults UInt16))
