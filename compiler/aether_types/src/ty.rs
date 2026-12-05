@@ -107,6 +107,30 @@ impl Const {
     }
 }
 
+/// The prelude's error enums: `RangeError` from `try_from` (SPEC 5.1)
+/// and `EncodeError` from a packet's `encode` (SPEC 3.10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StdEnum {
+    RangeError,
+    EncodeError,
+}
+
+impl StdEnum {
+    pub fn name(self) -> &'static str {
+        match self {
+            StdEnum::RangeError => "RangeError",
+            StdEnum::EncodeError => "EncodeError",
+        }
+    }
+
+    pub fn variants(self) -> &'static [&'static str] {
+        match self {
+            StdEnum::RangeError => &["OutOfRange"],
+            StdEnum::EncodeError => &["Range", "BufferTooSmall"],
+        }
+    }
+}
+
 /// What a number literal can still become.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VarKind {
@@ -159,6 +183,8 @@ pub enum Ty {
     Adt(DefId),
     /// A peripheral type from a standard module (`Adc`, `Pin`, ...).
     Builtin(DefId),
+    /// `RangeError` or `EncodeError`.
+    Std(StdEnum),
     /// The type of `return`, `raise` and other expressions that never
     /// finish.
     Never,
@@ -226,6 +252,7 @@ impl Ty {
                 hi.text()
             ),
             Ty::Adt(id) | Ty::Builtin(id) => res.def(*id).name.clone(),
+            Ty::Std(e) => e.name().into(),
             Ty::Never => "!".into(),
             Ty::Var(_, VarKind::Int) => "{integer}".into(),
             Ty::Var(_, VarKind::Float) => "{float}".into(),

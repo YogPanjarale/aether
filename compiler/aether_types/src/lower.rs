@@ -236,11 +236,13 @@ pub(crate) fn scalar(name: &str) -> Option<Ty> {
         "Char" => Ty::Char,
         "Str" => Ty::Str,
         "Instant" => Ty::Instant,
+        "RangeError" => Ty::Std(crate::ty::StdEnum::RangeError),
+        "EncodeError" => Ty::Std(crate::ty::StdEnum::EncodeError),
         _ => return None,
     })
 }
 
-fn quantity(name: &str) -> Option<QuantityKind> {
+pub(crate) fn quantity(name: &str) -> Option<QuantityKind> {
     use QuantityKind::*;
     [
         Duration,

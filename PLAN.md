@@ -108,6 +108,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 13:** constant evaluation done, on plan: `const` items, constants inside types, enum discriminants, task timing, `@budget`, `@wcet` and `@ccsds`. The demo's `comptime assert` holds (WIRE_SIZE = 16). Sittings 14–19 type expressions.
 - **Sitting 14:** function bodies are type-checked, on plan: inference of literals, operators, units, calls, structs, mutability, control flow, casts and range types. The units rejection (demo rejection 3) fires, and both `e0203` programs pass. Sittings 15–19 are split in `sessions/14-function-bodies.md`.
 - **Sitting 15:** enums, patterns, `match` with exhaustiveness (`E0207`), `if let`, `let ... else`, `Option`/`Result` and `?` done, on plan. The demo still has no errors.
+- **Sitting 16:** methods and associated functions (user `extend`, collections, SimSat peripherals, packets' `encode`, number and quantity functions, services) and the known intervals of arithmetic and casts done, on plan. Every function in the demo is fully typed; task bodies remain.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

@@ -274,7 +274,7 @@ Each field is written `name: ValueType [as WireType [per scale]]`. `per` without
 | `Housekeeping.WIRE_SIZE` | `6` (primary header) + `DATA_SIZE` + `2` (CRC) = 16 |
 | `hk.encode(&var buf) -> Result<Size, EncodeError>` | Writes the whole packet to the start of `buf` and returns the bytes written |
 
-`EncodeError` has two variants:
+`EncodeError` is a prelude enum with two variants:
 
 - `Range`: a field's wire value doesn't fit its wire type.
 - `BufferTooSmall`: `buf.len() < WIRE_SIZE`.
@@ -352,7 +352,7 @@ The only generic types in M1 are the built-in ones in the table above. User-writ
   - Float to int is not done with `as`. Use `x.round()`, `x.floor()` or `x.ceil()`, which return `Int`, saturating.
   - Other uses of `as` are `E0205`.
   - Casting into a range type follows section 5.4.
-- `T.try_from(x) -> Result<T, RangeError>` converts with a runtime check. It is available for every integer and range type.
+- `T.try_from(x) -> Result<T, RangeError>` converts with a runtime check, and `T.clamp(x) -> T` converts to the nearest value of `T`. Both are available for every integer and range type, and take any integer. `RangeError` is a prelude enum with one variant, `OutOfRange`.
 
 ### 5.2 Operators
 
@@ -407,7 +407,7 @@ Every quantity type has a dimension vector over seven base dimensions: time, len
 **Built-in quantity functions:**
 
 - `Volt.from_counts(raw: UInt16, full_scale: Volt, bits: UInt8) -> Volt`, which is `raw / (2^bits - 1) * full_scale`. It's pure.
-- `q.value_in(unit)`, giving a `Float` in the named unit, for example `v.value_in(mV)`.
+- `q.value_in(unit)`, giving a `Float` in the named unit, for example `v.value_in(mV)`. The argument is a unit symbol of the same quantity, not a value (`E0201` otherwise).
 
 ### 5.4 Range types
 
@@ -421,7 +421,8 @@ Every integer expression has a **known interval**, computed by the following rul
 | A value of a range type | That range |
 | A value of a plain integer type | That type's full range |
 | `len()` of a fixed-capacity collection | `0..=N` |
-| Arithmetic | The interval of the result |
+| Arithmetic | The interval of the result: `+`, `-` and `*` combine their operands' intervals; `/` and `%` do so when the divisor's interval doesn't contain 0. The result stays within its type |
+| `x as T` | The interval of `x` |
 | Anything else | The full range of its type |
 
 There is no flow sensitivity in M1. A test like `if x < 10` doesn't narrow `x`.
@@ -820,7 +821,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0111` | Unresolved name |
 | `E0112` | Unresolved import or module |
 | `E0113` | Duplicate definition |
-| `E0114` | Item or field is private |
+| `E0114` | Item, field or function is private |
 | `E0115` | Attribute not allowed here |
 | `E0116` | A type alias or constant refers to itself |
 | `E0130` | `comptime assert` failed |
@@ -828,7 +829,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0190` | Not supported yet. Names the feature and the milestone that adds it |
 | `E0201` | Mismatched types |
 | `E0202` | Wrong arguments or struct fields: count, unknown name, duplicate name, or a missing one |
-| `E0204` | No such field or method |
+| `E0204` | No such field, variant, method or associated function; or a method called through its type, or an associated function called on a value |
 | `E0205` | Invalid `as` conversion |
 | `E0206` | Unused value |
 | `E0304` | `Copy` derived on a type with a non-`Copy` field |

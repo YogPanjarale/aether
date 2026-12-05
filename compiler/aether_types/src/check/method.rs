@@ -1,0 +1,631 @@
+//! Method calls and associated functions: user `extend` functions
+//! (SPEC 3.7), collections (Appendix A), SimSat peripherals (Appendix B),
+//! number and quantity functions (SPEC 5.1, 5.3) and services (SPEC 9.4).
+
+use aether_resolve::builtins::{BuiltinItemKind, PreludeKind};
+use aether_resolve::{DefId, DefKind, Res};
+use aether_syntax::Span;
+use aether_syntax::ast::*;
+use aether_syntax::units;
+
+use super::{Cx, list, strip};
+use crate::lower::ItemSig;
+use crate::ty::{Const, FloatTy, IntTy, StdEnum, Ty, VarKind};
+
+/// How a method takes its receiver.
+#[derive(Clone, Copy, PartialEq)]
+enum Recv {
+    Value,
+    Ref,
+    RefVar,
+}
+
+impl From<SelfParam> for Recv {
+    fn from(p: SelfParam) -> Recv {
+        match p {
+            SelfParam::Value => Recv::Value,
+            SelfParam::Ref => Recv::Ref,
+            SelfParam::RefVar => Recv::RefVar,
+        }
+    }
+}
+
+/// A method's signature, without its receiver.
+struct Method {
+    recv: Recv,
+    params: Vec<(String, Ty)>,
+    ret: Ty,
+}
+
+fn method(recv: Recv, params: &[(&str, Ty)], ret: Ty) -> Method {
+    Method {
+        recv,
+        params: params.iter().map(|(n, t)| (n.to_string(), t.clone())).collect(),
+        ret,
+    }
+}
+
+const LOG_LEVELS: &[&str] = &["debug", "info", "warn", "error"];
+
+/// `pa0` … `pa15`, `pb0` … `pb15`.
+fn is_pin(name: &str) -> bool {
+    let Some(n) = name.strip_prefix("pa").or_else(|| name.strip_prefix("pb")) else {
+        return false;
+    };
+    !n.is_empty() && !(n.len() > 1 && n.starts_with('0')) && n.parse::<u8>().is_ok_and(|i| i < 16)
+}
+
+impl Cx<'_> {
+    /// A type from `boards.SimSat`, by name.
+    fn simsat(&self, name: &str) -> Ty {
+        self.res
+            .defs
+            .iter()
+            .position(|d| d.kind == DefKind::Builtin(BuiltinItemKind::Type) && d.name == name)
+            .map_or(Ty::Error, |i| Ty::Builtin(DefId(i as u32)))
+    }
+
+    /// A field of a SimSat peripheral: only `Gpio` has fields.
+    pub(super) fn peripheral_field(&mut self, id: DefId, name: &Ident) -> Ty {
+        let owner = self.res.def(id).name.clone();
+        if owner == "Gpio" && is_pin(&name.name) {
+            return self.simsat("Pin");
+        }
+        let i = self.error(
+            name.span,
+            "E0204",
+            format!("`{owner}` has no field `{}`", name.name),
+            "unknown field",
+        );
+        if owner == "Gpio" {
+            self.add(i, |d| {
+                d.note("its fields are `pa0` to `pa15` and `pb0` to `pb15`")
+            });
+        }
+        Ty::Error
+    }
+
+    fn skip_args(&mut self, args: &[Arg]) {
+        for a in args {
+            self.expr(&a.value, None);
+        }
+    }
+
+    /// `receiver.name(args)`. The receiver may be a value, a type
+    /// (`Ring.new()`), a module (`sensors.read(...)`) or a service
+    /// (`clock.now()`).
+    pub(super) fn method_call(
+        &mut self,
+        span: Span,
+        receiver: &Expr,
+        name: &Ident,
+        args: &[Arg],
+        expected: Option<&Ty>,
+    ) -> Ty {
+        // `module.function(...)`.
+        if let Some(r) = self.res.get(self.file, name.span) {
+            return self.module_call(span, name, r, args);
+        }
+        if name.name.is_empty() {
+            self.skip_args(args);
+            return Ty::Error;
+        }
+        match self.target(receiver) {
+            Some(Res::Prelude(p)) if p.kind == PreludeKind::Service => {
+                return self.service(span, p.name, name, args);
+            }
+            Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring") => {
+                return self.collection_new(span, p.name, name, args, expected);
+            }
+            _ => {}
+        }
+        if let Some(t) = self.named_type(self.target(receiver)) {
+            let prefix = self.text(receiver.span);
+            return self.associated(span, &t, &prefix, name, args);
+        }
+        let rt = self.expr(receiver, None);
+        self.value_method(span, receiver, &rt, name, args)
+    }
+
+    fn module_call(&mut self, span: Span, name: &Ident, r: Res, args: &[Arg]) -> Ty {
+        let Res::Def(d) = r else {
+            self.skip_args(args);
+            return Ty::Error;
+        };
+        match self.res.def(d).kind {
+            DefKind::Fn => {
+                let Some(ItemSig::Fn(sig)) = self.types.items.get(&d) else {
+                    self.skip_args(args);
+                    return Ty::Error;
+                };
+                let (params, ret) = (sig.params.clone(), sig.ret.clone());
+                self.arguments(span, &name.name, &params, args);
+                ret
+            }
+            // `SimSat.take()` is checked with systems.
+            DefKind::Builtin(BuiltinItemKind::Fn) => {
+                self.skip_args(args);
+                Ty::Error
+            }
+            kind => {
+                self.error(
+                    name.span,
+                    "E0201",
+                    format!("`{}` is not a function", name.name),
+                    &format!("this is a {}", kind.describe()),
+                );
+                self.skip_args(args);
+                Ty::Error
+            }
+        }
+    }
+
+    // ---- services --------------------------------------------------------------
+
+    fn service(&mut self, span: Span, service: &str, name: &Ident, args: &[Arg]) -> Ty {
+        let known: &[&str] = match service {
+            "log" => LOG_LEVELS,
+            "clock" => &["now"],
+            _ => &["count"],
+        };
+        if !known.contains(&name.name.as_str()) {
+            let names: Vec<String> = known.iter().map(|n| n.to_string()).collect();
+            let i = self.error(
+                name.span,
+                "E0204",
+                format!("`{service}` has no function `{}`", name.name),
+                "unknown function",
+            );
+            let l = list(&names);
+            self.add(i, |d| d.note(format!("its functions are {l}")));
+            self.skip_args(args);
+            return Ty::Error;
+        }
+        if service == "log" {
+            match args {
+                [Arg { name: None, value }] if matches!(strip(value).kind, ExprKind::Str(_)) => {}
+                _ => {
+                    self.error(
+                        span,
+                        "E0202",
+                        format!("`log.{}` takes one string literal", name.name),
+                        "needs a string literal",
+                    );
+                    self.skip_args(args);
+                }
+            }
+            return Ty::unit();
+        }
+        self.arguments(span, &format!("{service}.{}", name.name), &[], args);
+        if service == "clock" {
+            Ty::Instant
+        } else {
+            Ty::Int(IntTy::U16)
+        }
+    }
+
+    // ---- associated functions ----------------------------------------------------
+
+    /// `Vec.new()`, `Ring.new()`: the element type and capacity come from
+    /// the context.
+    fn collection_new(
+        &mut self,
+        span: Span,
+        ty: &str,
+        name: &Ident,
+        args: &[Arg],
+        expected: Option<&Ty>,
+    ) -> Ty {
+        if name.name != "new" {
+            let i = self.error(
+                name.span,
+                "E0204",
+                format!("`{ty}` has no function `{}`", name.name),
+                "unknown function",
+            );
+            self.add(i, |d| {
+                d.note(format!("its only associated function is `{ty}.new()`"))
+            });
+            self.skip_args(args);
+            return Ty::Error;
+        }
+        self.arguments(span, &format!("{ty}.new"), &[], args);
+        match expected.map(|t| self.shallow(t)) {
+            Some(t @ Ty::Vec(..)) if ty == "Vec" => t,
+            Some(t @ Ty::Ring(..)) if ty == "Ring" => t,
+            Some(Ty::Error) => Ty::Error,
+            _ => {
+                let i = self.error(
+                    span,
+                    "E0201",
+                    format!("the element type and capacity of `{ty}.new()` aren't known here"),
+                    "the type isn't known",
+                );
+                self.add(i, |d| {
+                    d.help(format!(
+                        "write the type on the binding, as in `let v: {ty}<UInt8, 8> = {ty}.new()`"
+                    ))
+                });
+                Ty::Error
+            }
+        }
+    }
+
+    /// `Type.name(args)`.
+    fn associated(&mut self, span: Span, t: &Ty, prefix: &str, name: &Ident, args: &[Arg]) -> Ty {
+        // `SensorFault.Implausible(t)`.
+        if self.enum_variants(t).is_some() && self.user_method(t, &name.name).is_none() {
+            return self.variant_value(span, t, prefix, name, Some(args));
+        }
+        let full = format!("{prefix}.{}", name.name);
+        match (t, name.name.as_str()) {
+            (Ty::Quantity(units::QuantityKind::Volt), "from_counts") => {
+                let params = [
+                    ("raw", Ty::Int(IntTy::U16)),
+                    ("full_scale", t.clone()),
+                    ("bits", Ty::Int(IntTy::U8)),
+                ];
+                let params: Vec<(String, Ty)> =
+                    params.iter().map(|(n, t)| (n.to_string(), t.clone())).collect();
+                self.arguments(span, &full, &params, args);
+                return t.clone();
+            }
+            (Ty::Int(_) | Ty::Range { .. }, "try_from" | "clamp") => {
+                self.integer_argument(span, &full, args);
+                return if name.name == "clamp" {
+                    t.clone()
+                } else {
+                    Ty::Result(Box::new(t.clone()), Box::new(Ty::Std(StdEnum::RangeError)))
+                };
+            }
+            _ => {}
+        }
+        if let Some(d) = self.user_method(t, &name.name) {
+            let Some(ItemSig::Fn(sig)) = self.types.items.get(&d) else {
+                self.skip_args(args);
+                return Ty::Error;
+            };
+            let (params, ret, recv) = (sig.params.clone(), sig.ret.clone(), sig.self_param);
+            self.private(name, d);
+            if recv.is_some() {
+                let shown = self.show(t);
+                let i = self.error(
+                    name.span,
+                    "E0204",
+                    format!(
+                        "`{}` is a method of `{shown}`, not an associated function",
+                        name.name
+                    ),
+                    "needs a value",
+                );
+                let n = name.name.clone();
+                self.add(i, |d| {
+                    d.help(format!("call it on a `{shown}` value: `x.{n}(...)`"))
+                });
+            }
+            self.arguments(span, &full, &params, args);
+            return ret;
+        }
+        let shown = self.show(t);
+        let i = self.error(
+            name.span,
+            "E0204",
+            format!("`{shown}` has no function `{}`", name.name),
+            "unknown function",
+        );
+        let names = self.associated_names(t);
+        if !names.is_empty() {
+            let l = list(&names);
+            self.add(i, |d| d.note(format!("its associated functions are {l}")));
+        }
+        self.skip_args(args);
+        Ty::Error
+    }
+
+    /// `T.try_from(x)` and `T.clamp(x)` take any integer.
+    fn integer_argument(&mut self, span: Span, full: &str, args: &[Arg]) {
+        let [Arg { name: None, value }] = args else {
+            self.error(
+                span,
+                "E0202",
+                format!("`{full}` takes one integer"),
+                "needs one value",
+            );
+            self.skip_args(args);
+            return;
+        };
+        let t = self.expr(value, None);
+        match self.shallow(&t) {
+            Ty::Int(_) | Ty::Range { .. } | Ty::Error | Ty::Never => {}
+            v @ Ty::Var(_, VarKind::Int) => self.default_var(&v),
+            other => {
+                let shown = self.show(&other);
+                self.error(
+                    value.span,
+                    "E0201",
+                    format!("`{full}` takes an integer, found `{shown}`"),
+                    &format!("this is `{shown}`"),
+                );
+            }
+        }
+    }
+
+    /// The user's `extend` function `name` of a type.
+    fn user_method(&self, t: &Ty, name: &str) -> Option<DefId> {
+        let Ty::Adt(owner) = t else { return None };
+        self.res
+            .methods
+            .get(owner)?
+            .iter()
+            .copied()
+            .find(|&m| self.res.def(m).name == name)
+    }
+
+    fn user_functions(&self, t: &Ty, methods: bool) -> Vec<String> {
+        let Ty::Adt(owner) = t else { return Vec::new() };
+        let Some(ms) = self.res.methods.get(owner) else {
+            return Vec::new();
+        };
+        ms.iter()
+            .filter(|&&m| matches!(self.types.items.get(&m), Some(ItemSig::Fn(s)) if s.self_param.is_some() == methods))
+            .map(|&m| self.res.def(m).name.clone())
+            .collect()
+    }
+
+    fn associated_names(&self, t: &Ty) -> Vec<String> {
+        let mut names = self.user_functions(t, false);
+        match t {
+            Ty::Quantity(units::QuantityKind::Volt) => names.push("from_counts".into()),
+            Ty::Int(_) | Ty::Range { .. } => names.extend(["try_from".into(), "clamp".into()]),
+            _ => {}
+        }
+        names
+    }
+
+    /// Reports a call of a private `extend` function from another module.
+    fn private(&mut self, name: &Ident, d: DefId) {
+        let def = self.res.def(d);
+        if def.is_pub || def.module == self.module {
+            return;
+        }
+        let i = self.error(
+            name.span,
+            "E0114",
+            format!("the function `{}` is private", name.name),
+            "private function",
+        );
+        self.add(i, |d| {
+            d.note("functions without `pub` are only visible in their own module")
+        });
+    }
+
+    // ---- methods on values ----------------------------------------------------------
+
+    /// The built-in methods of a type (Appendix A and B, SPEC 3.10).
+    fn builtin_method(&self, t: &Ty, name: &str) -> Option<Method> {
+        let unit = Ty::unit();
+        Some(match (t, name) {
+            (Ty::Vec(x, _), "push") => method(
+                Recv::RefVar,
+                &[("x", (**x).clone())],
+                Ty::Result(Box::new(Ty::unit()), Box::new(Ty::Full(x.clone()))),
+            ),
+            (Ty::Vec(x, _), "get") => {
+                method(Recv::Ref, &[("i", Ty::Int(IntTy::Size))], Ty::Option(x.clone()))
+            }
+            (Ty::Ring(x, _), "push_overwrite") => method(Recv::RefVar, &[("x", (**x).clone())], unit),
+            (Ty::Vec(_, n) | Ty::Ring(_, n), "len") => method(
+                Recv::Ref,
+                &[],
+                Ty::Range {
+                    base: IntTy::Size,
+                    lo: Const::Value(0),
+                    hi: n.clone(),
+                    inclusive: true,
+                },
+            ),
+            (Ty::Adt(id), "encode") if self.res.def(*id).kind == DefKind::Packet => method(
+                Recv::Ref,
+                &[(
+                    "buf",
+                    Ty::Ref {
+                        mutable: true,
+                        inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
+                    },
+                )],
+                Ty::Result(
+                    Box::new(Ty::Int(IntTy::Size)),
+                    Box::new(Ty::Std(StdEnum::EncodeError)),
+                ),
+            ),
+            (Ty::Builtin(id), _) => match (self.res.def(*id).name.as_str(), name) {
+                ("Adc", "read") => method(
+                    Recv::RefVar,
+                    &[(
+                        "ch",
+                        Ty::Range {
+                            base: IntTy::U8,
+                            lo: Const::Value(0),
+                            hi: Const::Value(19),
+                            inclusive: false,
+                        },
+                    )],
+                    Ty::Result(Box::new(Ty::Int(IntTy::U16)), Box::new(self.simsat("AdcError"))),
+                ),
+                ("Uart", "write") => method(
+                    Recv::RefVar,
+                    &[(
+                        "bytes",
+                        Ty::Ref {
+                            mutable: false,
+                            inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
+                        },
+                    )],
+                    Ty::Result(Box::new(Ty::unit()), Box::new(self.simsat("UartError"))),
+                ),
+                ("Pin", "into_output") => method(Recv::Value, &[], self.simsat("OutputPin")),
+                ("OutputPin", "set_high" | "set_low" | "toggle") => method(Recv::RefVar, &[], unit),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    /// The names of a type's built-in methods, for "its methods are".
+    fn builtin_names(&self, t: &Ty) -> Vec<&'static str> {
+        match t {
+            Ty::Vec(..) => vec!["push", "len", "get"],
+            Ty::Ring(..) => vec!["push_overwrite", "len"],
+            Ty::Quantity(_) => vec!["value_in"],
+            Ty::Float(_) => vec!["round", "floor", "ceil"],
+            Ty::Adt(id) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
+            Ty::Builtin(id) => match self.res.def(*id).name.as_str() {
+                "Adc" => vec!["read"],
+                "Uart" => vec!["write"],
+                "Pin" => vec!["into_output"],
+                "OutputPin" => vec!["set_high", "set_low", "toggle"],
+                _ => vec![],
+            },
+            _ => vec![],
+        }
+    }
+
+    fn value_method(&mut self, span: Span, receiver: &Expr, rt: &Ty, name: &Ident, args: &[Arg]) -> Ty {
+        let mut t = self.shallow(rt);
+        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) = t {
+            t = self.shallow(&x);
+        }
+        match (&t, name.name.as_str()) {
+            // Channels and pools are checked with systems.
+            (Ty::Error | Ty::Never | Ty::Var(_, VarKind::Any) | Ty::Channel { .. } | Ty::Pool(..), _) => {
+                self.skip_args(args);
+                return Ty::Error;
+            }
+            (Ty::Quantity(q), "value_in") => return self.value_in(span, *q, args),
+            (Ty::Float(_) | Ty::Var(_, VarKind::Float), "round" | "floor" | "ceil") => {
+                self.arguments(span, &name.name, &[], args);
+                return Ty::Int(IntTy::I32);
+            }
+            _ => {}
+        }
+        let m = match self.user_method(&t, &name.name) {
+            Some(d) => {
+                let Some(ItemSig::Fn(sig)) = self.types.items.get(&d) else {
+                    self.skip_args(args);
+                    return Ty::Error;
+                };
+                let sig = sig.clone();
+                self.private(name, d);
+                let Some(p) = sig.self_param else {
+                    let shown = self.show(&t);
+                    let i = self.error(
+                        name.span,
+                        "E0204",
+                        format!(
+                            "`{}` is an associated function of `{shown}`, not a method",
+                            name.name
+                        ),
+                        "not a method",
+                    );
+                    let n = name.name.clone();
+                    self.add(i, |d| d.help(format!("call it on the type: `{shown}.{n}(...)`")));
+                    self.arguments(span, &name.name, &sig.params, args);
+                    return sig.ret;
+                };
+                Method {
+                    recv: p.into(),
+                    params: sig.params,
+                    ret: sig.ret,
+                }
+            }
+            None => match self.builtin_method(&t, &name.name) {
+                Some(m) => m,
+                None => {
+                    let shown = self.show(&t);
+                    let i = self.error(
+                        name.span,
+                        "E0204",
+                        format!("`{shown}` has no method `{}`", name.name),
+                        "unknown method",
+                    );
+                    let mut names = self.user_functions(&t, true);
+                    names.extend(self.builtin_names(&t).iter().map(|n| n.to_string()));
+                    if !names.is_empty() {
+                        let l = list(&names);
+                        self.add(i, |d| d.note(format!("its methods are {l}")));
+                    }
+                    self.skip_args(args);
+                    return Ty::Error;
+                }
+            },
+        };
+        if m.recv == Recv::RefVar {
+            self.mutable_receiver(receiver, rt, &name.name);
+        }
+        self.arguments(span, &name.name, &m.params, args);
+        m.ret
+    }
+
+    /// A `&var self` method borrows its receiver mutably (SPEC 9.2).
+    fn mutable_receiver(&mut self, receiver: &Expr, rt: &Ty, name: &str) {
+        let verb = format!("call `{name}`, which takes `&var self`, on");
+        match self.shallow(rt) {
+            Ty::Ref { mutable: true, .. } | Ty::Error => {}
+            Ty::Ref { mutable: false, .. } => {
+                let shown = self.show(rt);
+                let i = self.error(
+                    receiver.span,
+                    "E0305",
+                    format!("cannot {verb} this: it's behind a `&` borrow"),
+                    &format!("this is `{shown}`"),
+                );
+                self.add(i, |d| d.help("borrow it with `&var` instead"));
+            }
+            _ => self.mutable_place(receiver, &verb),
+        }
+    }
+
+    /// `q.value_in(unit)`.
+    fn value_in(&mut self, span: Span, q: units::QuantityKind, args: &[Arg]) -> Ty {
+        let unit = match args {
+            [Arg { name: None, value }] => match &strip(value).kind {
+                ExprKind::Name(id) if self.res.get(self.file, id.span).is_none() => {
+                    units::lookup(&id.name).map(|u| (u, value.span))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some((unit, at)) = unit else {
+            let example = units::UNITS
+                .iter()
+                .find(|u| u.kind == q)
+                .map_or("V", |u| u.symbol);
+            let i = self.error(
+                span,
+                "E0201",
+                "`value_in` takes a unit symbol".into(),
+                "needs a unit",
+            );
+            self.add(i, |d| {
+                d.help(format!("write the unit, as in `value_in({example})`"))
+            });
+            self.skip_args(args);
+            return Ty::Float(FloatTy::F32);
+        };
+        if unit.kind != q {
+            self.error(
+                at,
+                "E0201",
+                format!(
+                    "`{}` is a unit of `{}`, not `{}`",
+                    unit.symbol,
+                    unit.kind.name(),
+                    q.name()
+                ),
+                &format!("a `{}` unit", unit.kind.name()),
+            );
+        }
+        Ty::Float(FloatTy::F32)
+    }
+}

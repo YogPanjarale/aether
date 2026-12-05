@@ -22,9 +22,33 @@ pub struct Prelude {
 }
 
 const TYPES: &[&str] = &[
-    "Int8", "Int16", "Int32", "Int64", "Int", "UInt8", "UInt16", "UInt32", "UInt64", "Size", "Float32",
-    "Float64", "Float", "Bool", "Char", "Str", "Instant", "Option", "Result", "Full", "Vec", "Ring",
-    "Channel", "Pool", "Owned",
+    "Int8",
+    "Int16",
+    "Int32",
+    "Int64",
+    "Int",
+    "UInt8",
+    "UInt16",
+    "UInt32",
+    "UInt64",
+    "Size",
+    "Float32",
+    "Float64",
+    "Float",
+    "Bool",
+    "Char",
+    "Str",
+    "Instant",
+    "Option",
+    "Result",
+    "Full",
+    "Vec",
+    "Ring",
+    "Channel",
+    "Pool",
+    "Owned",
+    "RangeError",
+    "EncodeError",
 ];
 
 const QUANTITIES: &[QuantityKind] = &[

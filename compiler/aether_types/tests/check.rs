@@ -386,14 +386,6 @@ fn indexing_and_slices() {
 }
 
 #[test]
-fn not_yet_checked_parts_stay_quiet() {
-    // Methods, variants, `match`, `?` and `if let` come in later sittings.
-    ok(
-        "enum E { A; B(UInt8) }\nfn f(e: E) -> UInt8 {\n let x = match e { .A => 1, .B(n) => n }\n if let Some(y) = g() { }\n x\n}\nfn g() -> UInt8? { None }",
-    );
-}
-
-#[test]
 fn the_demo_checks() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/obc/src/main.ae");
     let src = std::fs::read_to_string(dir).unwrap();
@@ -619,5 +611,236 @@ fn simsat_error_enums() {
     assert_eq!(
         first("import boards.SimSat.{UartError}\nfn f(e: UartError) -> UInt8 { match e { .Busy => 1 } }"),
         "E0207: `match` does not cover every value of `UartError` @ 2:37"
+    );
+}
+
+// ---- sitting 16: methods, built-in functions, known intervals --------------
+
+const COUNTER: &str = "struct Counter { pub n: UInt8 }\nextend Counter {\n pub fn new() -> Counter { Counter { n: 0 } }\n pub fn get(&self) -> UInt8 { self.n }\n pub fn bump(&var self, by: UInt8) { self.n += by }\n}\n";
+
+#[test]
+fn user_methods() {
+    ok(&format!(
+        "{COUNTER}fn f() -> UInt8 {{\n var c = Counter.new()\n c.bump(2)\n c.bump(by: 1)\n c.get()\n}}"
+    ));
+    ok(&format!(
+        "{COUNTER}fn f(c: &var Counter) -> UInt8 {{ c.bump(1)\n c.get() }}"
+    ));
+    assert_eq!(
+        bindings(&format!(
+            "{COUNTER}fn f() {{ let c = Counter.new()\n let n = c.get() }}"
+        )),
+        ["let c: Counter", "let n: UInt8"]
+    );
+    assert_eq!(
+        first(&format!(
+            "{COUNTER}fn f() {{ let c = Counter.new()\n c.bump(1) }}"
+        )),
+        "E0305: cannot call `bump`, which takes `&var self`, on `c`: it's a `let` binding @ 8:2"
+    );
+    assert_eq!(
+        errors(&format!("{COUNTER}fn f(c: &Counter) {{ c.bump(1) }}")),
+        [
+            "E0305: cannot call `bump`, which takes `&var self`, on this: it's behind a `&` borrow @ 7:21 (this is `&Counter`) help: borrow it with `&var` instead"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{COUNTER}fn f(c: Counter) -> UInt8 {{ c.size() }}")),
+        [
+            "E0204: `Counter` has no method `size` @ 7:31 (unknown method) note: its methods are `get` and `bump`"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{COUNTER}fn f() -> UInt8 {{ Counter.get() }}")),
+        [
+            "E0204: `get` is a method of `Counter`, not an associated function @ 7:27 (needs a value) help: call it on a `Counter` value: `x.get(...)`"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{COUNTER}fn f(c: Counter) -> Counter {{ c.new() }}")),
+        [
+            "E0204: `new` is an associated function of `Counter`, not a method @ 7:33 (not a method) help: call it on the type: `Counter.new(...)`"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{COUNTER}fn f() -> Counter {{ Counter.make() }}")),
+        [
+            "E0204: `Counter` has no function `make` @ 7:29 (unknown function) note: its associated functions are `new`"
+        ]
+    );
+    assert_eq!(
+        first(&format!("{COUNTER}fn f(c: &var Counter) {{ c.bump() }}")),
+        "E0202: missing argument `by` in the call to `bump` @ 7:25"
+    );
+    assert_eq!(
+        errors(&format!("{COUNTER}fn f() -> UInt8 {{ Counter.n }}")),
+        [
+            "E0204: `Counter` has no constant `n` @ 7:27 (unknown name) help: to call a function, write `Counter.n(...)`"
+        ]
+    );
+}
+
+#[test]
+fn methods_from_other_modules() {
+    let mut fs = MemoryFs::default();
+    fs.0.insert(
+        "m.ae".into(),
+        "pub struct S { pub x: UInt8 }\nextend S {\n pub fn x2(&self) -> UInt8 { self.x * 2 }\n fn hidden(&self) -> UInt8 { 0 }\n}\npub fn make() -> S { S { x: 1 } }\n".into(),
+    );
+    let (listing, errors) = run_with(
+        "import m\nfn f() -> UInt8 {\n let s = m.make()\n s.x2() + s.hidden()\n}",
+        fs,
+    );
+    assert!(listing.contains("let s: S"), "{listing}");
+    assert_eq!(
+        errors,
+        [
+            "E0114: the function `hidden` is private @ 4:13 (private function) note: functions without `pub` are only visible in their own module"
+        ]
+    );
+}
+
+#[test]
+fn collections() {
+    assert_eq!(
+        bindings(
+            "fn f() -> Size {\n var v: Vec<UInt8, 4> = Vec.new()\n let r = v.push(3)\n let g = v.get(0)\n var w: Ring<UInt8, 3> = Ring.new()\n w.push_overwrite(1)\n let n = w.len()\n v.len()\n}"
+        ),
+        [
+            "var v: Vec<UInt8, 4>",
+            "let r: Result<(), Full<UInt8>>",
+            "let g: UInt8?",
+            "var w: Ring<UInt8, 3>",
+            "let n: Size range 0..=3",
+        ]
+    );
+    assert_eq!(
+        errors("fn f() { let v = Vec.new() }"),
+        [
+            "E0201: the element type and capacity of `Vec.new()` aren't known here @ 1:18 (the type isn't known) help: write the type on the binding, as in `let v: Vec<UInt8, 8> = Vec.new()`"
+        ]
+    );
+    assert_eq!(
+        first("fn f(v: &var Vec<UInt8, 4>) { let r = v.push(true) }"),
+        "E0201: expected `UInt8`, found `Bool` @ 1:46"
+    );
+    assert_eq!(
+        errors("fn f(r: &var Ring<UInt8, 4>) { r.push(1) }"),
+        [
+            "E0204: `Ring<UInt8, 4>` has no method `push` @ 1:34 (unknown method) note: its methods are `push_overwrite` and `len`"
+        ]
+    );
+    assert_eq!(
+        first("fn f(v: &Vec<UInt8, 4>) { let r = v.push(1) }"),
+        "E0305: cannot call `push`, which takes `&var self`, on this: it's behind a `&` borrow @ 1:35"
+    );
+    // `len()` is `0..=N`, so it converts to a smaller type.
+    ok("fn f(r: &Ring<UInt8, 10>) -> UInt8 { r.len() as UInt8 }");
+}
+
+#[test]
+fn simsat_peripherals() {
+    let i = "import boards.SimSat.{Adc, Uart, UartError, Gpio, OutputPin}\n";
+    ok(&format!(
+        "{i}fn f(adc: &var Adc) -> UInt16 {{ match adc.read(3) {{ Ok(v) => v\n Err(.Timeout) => 0 }} }}"
+    ));
+    ok(&format!(
+        "{i}fn f(u: &var Uart, b: [UInt8; 4]) -> Bool {{ match u.write(&b[0..2]) {{ Ok(_) => true\n Err(.Busy) => false\n Err(.Disconnected) => false }} }}"
+    ));
+    ok(&format!(
+        "{i}fn f(g: Gpio) -> OutputPin {{ var p = g.pa5.into_output()\n p.set_high()\n p.toggle()\n p }}"
+    ));
+    assert_eq!(
+        first(&format!("{i}fn f(adc: &var Adc) {{ let r = adc.read(19) }}")),
+        "E0802: 19 is outside `UInt8 range 0..19` @ 2:40"
+    );
+    assert_eq!(
+        first(&format!("{i}fn f(adc: &Adc) {{ let r = adc.read(1) }}")),
+        "E0305: cannot call `read`, which takes `&var self`, on this: it's behind a `&` borrow @ 2:27"
+    );
+    assert_eq!(
+        errors(&format!("{i}fn f(g: Gpio) {{ let p = g.pc1 }}")),
+        [
+            "E0204: `Gpio` has no field `pc1` @ 2:27 (unknown field) note: its fields are `pa0` to `pa15` and `pb0` to `pb15`"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{i}fn f(adc: &var Adc) {{ adc.reset() }}")),
+        ["E0204: `Adc` has no method `reset` @ 2:27 (unknown method) note: its methods are `read`"]
+    );
+}
+
+#[test]
+fn number_functions() {
+    ok("fn f(raw: UInt16) -> Volt { Volt.from_counts(raw, full_scale: 3.3 V, bits: 12) }");
+    ok("fn f(v: Volt, d: Duration) -> Float { v.value_in(mV) + d.value_in(ms) }");
+    ok("fn f(x: Float) -> Int { x.round() + x.floor() + x.ceil() }");
+    assert_eq!(
+        errors("fn f(v: Volt) -> Float { v.value_in(ms) }"),
+        ["E0201: `ms` is a unit of `Duration`, not `Volt` @ 1:37 (a `Duration` unit)"]
+    );
+    assert_eq!(
+        errors("fn f(v: Volt) -> Float { v.value_in(3) }"),
+        [
+            "E0201: `value_in` takes a unit symbol @ 1:26 (needs a unit) help: write the unit, as in `value_in(mV)`"
+        ]
+    );
+    assert_eq!(
+        first("fn f(raw: UInt8) -> Volt { Volt.from_counts(raw, full_scale: 3.3 V, bits: 12) }"),
+        "E0201: expected `UInt16`, found `UInt8` @ 1:45"
+    );
+    let ch = "type Ch = UInt8 range 0..19\n";
+    ok(&format!(
+        "{ch}fn f(n: UInt16) -> Result<Ch, RangeError> {{ Ch.try_from(n) }}"
+    ));
+    ok(&format!("{ch}fn f(n: UInt16) -> Ch {{ Ch.clamp(n) }}"));
+    ok(&format!(
+        "{ch}fn f(n: UInt16) -> Result<UInt8, RangeError> {{ let x = UInt8.try_from(n)?\n Ok(x) }}"
+    ));
+    ok("fn f(n: Int) -> UInt8 { match UInt8.try_from(n) { Ok(x) => x\n Err(.OutOfRange) => 0 } }");
+    assert_eq!(
+        first(&format!("{ch}fn f() -> Ch {{ Ch.clamp(true) }}")),
+        "E0201: `Ch.clamp` takes an integer, found `Bool` @ 2:25"
+    );
+    assert_eq!(
+        errors("fn f(x: Float) -> Float { x.sqrt() }"),
+        [
+            "E0204: `Float32` has no method `sqrt` @ 1:29 (unknown method) note: its methods are `round`, `floor` and `ceil`"
+        ]
+    );
+}
+
+#[test]
+fn services_and_packets() {
+    ok("fn f() -> Instant { log.info(\"hello\")\n let n: UInt16 = fault_log.count()\n clock.now() }");
+    assert_eq!(
+        errors("fn f() { log.info(3) }"),
+        ["E0202: `log.info` takes one string literal @ 1:10 (needs a string literal)"]
+    );
+    assert_eq!(
+        errors("fn f() -> Instant { clock.later() }"),
+        ["E0204: `clock` has no function `later` @ 1:27 (unknown function) note: its functions are `now`"]
+    );
+    ok(
+        "packet H { a: UInt8\n b: UInt16 }\nfn f(h: H) -> Size {\n var buf: [UInt8; 16] = [0; 16]\n match h.encode(&var buf) { Ok(n) => n\n Err(.Range) => 0\n Err(.BufferTooSmall) => H.WIRE_SIZE }\n}",
+    );
+}
+
+#[test]
+fn known_intervals() {
+    ok("fn f(n: UInt8) -> UInt8 range 0..19 { n % 19 }");
+    ok("fn f(a: UInt8 range 0..10, b: UInt8 range 0..5) -> UInt8 range 0..14 { a + b }");
+    ok("fn f(a: UInt8 range 0..10) -> UInt8 range 1..11 { a + 1 }");
+    ok("fn f(a: UInt8 range 0..10) -> UInt8 { (a as UInt16 * 20) as UInt8 }");
+    ok("fn f(a: UInt16) -> UInt8 { (a / 256) as UInt8 }");
+    assert_eq!(
+        errors("fn f(n: UInt8) -> UInt8 range 0..19 { n % 20 }"),
+        [
+            "E0802: this `UInt8` might be outside `UInt8 range 0..19` @ 1:39 (can be from 0 to 19) help: convert it with a runtime check, using `try_from` or `clamp` on the range type"
+        ]
+    );
+    assert_eq!(
+        first("fn f(a: UInt8 range 0..10) -> UInt8 { (a as UInt16 * 30) as UInt8 }"),
+        "E0205: `UInt16` can't be converted to `UInt8` with `as` @ 1:39"
     );
 }

@@ -1259,6 +1259,14 @@ impl<'c, 'p> Walker<'c, 'p> {
                 {
                     self.format_string(value.span);
                 }
+                // `v.value_in(mV)` names a unit, not a value (SPEC 5.3).
+                if name.name == "value_in"
+                    && let [Arg { name: None, value }] = &args[..]
+                    && let ExprKind::Name(unit) = &value.kind
+                    && aether_syntax::units::lookup(&unit.name).is_some()
+                {
+                    return None;
+                }
                 self.args(args);
             }
             ExprKind::Index { base, index } => {

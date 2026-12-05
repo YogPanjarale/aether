@@ -1,0 +1,29 @@
+error[E0305]: cannot call `record`, which takes `&var self`, on `log`: it's a `let` binding
+  --> tests/ui/types/methods.ae:21:5
+   |
+20 |     let log = Log.new()
+   |         --- declared here
+21 |     log.record(1)
+   |     ^^^ not mutable
+   |
+help: declare it with `var log`
+
+error[E0802]: this `UInt8` might be outside `UInt8 range 0..19`
+  --> tests/ui/types/methods.ae:22:14
+   |
+22 |     adc.read(n % 20)
+   |              ^^^^^^ can be from 0 to 19
+   |
+help: convert it with a runtime check, using `try_from` or `clamp` on the range type
+
+error[E0201]: `ms` is a unit of `Duration`, not `Volt`
+  --> tests/ui/types/methods.ae:26:16
+   |
+26 |     v.value_in(ms)
+   |                ^^ a `Duration` unit
+
+error[E0201]: expected `UInt8 range 0..19`, found `Result<UInt8 range 0..19, RangeError>`
+  --> tests/ui/types/methods.ae:30:28
+   |
+30 |     let checked: Channel = Channel.try_from(n)
+   |                            ^^^^^^^^^^^^^^^^^^^ this is `Result<UInt8 range 0..19, RangeError>`

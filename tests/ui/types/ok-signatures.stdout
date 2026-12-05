@@ -4,7 +4,7 @@ type Channel8 = UInt8 range 0..19
 struct Reading { pub volts: Volt, pub taken_at: Instant }
 enum ReadFault { Adc(AdcError) = 0, Stale(Duration) = 1 }
 fn read(adc: &var Adc, ch: UInt8 range 0..19) -> Result<Reading, AdcError>
-    let raw: {unknown}
+    let raw: UInt16
 system Probe
     channel out: Channel<Reading, capacity = 4, overflow = drop_oldest>
     pool buffers: Pool<[UInt8; 64], 4>

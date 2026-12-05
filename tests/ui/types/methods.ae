@@ -1,0 +1,32 @@
+//@ check-fail
+// Mistakes with methods, built-in functions and range types.
+
+import boards.SimSat.{Adc, AdcError}
+
+type Channel = UInt8 range 0..19
+
+struct Log {
+    pub entries: Vec<UInt16, 8>
+}
+
+extend Log {
+    pub fn new() -> Log { Log { entries: Vec.new() } }
+    pub fn record(&var self, value: UInt16) {
+        let r = self.entries.push(value)
+    }
+}
+
+fn sample(adc: &var Adc, n: UInt8) -> Result<UInt16, AdcError> {
+    let log = Log.new()
+    log.record(1)
+    adc.read(n % 20)
+}
+
+fn millivolts(v: Volt) -> Float {
+    v.value_in(ms)
+}
+
+fn pick(n: UInt8) -> Channel {
+    let checked: Channel = Channel.try_from(n)
+    Channel.clamp(n)
+}

@@ -39,6 +39,7 @@ impl Cx<'_> {
             },
             Ty::Builtin(id) => builtin_variants(&self.res.def(id).name)
                 .map(|vs| vs.iter().map(|v| (v.to_string(), Vec::new())).collect()),
+            Ty::Std(e) => Some(e.variants().iter().map(|v| (v.to_string(), Vec::new())).collect()),
             _ => None,
         }
     }
@@ -59,7 +60,9 @@ impl Cx<'_> {
                 DefKind::Builtin(aether_resolve::builtins::BuiltinItemKind::Type) => Some(Ty::Builtin(d)),
                 _ => None,
             },
-            Res::Prelude(p) if p.kind == PreludeKind::Type => crate::lower::scalar(p.name),
+            Res::Prelude(p) if p.kind == PreludeKind::Type => {
+                crate::lower::scalar(p.name).or_else(|| crate::lower::quantity(p.name).map(Ty::Quantity))
+            }
             _ => None,
         }
     }
@@ -684,7 +687,7 @@ impl Cx<'_> {
             ],
             Ty::Full(x) => vec![info(Ctor::Single, vec![*x], name("Full"))],
             Ty::Tuple(ts) => vec![info(Ctor::Single, ts, Show::Tuple)],
-            t @ (Ty::Adt(_) | Ty::Builtin(_)) => {
+            t @ (Ty::Adt(_) | Ty::Builtin(_) | Ty::Std(_)) => {
                 if let Some(vs) = self.enum_variants(&t) {
                     vs.into_iter()
                         .enumerate()

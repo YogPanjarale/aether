@@ -23,6 +23,7 @@ use crate::lower::{FnSig, ItemSig, Types};
 use crate::ops::{self, Side, base_symbol};
 use crate::ty::{Const, FloatTy, IntTy, Ty, VarKind};
 
+mod method;
 mod pat;
 
 type Key = (FileId, u32, u32);
@@ -727,9 +728,31 @@ impl Cx<'_> {
     }
 
     /// The known interval of an integer expression (SPEC 5.4): a literal or
-    /// constant's value, a range type's bounds, or an integer type's range.
+    /// constant's value, arithmetic on known intervals, a cast's source, a
+    /// range type's bounds, or an integer type's range.
     fn interval(&self, e: &Expr, t: &Ty) -> Option<(i128, i128)> {
+        let within = |iv: (i128, i128)| match self.type_interval(t) {
+            Some((lo, hi)) => {
+                let (a, b) = (iv.0.max(lo), iv.1.min(hi));
+                (a <= b).then_some((a, b))
+            }
+            None => Some(iv),
+        };
         match &strip(e).kind {
+            ExprKind::Binary { op, lhs, rhs } => {
+                if let Some(iv) = self.arithmetic(*op, lhs, rhs).and_then(within) {
+                    return Some(iv);
+                }
+            }
+            ExprKind::Cast { expr, .. } => {
+                let st = self
+                    .exprs
+                    .get(&key(self.file, expr.span))
+                    .map(|t| self.shallow(t));
+                if let Some(iv) = st.and_then(|st| self.interval(expr, &st)).and_then(within) {
+                    return Some(iv);
+                }
+            }
             ExprKind::Number(Number::Int(v)) => return Some((*v as i128, *v as i128)),
             ExprKind::Unary { op: UnOp::Neg, expr } => {
                 if let ExprKind::Number(Number::Int(v)) = strip(expr).kind {
@@ -745,6 +768,12 @@ impl Cx<'_> {
             }
             _ => {}
         }
+        self.type_interval(t)
+    }
+
+    /// The values a type holds: a range type's bounds or an integer type's
+    /// range.
+    fn type_interval(&self, t: &Ty) -> Option<(i128, i128)> {
         match self.shallow(t) {
             Ty::Range {
                 lo: Const::Value(l),
@@ -752,7 +781,50 @@ impl Cx<'_> {
                 inclusive,
                 ..
             } => Some((l, if inclusive { h } else { h - 1 })),
-            Ty::Int(i) => Some(int_range(i)),
+            Ty::Range { base, .. } | Ty::Int(base) => Some(int_range(base)),
+            _ => None,
+        }
+    }
+
+    /// The interval of integer arithmetic, from its operands' intervals.
+    /// `None` when it can't be bounded (a divisor that can be 0) or isn't
+    /// arithmetic.
+    fn arithmetic(&self, op: BinOp, lhs: &Expr, rhs: &Expr) -> Option<(i128, i128)> {
+        let side = |e: &Expr| {
+            let t = self.exprs.get(&key(self.file, e.span)).map(|t| self.shallow(t))?;
+            self.interval(e, &t)
+        };
+        let ((a, b), (c, d)) = (side(lhs)?, side(rhs)?);
+        let hull = |xs: [Option<i128>; 4]| {
+            let xs: Option<Vec<i128>> = xs.into_iter().collect();
+            let xs = xs?;
+            Some((*xs.iter().min()?, *xs.iter().max()?))
+        };
+        match op {
+            BinOp::Add => Some((a.checked_add(c)?, b.checked_add(d)?)),
+            BinOp::Sub => Some((a.checked_sub(d)?, b.checked_sub(c)?)),
+            BinOp::Mul => hull([
+                a.checked_mul(c),
+                a.checked_mul(d),
+                b.checked_mul(c),
+                b.checked_mul(d),
+            ]),
+            // Division truncates toward zero, so the extremes are at the
+            // divisor's ends when it doesn't contain 0.
+            BinOp::Div if c > 0 || d < 0 => hull([
+                a.checked_div(c),
+                a.checked_div(d),
+                b.checked_div(c),
+                b.checked_div(d),
+            ]),
+            // The remainder has the dividend's sign and is smaller than the
+            // divisor.
+            BinOp::Rem if c > 0 || d < 0 => {
+                let m = c.unsigned_abs().max(d.unsigned_abs()) as i128 - 1;
+                let lo = if a >= 0 { 0 } else { (-m).max(a) };
+                let hi = if b <= 0 { 0 } else { m.min(b) };
+                Some((lo, hi))
+            }
             _ => None,
         }
     }
@@ -960,25 +1032,8 @@ impl Cx<'_> {
                 self.expr(x, None);
                 Ty::Never
             }
-            // `SensorFault.Implausible(t)` parses as a method call on the
-            // enum's name.
-            ExprKind::MethodCall { receiver, name, args }
-                if self.res.get(self.file, name.span).is_none()
-                    && self
-                        .named_type(self.target(receiver))
-                        .is_some_and(|t| self.enum_variants(&t).is_some()) =>
-            {
-                let t = self.named_type(self.target(receiver)).expect("checked above");
-                let prefix = self.text(receiver.span);
-                self.variant_value(e.span, &t, &prefix, name, Some(args))
-            }
-            // Typed in later sittings (see the module comment).
-            ExprKind::MethodCall { receiver, args, .. } => {
-                self.expr(receiver, None);
-                for a in args {
-                    self.expr(&a.value, None);
-                }
-                Ty::Error
+            ExprKind::MethodCall { receiver, name, args } => {
+                self.method_call(e.span, receiver, name, args, expected)
             }
             ExprKind::Try(x) => self.try_expr(e.span, x),
             ExprKind::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, expected, used),
@@ -1090,7 +1145,18 @@ impl Cx<'_> {
             {
                 return Ty::Int(IntTy::Size);
             }
-            // Associated constants and functions come in sitting 16.
+            if t.is_error() {
+                return Ty::Error;
+            }
+            let shown = self.show(&t);
+            let i = self.error(
+                name.span,
+                "E0204",
+                format!("`{shown}` has no constant `{}`", name.name),
+                "unknown name",
+            );
+            let call = format!("{}.{}(...)", self.text(base.span), name.name);
+            self.add(i, |d| d.help(format!("to call a function, write `{call}`")));
             return Ty::Error;
         }
         let bt = self.expr(base, None);
@@ -1135,8 +1201,9 @@ impl Cx<'_> {
                     }
                 };
             }
-            // Peripheral fields and channel endpoints come with systems.
-            Ty::Error | Ty::Builtin(_) | Ty::Channel { .. } => return Ty::Error,
+            Ty::Builtin(id) => return self.peripheral_field(*id, name),
+            // Channel endpoints come with systems.
+            Ty::Error | Ty::Channel { .. } => return Ty::Error,
             _ => {
                 let shown = self.show(&t);
                 self.error(
@@ -1224,16 +1291,8 @@ impl Cx<'_> {
         match &strip(callee).kind {
             // `SensorFault.Implausible(t)`.
             ExprKind::Field { base, name } if self.res.get(self.file, name.span).is_none() => {
-                if let Some(t) = self.named_type(self.target(base)) {
-                    if self.enum_variants(&t).is_some() {
-                        let prefix = self.text(base.span);
-                        return self.variant_value(span, &t, &prefix, name, Some(args));
-                    }
-                    // Associated functions come in sitting 16.
-                    for a in args {
-                        self.expr(&a.value, None);
-                    }
-                    return Ty::Error;
+                if self.target(base).is_some() {
+                    return self.method_call(span, base, name, args, expected);
                 }
             }
             ExprKind::Variant(name) => return self.dot_variant(span, name, Some(args), expected),
