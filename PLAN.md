@@ -103,8 +103,9 @@ AIR stays in every case: every target depends on it.
 - **Sitting 8:** systems and tasks done, on plan. Every M1 item kind parses; `main.ae`, `types.ae` and `sensors.ae` parse. `telemetry.ae` waits only on the `mode` keyword question.
 - **Sitting 9:** done, on plan. The whole demo parses; the parser milestone row (sittings 4–9) is complete. The owner settled the keyword question: keywords are never names, and the demo's `mode` is now `op_mode`.
 - **Sitting 10:** editor support built, on plan. Waiting for the owner's check-in: install `editors/vscode/aether.vsix` and adjust colours.
+- **Sitting 11:** name resolution done, on plan; the demo parses and resolves. **Pace check:** sittings 1–11 took 10 sessions (2–3 shared one), so M1 is one sitting ahead. The front end is on pace and no cuts are applied.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
-- **Sitting 11:** is the front end on pace? If not, apply the cuts.
+- **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)
 - **End of M1:** stop for the competition, or add the real board.
 - **End of M2:** re-estimate M3 from actual pace.

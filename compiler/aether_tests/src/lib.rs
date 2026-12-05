@@ -133,6 +133,11 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            // `auxiliary/` holds modules that tests import; they aren't
+            // tests themselves.
+            if path.file_name().is_some_and(|n| n == "auxiliary") {
+                continue;
+            }
             collect(&path, out);
         } else if path.extension().is_some_and(|e| e == "ae") {
             out.push(path);
@@ -176,9 +181,9 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
         }
         if let Some(what) = directive.strip_prefix("debug:") {
             let what = what.trim();
-            if !matches!(what, "parse" | "parse-stmts") {
+            if !matches!(what, "parse" | "parse-stmts" | "resolve") {
                 return Err(format!(
-                    "unknown debug stage `{what}`; stages are `parse` and `parse-stmts`"
+                    "unknown debug stage `{what}`; stages are `parse`, `parse-stmts` and `resolve`"
                 ));
             }
             if debug.replace(what.to_string()).is_some() {

@@ -49,8 +49,9 @@ $CARGO_TARGET_DIR/debug/aether --version
 
 | Crate | What it is |
 | --- | --- |
-| `compiler/aether` | The `aether` command: `--version`, `--help`, `check`, `report`, and `debug parse` and `debug parse-stmts` for tests |
+| `compiler/aether` | The `aether` command: `--version`, `--help`, `check`, `report`, and `debug parse`, `debug parse-stmts` and `debug resolve` for tests |
 | `compiler/aether_syntax` | Spans, the unit table, tokens, the lexer, the AST, the parser and an AST printer |
+| `compiler/aether_resolve` | Loading a program's modules (the entry file and its imports, plus the built-in `boards.SimSat`) and name resolution |
 | `compiler/aether_diag` | Diagnostics and their text rendering |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
 | `spikes/llvm_hello` | Proof that inkwell → object → lld → binary works. Deleted once the real backend exists |
@@ -69,7 +70,11 @@ Each `tests/ui/**/*.ae` file is one test. A `//@` line at the top sets the mode:
 Two optional modifiers:
 
 - `//@ known-bug: <when>` marks a test whose expected output is written ahead of the compiler. A mismatch is reported as ignored; a match fails, so the line gets removed.
-- `//@ debug: parse` or `//@ debug: parse-stmts` runs `aether debug parse` or `aether debug parse-stmts` instead of `check`, with `check-pass` or `check-fail`. They parse the file as items, or as a list of statements, and print the AST as S-expressions, or the errors. They test the parser while `check` still stops after parsing.
+- `//@ debug: <stage>` runs `aether debug <stage>` instead of `check`, with `check-pass` or `check-fail`. They test one compiler stage while `check` still stops early.
+  - `parse` and `parse-stmts` parse the file as items, or as a list of statements, and print the AST as S-expressions, or the errors.
+  - `resolve` loads and resolves the program and lists what each name refers to, one per line: `line:column name -> meaning`.
+
+Modules that tests import go in an `auxiliary/` directory next to them (`import auxiliary.sensors`). The runner doesn't treat files there as tests.
 
 Expected output goes next to the test in `name.stderr` and `name.stdout`. A missing file means no output is expected. `BLESS=1` writes these files from the actual output, so check the diff before accepting it.
 

@@ -1,0 +1,5 @@
+// Imported by import-errors.ae: an error inside an imported module.
+
+pub fn helper() -> UInt8 {
+    undefined_thing
+}

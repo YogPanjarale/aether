@@ -1,0 +1,1546 @@
+//! Name resolution: what every name in a program refers to.
+//!
+//! Four passes over the loaded program:
+//!
+//! 1. collect each module's items;
+//! 2. bind imports;
+//! 3. attach `extend` functions to their types;
+//! 4. walk every item, resolving names in types, expressions and patterns
+//!    with a stack of local scopes.
+//!
+//! What a name *after a dot* means usually depends on types (`r.temp`,
+//! `adc.read`, `Mode.Nominal`, `Ring.new`), so that is left to the type
+//! checker. The one exception is a module: `sensors.read` is resolved here.
+
+use std::collections::{BTreeMap, HashMap};
+
+use aether_diag::Diagnostic;
+use aether_syntax::Span;
+use aether_syntax::ast::*;
+
+use crate::builtins::{self, BuiltinItemKind, Prelude, PreludeKind};
+use crate::program::{FileId, ModuleId, ModuleSource, Program};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DefId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LocalId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DefKind {
+    Const,
+    TypeAlias,
+    Struct,
+    Enum,
+    Fn,
+    /// A function in `extend owner { ... }`.
+    Method {
+        owner: DefId,
+    },
+    System,
+    Device,
+    Board,
+    Packet,
+    /// A member of a standard module.
+    Builtin(BuiltinItemKind),
+}
+
+impl DefKind {
+    pub fn describe(self) -> &'static str {
+        match self {
+            DefKind::Const => "constant",
+            DefKind::TypeAlias => "type alias",
+            DefKind::Struct => "struct",
+            DefKind::Enum => "enum",
+            DefKind::Fn => "function",
+            DefKind::Method { .. } => "method",
+            DefKind::System => "system",
+            DefKind::Device => "device",
+            DefKind::Board => "board",
+            DefKind::Packet => "packet",
+            DefKind::Builtin(BuiltinItemKind::Type) => "built-in type",
+            DefKind::Builtin(BuiltinItemKind::Fn) => "built-in function",
+        }
+    }
+
+    fn is_type(self) -> bool {
+        matches!(
+            self,
+            DefKind::TypeAlias
+                | DefKind::Struct
+                | DefKind::Enum
+                | DefKind::Device
+                | DefKind::Board
+                | DefKind::Packet
+                | DefKind::Builtin(BuiltinItemKind::Type)
+        )
+    }
+}
+
+/// Where an item is in the AST: `files[file].ast.items[index]`, and for a
+/// method, `items[member]` of that `extend`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemPath {
+    pub file: FileId,
+    pub index: usize,
+    pub member: Option<usize>,
+}
+
+/// A module-level definition.
+#[derive(Clone, Debug)]
+pub struct Def {
+    pub name: String,
+    pub kind: DefKind,
+    pub module: ModuleId,
+    pub is_pub: bool,
+    /// The declaring file and the name's span; `None` for built-ins.
+    pub site: Option<(FileId, Span)>,
+    pub item: Option<ItemPath>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalKind {
+    /// A `let`, `var` or pattern binding.
+    Binding {
+        mutable: bool,
+    },
+    Param,
+    /// A system's channel or pool.
+    Channel,
+    Pool,
+    /// A task's `owns` or `state` name. Both are mutable in the body.
+    Owns,
+    State,
+}
+
+impl LocalKind {
+    pub fn describe(self) -> &'static str {
+        match self {
+            LocalKind::Binding { mutable: false } => "let",
+            LocalKind::Binding { mutable: true } => "var",
+            LocalKind::Param => "parameter",
+            LocalKind::Channel => "channel",
+            LocalKind::Pool => "pool",
+            LocalKind::Owns => "owns",
+            LocalKind::State => "state",
+        }
+    }
+}
+
+/// A name declared inside an item: a binding, a parameter, or a system's
+/// or task's name.
+#[derive(Clone, Debug)]
+pub struct Local {
+    pub name: String,
+    pub kind: LocalKind,
+    pub file: FileId,
+    pub span: Span,
+}
+
+/// What a name refers to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Res {
+    Def(DefId),
+    Module(ModuleId),
+    Prelude(Prelude),
+    Local(LocalId),
+    /// `self` in a method.
+    SelfValue,
+    /// `Self` in `extend T`: the type `T`.
+    SelfType(DefId),
+    /// `board` in a system's `owns` clause or `board =` item.
+    Board,
+    /// A name whose definition had an error (a failed import). It's
+    /// compatible with everything, so nothing else is reported about it.
+    Error,
+}
+
+/// One entry in a module's namespace.
+#[derive(Clone, Copy, Debug)]
+pub struct Binding {
+    pub res: Res,
+    /// Where the name was bound: the item's name, or the name in an import.
+    pub site: Option<(FileId, Span)>,
+}
+
+/// The result of name resolution.
+#[derive(Default)]
+pub struct Resolution {
+    pub defs: Vec<Def>,
+    pub locals: Vec<Local>,
+    /// Each module's own items, by name. Other modules see the `pub` ones.
+    pub items: Vec<HashMap<String, DefId>>,
+    /// Each module's namespace: its items plus its imports.
+    pub scopes: Vec<HashMap<String, Binding>>,
+    /// Functions added to a type with `extend`.
+    pub methods: HashMap<DefId, Vec<DefId>>,
+    /// Every resolved name, keyed by file and span. Declarations of locals
+    /// are included: a local's own span maps to itself.
+    names: BTreeMap<(FileId, u32, u32), Res>,
+}
+
+impl Resolution {
+    pub fn def(&self, id: DefId) -> &Def {
+        &self.defs[id.0 as usize]
+    }
+
+    pub fn local(&self, id: LocalId) -> &Local {
+        &self.locals[id.0 as usize]
+    }
+
+    /// What the name at `span` in `file` refers to.
+    pub fn get(&self, file: FileId, span: Span) -> Option<Res> {
+        self.names.get(&(file, span.lo, span.hi)).copied()
+    }
+
+    /// Every resolved name in source order.
+    pub fn names(&self) -> impl Iterator<Item = (FileId, Span, Res)> + '_ {
+        self.names
+            .iter()
+            .map(|(&(f, lo, hi), &r)| (f, Span::new(lo as usize, hi as usize), r))
+    }
+
+    fn record(&mut self, file: FileId, span: Span, res: Res) {
+        self.names.insert((file, span.lo, span.hi), res);
+    }
+
+    fn new_def(&mut self, def: Def) -> DefId {
+        self.defs.push(def);
+        DefId(self.defs.len() as u32 - 1)
+    }
+}
+
+/// Resolves every name in a loaded program.
+pub fn resolve(program: &Program) -> (Resolution, Vec<Diagnostic>) {
+    let mut cx = Ctx {
+        program,
+        res: Resolution::default(),
+        diags: Vec::new(),
+        extend_owner: HashMap::new(),
+    };
+    cx.collect_items();
+    cx.bind_imports();
+    cx.collect_methods();
+    for (i, file) in program.files.iter().enumerate() {
+        let mut w = Walker::new(&mut cx, FileId(i as u32), file.module);
+        for (index, item) in file.ast.items.iter().enumerate() {
+            w.item(item, index);
+        }
+    }
+    (cx.res, cx.diags)
+}
+
+struct Ctx<'p> {
+    program: &'p Program,
+    res: Resolution,
+    diags: Vec<Diagnostic>,
+    /// The type each `extend` item attaches to, by (file, item index).
+    extend_owner: HashMap<(FileId, usize), Option<DefId>>,
+}
+
+/// The name an item declares, and its kind.
+fn item_name(kind: &ItemKind) -> Option<(&Ident, DefKind)> {
+    Some(match kind {
+        ItemKind::Const { name, .. } => (name, DefKind::Const),
+        ItemKind::TypeAlias { name, .. } => (name, DefKind::TypeAlias),
+        ItemKind::Struct { name, .. } => (name, DefKind::Struct),
+        ItemKind::Enum { name, .. } => (name, DefKind::Enum),
+        ItemKind::Fn(f) => (&f.name, DefKind::Fn),
+        ItemKind::System { name, .. } => (name, DefKind::System),
+        ItemKind::Device { name, .. } => (name, DefKind::Device),
+        ItemKind::Board { name, .. } => (name, DefKind::Board),
+        ItemKind::Packet { name, .. } => (name, DefKind::Packet),
+        ItemKind::ComptimeAssert(_) | ItemKind::Extend { .. } | ItemKind::Error => return None,
+    })
+}
+
+impl Ctx<'_> {
+    fn error(&mut self, file: FileId, span: Span, code: &'static str, message: String, label: &str) -> usize {
+        let diag = Diagnostic::error(message).with_code(code);
+        let diag = self.program.file(file).source.primary(diag, span, label);
+        self.diags.push(diag);
+        self.diags.len() - 1
+    }
+
+    fn secondary(&mut self, index: usize, file: FileId, span: Span, label: &str) {
+        let diag = std::mem::replace(&mut self.diags[index], Diagnostic::error(""));
+        self.diags[index] = self.program.file(file).source.secondary(diag, span, label);
+    }
+
+    /// Reports `name` declared twice. The later of the two sites gets the
+    /// primary label.
+    fn duplicate(&mut self, file: FileId, first: Span, again: Span, what: &str, name: &str) {
+        let (first, again) = if again.lo < first.lo {
+            (again, first)
+        } else {
+            (first, again)
+        };
+        let i = self.error(
+            file,
+            again,
+            "E0113",
+            format!("{what} `{name}` is defined more than once"),
+            "defined again here",
+        );
+        self.secondary(i, file, first, "first defined here");
+    }
+
+    /// Adds a name to a module's namespace, reporting a clash.
+    fn bind(&mut self, module: ModuleId, name: &str, binding: Binding) {
+        let scope = &mut self.res.scopes[module.0 as usize];
+        match scope.get(name) {
+            Some(old) => {
+                if let (Some((file, first)), Some((_, again))) = (old.site, binding.site) {
+                    self.duplicate(file, first, again, "the name", name);
+                }
+            }
+            None => {
+                scope.insert(name.to_string(), binding);
+            }
+        }
+    }
+
+    fn collect_items(&mut self) {
+        let program = self.program;
+        self.res.items = vec![HashMap::new(); program.modules.len()];
+        self.res.scopes = vec![HashMap::new(); program.modules.len()];
+        for (m, module) in program.modules.iter().enumerate() {
+            let module_id = ModuleId(m as u32);
+            match module.source {
+                ModuleSource::Builtin(b) => {
+                    for &(name, kind) in b.items {
+                        let id = self.res.new_def(Def {
+                            name: name.to_string(),
+                            kind: DefKind::Builtin(kind),
+                            module: module_id,
+                            is_pub: true,
+                            site: None,
+                            item: None,
+                        });
+                        self.res.items[m].insert(name.to_string(), id);
+                        self.res.scopes[m].insert(
+                            name.to_string(),
+                            Binding {
+                                res: Res::Def(id),
+                                site: None,
+                            },
+                        );
+                    }
+                }
+                ModuleSource::File(file) => {
+                    for (index, item) in program.file(file).ast.items.iter().enumerate() {
+                        let Some((name, kind)) = item_name(&item.kind) else {
+                            continue;
+                        };
+                        if name.name.is_empty() {
+                            continue;
+                        }
+                        let id = self.res.new_def(Def {
+                            name: name.name.clone(),
+                            kind,
+                            module: module_id,
+                            is_pub: item.is_pub,
+                            site: Some((file, name.span)),
+                            item: Some(ItemPath {
+                                file,
+                                index,
+                                member: None,
+                            }),
+                        });
+                        let site = Some((file, name.span));
+                        if self.res.scopes[m].contains_key(&name.name) {
+                            self.bind(
+                                module_id,
+                                &name.name,
+                                Binding {
+                                    res: Res::Def(id),
+                                    site,
+                                },
+                            );
+                        } else {
+                            self.res.items[m].insert(name.name.clone(), id);
+                            self.bind(
+                                module_id,
+                                &name.name,
+                                Binding {
+                                    res: Res::Def(id),
+                                    site,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The `pub`-checked member `name` of another module, reporting errors.
+    fn member(&mut self, file: FileId, from: ModuleId, target: ModuleId, name: &Ident) -> Res {
+        let program = self.program;
+        let module_name = &program.module(target).name;
+        match self.res.items[target.0 as usize].get(&name.name).copied() {
+            Some(id) => {
+                let def = self.res.def(id);
+                if !def.is_pub && target != from {
+                    let kind = def.kind.describe();
+                    let i = self.error(
+                        file,
+                        name.span,
+                        "E0114",
+                        format!("{kind} `{}` is private", name.name),
+                        &format!("private to module `{module_name}`"),
+                    );
+                    let diag = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
+                    self.diags[i] = diag.help(format!(
+                        "mark it `pub` in `{module_name}` to use it from other modules"
+                    ));
+                }
+                Res::Def(id)
+            }
+            None => {
+                let candidates: Vec<String> = self.res.items[target.0 as usize].keys().cloned().collect();
+                let i = self.error(
+                    file,
+                    name.span,
+                    "E0111",
+                    format!("cannot find `{}` in module `{module_name}`", name.name),
+                    "not found",
+                );
+                if let Some(s) = similar(&name.name, candidates.iter().map(String::as_str)) {
+                    let diag = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
+                    self.diags[i] = diag.help(format!("a similar name exists: `{s}`"));
+                }
+                Res::Error
+            }
+        }
+    }
+
+    fn bind_imports(&mut self) {
+        let program = self.program;
+        for (f, file) in program.files.iter().enumerate() {
+            let file_id = FileId(f as u32);
+            for (import, target) in file.ast.imports.iter().zip(&file.imports) {
+                if import.names.is_empty() {
+                    let Some(last) = import.path.last() else { continue };
+                    let res = target.map_or(Res::Error, Res::Module);
+                    self.res.record(file_id, last.span, res);
+                    self.bind(
+                        file.module,
+                        &last.name,
+                        Binding {
+                            res,
+                            site: Some((file_id, last.span)),
+                        },
+                    );
+                    continue;
+                }
+                for name in &import.names {
+                    if name.name.is_empty() {
+                        continue;
+                    }
+                    let res = match *target {
+                        Some(t) => {
+                            let r = self.member(file_id, file.module, t, name);
+                            // In an import list, a missing item is an
+                            // import error (SPEC 3.1).
+                            if r == Res::Error
+                                && let Some(d) = self.diags.last_mut()
+                            {
+                                d.code = Some("E0112");
+                            }
+                            r
+                        }
+                        None => Res::Error,
+                    };
+                    self.res.record(file_id, name.span, res);
+                    self.bind(
+                        file.module,
+                        &name.name,
+                        Binding {
+                            res,
+                            site: Some((file_id, name.span)),
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    fn collect_methods(&mut self) {
+        let program = self.program;
+        for (f, file) in program.files.iter().enumerate() {
+            let file_id = FileId(f as u32);
+            for (index, item) in file.ast.items.iter().enumerate() {
+                let ItemKind::Extend { ty, items } = &item.kind else {
+                    continue;
+                };
+                let owner = self.extend_target(file_id, file.module, ty);
+                self.extend_owner.insert((file_id, index), owner);
+                let Some(owner) = owner else { continue };
+                self.res.record(file_id, ty.span, Res::Def(owner));
+                let mut seen: HashMap<String, Span> = HashMap::new();
+                for (member, m) in items.iter().enumerate() {
+                    let ItemKind::Fn(decl) = &m.kind else { continue };
+                    if decl.name.name.is_empty() {
+                        continue;
+                    }
+                    if let Some(&first) = seen.get(&decl.name.name) {
+                        self.duplicate(file_id, first, decl.name.span, "the method", &decl.name.name);
+                        continue;
+                    }
+                    seen.insert(decl.name.name.clone(), decl.name.span);
+                    let id = self.res.new_def(Def {
+                        name: decl.name.name.clone(),
+                        kind: DefKind::Method { owner },
+                        module: file.module,
+                        is_pub: m.is_pub,
+                        site: Some((file_id, decl.name.span)),
+                        item: Some(ItemPath {
+                            file: file_id,
+                            index,
+                            member: Some(member),
+                        }),
+                    });
+                    self.res.methods.entry(owner).or_default().push(id);
+                }
+            }
+        }
+    }
+
+    /// The struct or enum `extend ty` adds to; it must be declared in the
+    /// same module (SPEC 3.7).
+    fn extend_target(&mut self, file: FileId, module: ModuleId, ty: &Ident) -> Option<DefId> {
+        if ty.name.is_empty() {
+            return None;
+        }
+        let binding = self.res.scopes[module.0 as usize].get(&ty.name).copied();
+        let res = binding
+            .map(|b| b.res)
+            .or_else(|| builtins::prelude(&ty.name).map(Res::Prelude));
+        match res {
+            Some(Res::Def(id)) if self.res.def(id).module == module => {
+                let kind = self.res.def(id).kind;
+                if matches!(kind, DefKind::Struct | DefKind::Enum) {
+                    return Some(id);
+                }
+                self.error(
+                    file,
+                    ty.span,
+                    "E0190",
+                    format!("`extend` on a {} is not supported yet", kind.describe()),
+                    "only structs and enums can be extended in M1",
+                );
+                None
+            }
+            Some(Res::Def(_) | Res::Prelude(_)) => {
+                self.error(
+                    file,
+                    ty.span,
+                    "E0190",
+                    "`extend` on a type from another module is not supported yet".into(),
+                    "declared outside this module",
+                );
+                None
+            }
+            Some(Res::Error) => None,
+            Some(_) | None => {
+                let i = self.error(
+                    file,
+                    ty.span,
+                    "E0111",
+                    format!("cannot find type `{}` in this module", ty.name),
+                    "not found",
+                );
+                let candidates: Vec<String> = self.res.scopes[module.0 as usize].keys().cloned().collect();
+                if let Some(s) = similar(&ty.name, candidates.iter().map(String::as_str)) {
+                    let diag = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
+                    self.diags[i] = diag.help(format!("a similar name exists: `{s}`"));
+                }
+                None
+            }
+        }
+    }
+}
+
+/// Where `board` may be used (SPEC 7.1).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BoardUse {
+    /// In `board = ...` and `owns x = ...`.
+    Allowed,
+    /// In a task body: `E0190` in M1.
+    TaskBody,
+    Outside,
+}
+
+/// A name a pattern declares, before it becomes a local.
+struct PatBind {
+    name: String,
+    span: Span,
+    mutable: bool,
+}
+
+struct Walker<'c, 'p> {
+    cx: &'c mut Ctx<'p>,
+    file: FileId,
+    module: ModuleId,
+    /// Local scopes, innermost last.
+    scopes: Vec<Vec<(String, LocalId)>>,
+    self_value: bool,
+    self_type: Option<DefId>,
+    board: BoardUse,
+}
+
+impl<'c, 'p> Walker<'c, 'p> {
+    fn new(cx: &'c mut Ctx<'p>, file: FileId, module: ModuleId) -> Self {
+        Walker {
+            cx,
+            file,
+            module,
+            scopes: Vec::new(),
+            self_value: false,
+            self_type: None,
+            board: BoardUse::Outside,
+        }
+    }
+
+    fn error(&mut self, span: Span, code: &'static str, message: String, label: &str) -> usize {
+        self.cx.error(self.file, span, code, message, label)
+    }
+
+    fn add_help(&mut self, index: usize, help: String) {
+        let diag = std::mem::replace(&mut self.cx.diags[index], Diagnostic::error(""));
+        self.cx.diags[index] = diag.help(help);
+    }
+
+    fn record(&mut self, span: Span, res: Res) {
+        self.cx.res.record(self.file, span, res);
+    }
+
+    // ---- scopes ------------------------------------------------------------
+
+    fn push(&mut self) {
+        self.scopes.push(Vec::new());
+    }
+
+    fn pop(&mut self) {
+        self.scopes.pop();
+    }
+
+    fn declare(&mut self, name: &str, span: Span, kind: LocalKind) -> LocalId {
+        self.cx.res.locals.push(Local {
+            name: name.to_string(),
+            kind,
+            file: self.file,
+            span,
+        });
+        let id = LocalId(self.cx.res.locals.len() as u32 - 1);
+        self.record(span, Res::Local(id));
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.push((name.to_string(), id));
+        }
+        id
+    }
+
+    /// Declares a group of names that must be distinct (parameters, a
+    /// task's `owns` and `state`), reporting repeats.
+    fn declare_distinct(&mut self, names: &[(&Ident, LocalKind)], what: &str) {
+        let mut seen: HashMap<&str, Span> = HashMap::new();
+        for (ident, kind) in names {
+            if ident.name.is_empty() {
+                continue;
+            }
+            if let Some(&first) = seen.get(ident.name.as_str()) {
+                self.cx.duplicate(self.file, first, ident.span, what, &ident.name);
+                continue;
+            }
+            seen.insert(&ident.name, ident.span);
+            self.declare(&ident.name, ident.span, *kind);
+        }
+    }
+
+    fn lookup_local(&self, name: &str) -> Option<Res> {
+        self.scopes
+            .iter()
+            .rev()
+            .flat_map(|s| s.iter().rev())
+            .find(|(n, _)| n == name)
+            .map(|&(_, id)| Res::Local(id))
+    }
+
+    /// The module namespace, then the prelude.
+    fn lookup_global(&self, name: &str) -> Option<Res> {
+        self.cx.res.scopes[self.module.0 as usize]
+            .get(name)
+            .map(|b| b.res)
+            .or_else(|| builtins::prelude(name).map(Res::Prelude))
+    }
+
+    /// Like [`Self::lookup_global`], but where a value is expected `Full`
+    /// is the variant rather than the type.
+    fn lookup_global_value(&self, name: &str) -> Option<Res> {
+        self.cx.res.scopes[self.module.0 as usize]
+            .get(name)
+            .map(|b| b.res)
+            .or_else(|| builtins::prelude_value(name).map(Res::Prelude))
+            .or_else(|| builtins::prelude(name).map(Res::Prelude))
+    }
+
+    fn lookup(&self, name: &str) -> Option<Res> {
+        self.lookup_local(name).or_else(|| self.lookup_global(name))
+    }
+
+    /// Every name visible here, for suggestions.
+    fn visible_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.scopes.iter().flatten().map(|(n, _)| n.clone()).collect();
+        // Names from failed imports are already reported; suggesting them
+        // would point at the mistake.
+        names.extend(
+            self.cx.res.scopes[self.module.0 as usize]
+                .iter()
+                .filter(|(_, b)| b.res != Res::Error)
+                .map(|(n, _)| n.clone()),
+        );
+        names.extend(builtins::prelude_names().map(str::to_string));
+        names
+    }
+
+    fn not_found(&mut self, ident: &Ident, what: &str) {
+        let i = self.error(
+            ident.span,
+            "E0111",
+            format!("cannot find {what}`{}` in this scope", ident.name),
+            "not found",
+        );
+        let names = self.visible_names();
+        if let Some(s) = similar(&ident.name, names.iter().map(String::as_str)) {
+            self.add_help(i, format!("a similar name exists: `{s}`"));
+        }
+    }
+
+    // ---- names -------------------------------------------------------------
+
+    /// A name used as a value.
+    fn value_name(&mut self, ident: &Ident) -> Option<Res> {
+        if ident.name.is_empty() {
+            return None;
+        }
+        let res = match ident.name.as_str() {
+            "board" => match self.board {
+                BoardUse::Allowed => Res::Board,
+                BoardUse::TaskBody => {
+                    let i = self.error(
+                        ident.span,
+                        "E0190",
+                        "using `board` in a task body is not supported yet".into(),
+                        "not available in M1",
+                    );
+                    self.add_help(i, "take the peripheral with `owns` in the task header".into());
+                    return None;
+                }
+                BoardUse::Outside => {
+                    self.error(
+                        ident.span,
+                        "E0111",
+                        "`board` is only available inside a `system`".into(),
+                        "not in a system",
+                    );
+                    return None;
+                }
+            },
+            "Self" => return self.self_type_name(ident),
+            name => match self.lookup_local(name).or_else(|| self.lookup_global_value(name)) {
+                Some(res) => res,
+                None => {
+                    self.not_found(ident, "");
+                    return None;
+                }
+            },
+        };
+        self.record(ident.span, res);
+        Some(res)
+    }
+
+    fn self_type_name(&mut self, ident: &Ident) -> Option<Res> {
+        match self.self_type {
+            Some(id) => {
+                self.record(ident.span, Res::SelfType(id));
+                Some(Res::SelfType(id))
+            }
+            None => {
+                self.error(
+                    ident.span,
+                    "E0111",
+                    "`Self` is only available inside `extend`".into(),
+                    "not inside `extend`",
+                );
+                None
+            }
+        }
+    }
+
+    /// Resolves `a.b.c` as far as modules go: the first segment by scope,
+    /// then members while the result is a module. Returns the result and
+    /// how many segments it used.
+    fn path(&mut self, segments: &[Ident], as_type: bool) -> (Option<Res>, usize) {
+        let Some(first) = segments.first() else {
+            return (None, 0);
+        };
+        let mut res = if first.name == "Self" {
+            self.self_type_name(first)
+        } else if as_type {
+            self.type_name(first)
+        } else {
+            self.value_name(first)
+        };
+        let mut used = 1;
+        while let Some(Res::Module(m)) = res {
+            let Some(seg) = segments.get(used) else { break };
+            if seg.name.is_empty() {
+                return (None, used);
+            }
+            let r = self.cx.member(self.file, self.module, m, seg);
+            self.record(seg.span, r);
+            res = Some(r);
+            used += 1;
+        }
+        (res, used)
+    }
+
+    /// A name used as a type (the first segment of a type path).
+    fn type_name(&mut self, ident: &Ident) -> Option<Res> {
+        if ident.name.is_empty() {
+            return None;
+        }
+        let Some(res) = self.lookup(&ident.name) else {
+            self.not_found(ident, "type ");
+            return None;
+        };
+        self.record(ident.span, res);
+        Some(res)
+    }
+
+    /// Checks that a resolved type path names a type.
+    fn expect_type(&mut self, ident: &Ident, res: Res) {
+        let what = match res {
+            Res::Def(id) if self.cx.res.def(id).kind.is_type() => return,
+            Res::Prelude(p) if p.kind == PreludeKind::Type => return,
+            Res::SelfType(_) | Res::Error => return,
+            Res::Def(id) => self.cx.res.def(id).kind.describe(),
+            Res::Module(_) => "module",
+            Res::Prelude(p) if p.kind == PreludeKind::Value => "variant",
+            Res::Prelude(_) => "service",
+            Res::Local(id) => self.cx.res.local(id).kind.describe(),
+            Res::SelfValue | Res::Board => "value",
+        };
+        self.error(
+            ident.span,
+            "E0111",
+            format!("`{}` is not a type", ident.name),
+            &format!("this is a {what}"),
+        );
+    }
+
+    // ---- items -------------------------------------------------------------
+
+    fn item(&mut self, item: &Item, index: usize) {
+        match &item.kind {
+            ItemKind::Const { ty, value, .. } => {
+                if let Some(ty) = ty {
+                    self.ty(ty);
+                }
+                self.expr(value);
+            }
+            ItemKind::ComptimeAssert(e) => {
+                self.expr(e);
+            }
+            ItemKind::TypeAlias { ty, .. } => self.ty(ty),
+            ItemKind::Struct { fields, .. } => {
+                self.distinct_members(fields.iter().map(|f| &f.name), "the field");
+                for f in fields {
+                    self.ty(&f.ty);
+                }
+            }
+            ItemKind::Enum { variants, .. } => {
+                self.distinct_members(variants.iter().map(|v| &v.name), "the variant");
+                for v in variants {
+                    for t in &v.payload {
+                        self.ty(t);
+                    }
+                    if let Some(e) = &v.value {
+                        self.expr(e);
+                    }
+                }
+            }
+            ItemKind::Fn(decl) => self.function(decl, None),
+            ItemKind::Extend { items, .. } => {
+                let owner = self.cx.extend_owner.get(&(self.file, index)).copied().flatten();
+                for m in items {
+                    if let ItemKind::Fn(decl) = &m.kind {
+                        self.function(decl, owner);
+                    }
+                }
+            }
+            ItemKind::System { members, .. } => self.system(members),
+            ItemKind::Device { regs, .. } => {
+                for r in regs {
+                    self.expr(&r.offset);
+                    self.ty(&r.ty);
+                    for f in &r.fields {
+                        self.ty(&f.ty);
+                        self.expr(&f.bits);
+                    }
+                }
+            }
+            ItemKind::Board { members, .. } => {
+                for m in members {
+                    match m {
+                        BoardMember::Peripheral { ty, address, .. } => {
+                            self.ty(ty);
+                            if let Some(a) = address {
+                                self.expr(a);
+                            }
+                        }
+                        BoardMember::Setting { value, .. } => {
+                            self.expr(value);
+                        }
+                    }
+                }
+            }
+            ItemKind::Packet { fields, .. } => {
+                self.distinct_members(fields.iter().map(|f| &f.name), "the field");
+                for f in fields {
+                    self.ty(&f.ty);
+                    if let Some(w) = &f.wire {
+                        self.ty(w);
+                    }
+                    if let Some(p) = &f.per {
+                        self.expr(p);
+                    }
+                }
+            }
+            ItemKind::Error => {}
+        }
+    }
+
+    fn distinct_members<'a>(&mut self, names: impl Iterator<Item = &'a Ident>, what: &str) {
+        let mut seen: HashMap<&str, Span> = HashMap::new();
+        for n in names {
+            if n.name.is_empty() {
+                continue;
+            }
+            match seen.get(n.name.as_str()) {
+                Some(&first) => self.cx.duplicate(self.file, first, n.span, what, &n.name),
+                None => {
+                    seen.insert(&n.name, n.span);
+                }
+            }
+        }
+    }
+
+    fn function(&mut self, decl: &FnDecl, self_type: Option<DefId>) {
+        self.self_type = self_type;
+        self.self_value = decl.self_param.is_some();
+        self.push();
+        for p in &decl.params {
+            self.ty(&p.ty);
+        }
+        let params: Vec<_> = decl.params.iter().map(|p| (&p.name, LocalKind::Param)).collect();
+        self.declare_distinct(&params, "the parameter");
+        if let Some(r) = &decl.ret {
+            self.ty(r);
+        }
+        for effect in &decl.effects {
+            // Only `raise(F)` names something; other effects take
+            // durations (`block(50 us)`) or are checked later.
+            if effect.name.name == "raise"
+                && let Some(args) = &effect.args
+            {
+                for a in args {
+                    self.expr(a);
+                }
+            }
+        }
+        self.block(&decl.body);
+        self.pop();
+        self.self_type = None;
+        self.self_value = false;
+    }
+
+    fn system(&mut self, members: &[SystemMember]) {
+        self.push();
+        // Channels and pools are visible to every task, whatever the order.
+        let mut names = Vec::new();
+        for m in members {
+            match m {
+                SystemMember::Channel { name, .. } => names.push((name, LocalKind::Channel)),
+                SystemMember::Pool { name, .. } => names.push((name, LocalKind::Pool)),
+                _ => {}
+            }
+        }
+        self.declare_distinct(&names, "the name");
+        let channels: HashMap<String, (LocalId, LocalKind)> = self.scopes[self.scopes.len() - 1]
+            .iter()
+            .map(|(n, id)| (n.clone(), (*id, self.cx.res.local(*id).kind)))
+            .collect();
+
+        let mut tasks: HashMap<&str, Span> = HashMap::new();
+        for m in members {
+            match m {
+                SystemMember::Board { value, .. } => {
+                    self.board = BoardUse::Allowed;
+                    self.expr(value);
+                    self.board = BoardUse::Outside;
+                }
+                SystemMember::Channel { ty, .. } | SystemMember::Pool { ty, .. } => self.ty(ty),
+                SystemMember::Task(task) => {
+                    if !task.name.name.is_empty() {
+                        match tasks.get(task.name.name.as_str()) {
+                            Some(&first) => self.cx.duplicate(
+                                self.file,
+                                first,
+                                task.name.span,
+                                "the task",
+                                &task.name.name,
+                            ),
+                            None => {
+                                tasks.insert(&task.name.name, task.name.span);
+                            }
+                        }
+                    }
+                    self.task(task, &channels);
+                }
+            }
+        }
+        self.pop();
+    }
+
+    fn task(&mut self, task: &TaskDecl, channels: &HashMap<String, (LocalId, LocalKind)>) {
+        match &task.release {
+            Release::Every(e) => {
+                self.expr(e);
+            }
+            Release::On { source, min_interval } => {
+                if let Some(first) = source.first().filter(|f| !f.name.is_empty()) {
+                    match channels.get(&first.name) {
+                        Some(&(id, LocalKind::Channel)) => self.record(first.span, Res::Local(id)),
+                        Some(_) => {
+                            self.error(
+                                first.span,
+                                "E0111",
+                                format!("`{}` is a pool, not a channel", first.name),
+                                "a task can only be released by a channel",
+                            );
+                        }
+                        None => {
+                            let i = self.error(
+                                first.span,
+                                "E0111",
+                                format!("there is no channel `{}` in this system", first.name),
+                                "not a channel of this system",
+                            );
+                            let names = channels
+                                .iter()
+                                .filter(|(_, (_, k))| *k == LocalKind::Channel)
+                                .map(|(n, _)| n.as_str());
+                            if let Some(s) = similar(&first.name, names) {
+                                self.add_help(i, format!("a similar name exists: `{s}`"));
+                            }
+                        }
+                    }
+                }
+                self.expr(min_interval);
+            }
+        }
+        for e in task.deadline.iter().chain(&task.priority) {
+            self.expr(e);
+        }
+        self.board = BoardUse::Allowed;
+        for o in &task.owns {
+            self.expr(&o.value);
+        }
+        self.board = BoardUse::Outside;
+        for s in &task.state {
+            self.ty(&s.ty);
+            self.expr(&s.value);
+        }
+
+        self.push();
+        let mut names: Vec<(&Ident, LocalKind)> =
+            task.owns.iter().map(|o| (&o.name, LocalKind::Owns)).collect();
+        names.extend(task.state.iter().map(|s| (&s.name, LocalKind::State)));
+        self.declare_distinct(&names, "the name");
+        self.board = BoardUse::TaskBody;
+        self.block(&task.body);
+        self.board = BoardUse::Outside;
+        self.pop();
+    }
+
+    // ---- types -------------------------------------------------------------
+
+    fn ty(&mut self, ty: &Type) {
+        match &ty.kind {
+            TypeKind::Path { segments, args } => {
+                let (res, used) = self.path(segments, true);
+                if let Some(res) = res {
+                    let last = &segments[used - 1];
+                    if used < segments.len() && !matches!(res, Res::Error) {
+                        // `Type.Inner`: M1 has no nested types.
+                        self.error(
+                            segments[used].span,
+                            "E0111",
+                            format!("`{}` has no type `{}`", last.name, segments[used].name),
+                            "not found",
+                        );
+                    } else {
+                        self.expect_type(last, res);
+                    }
+                }
+                for a in args {
+                    match a {
+                        GenericArg::Type(t) => self.ty(t),
+                        GenericArg::Const(e) => {
+                            self.expr(e);
+                        }
+                        // `overflow = drop_oldest` names a policy, which the
+                        // type checker validates.
+                        GenericArg::Named { name, .. } if name.name == "overflow" => {}
+                        GenericArg::Named { value, .. } => {
+                            self.expr(value);
+                        }
+                    }
+                }
+            }
+            TypeKind::Array { elem, len } => {
+                self.ty(elem);
+                self.expr(len);
+            }
+            TypeKind::Slice(t) | TypeKind::Ref { inner: t, .. } | TypeKind::Option(t) => self.ty(t),
+            TypeKind::Tuple(ts) => {
+                for t in ts {
+                    self.ty(t);
+                }
+            }
+            TypeKind::Range { base, lo, hi, .. } => {
+                self.ty(base);
+                self.expr(lo);
+                self.expr(hi);
+            }
+            TypeKind::Error => {}
+        }
+    }
+
+    // ---- statements and expressions ---------------------------------------
+
+    fn block(&mut self, block: &Block) {
+        self.push();
+        for s in &block.stmts {
+            self.stmt(s);
+        }
+        self.pop();
+    }
+
+    fn stmt(&mut self, stmt: &Stmt) {
+        match &stmt.kind {
+            StmtKind::Let {
+                mutable,
+                pat,
+                ty,
+                value,
+                else_,
+            } => {
+                if let Some(t) = ty {
+                    self.ty(t);
+                }
+                self.expr(value);
+                // The `else` block runs when the pattern didn't match, so
+                // it can't see the pattern's names.
+                if let Some(b) = else_ {
+                    self.block(b);
+                }
+                self.bind_pattern(pat, *mutable);
+            }
+            StmtKind::Assign { target, value, .. } => {
+                self.expr(target);
+                self.expr(value);
+            }
+            StmtKind::Expr(e) => {
+                self.expr(e);
+            }
+            StmtKind::Error => {}
+        }
+    }
+
+    fn cond(&mut self, cond: &Cond) {
+        match cond {
+            Cond::Expr(e) => {
+                self.expr(e);
+            }
+            Cond::Let { pat, value } => {
+                self.expr(value);
+                self.bind_pattern(pat, false);
+            }
+        }
+    }
+
+    /// Resolves an expression. Returns what it names if it's a name or a
+    /// module member, so callers can look through modules.
+    fn expr(&mut self, e: &Expr) -> Option<Res> {
+        match &e.kind {
+            ExprKind::Name(id) => return self.value_name(id),
+            ExprKind::SelfValue => {
+                if self.self_value {
+                    self.record(e.span, Res::SelfValue);
+                    return Some(Res::SelfValue);
+                }
+                self.error(
+                    e.span,
+                    "E0111",
+                    "`self` is only available in methods".into(),
+                    "not inside a method",
+                );
+            }
+            ExprKind::Number(_)
+            | ExprKind::Quantity(..)
+            | ExprKind::Str(_)
+            | ExprKind::Char(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Variant(_)
+            | ExprKind::Continue
+            | ExprKind::Error => {}
+            ExprKind::Field { base, name } => {
+                if let Some(Res::Module(m)) = self.expr(base) {
+                    if name.name.is_empty() {
+                        return None;
+                    }
+                    let r = self.cx.member(self.file, self.module, m, name);
+                    self.record(name.span, r);
+                    return Some(r);
+                }
+            }
+            ExprKind::Call { callee, args } => {
+                self.expr(callee);
+                self.args(args);
+            }
+            ExprKind::MethodCall { receiver, name, args } => {
+                let recv = self.expr(receiver);
+                if let Some(Res::Module(m)) = recv
+                    && !name.name.is_empty()
+                {
+                    let r = self.cx.member(self.file, self.module, m, name);
+                    self.record(name.span, r);
+                }
+                if let Some(Res::Prelude(p)) = recv
+                    && p.name == "log"
+                    && let Some(Arg { name: None, value }) = args.first()
+                    && matches!(value.kind, ExprKind::Str(_))
+                {
+                    self.format_string(value.span);
+                }
+                self.args(args);
+            }
+            ExprKind::Index { base, index } => {
+                self.expr(base);
+                self.expr(index);
+            }
+            ExprKind::Range { lo, hi, .. } => {
+                for x in lo.iter().chain(hi) {
+                    self.expr(x);
+                }
+            }
+            ExprKind::Unary { expr, .. } | ExprKind::Borrow { expr, .. } | ExprKind::Try(expr) => {
+                self.expr(expr);
+            }
+            ExprKind::Paren(expr) => return self.expr(expr),
+            ExprKind::Raise(expr) => {
+                self.expr(expr);
+            }
+            ExprKind::Binary { lhs, rhs, .. } => {
+                self.expr(lhs);
+                self.expr(rhs);
+            }
+            ExprKind::Cast { expr, ty } => {
+                self.expr(expr);
+                self.ty(ty);
+            }
+            ExprKind::Struct { ty, fields } => {
+                self.expr(ty);
+                for f in fields {
+                    match &f.value {
+                        Some(v) => {
+                            self.expr(v);
+                        }
+                        // `Reading { temp }` uses the local `temp`.
+                        None => {
+                            self.value_name(&f.name);
+                        }
+                    }
+                }
+            }
+            ExprKind::Array(items) | ExprKind::Tuple(items) => {
+                for x in items {
+                    self.expr(x);
+                }
+            }
+            ExprKind::ArrayRepeat { value, count } => {
+                self.expr(value);
+                self.expr(count);
+            }
+            ExprKind::Block(b) | ExprKind::Loop(b) => self.block(b),
+            ExprKind::If { cond, then, else_ } => {
+                self.push();
+                self.cond(cond);
+                self.block(then);
+                self.pop();
+                if let Some(e) = else_ {
+                    self.expr(e);
+                }
+            }
+            ExprKind::Match { scrutinee, arms } => {
+                self.expr(scrutinee);
+                for arm in arms {
+                    self.push();
+                    self.bind_pattern(&arm.pat, false);
+                    if let Some(g) = &arm.guard {
+                        self.expr(g);
+                    }
+                    self.expr(&arm.body);
+                    self.pop();
+                }
+            }
+            ExprKind::For { pat, iter, body } => {
+                self.expr(iter);
+                self.push();
+                self.bind_pattern(pat, false);
+                self.block(body);
+                self.pop();
+            }
+            ExprKind::While { cond, bound, body } => {
+                if let Some(b) = bound {
+                    self.expr(b);
+                }
+                self.push();
+                self.cond(cond);
+                self.block(body);
+                self.pop();
+            }
+            ExprKind::Break(x) | ExprKind::Return(x) => {
+                if let Some(x) = x {
+                    self.expr(x);
+                }
+            }
+        }
+        None
+    }
+
+    fn args(&mut self, args: &[Arg]) {
+        for a in args {
+            self.expr(&a.value);
+        }
+    }
+
+    /// Resolves the first segment of each `{path}` in a `log` format string
+    /// (SPEC 9.4). Works on the source text, so spans point into the string.
+    fn format_string(&mut self, span: Span) {
+        let raw = self.cx.program.file(self.file).source.slice(span).to_string();
+        let bytes = raw.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\\' => i += 2,
+                b'{' if bytes.get(i + 1) == Some(&b'{') => i += 2,
+                b'{' => {
+                    let start = i + 1;
+                    let mut end = start;
+                    while end < bytes.len() && (bytes[end] == b'_' || bytes[end].is_ascii_alphanumeric()) {
+                        end += 1;
+                    }
+                    if end > start && !bytes[start].is_ascii_digit() {
+                        let lo = span.lo as usize + start;
+                        let ident = Ident {
+                            name: raw[start..end].to_string(),
+                            span: Span::new(lo, lo + end - start),
+                        };
+                        self.value_name(&ident);
+                    }
+                    i = end.max(i + 1);
+                }
+                _ => i += 1,
+            }
+        }
+    }
+
+    // ---- patterns ----------------------------------------------------------
+
+    /// Resolves a pattern and declares its bindings in the current scope.
+    fn bind_pattern(&mut self, pat: &Pat, mutable: bool) {
+        let mut binds = Vec::new();
+        let mut has_or = false;
+        self.pat(pat, &mut binds, &mut has_or);
+        let mut seen: HashMap<String, Span> = HashMap::new();
+        for b in binds {
+            if let Some(&first) = seen.get(&b.name) {
+                // The same name in each alternative of `p | q` is one
+                // binding; anywhere else it's a mistake.
+                if has_or {
+                    if let Some(Res::Local(id)) = self.lookup_local(&b.name) {
+                        self.record(b.span, Res::Local(id));
+                    }
+                } else {
+                    self.cx
+                        .duplicate(self.file, first, b.span, "the binding", &b.name);
+                }
+                continue;
+            }
+            seen.insert(b.name.clone(), b.span);
+            self.declare(
+                &b.name,
+                b.span,
+                LocalKind::Binding {
+                    mutable: mutable || b.mutable,
+                },
+            );
+        }
+    }
+
+    fn pat(&mut self, pat: &Pat, binds: &mut Vec<PatBind>, has_or: &mut bool) {
+        match &pat.kind {
+            PatKind::Wild | PatKind::Error => {}
+            PatKind::Ident { name, mutable } => {
+                if name.name.is_empty() {
+                    return;
+                }
+                // A name that is a prelude variant or a constant is a
+                // constant pattern; anything else declares a binding.
+                if !mutable {
+                    match self.lookup_global_value(&name.name) {
+                        Some(
+                            r @ Res::Prelude(Prelude {
+                                kind: PreludeKind::Value,
+                                ..
+                            }),
+                        ) => return self.record(name.span, r),
+                        Some(Res::Def(id)) if self.cx.res.def(id).kind == DefKind::Const => {
+                            return self.record(name.span, Res::Def(id));
+                        }
+                        _ => {}
+                    }
+                }
+                binds.push(PatBind {
+                    name: name.name.clone(),
+                    span: name.span,
+                    mutable: *mutable,
+                });
+            }
+            PatKind::Literal(e) => {
+                self.expr(e);
+            }
+            PatKind::Range { lo, hi, .. } => {
+                self.expr(lo);
+                self.expr(hi);
+            }
+            PatKind::Variant {
+                dot,
+                path,
+                name,
+                args,
+            } => {
+                if !dot {
+                    if path.is_empty() {
+                        // `Some(x)`, `Err(e)`, `Full(f)`.
+                        if !name.name.is_empty() {
+                            match self.lookup_global_value(&name.name) {
+                                Some(r) => self.record(name.span, r),
+                                None => self.not_found(name, ""),
+                            }
+                        }
+                    } else {
+                        // `Mode.Safe`: the path names the enum; the variant
+                        // is checked with types.
+                        let (res, used) = self.path(path, true);
+                        if let Some(res) = res
+                            && used == path.len()
+                        {
+                            self.expect_type(&path[used - 1], res);
+                        }
+                    }
+                }
+                for p in args.iter().flatten() {
+                    self.pat(p, binds, has_or);
+                }
+            }
+            PatKind::Struct { path, fields, .. } => {
+                let (res, used) = self.path(path, true);
+                if let Some(res) = res
+                    && used == path.len()
+                {
+                    self.expect_type(&path[used - 1], res);
+                }
+                for f in fields {
+                    match &f.pat {
+                        Some(p) => self.pat(p, binds, has_or),
+                        None => binds.push(PatBind {
+                            name: f.name.name.clone(),
+                            span: f.name.span,
+                            mutable: false,
+                        }),
+                    }
+                }
+            }
+            PatKind::Tuple(ps) => {
+                for p in ps {
+                    self.pat(p, binds, has_or);
+                }
+            }
+            PatKind::Or(ps) => {
+                *has_or = true;
+                for p in ps {
+                    self.pat(p, binds, has_or);
+                }
+            }
+        }
+    }
+}
+
+/// The closest name to `name` among `candidates`, if any is close enough to
+/// be a likely typo: one edit per three characters. Names shorter than three
+/// characters get no suggestions, since every short name is "close".
+pub fn similar<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let limit = name.chars().count() / 3;
+    if limit == 0 {
+        return None;
+    }
+    candidates
+        .filter(|c| *c != name)
+        .map(|c| (distance(name, c), c))
+        .filter(|&(d, _)| d <= limit)
+        .min_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(b.1)))
+        .map(|(_, c)| c)
+}
+
+/// Edit distance, where swapping two neighbouring characters counts as one
+/// edit (`raed` is one edit from `read`) and case is ignored (`Uint8` finds
+/// `UInt8`).
+fn distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let b: Vec<char> = b.chars().map(|c| c.to_ascii_lowercase()).collect();
+    // d[i][j]: the distance between the first i characters of a and the
+    // first j of b.
+    let mut d = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
+}

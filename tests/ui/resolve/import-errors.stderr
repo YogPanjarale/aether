@@ -1,0 +1,41 @@
+error[E0112]: cannot find module `auxiliary.sensorz`
+ --> tests/ui/resolve/import-errors.ae:5:8
+  |
+5 | import auxiliary.sensorz
+  |        ^^^^^^^^^^^^^^^^^ no file `tests/ui/resolve/auxiliary/sensorz.ae`
+
+error[E0112]: cannot find `Readings` in module `auxiliary.sensors`
+ --> tests/ui/resolve/import-errors.ae:6:36
+  |
+6 | import auxiliary.sensors.{Reading, Readings, scale}
+  |                                    ^^^^^^^^ not found
+  |
+help: a similar name exists: `Reading`
+
+error[E0114]: function `scale` is private
+ --> tests/ui/resolve/import-errors.ae:6:46
+  |
+6 | import auxiliary.sensors.{Reading, Readings, scale}
+  |                                              ^^^^^ private to module `auxiliary.sensors`
+  |
+help: mark it `pub` in `auxiliary.sensors` to use it from other modules
+
+error[E0112]: there is no standard module `boards.Pico`
+ --> tests/ui/resolve/import-errors.ae:8:8
+  |
+8 | import boards.Pico
+  |        ^^^^^^^^^^^ not a standard module
+  |
+note: the standard modules in M1 are `boards.SimSat`
+
+error[E0111]: cannot find `sensors` in this scope
+  --> tests/ui/resolve/import-errors.ae:11:5
+   |
+11 |     sensors.CHANNEL
+   |     ^^^^^^^ not found
+
+error[E0111]: cannot find `undefined_thing` in this scope
+ --> tests/ui/resolve/auxiliary/broken.ae:4:5
+  |
+4 |     undefined_thing
+  |     ^^^^^^^^^^^^^^^ not found

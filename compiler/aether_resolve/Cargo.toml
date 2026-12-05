@@ -1,0 +1,11 @@
+[package]
+name = "aether_resolve"
+description = "Loads a program's modules and resolves names (SPEC.md sections 1, 3.1, 6 and 7)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aether_diag.workspace = true
+aether_syntax.workspace = true

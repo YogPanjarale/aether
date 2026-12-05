@@ -1,0 +1,16 @@
+//@ check-fail
+// Missing modules and items, private items, and an error inside an
+// imported file.
+
+import auxiliary.sensorz
+import auxiliary.sensors.{Reading, Readings, scale}
+import auxiliary.broken
+import boards.Pico
+
+fn f() -> UInt8 {
+    sensors.CHANNEL
+}
+
+fn g(r: Reading) -> UInt8 {
+    broken.helper()
+}

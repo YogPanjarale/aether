@@ -1,0 +1,22 @@
+//@ check-fail
+// Each name may be defined once in its scope.
+
+import auxiliary.sensors.{Reading}
+
+struct Reading {
+    a: UInt8
+    a: UInt16
+}
+
+fn twice(x: UInt8, x: UInt8) { }
+fn twice() { }
+
+enum Mode {
+    On
+    Off
+    On
+}
+
+fn pattern(p: (UInt8, UInt8)) {
+    let (a, a) = p
+}

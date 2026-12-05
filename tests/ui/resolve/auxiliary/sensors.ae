@@ -1,0 +1,18 @@
+// Imported by the tests in tests/ui/resolve.
+
+import boards.SimSat.{Adc, AdcError}
+
+pub const CHANNEL: UInt8 = 1
+
+pub struct Reading {
+    pub volts: Volt
+}
+
+pub fn read(adc: &var Adc) -> Result<Reading, AdcError> uses hw, block(50 us) {
+    let raw = adc.read(CHANNEL)?
+    Ok(Reading { volts: scale(raw) })
+}
+
+fn scale(raw: UInt16) -> Volt {
+    Volt.from_counts(raw, full_scale: 3.3 V, bits: 12)
+}

@@ -1,2 +1,2 @@
-error[E0001]: name resolution is not implemented yet
-note: the file parsed without errors; name resolution arrives in sitting 11
+error[E0001]: type checking is not implemented yet
+note: the program parsed and resolved without errors; type checking starts in sitting 12

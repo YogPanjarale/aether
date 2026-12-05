@@ -1,0 +1,45 @@
+--- tests/ui/resolve/ok-modules.ae
+5:15 SimSat -> module boards.SimSat
+6:18 sensors -> module auxiliary.sensors
+7:27 Reading -> struct auxiliary.sensors.Reading
+11:13 SimSat -> module boards.SimSat
+11:20 take -> built-in function boards.SimSat.take
+12:13 out -> declares channel out
+12:18 Channel -> prelude type Channel
+12:26 Reading -> struct auxiliary.sensors.Reading
+15:14 adc -> declares owns adc
+15:20 board -> board
+16:15 count -> declares state count
+16:22 UInt32 -> prelude type UInt32
+19:13 Some -> prelude variant Some
+19:18 r -> declares let r
+19:23 sensors -> module auxiliary.sensors
+19:31 read -> function auxiliary.sensors.read
+19:41 adc -> owns adc (15:14)
+20:9 count -> state count (16:15)
+21:9 out -> channel out (12:13)
+21:21 r -> let r (19:18)
+22:9 log -> prelude service log
+22:27 count -> state count (16:15)
+--- tests/ui/resolve/auxiliary/sensors.ae
+3:23 Adc -> built-in type boards.SimSat.Adc
+3:28 AdcError -> built-in type boards.SimSat.AdcError
+5:20 UInt8 -> prelude type UInt8
+8:16 Volt -> prelude type Volt
+11:13 adc -> declares parameter adc
+11:23 Adc -> built-in type boards.SimSat.Adc
+11:31 Result -> prelude type Result
+11:38 Reading -> struct auxiliary.sensors.Reading
+11:47 AdcError -> built-in type boards.SimSat.AdcError
+12:9 raw -> declares let raw
+12:15 adc -> parameter adc (11:13)
+12:24 CHANNEL -> constant auxiliary.sensors.CHANNEL
+13:5 Ok -> prelude variant Ok
+13:8 Reading -> struct auxiliary.sensors.Reading
+13:25 scale -> function auxiliary.sensors.scale
+13:31 raw -> let raw (12:9)
+16:10 raw -> declares parameter raw
+16:15 UInt16 -> prelude type UInt16
+16:26 Volt -> prelude type Volt
+17:5 Volt -> prelude type Volt
+17:22 raw -> parameter raw (16:10)

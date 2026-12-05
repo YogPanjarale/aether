@@ -1,0 +1,121 @@
+error[E0111]: cannot find `missing_1` in this scope
+ --> tests/ui/resolve/too-many-errors.ae:5:14
+  |
+5 |     let a1 = missing_1
+  |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_2` in this scope
+ --> tests/ui/resolve/too-many-errors.ae:6:14
+  |
+6 |     let a2 = missing_2
+  |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_3` in this scope
+ --> tests/ui/resolve/too-many-errors.ae:7:14
+  |
+7 |     let a3 = missing_3
+  |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_4` in this scope
+ --> tests/ui/resolve/too-many-errors.ae:8:14
+  |
+8 |     let a4 = missing_4
+  |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_5` in this scope
+ --> tests/ui/resolve/too-many-errors.ae:9:14
+  |
+9 |     let a5 = missing_5
+  |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_6` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:10:14
+   |
+10 |     let a6 = missing_6
+   |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_7` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:11:14
+   |
+11 |     let a7 = missing_7
+   |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_8` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:12:14
+   |
+12 |     let a8 = missing_8
+   |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_9` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:13:14
+   |
+13 |     let a9 = missing_9
+   |              ^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_10` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:14:15
+   |
+14 |     let a10 = missing_10
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_11` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:15:15
+   |
+15 |     let a11 = missing_11
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_12` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:16:15
+   |
+16 |     let a12 = missing_12
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_13` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:17:15
+   |
+17 |     let a13 = missing_13
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_14` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:18:15
+   |
+18 |     let a14 = missing_14
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_15` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:19:15
+   |
+19 |     let a15 = missing_15
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_16` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:20:15
+   |
+20 |     let a16 = missing_16
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_17` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:21:15
+   |
+21 |     let a17 = missing_17
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_18` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:22:15
+   |
+22 |     let a18 = missing_18
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_19` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:23:15
+   |
+23 |     let a19 = missing_19
+   |               ^^^^^^^^^^ not found
+
+error[E0111]: cannot find `missing_20` in this scope
+  --> tests/ui/resolve/too-many-errors.ae:24:15
+   |
+24 |     let a20 = missing_20
+   |               ^^^^^^^^^^ not found
+
+error: too many errors; stopping after 20

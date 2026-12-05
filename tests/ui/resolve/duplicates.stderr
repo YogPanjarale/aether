@@ -1,0 +1,47 @@
+error[E0113]: the name `Reading` is defined more than once
+ --> tests/ui/resolve/duplicates.ae:6:8
+  |
+4 | import auxiliary.sensors.{Reading}
+  |                           ------- first defined here
+5 |
+6 | struct Reading {
+  |        ^^^^^^^ defined again here
+
+error[E0113]: the field `a` is defined more than once
+ --> tests/ui/resolve/duplicates.ae:8:5
+  |
+7 |     a: UInt8
+  |     - first defined here
+8 |     a: UInt16
+  |     ^ defined again here
+
+error[E0113]: the parameter `x` is defined more than once
+  --> tests/ui/resolve/duplicates.ae:11:20
+   |
+11 | fn twice(x: UInt8, x: UInt8) { }
+   |          - first defined here
+   |                    ^ defined again here
+
+error[E0113]: the name `twice` is defined more than once
+  --> tests/ui/resolve/duplicates.ae:12:4
+   |
+11 | fn twice(x: UInt8, x: UInt8) { }
+   |    ----- first defined here
+12 | fn twice() { }
+   |    ^^^^^ defined again here
+
+error[E0113]: the variant `On` is defined more than once
+  --> tests/ui/resolve/duplicates.ae:17:5
+   |
+15 |     On
+   |     -- first defined here
+16 |     Off
+17 |     On
+   |     ^^ defined again here
+
+error[E0113]: the binding `a` is defined more than once
+  --> tests/ui/resolve/duplicates.ae:21:13
+   |
+21 |     let (a, a) = p
+   |          - first defined here
+   |             ^ defined again here

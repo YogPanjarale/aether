@@ -101,7 +101,7 @@ import    = "import" path [ "." "{" ident { "," ident } "}" ]
 path      = ident { "." ident }
 ```
 
-Items can appear in any order and can refer to each other in any order.
+Items can appear in any order and can refer to each other in any order. A module has one namespace for its items and the names it imports: two of them with the same name is `E0113`.
 
 ### 3.1 Imports
 
@@ -484,7 +484,7 @@ let Some(frame) = pool.take(init) else { return }
 | --- | --- |
 | Literals: integers, `true`/`false`, characters | |
 | Integer ranges `a..=b`, `a..b` | |
-| `x`, `var x`, `_` | `var x` binds mutably |
+| `x`, `var x`, `_` | `var x` binds mutably. A plain name that is a constant or a prelude variant (`None`) matches that value instead of binding |
 | `.Variant`, `.Variant(p, ...)`, `Enum.Variant(...)` | `.Variant` needs a known type |
 | `(p, q)` | |
 | `Name { field, field: p, .. }` | Struct patterns |
@@ -706,7 +706,7 @@ help: give the pin to one task, and send that task commands through a channel
    - **Gaps:** if two shown lines are 2 apart, the line between them is shown with no labels. If they are further apart, a line containing only `...` goes between them.
 4. **Notes and help:** if there are any notes or help, an empty gutter line comes first (or nothing, if there's no snippet). Then come the notes, as `note: text`, then the help, as `help: text`. In multi-line text, each continuation line is indented by 6 spaces.
 5. **Spacing:** each diagnostic ends with a newline, and multiple diagnostics are separated by one blank line.
-6. **Order:** diagnostics are ordered by file, then line and column of the primary label.
+6. **Order:** diagnostics are ordered by file, then line and column of the primary label. Files come in load order: the entry file, then imported files in the order their imports are first reached.
 7. **Stopping:** after 20 errors the compiler stops and prints `error: too many errors; stopping after 20`.
 8. **No wrapping:** the renderer never wraps lines. A message spans several lines only when its text contains newlines.
 9. **Cascades:** an expression that already has an error has an error type. The error type is compatible with everything, so one mistake produces one diagnostic.

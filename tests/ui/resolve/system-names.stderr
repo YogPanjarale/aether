@@ -1,0 +1,52 @@
+error[E0113]: the name `readings` is defined more than once
+  --> tests/ui/resolve/system-names.ae:10:10
+   |
+ 9 |     channel readings: Channel<UInt8, capacity = 4, overflow = drop_oldest>
+   |             -------- first defined here
+10 |     pool readings: Pool<UInt8, 4>
+   |          ^^^^^^^^ defined again here
+
+error[E0113]: the name `adc` is defined more than once
+  --> tests/ui/resolve/system-names.ae:14:15
+   |
+13 |         owns adc = board.adc1
+   |              --- first defined here
+14 |         state adc: UInt8 = 0
+   |               ^^^ defined again here
+
+error[E0190]: using `board` in a task body is not supported yet
+  --> tests/ui/resolve/system-names.ae:16:20
+   |
+16 |         let uart = board.uart1
+   |                    ^^^^^ not available in M1
+   |
+help: take the peripheral with `owns` in the task header
+
+error[E0111]: there is no channel `reading` in this system
+  --> tests/ui/resolve/system-names.ae:19:20
+   |
+19 |     task health on reading.rx min_interval 100 ms {
+   |                    ^^^^^^^ not a channel of this system
+   |
+help: a similar name exists: `readings`
+
+error[E0111]: cannot find `adc` in this scope
+  --> tests/ui/resolve/system-names.ae:20:9
+   |
+20 |         adc.read(1)
+   |         ^^^ not found
+
+error[E0113]: the task `sample` is defined more than once
+  --> tests/ui/resolve/system-names.ae:23:10
+   |
+12 |     task sample every 100 ms
+   |          ------ first defined here
+...
+23 |     task sample every 1 s { }
+   |          ^^^^^^ defined again here
+
+error[E0111]: `board` is only available inside a `system`
+  --> tests/ui/resolve/system-names.ae:27:13
+   |
+27 |     let a = board.adc1
+   |             ^^^^^ not in a system

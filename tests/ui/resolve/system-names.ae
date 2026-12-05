@@ -1,0 +1,28 @@
+//@ check-fail
+// Names in systems: channels, pools, `owns`, `state` and `board`.
+
+import boards.SimSat
+
+@profile(realtime)
+system Obc {
+    board = SimSat.take()
+    channel readings: Channel<UInt8, capacity = 4, overflow = drop_oldest>
+    pool readings: Pool<UInt8, 4>
+
+    task sample every 100 ms
+        owns adc = board.adc1
+        state adc: UInt8 = 0
+    {
+        let uart = board.uart1
+    }
+
+    task health on reading.rx min_interval 100 ms {
+        adc.read(1)
+    }
+
+    task sample every 1 s { }
+}
+
+fn outside() {
+    let a = board.adc1
+}

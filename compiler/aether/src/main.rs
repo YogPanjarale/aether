@@ -1,17 +1,20 @@
 //! The `aether` command.
 //!
-//! `check` and `report` lex and parse the file and report its errors. A file
-//! that parses cleanly is refused with a "not implemented" diagnostic until
-//! name resolution exists (sitting 11). The commands are specified in
+//! `check` and `report` load the program (the file and everything it
+//! imports), parse it and resolve its names, and report the errors. A
+//! program without errors is refused with a "not implemented" diagnostic
+//! until type checking exists (sitting 12). The commands are specified in
 //! SPEC.md section 11.
 //!
-//! `aether debug parse <file>` and `aether debug parse-stmts <file>` are for
-//! compiler tests: they parse the file (as items, or as a list of
-//! statements) and print the AST, or the errors.
+//! The `debug` commands are for compiler tests. `aether debug parse <file>`
+//! and `aether debug parse-stmts <file>` parse one file (as items, or as a
+//! list of statements) and print the AST. `aether debug resolve <file>`
+//! loads and resolves a program and lists what every name refers to.
 
 use std::process::ExitCode;
 
 use aether_diag::Diagnostic;
+use aether_resolve::{Program, RealFs};
 use aether_syntax::SourceFile;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -47,6 +50,7 @@ fn main() -> ExitCode {
         ["check", file] => check(file),
         ["debug", "parse-stmts", file] => debug_parse(file, true),
         ["debug", "parse", file] => debug_parse(file, false),
+        ["debug", "resolve", file] => debug_resolve(file),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
         ["report", "memory" | "schedule", file] => check(file),
         ["report", kind, _] => usage(&format!(
@@ -104,27 +108,70 @@ fn debug_parse(file: &str, stmts: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The most errors printed before stopping (SPEC 12.1 rule 7).
+const MAX_ERRORS: usize = 20;
+
+/// Prints diagnostics, each with its own file's source.
+fn print_diagnostics(program: &Program, diags: &[Diagnostic]) {
+    let shown = &diags[..diags.len().min(MAX_ERRORS)];
+    let rendered: Vec<String> = shown
+        .iter()
+        .map(|d| {
+            let source = d
+                .file
+                .as_deref()
+                .and_then(|name| program.files.iter().find(|f| f.source.name == name))
+                .map(|f| f.source.text.as_str());
+            d.render(source)
+        })
+        .collect();
+    eprint!("{}", rendered.join("\n"));
+    if diags.len() > MAX_ERRORS {
+        eprint!(
+            "\n{}",
+            Diagnostic::error(format!("too many errors; stopping after {MAX_ERRORS}")).render(None)
+        );
+    }
+}
+
 fn check(file: &str) -> ExitCode {
     let file = match read(file) {
         Ok(f) => f,
         Err(code) => return code,
     };
 
-    let (ast, errors) = aether_syntax::parse_source(&file);
+    let (program, _, errors) = aether_resolve::check(file, &RealFs);
     if !errors.is_empty() {
-        eprint!("{}", aether_diag::render_all(&errors, Some(&file.text)));
+        print_diagnostics(&program, &errors);
         return ExitCode::from(EXIT_ERRORS);
     }
 
-    // Nothing after parsing exists yet. An empty file is fine; anything else
-    // is refused rather than accepted unchecked.
-    if ast.imports.is_empty() && ast.items.is_empty() {
+    // Nothing after name resolution exists yet. An empty file is fine;
+    // anything else is refused rather than accepted unchecked.
+    let entry = &program.files[0];
+    if entry.ast.imports.is_empty() && entry.ast.items.is_empty() {
         return ExitCode::SUCCESS;
     }
-    let diag = Diagnostic::error("name resolution is not implemented yet")
+    let diag = Diagnostic::error("type checking is not implemented yet")
         .with_code("E0001")
-        .in_file(file.name.clone())
-        .note("the file parsed without errors; name resolution arrives in sitting 11");
-    eprint!("{}", diag.render(Some(&file.text)));
+        .in_file(entry.source.name.clone())
+        .note("the program parsed and resolved without errors; type checking starts in sitting 12");
+    eprint!("{}", diag.render(None));
     ExitCode::from(EXIT_ERRORS)
+}
+
+fn debug_resolve(file: &str) -> ExitCode {
+    let file = match read(file) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let (program, res, errors) = aether_resolve::check(file, &RealFs);
+    if !errors.is_empty() {
+        print_diagnostics(&program, &errors);
+        return ExitCode::from(EXIT_ERRORS);
+    }
+    if let Some(res) = res {
+        print!("{}", aether_resolve::dump::dump(&program, &res));
+    }
+    ExitCode::SUCCESS
 }

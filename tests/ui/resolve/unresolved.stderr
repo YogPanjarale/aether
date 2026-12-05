@@ -1,0 +1,43 @@
+error[E0111]: cannot find type `Uint16` in this scope
+ --> tests/ui/resolve/unresolved.ae:9:21
+  |
+9 |         sum += v as Uint16
+  |                     ^^^^^^ not found
+  |
+help: a similar name exists: `UInt16`
+
+error[E0111]: cannot find `LIMT` in this scope
+  --> tests/ui/resolve/unresolved.ae:11:14
+   |
+11 |     if sum > LIMT as UInt16 {
+   |              ^^^^ not found
+   |
+help: a similar name exists: `LIMIT`
+
+error[E0111]: cannot find `summ` in this scope
+  --> tests/ui/resolve/unresolved.ae:14:23
+   |
+14 |     log.info("sum is {summ}")
+   |                       ^^^^ not found
+   |
+help: a similar name exists: `sum`
+
+error[E0111]: cannot find `totl` in this scope
+  --> tests/ui/resolve/unresolved.ae:15:5
+   |
+15 |     totl(values)
+   |     ^^^^ not found
+   |
+help: a similar name exists: `total`
+
+error[E0111]: `self` is only available in methods
+  --> tests/ui/resolve/unresolved.ae:19:5
+   |
+19 |     self.value
+   |     ^^^^ not inside a method
+
+error[E0111]: `total` is not a type
+  --> tests/ui/resolve/unresolved.ae:22:18
+   |
+22 | fn not_a_type(x: total) { }
+   |                  ^^^^^ this is a function

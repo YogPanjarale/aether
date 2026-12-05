@@ -1,0 +1,22 @@
+//@ check-fail
+// Names that don't resolve, with suggestions for likely typos.
+
+const LIMIT: UInt8 = 10
+
+fn total(values: [UInt8; 4]) -> UInt16 {
+    var sum: UInt16 = 0
+    for v in values {
+        sum += v as Uint16
+    }
+    if sum > LIMT as UInt16 {
+        return sum
+    }
+    log.info("sum is {summ}")
+    totl(values)
+}
+
+fn method_less() -> UInt8 {
+    self.value
+}
+
+fn not_a_type(x: total) { }

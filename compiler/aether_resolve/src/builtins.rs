@@ -1,0 +1,121 @@
+//! Names that exist without being declared: the prelude (SPEC 3.1) and the
+//! standard module `boards.SimSat` (SPEC Appendix B).
+
+use aether_syntax::units::QuantityKind;
+
+/// What a prelude name is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PreludeKind {
+    /// A type: `UInt8`, `Volt`, `Option`, `Channel`, ...
+    Type,
+    /// A variant constructor usable without a path: `Some`, `None`, ...
+    Value,
+    /// An ambient service: `log`, `clock`, `fault_log` (SPEC 9.4).
+    Service,
+}
+
+/// A name from the prelude.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Prelude {
+    pub name: &'static str,
+    pub kind: PreludeKind,
+}
+
+const TYPES: &[&str] = &[
+    "Int8", "Int16", "Int32", "Int64", "Int", "UInt8", "UInt16", "UInt32", "UInt64", "Size", "Float32",
+    "Float64", "Float", "Bool", "Char", "Str", "Instant", "Option", "Result", "Full", "Vec", "Ring",
+    "Channel", "Pool", "Owned",
+];
+
+const QUANTITIES: &[QuantityKind] = &[
+    QuantityKind::Duration,
+    QuantityKind::Hertz,
+    QuantityKind::Volt,
+    QuantityKind::Ampere,
+    QuantityKind::Watt,
+    QuantityKind::Celsius,
+    QuantityKind::TempDelta,
+    QuantityKind::Meter,
+    QuantityKind::MeterPerSecond,
+    QuantityKind::Radian,
+    QuantityKind::Bytes,
+];
+
+const VALUES: &[&str] = &["Some", "None", "Ok", "Err", "Full"];
+
+const SERVICES: &[&str] = &["log", "clock", "fault_log"];
+
+/// Looks a name up in the prelude. `Full` is both a type and a value; as a
+/// value it's found here only by [`prelude_value`].
+pub fn prelude(name: &str) -> Option<Prelude> {
+    if let Some(&n) = TYPES.iter().find(|&&t| t == name) {
+        return Some(Prelude {
+            name: n,
+            kind: PreludeKind::Type,
+        });
+    }
+    if let Some(q) = QUANTITIES.iter().find(|q| q.name() == name) {
+        return Some(Prelude {
+            name: q.name(),
+            kind: PreludeKind::Type,
+        });
+    }
+    prelude_value(name).or_else(|| {
+        SERVICES.iter().find(|&&s| s == name).map(|&n| Prelude {
+            name: n,
+            kind: PreludeKind::Service,
+        })
+    })
+}
+
+/// A prelude variant constructor (`Some`, `None`, `Ok`, `Err`, `Full`).
+pub fn prelude_value(name: &str) -> Option<Prelude> {
+    VALUES.iter().find(|&&v| v == name).map(|&n| Prelude {
+        name: n,
+        kind: PreludeKind::Value,
+    })
+}
+
+/// Every prelude name, for "did you mean" suggestions.
+pub fn prelude_names() -> impl Iterator<Item = &'static str> {
+    TYPES
+        .iter()
+        .copied()
+        .chain(QUANTITIES.iter().map(|q| q.name()))
+        .chain(VALUES.iter().copied())
+        .chain(SERVICES.iter().copied())
+}
+
+/// What a member of a built-in module is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BuiltinItemKind {
+    /// A peripheral or error type.
+    Type,
+    /// `SimSat.take()`.
+    Fn,
+}
+
+/// A standard module that ships with the compiler.
+pub struct BuiltinModule {
+    /// The import path, `boards.SimSat`.
+    pub path: &'static str,
+    pub items: &'static [(&'static str, BuiltinItemKind)],
+}
+
+/// The standard modules of M1 (SPEC Appendix B). Every member is public.
+pub const STANDARD_MODULES: &[BuiltinModule] = &[BuiltinModule {
+    path: "boards.SimSat",
+    items: &[
+        ("take", BuiltinItemKind::Fn),
+        ("Adc", BuiltinItemKind::Type),
+        ("AdcError", BuiltinItemKind::Type),
+        ("Uart", BuiltinItemKind::Type),
+        ("UartError", BuiltinItemKind::Type),
+        ("Gpio", BuiltinItemKind::Type),
+        ("Pin", BuiltinItemKind::Type),
+        ("OutputPin", BuiltinItemKind::Type),
+    ],
+}];
+
+/// The first segments reserved for standard modules (SPEC 1).
+pub const STANDARD_ROOTS: &[&str] = &["core", "boards"];

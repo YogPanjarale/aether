@@ -1,0 +1,24 @@
+//@ check-pass
+//@ debug: resolve
+// A two-module program: what every name resolves to.
+
+import boards.SimSat
+import auxiliary.sensors
+import auxiliary.sensors.{Reading}
+
+@profile(realtime)
+system Probe {
+    board = SimSat.take()
+    channel out: Channel<Reading, capacity = 4, overflow = drop_oldest>
+
+    task sample every 100 ms
+        owns adc = board.adc1
+        state count: UInt32 = 0
+        on fault ignore
+    {
+        let Some(r) = sensors.read(&var adc).ok() else { return }
+        count += 1
+        out.tx.send(r)
+        log.info("sample {count}")
+    }
+}

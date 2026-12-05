@@ -1,0 +1,27 @@
+//@ check-fail
+// After 20 errors the compiler stops (SPEC 12.1 rule 7).
+
+fn f() {
+    let a1 = missing_1
+    let a2 = missing_2
+    let a3 = missing_3
+    let a4 = missing_4
+    let a5 = missing_5
+    let a6 = missing_6
+    let a7 = missing_7
+    let a8 = missing_8
+    let a9 = missing_9
+    let a10 = missing_10
+    let a11 = missing_11
+    let a12 = missing_12
+    let a13 = missing_13
+    let a14 = missing_14
+    let a15 = missing_15
+    let a16 = missing_16
+    let a17 = missing_17
+    let a18 = missing_18
+    let a19 = missing_19
+    let a20 = missing_20
+    let a21 = missing_21
+    let a22 = missing_22
+}
