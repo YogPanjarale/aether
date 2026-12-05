@@ -114,6 +114,9 @@ pub enum VarKind {
     Int,
     /// A float literal: any float type.
     Float,
+    /// Part of a type that the context hasn't decided yet, such as the
+    /// `T` of `None`: any type.
+    Any,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -226,6 +229,7 @@ impl Ty {
             Ty::Never => "!".into(),
             Ty::Var(_, VarKind::Int) => "{integer}".into(),
             Ty::Var(_, VarKind::Float) => "{float}".into(),
+            Ty::Var(_, VarKind::Any) => "_".into(),
             Ty::Error => "{error}".into(),
         }
     }

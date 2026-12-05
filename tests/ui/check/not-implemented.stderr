@@ -1,2 +1,2 @@
 error[E0001]: type checking is not implemented yet
-note: the program passed every check built so far; enums and `match`, methods, and task bodies are checked from sitting 15
+note: the program passed every check built so far; methods are checked from sitting 16, and task bodies from sitting 17

@@ -402,3 +402,222 @@ fn the_demo_checks() {
     let (_, errors) = analyse(&program, &res.unwrap());
     assert!(errors.is_empty(), "{errors:#?}");
 }
+
+// ---- sitting 15: enums, patterns, `match`, `?` ---------------------------
+
+const ENUMS: &str = "enum Mode { Nominal; Safe; Fault(UInt8) }\nstruct P { pub x: Int16\n pub y: Int16 }\n";
+
+#[test]
+fn enum_values() {
+    ok(&format!("{ENUMS}fn f() -> Mode {{ Mode.Nominal }}"));
+    ok(&format!("{ENUMS}fn f() -> Mode {{ .Safe }}"));
+    ok(&format!("{ENUMS}fn f(c: UInt8) -> Mode {{ .Fault(c) }}"));
+    ok(&format!(
+        "{ENUMS}fn f(c: UInt8) -> Mode {{ let m = Mode.Fault(c + 1)\n m }}"
+    ));
+    assert_eq!(
+        errors(&format!("{ENUMS}fn f() -> Mode {{ Mode.Off }}")),
+        [
+            "E0204: `Mode` has no variant `Off` @ 4:23 (unknown variant) note: its variants are `Nominal`, `Safe` and `Fault`"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{ENUMS}fn f() -> Mode {{ Mode.Fault }}")),
+        [
+            "E0202: `Mode.Fault` carries 1 value @ 4:18 (missing its values) help: write `Mode.Fault(_)` with the values"
+        ]
+    );
+    assert_eq!(
+        first(&format!("{ENUMS}fn f() -> Mode {{ Mode.Fault(1, 2) }}")),
+        "E0202: `Mode.Fault` carries 1 value, but 2 given @ 4:18"
+    );
+    assert_eq!(
+        first(&format!("{ENUMS}fn f() -> Mode {{ Mode.Fault(true) }}")),
+        "E0201: expected `UInt8`, found `Bool` @ 4:29"
+    );
+    assert_eq!(
+        errors(&format!("{ENUMS}fn f() {{ let m = .Safe }}")),
+        [
+            "E0201: the enum of `.Safe` isn't known here @ 4:18 (the type isn't known) help: write the enum's name, as in `Mode.Safe`"
+        ]
+    );
+    ok("packet H { a: UInt8\n b: UInt16 }\nfn f() -> Size { H.WIRE_SIZE }");
+}
+
+#[test]
+fn options_and_results() {
+    assert_eq!(
+        bindings(
+            "fn f(c: Bool) -> UInt8? {\n let a = Some(3)\n let b: UInt16? = None\n var r = Ok(1)\n r = Err(true)\n if c { None } else { Some(4) }\n}"
+        ),
+        ["let a: Int32?", "let b: UInt16?", "var r: Result<Int32, Bool>"]
+    );
+    assert_eq!(
+        errors("fn f() {\n let n = None\n}"),
+        [
+            "E0201: the type of this isn't known @ 2:10 (nothing decides its type) help: write the type on the binding, as in `let x: UInt8? = None`"
+        ]
+    );
+    assert_eq!(
+        first("fn f() -> UInt8? { Some(true) }"),
+        "E0201: expected `UInt8`, found `Bool` @ 1:25"
+    );
+    assert_eq!(
+        errors("fn f() -> UInt8? { Some }"),
+        ["E0202: `Some` carries a value @ 1:20 (missing its value) help: write `Some(x)`"]
+    );
+}
+
+#[test]
+fn question_mark() {
+    let g =
+        "enum E { Bad }\nenum F { Worse }\nfn g() -> Result<UInt8, E> { Ok(1) }\nfn h() -> UInt8? { None }\n";
+    ok(&format!(
+        "{g}fn f() -> Result<UInt8, E> {{ let x = g()?\n Ok(x + 1) }}"
+    ));
+    ok(&format!(
+        "{g}fn f() -> UInt16? {{ let x = h()?\n Some(x as UInt16) }}"
+    ));
+    assert_eq!(
+        errors(&format!("{g}fn f() -> Result<UInt8, F> {{ Ok(g()?) }}")),
+        [
+            "E0201: `?` passes on errors of type `E`, but `f` returns errors of type `F` @ 5:36 (the error here is `E`) note: `?` doesn't convert errors; handle this one with `match`"
+        ]
+    );
+    assert_eq!(
+        errors(&format!("{g}fn f() -> UInt8 {{ g()? }}")),
+        [
+            "E0201: `?` on a `Result` needs a function that returns a `Result` @ 5:22 (can't pass this on) note: `f` returns `UInt8`"
+        ]
+    );
+    assert_eq!(
+        first(&format!("{g}fn f(x: UInt8) -> UInt8? {{ x? }}")),
+        "E0201: `?` needs a `Result` or an option, found `UInt8` @ 5:29"
+    );
+}
+
+#[test]
+fn patterns_and_match() {
+    assert_eq!(
+        bindings(&format!(
+            "{ENUMS}fn f(m: Mode, p: P, o: (UInt8, Bool)?) -> Int16 {{\n let a = match m {{ .Fault(c) => c as Int16\n _ => 0 }}\n let b = match p {{ P {{ x, .. }} => x }}\n let d = match o {{ Some((n, true)) => n as Int16\n Some((_, false)) | None => 0 }}\n a + b + d\n}}"
+        )),
+        [
+            "let c: UInt8",
+            "let a: Int16",
+            "let x: Int16",
+            "let b: Int16",
+            "let n: UInt8",
+            "let d: Int16"
+        ]
+    );
+    // Matching behind a borrow binds borrows.
+    assert_eq!(
+        bindings(&format!(
+            "{ENUMS}fn f(m: &Mode) -> UInt8 {{ match m {{ .Fault(c) => *c\n _ => 0 }} }}"
+        )),
+        ["let c: &UInt8"]
+    );
+    ok("fn f(n: UInt8) -> Bool { match n { 0 => true\n 1..=9 => false\n _ => true } }");
+    ok("fn f(c: Char) -> Bool { match c { 'a'..='z' => true\n _ => false } }");
+    assert_eq!(
+        first(&format!(
+            "{ENUMS}fn f(m: Mode) -> UInt8 {{ match m {{ .Nominal => 1\n .Safe => true\n _ => 3 }} }}"
+        )),
+        "E0201: expected `UInt8`, found `Bool` @ 5:11"
+    );
+    assert_eq!(
+        first(&format!(
+            "{ENUMS}fn f(m: Mode) -> UInt8 {{ match m {{ 0 => 1\n _ => 3 }} }}"
+        )),
+        "E0201: the value is `Mode`, but this pattern is `{integer}` @ 4:36"
+    );
+    assert_eq!(
+        errors(&format!(
+            "{ENUMS}fn f(m: Mode) -> UInt8 {{ match m {{ .Fault => 1\n _ => 3 }} }}"
+        )),
+        [
+            "E0202: `.Fault` carries 1 value, but the pattern has 0 @ 4:36 (needs 1) help: match it with `.Fault(_)`"
+        ]
+    );
+    assert_eq!(
+        first(&format!(
+            "{ENUMS}fn f(p: P) -> Int16 {{ match p {{ P {{ x }} => x }} }}"
+        )),
+        "E0202: missing field `y` in the `P` pattern @ 4:33"
+    );
+    ok("fn f(r: Result<UInt8, Bool>) -> UInt8 { match r { Ok(n) => n\n Err(_) => 0 } }");
+}
+
+#[test]
+fn exhaustiveness() {
+    assert_eq!(
+        errors(&format!(
+            "{ENUMS}fn f(m: Mode) -> UInt8 {{ match m {{ .Nominal => 1\n .Safe => 2 }} }}"
+        )),
+        [
+            "E0207: `match` does not cover every value of `Mode` @ 4:32 (pattern `.Fault(_)` not covered) help: add an arm: `.Fault(_) => ...`"
+        ]
+    );
+    assert_eq!(
+        first(&format!(
+            "{ENUMS}fn f(o: Mode?) -> UInt8 {{ match o {{ Some(.Safe) => 1\n None => 2 }} }}"
+        )),
+        "E0207: `match` does not cover every value of `Mode?` @ 4:33"
+    );
+    assert_eq!(
+        errors(&format!(
+            "{ENUMS}fn f(o: Mode?) -> UInt8 {{ match o {{ Some(.Safe) => 1\n None => 2 }} }}"
+        ))[0]
+            .split(" (")
+            .nth(1)
+            .unwrap(),
+        "patterns `Some(.Nominal)` and `Some(.Fault(_))` not covered) help: add arms for them, or a `_` arm"
+    );
+    assert_eq!(
+        first("fn f(n: UInt8) -> Bool { match n { 0 => true\n 1..=255 => false } }"),
+        "E0207: `match` does not cover every value of `UInt8` @ 1:32"
+    );
+    assert_eq!(
+        first("fn f(b: Bool, c: Bool) -> UInt8 { match (b, c) { (true, _) => 1\n (false, true) => 2 } }"),
+        "E0207: `match` does not cover every value of `(Bool, Bool)` @ 1:41"
+    );
+    // A guarded arm doesn't count.
+    assert_eq!(
+        first("fn f(b: Bool, n: UInt8) -> UInt8 { match b { true if n > 2 => 1\n false => 2 } }"),
+        "E0207: `match` does not cover every value of `Bool` @ 1:42"
+    );
+    ok("fn f(b: Bool) -> UInt8 { match b { true => 1\n false => 2 } }");
+    assert_eq!(
+        errors("fn f(o: UInt8?) {\n let Some(x) = o\n}"),
+        [
+            "E0207: the pattern of `let` does not cover every value of `UInt8?` @ 2:6 (pattern `None` not covered) help: use `let ... else { ... }` to leave when it doesn't match, or `if let`"
+        ]
+    );
+}
+
+#[test]
+fn if_let_and_let_else() {
+    assert_eq!(
+        bindings(
+            "fn f(o: UInt8?) -> UInt8 {\n if let Some(a) = o { return a }\n let Some(b) = o else { return 0 }\n b\n}"
+        ),
+        ["let a: UInt8", "let b: UInt8"]
+    );
+    assert_eq!(
+        errors("fn f(o: UInt8?) -> UInt8 {\n let Some(b) = o else { }\n b\n}"),
+        [
+            "E0201: the `else` of `let ... else` must not finish normally @ 2:23 (the block can finish here) help: end it with `return`, `break`, `continue` or `raise`"
+        ]
+    );
+    ok("fn f(o: UInt8?) {\n var n: UInt8 = 0\n while let Some(x) = o bound 4 { n += x }\n}");
+}
+
+#[test]
+fn simsat_error_enums() {
+    ok("import boards.SimSat.{AdcError}\nfn f(e: AdcError) -> UInt8 { match e { .Timeout => 1 } }");
+    assert_eq!(
+        first("import boards.SimSat.{UartError}\nfn f(e: UartError) -> UInt8 { match e { .Busy => 1 } }"),
+        "E0207: `match` does not cover every value of `UartError` @ 2:37"
+    );
+}

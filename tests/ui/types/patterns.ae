@@ -1,0 +1,41 @@
+//@ check-fail
+// Mistakes with enums, patterns and `?`.
+
+enum Mode {
+    Nominal
+    Safe
+    Fault(UInt8)
+}
+
+enum ReadError {
+    Timeout
+}
+
+enum ParseError {
+    BadByte(UInt8)
+}
+
+fn name(m: Mode) -> UInt8 {
+    match m {
+        .Nominal => 1
+        .Safe => 2
+    }
+}
+
+fn first(bytes: [UInt8; 4], m: Mode?) -> UInt8 {
+    let Some(.Fault(code)) = m else { }
+    let Some(level) = m
+    code + bytes[0]
+}
+
+fn read() -> Result<UInt8, ReadError> {
+    Err(.Timeout)
+}
+
+fn parse() -> Result<UInt8, ParseError> {
+    let raw = read()?
+    if raw > 127 {
+        return Err(ParseError.BadByte)
+    }
+    Ok(raw)
+}

@@ -1,0 +1,39 @@
+error[E0207]: `match` does not cover every value of `Mode`
+  --> tests/ui/types/patterns.ae:19:11
+   |
+19 |     match m {
+   |           ^ pattern `.Fault(_)` not covered
+   |
+help: add an arm: `.Fault(_) => ...`
+
+error[E0201]: the `else` of `let ... else` must not finish normally
+  --> tests/ui/types/patterns.ae:26:37
+   |
+26 |     let Some(.Fault(code)) = m else { }
+   |                                     ^^^ the block can finish here
+   |
+help: end it with `return`, `break`, `continue` or `raise`
+
+error[E0207]: the pattern of `let` does not cover every value of `Mode?`
+  --> tests/ui/types/patterns.ae:27:9
+   |
+27 |     let Some(level) = m
+   |         ^^^^^^^^^^^ pattern `None` not covered
+   |
+help: use `let ... else { ... }` to leave when it doesn't match, or `if let`
+
+error[E0201]: `?` passes on errors of type `ReadError`, but `parse` returns errors of type `ParseError`
+  --> tests/ui/types/patterns.ae:36:21
+   |
+36 |     let raw = read()?
+   |                     ^ the error here is `ReadError`
+   |
+note: `?` doesn't convert errors; handle this one with `match`
+
+error[E0202]: `ParseError.BadByte` carries 1 value
+  --> tests/ui/types/patterns.ae:38:20
+   |
+38 |         return Err(ParseError.BadByte)
+   |                    ^^^^^^^^^^^^^^^^^^ missing its values
+   |
+help: write `ParseError.BadByte(_)` with the values

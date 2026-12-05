@@ -376,6 +376,7 @@ Precedence, highest first. Every binary level is left-associative, except compar
 - Assignment (`=`, `+=`, `-=`, `*=`, `/=`) is a statement, not an expression.
 - A quantity literal is one token, so `1.0 / 10 Hz` is `1.0 / (10 Hz)`.
 - Ranges (`a..b`, `a..=b`) appear only in `for`, slices, patterns and range types.
+- `e?` on `Result<T, E>` gives `T`, in a function that returns `Result<_, E>` with the same `E`, since errors aren't converted. On `T?` it gives `T`, in a function that returns an option. Anything else is `E0201`.
 
 ### 5.3 Quantities and dimensions
 
@@ -493,7 +494,7 @@ let Some(frame) = pool.take(init) else { return }
 
 Quantity range patterns and slice patterns are not in M1.
 
-**Exhaustiveness:** a `match` must cover every value, or it's `E0207`, with the missing patterns listed. Integers are never fully covered by ranges in M1, so they need a `_` arm.
+**Exhaustiveness:** a `match` must cover every value, or it's `E0207`, with the missing patterns listed. Integers and characters are never fully covered by literals and ranges in M1, so they need a `_` arm. Arms with a guard don't count. The patterns of `let` without `else`, and of `for`, must also cover every value (`E0207`); `if let`, `while let` and `let ... else` take any pattern.
 
 **Moves:** matching a non-`Copy` payload moves it. Matching on `&e` borrows it.
 

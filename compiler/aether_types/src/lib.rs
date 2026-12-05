@@ -8,6 +8,7 @@
 pub mod check;
 pub mod consts;
 pub mod dump;
+pub mod exhaust;
 pub mod lower;
 pub mod ops;
 pub mod ty;

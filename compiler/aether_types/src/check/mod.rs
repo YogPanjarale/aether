@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 
 use aether_diag::Diagnostic;
+use aether_resolve::builtins::PreludeKind;
 use aether_resolve::{DefId, DefKind, FileId, LocalId, LocalKind, ModuleId, Program, Res, Resolution};
 use aether_syntax::ast::*;
 use aether_syntax::{Number, Span};
@@ -21,6 +22,8 @@ use crate::consts::{Value, int_range};
 use crate::lower::{FnSig, ItemSig, Types};
 use crate::ops::{self, Side, base_symbol};
 use crate::ty::{Const, FloatTy, IntTy, Ty, VarKind};
+
+mod pat;
 
 type Key = (FileId, u32, u32);
 
@@ -99,6 +102,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
             vars: Vec::new(),
             literals: Vec::new(),
             ret: sig.ret.clone(),
+            fn_name: decl.name.name.clone(),
             self_ty: None,
             loops: Vec::new(),
             halving: None,
@@ -118,6 +122,9 @@ struct Var {
     parent: u32,
     kind: VarKind,
     bound: Option<Ty>,
+    /// Where an open variable (`VarKind::Any`) came from, to report it if
+    /// nothing decides it.
+    span: Option<Span>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -147,6 +154,7 @@ struct Cx<'a> {
     /// Integer literals typed by a variable, checked against its final type.
     literals: Vec<(u32, Span, i128)>,
     ret: Ty,
+    fn_name: String,
     self_ty: Option<Ty>,
     loops: Vec<LoopCx>,
     /// The divisor's text while checking `(a + b)` in `(a + b) / d`.
@@ -189,8 +197,19 @@ impl Cx<'_> {
             parent: id,
             kind,
             bound: None,
+            span: None,
         });
         Ty::Var(id, kind)
+    }
+
+    /// An open variable for part of a type the context may decide later,
+    /// such as the `T` of `None`.
+    fn new_any(&mut self, span: Span) -> Ty {
+        let t = self.new_var(VarKind::Any);
+        if let Ty::Var(v, _) = t {
+            self.vars[v as usize].span = Some(span);
+        }
+        t
     }
 
     fn root(&self, mut v: u32) -> u32 {
@@ -240,6 +259,7 @@ impl Cx<'_> {
         let kind = self.vars[r as usize].kind;
         let t = match (kind, t) {
             (_, Ty::Error) => return true,
+            (VarKind::Any, t) => t.clone(),
             (VarKind::Int, Ty::Int(_)) | (_, Ty::Float(_)) => t.clone(),
             (VarKind::Int, Ty::Range { base, .. }) => Ty::Int(*base),
             _ => return false,
@@ -254,10 +274,16 @@ impl Cx<'_> {
             (Ty::Error | Ty::Never, _) | (_, Ty::Error | Ty::Never) => true,
             (Ty::Var(x, kx), Ty::Var(y, ky)) => {
                 if x != y {
+                    let rank = |k: &VarKind| match k {
+                        VarKind::Any => 0,
+                        VarKind::Int => 1,
+                        VarKind::Float => 2,
+                    };
+                    let kind = if rank(kx) >= rank(ky) { *kx } else { *ky };
+                    let span = self.vars[*y as usize].span.or(self.vars[*x as usize].span);
                     self.vars[*x as usize].parent = *y;
-                    if *kx == VarKind::Float || *ky == VarKind::Float {
-                        self.vars[*y as usize].kind = VarKind::Float;
-                    }
+                    self.vars[*y as usize].kind = kind;
+                    self.vars[*y as usize].span = span;
                 }
                 true
             }
@@ -297,6 +323,20 @@ impl Cx<'_> {
                 let t = match self.vars[r as usize].kind {
                     VarKind::Int => Ty::Int(IntTy::I32),
                     VarKind::Float => Ty::Float(FloatTy::F32),
+                    VarKind::Any => {
+                        if let Some(span) = self.vars[r as usize].span.take() {
+                            let i = self.error(
+                                span,
+                                "E0201",
+                                "the type of this isn't known".into(),
+                                "nothing decides its type",
+                            );
+                            self.add(i, |d| {
+                                d.help("write the type on the binding, as in `let x: UInt8? = None`")
+                            });
+                        }
+                        Ty::Error
+                    }
                 };
                 self.vars[r as usize].bound = Some(t);
             }
@@ -400,44 +440,15 @@ impl Cx<'_> {
             }
             None => t,
         };
-        if let Some(b) = else_ {
-            self.block(b, None, false);
-        }
-        self.bind_pat(pat, &t);
-    }
-
-    /// Gives a pattern's bindings their types. Refutable patterns come with
-    /// enums in sitting 15; their bindings are unknown until then.
-    fn bind_pat(&mut self, pat: &Pat, t: &Ty) {
-        match &pat.kind {
-            PatKind::Ident { name, .. } => {
-                if let Some(Res::Local(l)) = self.res.get(self.file, name.span) {
-                    self.locals.insert(l, t.clone());
-                }
-            }
-            PatKind::Wild | PatKind::Error => {}
-            PatKind::Tuple(ps) => match self.shallow(t) {
-                Ty::Tuple(ts) if ts.len() == ps.len() => {
-                    for (p, t) in ps.iter().zip(&ts) {
-                        self.bind_pat(p, t);
-                    }
-                }
-                Ty::Error => self.bind_unknown(pat),
-                other => {
-                    let shown = self.show(&other);
-                    self.error(
-                        pat.span,
-                        "E0201",
-                        format!("expected `{shown}`, found a tuple of {}", ps.len()),
-                        "this pattern doesn't match the value's type",
-                    );
-                    self.bind_unknown(pat);
-                }
-            },
-            _ => self.bind_unknown(pat),
+        let p = self.pat(pat, &t, None);
+        match else_ {
+            Some(b) => self.let_else(b),
+            None => self.irrefutable(pat, p, &t, "let"),
         }
     }
 
+    /// Gives a pattern's bindings their types. Bindings of a pattern that
+    /// had an error are unknown.
     fn bind_unknown(&mut self, pat: &Pat) {
         struct Names<'a, 'b>(&'a mut Cx<'b>);
         impl aether_syntax::visit::Visitor for Names<'_, '_> {
@@ -783,10 +794,10 @@ impl Cx<'_> {
             ExprKind::Char(_) => Ty::Char,
             ExprKind::Bool(_) => Ty::Bool,
             ExprKind::Paren(x) => self.expr_with(x, expected, used),
-            ExprKind::Name(id) => self.name(id),
+            ExprKind::Name(id) => self.name(id, expected),
             ExprKind::SelfValue => self.self_ty.clone().unwrap_or(Ty::Error),
-            ExprKind::Field { base, name } => self.field(base, name),
-            ExprKind::Call { callee, args } => self.call(e.span, callee, args),
+            ExprKind::Field { base, name } => self.field(e.span, base, name),
+            ExprKind::Call { callee, args } => self.call(e.span, callee, args, expected),
             ExprKind::Struct { ty, fields } => self.struct_lit(ty, fields),
             ExprKind::Index { base, index } => self.index(base, index),
             ExprKind::Range { .. } => {
@@ -899,7 +910,8 @@ impl Cx<'_> {
             }
             ExprKind::For { pat, iter, body } => {
                 let elem = self.for_iter(iter);
-                self.bind_pat(pat, &elem);
+                let p = self.pat(pat, &elem, None);
+                self.irrefutable(pat, p, &elem, "for");
                 self.loops.push(LoopCx {
                     kind: LoopKind::For,
                     value: None,
@@ -948,6 +960,18 @@ impl Cx<'_> {
                 self.expr(x, None);
                 Ty::Never
             }
+            // `SensorFault.Implausible(t)` parses as a method call on the
+            // enum's name.
+            ExprKind::MethodCall { receiver, name, args }
+                if self.res.get(self.file, name.span).is_none()
+                    && self
+                        .named_type(self.target(receiver))
+                        .is_some_and(|t| self.enum_variants(&t).is_some()) =>
+            {
+                let t = self.named_type(self.target(receiver)).expect("checked above");
+                let prefix = self.text(receiver.span);
+                self.variant_value(e.span, &t, &prefix, name, Some(args))
+            }
             // Typed in later sittings (see the module comment).
             ExprKind::MethodCall { receiver, args, .. } => {
                 self.expr(receiver, None);
@@ -956,23 +980,10 @@ impl Cx<'_> {
                 }
                 Ty::Error
             }
-            ExprKind::Try(x) => {
-                self.expr(x, None);
-                Ty::Error
-            }
-            ExprKind::Match { scrutinee, arms } => {
-                self.expr(scrutinee, None);
-                for arm in arms {
-                    self.bind_unknown(&arm.pat);
-                    if let Some(g) = &arm.guard {
-                        let t = self.expr(g, Some(&Ty::Bool));
-                        self.coerce(g, &t, &Ty::Bool);
-                    }
-                    self.expr(&arm.body, None);
-                }
-                Ty::Error
-            }
-            ExprKind::Variant(_) | ExprKind::Error => Ty::Error,
+            ExprKind::Try(x) => self.try_expr(e.span, x),
+            ExprKind::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, expected, used),
+            ExprKind::Variant(name) => self.dot_variant(e.span, name, None, expected),
+            ExprKind::Error => Ty::Error,
         }
     }
 
@@ -1011,8 +1022,25 @@ impl Cx<'_> {
         }
     }
 
-    fn name(&mut self, id: &Ident) -> Ty {
+    fn name(&mut self, id: &Ident, expected: Option<&Ty>) -> Ty {
         match self.res.get(self.file, id.span) {
+            Some(Res::Prelude(p)) if p.kind == PreludeKind::Value => {
+                if p.name == "None" {
+                    return match expected.map(|t| self.shallow(t)) {
+                        Some(t @ Ty::Option(_)) => t,
+                        _ => Ty::Option(Box::new(self.new_any(id.span))),
+                    };
+                }
+                let n = p.name;
+                let i = self.error(
+                    id.span,
+                    "E0202",
+                    format!("`{n}` carries a value"),
+                    "missing its value",
+                );
+                self.add(i, |d| d.help(format!("write `{n}(x)`")));
+                Ty::Error
+            }
             Some(Res::Local(l)) => self
                 .locals
                 .get(&l)
@@ -1037,18 +1065,33 @@ impl Cx<'_> {
                     self.add(i, |d| d.help(format!("call it: `{name}(...)`")));
                     Ty::Error
                 }
-                // Types used as values (`Mode.Nominal`, `Ring.new()`) come
-                // with enums and associated functions.
+                // A type used as a value: its variants and associated
+                // functions are handled where it's the base of `.`.
                 _ => Ty::Error,
             },
             _ => Ty::Error,
         }
     }
 
-    fn field(&mut self, base: &Expr, name: &Ident) -> Ty {
+    fn field(&mut self, span: Span, base: &Expr, name: &Ident) -> Ty {
         // `module.item` was resolved by the resolver.
         if self.res.get(self.file, name.span).is_some() {
-            return self.name(name);
+            return self.name(name, None);
+        }
+        // `Mode.Nominal`, `Housekeeping.WIRE_SIZE`.
+        if let Some(t) = self.named_type(self.target(base)) {
+            if self.enum_variants(&t).is_some() {
+                let prefix = self.text(base.span);
+                return self.variant_value(span, &t, &prefix, name, None);
+            }
+            if let Ty::Adt(id) = t
+                && self.res.def(id).kind == DefKind::Packet
+                && matches!(name.name.as_str(), "WIRE_SIZE" | "DATA_SIZE")
+            {
+                return Ty::Int(IntTy::Size);
+            }
+            // Associated constants and functions come in sitting 16.
+            return Ty::Error;
         }
         let bt = self.expr(base, None);
         let mut t = self.shallow(&bt);
@@ -1149,7 +1192,61 @@ impl Cx<'_> {
         }
     }
 
-    fn call(&mut self, span: Span, callee: &Expr, args: &[Arg]) -> Ty {
+    /// `.Nominal` or `.Implausible(t)`: the enum comes from the context.
+    fn dot_variant(&mut self, span: Span, name: &Ident, args: Option<&[Arg]>, expected: Option<&Ty>) -> Ty {
+        let t = expected.map(|t| self.shallow(t));
+        match t {
+            Some(t) if self.enum_variants(&t).is_some() => self.variant_value(span, &t, "", name, args),
+            Some(Ty::Error) => {
+                for a in args.unwrap_or(&[]) {
+                    self.expr(&a.value, None);
+                }
+                Ty::Error
+            }
+            _ => {
+                let i = self.error(
+                    span,
+                    "E0201",
+                    format!("the enum of `.{}` isn't known here", name.name),
+                    "the type isn't known",
+                );
+                let n = name.name.clone();
+                self.add(i, |d| d.help(format!("write the enum's name, as in `Mode.{n}`")));
+                for a in args.unwrap_or(&[]) {
+                    self.expr(&a.value, None);
+                }
+                Ty::Error
+            }
+        }
+    }
+
+    fn call(&mut self, span: Span, callee: &Expr, args: &[Arg], expected: Option<&Ty>) -> Ty {
+        match &strip(callee).kind {
+            // `SensorFault.Implausible(t)`.
+            ExprKind::Field { base, name } if self.res.get(self.file, name.span).is_none() => {
+                if let Some(t) = self.named_type(self.target(base)) {
+                    if self.enum_variants(&t).is_some() {
+                        let prefix = self.text(base.span);
+                        return self.variant_value(span, &t, &prefix, name, Some(args));
+                    }
+                    // Associated functions come in sitting 16.
+                    for a in args {
+                        self.expr(&a.value, None);
+                    }
+                    return Ty::Error;
+                }
+            }
+            ExprKind::Variant(name) => return self.dot_variant(span, name, Some(args), expected),
+            ExprKind::Name(id) => {
+                if let Some(Res::Prelude(p)) = self.res.get(self.file, id.span)
+                    && p.kind == PreludeKind::Value
+                    && p.name != "None"
+                {
+                    return self.prelude_ctor(span, p.name, args, expected);
+                }
+            }
+            _ => {}
+        }
         match self.target(callee) {
             Some(Res::Def(d)) if self.res.def(d).kind == DefKind::Fn => {
                 let Some(ItemSig::Fn(sig)) = self.types.items.get(&d) else {
@@ -1577,6 +1674,8 @@ impl Cx<'_> {
             let d = match kind {
                 VarKind::Int => Ty::Int(IntTy::I32),
                 VarKind::Float => Ty::Float(FloatTy::F32),
+                // Nothing to default to; `finish` reports it if it stays open.
+                VarKind::Any => return,
             };
             self.bind(v, &d);
         }
@@ -1649,10 +1748,9 @@ impl Cx<'_> {
                 let t = self.expr(c, Some(&Ty::Bool));
                 self.coerce(c, &t, &Ty::Bool);
             }
-            // `if let` and `while let` come with patterns in sitting 15.
             Cond::Let { pat, value } => {
-                self.expr(value, None);
-                self.bind_unknown(pat);
+                let t = self.expr(value, None);
+                self.pat(pat, &t, None);
             }
         }
     }
