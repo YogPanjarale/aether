@@ -1,5 +1,5 @@
 //@ check-fail
-//@ known-bug: sittings 11-17 (types)
+//@ known-bug: sittings 12-19 (types)
 // Extra: a channel only carries its declared message type.
 
 import boards.SimSat

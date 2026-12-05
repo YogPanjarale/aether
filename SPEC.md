@@ -2,7 +2,7 @@
 
 **Status: draft for review (sitting 2).** This document fixes the part of Aether that milestone M1 builds: what the compiler accepts, what it rejects, and exactly what it prints. Where it differs from the guide in `docs/`, this document wins for M1, and section 13 lists every difference.
 
-The guide describes the whole language. This spec is deliberately smaller: it is the target for sittings 4–47. Anything not described here is **not in M1**, and the compiler reports it with `E0190` ("not supported yet") rather than guessing.
+The guide describes the whole language. This spec is deliberately smaller: it is the target for sittings 4–49. Anything not described here is **not in M1**, and the compiler reports it with `E0190` ("not supported yet") rather than guessing.
 
 Decisions made with the owner before drafting (sitting 2):
 
@@ -12,7 +12,7 @@ Decisions made with the owner before drafting (sitting 2):
 
 ## 1. Programs and files
 
-- A **program** is one entry file plus the files it imports. `aether check <file.ae>` and `aether report <kind> <file.ae>` take the entry file directly. Project mode (`aether.toml`, `src/main.ae`) is added with `aether build` and `aether sim` in sittings 43–47 and uses the same rules.
+- A **program** is one entry file plus the files it imports. `aether check <file.ae>` and `aether report <kind> <file.ae>` take the entry file directly. Project mode (`aether.toml`, `src/main.ae`) is added with `aether build` and `aether sim` in sittings 45–49 and uses the same rules.
 - Each file is a **module**. `import sensors` in `obc/main.ae` loads `obc/sensors.ae`, and `import drivers.adc` loads `obc/drivers/adc.ae`. Paths are relative to the entry file's directory.
 - The standard modules `core.*` and `boards.*` ship with the compiler (Appendix B). A user file with the same name as a standard module is an error (`E0112`).
 - An executable program contains **exactly one** `system`, in any of its files. `aether check` also accepts a program with no system, which is a library check.
@@ -648,7 +648,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
   - The table has one row per non-zero term: `own execution` with `(@wcet, file:line)`, `own blocking` with `(uses block(t))`, and `interference <task>` with `(higher priority, N releases)`, or `1 release`.
   - The help says: "relax the deadline to at least R, or reduce the execution time of `i` or of higher-priority tasks".
   - `tests/ui/m1/e0603-deadline-miss.stderr` is the reference.
-- **Tasks without `@wcet`** are not analysed. They are listed in the schedule report as assumptions with `?` in place of numbers. A task with any higher-priority unanalysed task is also unanalysed. The host-simulator estimate the guide describes comes with the simulator (sittings 38–42).
+- **Tasks without `@wcet`** are not analysed. They are listed in the schedule report as assumptions with `?` in place of numbers. A task with any higher-priority unanalysed task is also unanalysed. The host-simulator estimate the guide describes comes with the simulator (sittings 40–44).
 
 ## 11. Command line
 
@@ -658,7 +658,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check <file.ae>` | Parse, resolve, type-check and run every analysis except stack. Prints diagnostics to stderr |
 | `aether report memory <file.ae>` | Runs `check`, then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout |
-| `aether build`, `aether sim` | Sittings 29–47; specified in their briefs |
+| `aether build`, `aether sim` | Sittings 31–49; specified in their briefs |
 
 **Exit codes:** 0 for success (warnings allowed), 1 if the program has errors, 2 if the command was used wrongly. The `report` commands print nothing to stdout if `check` finds errors.
 
@@ -858,4 +858,4 @@ This is the satellite onboard computer from the guide, cut to M1. The source liv
 
 The `summarise` loop averages temperatures as differences from 0 °C, because absolute temperatures can't be added (section 5.3). It's a small, honest demonstration of affine units.
 
-See `examples/obc/src/*.ae` for the full text, which `aether check` must accept by the end of sitting 25.
+See `examples/obc/src/*.ae` for the full text, which `aether check` must accept by the end of sitting 27.

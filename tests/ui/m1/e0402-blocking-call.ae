@@ -1,5 +1,5 @@
 //@ check-fail
-//@ known-bug: sittings 18-25 (effects)
+//@ known-bug: sittings 20-27 (effects)
 // Demo rejection 2b: a real-time task must not wait without a bound.
 
 import boards.SimSat

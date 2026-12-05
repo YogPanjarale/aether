@@ -1,5 +1,5 @@
 //@ check-fail
-//@ known-bug: sittings 18-25 (real-time rules)
+//@ known-bug: sittings 20-27 (real-time rules)
 // Demo rejection 2a: a real-time task must finish, so it can't loop forever.
 
 import boards.SimSat

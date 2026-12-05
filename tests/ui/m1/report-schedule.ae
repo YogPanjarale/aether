@@ -1,5 +1,5 @@
 //@ report: schedule
-//@ known-bug: sittings 18-25 (schedule report)
+//@ known-bug: sittings 20-27 (schedule report)
 
 import boards.SimSat
 

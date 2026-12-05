@@ -1,5 +1,5 @@
 //@ check-fail
-//@ known-bug: sittings 18-25 (moves)
+//@ known-bug: sittings 20-27 (moves)
 // Extra: a value that isn't `Copy` moves into the first channel.
 
 import boards.SimSat

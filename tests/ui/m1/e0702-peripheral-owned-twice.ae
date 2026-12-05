@@ -1,5 +1,5 @@
 //@ check-fail
-//@ known-bug: sittings 18-25 (moves and owns)
+//@ known-bug: sittings 20-27 (moves and owns)
 // Demo rejection 1: two tasks take the same pin.
 
 import boards.SimSat

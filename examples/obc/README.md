@@ -1,6 +1,6 @@
 # The M1 demo: a satellite onboard computer
 
-This is the program from the guide's "A satellite onboard computer" chapter, cut to the M1 subset (`SPEC.md`, Appendix C). Sittings 4–25 make `aether check src/main.ae` accept it; sittings 29–47 make it run in the simulator.
+This is the program from the guide's "A satellite onboard computer" chapter, cut to the M1 subset (`SPEC.md`, Appendix C). Sittings 4–27 make `aether check src/main.ae` accept it; sittings 31–49 make it run in the simulator.
 
 | Task | Timing | Owns | Job |
 | --- | --- | --- | --- |
