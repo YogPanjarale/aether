@@ -4,11 +4,11 @@ A plan in **sittings**: focused blocks of 3–4 hours, working with Claude Code,
 
 | Milestone | Demo at the end | Sittings | Running total |
 | --- | --- | --- | --- |
-| **M1 Satellite demo** | The satellite program runs in the simulator; four broken programs are rejected; memory and schedule reports | ~56 | 56 |
-| **M2 Browser** | Live satellite telemetry decoded and shown on a page compiled from Aether to WebAssembly | ~25 | ~81 |
-| **M3 Native** | A ground-station server in Aether: simulated satellite → ground station → browser dashboard | ~32 | ~113 |
+| **M1 Satellite demo** | The satellite program runs in the simulator; four broken programs are rejected; memory and schedule reports | ~58 | 58 |
+| **M2 Browser** | Live satellite telemetry decoded and shown on a page compiled from Aether to WebAssembly | ~25 | ~83 |
+| **M3 Native** | A ground-station server in Aether: simulated satellite → ground station → browser dashboard | ~32 | ~115 |
 
-Fast track (see "Cuts if behind"): about 42 + 21 + 27 = **~90 sittings**.
+Fast track (see "Cuts if behind"): about 44 + 21 + 27 = **~92 sittings**.
 
 ## Architecture decisions
 
@@ -24,20 +24,22 @@ Fast track (see "Cuts if behind"): about 42 + 21 + 27 = **~90 sittings**.
 | Stack sizes | LLVM's stack-size section, fed back into the memory report |
 | Releases (after M3) | LLVM and lld linked into the `aether` binary, so users never install LLVM |
 
-## M1: Satellite demo (sittings 1–56)
+## M1: Satellite demo (sittings 1–58)
 
 | Sittings | Work | Done when |
 | --- | --- | --- |
 | 1 | Repo, Rust workspace, test runner for `.ae` files; **LLVM spike**: pin a version, build `inkwell`, emit and link a "hello" object | `aether --version` runs; the spike links a binary |
 | 2–3 | Core spec (`SPEC.md`) with profiles, the four rejections and two reports; error-message rendering | Spec agreed; a sample error matches its expected-output test |
-| 4–10 | Lexer with unit literals; parser for expressions, functions, structs, enums, match, bounded loops, systems, tasks, channels, `device`, `board`, `packet`; error recovery; name resolution | The demo parses and resolves; 20+ syntax-error tests pass |
-| 11–17 | Types: inference, structs and enums, **units**, range types with runtime checks, built-in `Vec`/`Channel`/`Option`/`Result`, `?` and faults, systems and tasks | The demo type-checks; the units rejection fires |
-| 18–25 | Moves and lexical borrows, peripheral `owns`, effects and `uses`, real-time rules, memory budgets, schedule analysis, `report memory` and `report schedule` | All four rejections fire; both reports print |
-| 26–28 | AIR design and lowering; backend interface | AIR dump of the demo is correct |
-| 29–37 | LLVM backend: functions, data types, control flow, overflow traps and range checks, runtime calls for tasks and channels, linking with lld, stack sizes into the report, end-to-end tests | Compiled programs run with expected output |
-| 38–42 | Runtime: scheduler on simulated time, channels with overflow policies, pools, fault restarts, `SimSat` board, CCSDS packets | The demo runs for 10 simulated seconds and emits telemetry frames |
-| 43–47 | Demo program, polished rejections, `aether sim` traces, README and quickstart, demo script | A repeatable 5-minute demo |
-| 48–56 | Buffer | |
+| 4–9 | Lexer with unit literals; parser for expressions, functions, structs, enums, match, bounded loops, systems, tasks, channels, `device`, `board`, `packet`; error recovery | The demo parses |
+| 10 | **Editor support**: a VS Code extension with a TextMate grammar (colours for keywords, types, quantity literals and units, attributes, strings, comments), highlighting for `aether` code blocks in Markdown, the `.ae` file icon (Ori's visor), and comment and bracket settings. The guide's website highlights code with the same grammar | The demo and `SPEC.md` are coloured correctly in VS Code; the guide is built with the shared grammar |
+| 11 | Name resolution; finish parser error recovery | The demo parses and resolves; 20+ syntax-error tests pass |
+| 12–19 | **Inline errors in VS Code** (half a sitting: `aether check` on save, squiggles and the Problems panel), then types: inference, structs and enums, **units**, range types with runtime checks, built-in `Vec`/`Channel`/`Option`/`Result`, `?` and faults, systems and tasks | Errors show in the editor; the demo type-checks; the units rejection fires |
+| 20–27 | Moves and lexical borrows, peripheral `owns`, effects and `uses`, real-time rules, memory budgets, schedule analysis, `report memory` and `report schedule` | All four rejections fire; both reports print |
+| 28–30 | AIR design and lowering; backend interface | AIR dump of the demo is correct |
+| 31–39 | LLVM backend: functions, data types, control flow, overflow traps and range checks, runtime calls for tasks and channels, linking with lld, stack sizes into the report, end-to-end tests | Compiled programs run with expected output |
+| 40–44 | Runtime: scheduler on simulated time, channels with overflow policies, pools, fault restarts, `SimSat` board, CCSDS packets | The demo runs for 10 simulated seconds and emits telemetry frames |
+| 45–49 | Demo program, polished rejections, `aether sim` traces, README and quickstart, demo script | A repeatable 5-minute demo |
+| 50–58 | Buffer | |
 
 The four rejections: two tasks owning one peripheral; an unbounded loop or blocking call in a real-time task; adding Celsius to Volts; a task set that misses its deadlines.
 
@@ -73,7 +75,7 @@ The four rejections: two tasks owning one peripheral; an unbounded loop or block
 
 ## Cuts if behind
 
-Use these only if the check-in at sitting 10 shows M1 behind pace:
+Use these only if the check-in at sitting 11 shows M1 behind pace:
 
 - Range types deferred (units stay).
 - Borrow checking limited to moves and `owns`.
@@ -95,6 +97,8 @@ AIR stays in every case: every target depends on it.
 - **Sitting 1:** done. Compiler development is in WSL; the LLVM spike works with LLVM 23.1, `inkwell` 0.11 and lld 23.1. The sitting took one sitting, as planned.
 - **Sittings 2–3:** done in one session. `SPEC.md` was agreed when the owner started sitting 4. The open questions in SPEC 15 keep their drafted defaults until answered.
 - **Sitting 4:** lexer done, on plan.
-- **Sitting 10:** is the front end on pace? If not, apply the cuts.
+- **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
+- **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
+- **Sitting 11:** is the front end on pace? If not, apply the cuts.
 - **End of M1:** stop for the competition, or add the real board.
 - **End of M2:** re-estimate M3 from actual pace.
