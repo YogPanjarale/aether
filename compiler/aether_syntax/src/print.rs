@@ -299,9 +299,10 @@ pub fn file(f: &File) -> String {
     lines.join("\n")
 }
 
-pub fn item(it: &Item) -> String {
+/// Attributes, each followed by a space.
+fn attrs(list: &[Attribute]) -> String {
     let mut out = String::new();
-    for a in &it.attrs {
+    for a in list {
         write!(out, "@{}", a.name.name).unwrap();
         if !a.args.is_empty() {
             let inner: Vec<String> = a
@@ -316,6 +317,48 @@ pub fn item(it: &Item) -> String {
         }
         out.push(' ');
     }
+    out
+}
+
+fn task(t: &TaskDecl) -> String {
+    let mut s = format!("({}task {}", attrs(&t.attrs), t.name.name);
+    match &t.release {
+        Release::Every(e) => write!(s, " every {}", expr(e)).unwrap(),
+        Release::On { source, min_interval } => {
+            write!(s, " on {} min_interval {}", path(source), expr(min_interval)).unwrap()
+        }
+    }
+    if let Some(d) = &t.deadline {
+        write!(s, " deadline {}", expr(d)).unwrap();
+    }
+    if let Some(p) = &t.priority {
+        write!(s, " priority {}", expr(p)).unwrap();
+    }
+    for o in &t.owns {
+        write!(s, " (owns {} {})", o.name.name, expr(&o.value)).unwrap();
+    }
+    for st in &t.state {
+        write!(
+            s,
+            " (state {} {} {})",
+            st.name.name,
+            type_(&st.ty),
+            expr(&st.value)
+        )
+        .unwrap();
+    }
+    match t.on_fault {
+        Some(FaultPolicy::Restart) => s.push_str(" on fault restart"),
+        Some(FaultPolicy::Ignore) => s.push_str(" on fault ignore"),
+        None => {}
+    }
+    write!(s, " {})", block(&t.body)).unwrap();
+    s
+}
+
+pub fn item(it: &Item) -> String {
+    let mut out = String::new();
+    out.push_str(&attrs(&it.attrs));
     if it.is_pub {
         out.push_str("pub ");
     }
@@ -442,6 +485,23 @@ pub fn item(it: &Item) -> String {
                     write!(s, " per {}", expr(per)).unwrap();
                 }
                 s.push(')');
+            }
+            s + ")"
+        }
+        ItemKind::System { name, members } => {
+            let mut s = format!("(system {}", name.name);
+            for m in members {
+                s.push(' ');
+                match m {
+                    SystemMember::Board { value, .. } => write!(s, "(board = {})", expr(value)).unwrap(),
+                    SystemMember::Channel { name, ty, .. } => {
+                        write!(s, "(channel {} {})", name.name, type_(ty)).unwrap()
+                    }
+                    SystemMember::Pool { name, ty, .. } => {
+                        write!(s, "(pool {} {})", name.name, type_(ty)).unwrap()
+                    }
+                    SystemMember::Task(t) => s.push_str(&task(t)),
+                }
             }
             s + ")"
         }

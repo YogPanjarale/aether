@@ -1,5 +1,2 @@
-error[E0001]: `system` items are not implemented yet
- --> tests/ui/check/not-implemented.ae:4:1
-  |
-4 | system Demo {}
-  | ^^^^^^ skipped until sitting 8
+error[E0001]: name resolution is not implemented yet
+note: the file parsed without errors; name resolution arrives in sitting 11

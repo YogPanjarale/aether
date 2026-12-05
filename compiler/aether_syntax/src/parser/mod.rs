@@ -17,6 +17,7 @@ use aether_diag::Diagnostic;
 
 mod hardware;
 mod items;
+mod system;
 pub use items::parse_file;
 
 use crate::ast::*;
@@ -127,6 +128,7 @@ fn can_start_expr(kind: &T) -> bool {
                     | K::False
                     | K::SelfValue
                     | K::SelfType
+                    | K::Board
                     | K::Not
                     | K::If
                     | K::Match
@@ -861,6 +863,15 @@ impl<'a> Parser<'a> {
             T::Keyword(K::True) => simple(ExprKind::Bool(true), self),
             T::Keyword(K::False) => simple(ExprKind::Bool(false), self),
             T::Keyword(K::SelfValue) => simple(ExprKind::SelfValue, self),
+            // `board` is a keyword, but `owns x = board.adc1` uses it as a
+            // value (SPEC 7.1). Resolution decides where it's allowed.
+            T::Keyword(K::Board) => simple(
+                ExprKind::Name(Ident {
+                    name: "board".into(),
+                    span: start,
+                }),
+                self,
+            ),
             T::Keyword(K::SelfType) => simple(
                 ExprKind::Name(Ident {
                     name: "Self".into(),

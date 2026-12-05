@@ -504,11 +504,14 @@ system      = { attribute } "system" ident "{" { system_item } "}"
 system_item = "board" "=" expr
             | "channel" ident ":" type
             | "pool" ident ":" type
-            | { attribute } "task" ident task_release [ "deadline" expr ] [ "priority" expr ]
-                { "owns" ident "=" expr | "state" ident ":" type "=" expr | "on" "fault" ( "restart" | "ignore" ) }
-                block
+            | { attribute } "task" ident task_release { task_clause } block
 task_release = "every" expr | "on" path "min_interval" expr
+task_clause  = "deadline" expr | "priority" expr
+             | "owns" ident "=" expr | "state" ident ":" type "=" expr
+             | "on" "fault" ( "restart" | "ignore" )
 ```
+
+The clauses after the release may come in any order. `deadline`, `priority` and `on fault` may each appear once, and `owns` and `state` any number of times. Struct literals are not allowed in header expressions, so the `{` that follows always starts the body. `board` is a keyword, but it can be used as a value in expressions, as in `owns adc = board.adc1`.
 
 **Not in M1** (`E0190`): `async task`, `interrupt`, `shared`, `mode`, `initial`, `supervise`, `topic`, `link`, `bus`, `network` and `params`. `priority background` is also out, since there are no async tasks.
 

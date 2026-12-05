@@ -1,0 +1,27 @@
+error[E0190]: shared state is not supported yet
+ --> tests/ui/parse/system-errors.ae:7:5
+  |
+7 |     shared status: Status
+  |     ^^^^^^ not in M1
+  |
+help: pass values between tasks through a channel
+
+error[E0101]: `deadline` is given twice
+ --> tests/ui/parse/system-errors.ae:9:45
+  |
+9 |     task sample every 100 ms deadline 20 ms deadline 30 ms {
+  |                                             ^^^^^^^^ second time
+  |
+help: each task header clause can appear once
+
+error[E0101]: expected `min_interval`, found `{`
+  --> tests/ui/parse/system-errors.ae:13:33
+   |
+13 |     task health on to_health.rx {
+   |                                 ^ expected `min_interval`
+
+error[E0101]: expected a fault policy: `restart` or `ignore`, found identifier `retry`
+  --> tests/ui/parse/system-errors.ae:17:38
+   |
+17 |     task downlink every 1 s on fault retry {
+   |                                      ^^^^^ expected a fault policy: `restart` or `ignore`

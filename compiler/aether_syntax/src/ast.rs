@@ -484,6 +484,10 @@ pub enum ItemKind {
         variants: Vec<VariantDef>,
     },
     Fn(FnDecl),
+    System {
+        name: Ident,
+        members: Vec<SystemMember>,
+    },
     Device {
         name: Ident,
         regs: Vec<Register>,
@@ -577,4 +581,70 @@ pub struct PacketField {
     pub ty: Type,
     pub wire: Option<Type>,
     pub per: Option<Expr>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SystemMember {
+    /// `board = SimSat.take()`
+    Board {
+        value: Expr,
+        span: Span,
+    },
+    /// `channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>`
+    Channel {
+        name: Ident,
+        ty: Type,
+        span: Span,
+    },
+    /// `pool frame_pool: Pool<TelemetryFrame, 32>`
+    Pool {
+        name: Ident,
+        ty: Type,
+        span: Span,
+    },
+    Task(Box<TaskDecl>),
+}
+
+/// When a task runs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Release {
+    /// `every 100 ms`
+    Every(Expr),
+    /// `on to_health.rx min_interval 100 ms`
+    On { source: Vec<Ident>, min_interval: Expr },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaultPolicy {
+    Restart,
+    Ignore,
+}
+
+/// `owns adc = board.adc1`
+#[derive(Clone, Debug, PartialEq)]
+pub struct Owns {
+    pub name: Ident,
+    pub value: Expr,
+}
+
+/// `state window: Ring<Reading, 10> = Ring.new()`
+#[derive(Clone, Debug, PartialEq)]
+pub struct StateDecl {
+    pub name: Ident,
+    pub ty: Type,
+    pub value: Expr,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TaskDecl {
+    pub attrs: Vec<Attribute>,
+    pub name: Ident,
+    pub release: Release,
+    pub deadline: Option<Expr>,
+    pub priority: Option<Expr>,
+    pub owns: Vec<Owns>,
+    pub state: Vec<StateDecl>,
+    pub on_fault: Option<FaultPolicy>,
+    pub body: Block,
+    pub span: Span,
 }

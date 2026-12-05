@@ -1,0 +1,30 @@
+//@ check-pass
+//@ debug: parse
+// A system with every M1 member, headers wrapped across lines.
+
+@profile(realtime)
+@budget(stack = 4 KiB, pool = 2 KiB)
+system Blinker {
+    board = SimSat.take()
+
+    channel ticks: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+    pool buffers: Pool<[UInt8; 64], 4>
+
+    @wcet(100 us)
+    task blink every 500 ms deadline 10 ms priority 2
+        owns led = board.pins.pa5.into_output()
+        state count: UInt32 = 0
+        on fault restart
+    {
+        led.toggle()
+        count += 1
+        ticks.tx.send(count)
+    }
+
+    task report on ticks.rx min_interval 1 s
+        on fault ignore
+    {
+        let n = ticks.rx.take()
+        log.info("blinked {n} times")
+    }
+}

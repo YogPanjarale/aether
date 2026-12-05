@@ -35,14 +35,6 @@ pub fn parse_file(file: &SourceFile, tokens: &[Token]) -> (File, Vec<Diagnostic>
     (File { imports, items }, p.errors)
 }
 
-/// Item keywords M1 doesn't parse yet, and the sitting that adds them.
-fn later_sitting(kw: K) -> Option<&'static str> {
-    match kw {
-        K::System => Some("sitting 8"),
-        _ => None,
-    }
-}
-
 /// Item keywords for features outside M1 (`E0190`).
 fn not_in_m1(kw: K) -> Option<&'static str> {
     Some(match kw {
@@ -79,8 +71,8 @@ fn starts_item(kind: &T) -> bool {
                     | K::Extend
                     | K::Let
                     | K::Var
-            ) || later_sitting(*kw).is_some()
-                || not_in_m1(*kw).is_some()
+                    | K::System
+            ) || not_in_m1(*kw).is_some()
         }
         _ => false,
     }
@@ -235,7 +227,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_attribute(&mut self) -> Attribute {
+    pub(super) fn parse_attribute(&mut self) -> Attribute {
         let start = self.bump().span;
         let name = self.ident("an attribute name").unwrap_or(Ident {
             name: String::new(),
@@ -342,25 +334,7 @@ impl<'a> Parser<'a> {
             T::Keyword(K::Device) => self.parse_device(),
             T::Keyword(K::Board) => self.parse_board(),
             T::Keyword(K::Packet) => self.parse_packet(),
-            T::Keyword(kw) if later_sitting(*kw).is_some() => {
-                let kw = *kw;
-                let span = self.peek_span();
-                let when = later_sitting(kw).expect("checked");
-                self.error(
-                    "E0001",
-                    format!("`{}` items are not implemented yet", kw.as_str()),
-                    span,
-                    &format!("skipped until {when}"),
-                    None,
-                );
-                self.skip_item();
-                return Item {
-                    attrs,
-                    is_pub,
-                    kind: ItemKind::Error,
-                    span: start.to(self.prev_span),
-                };
-            }
+            T::Keyword(K::System) => self.parse_system(),
             T::Keyword(kw) if not_in_m1(*kw).is_some() => {
                 let kw = *kw;
                 let span = self.peek_span();

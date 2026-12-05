@@ -198,10 +198,7 @@ fn error_messages() {
             "extend T { const X = 1 }",
             &["error[E0101]: only functions can go in `extend`"],
         ),
-        (
-            "system S { }",
-            &["error[E0001]: `system` items are not implemented yet"],
-        ),
+        ("trait S { }", &["error[E0190]: `trait` is not supported yet"]),
         (
             "fn f() { } fn g() { }",
             &["error[E0101]: expected end of line, found keyword `fn`"],
@@ -225,7 +222,7 @@ fn keyword_as_name_explains_why() {
 
 #[test]
 fn recovery_resumes_at_the_next_item() {
-    let src = "const A = )\n\nstruct S {\n    a Int32\n    b: Int32\n}\n\nsystem Obc {\n    task t every 10 ms { }\n}\n\nfn ok() { }\nfn bad( { }\nconst Z = 1";
+    let src = "const A = )\n\nstruct S {\n    a Int32\n    b: Int32\n}\n\nsystem Obc {\n    task t every { }\n}\n\nfn ok() { }\nfn bad( { }\nconst Z = 1";
     let heads = headlines(src);
     assert_eq!(heads.len(), 4, "{heads:#?}");
     let file = SourceFile::new("t.ae", src);

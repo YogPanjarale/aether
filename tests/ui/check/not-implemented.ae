@@ -1,4 +1,4 @@
 //@ check-fail
-// Until the front end exists, any code stops the checker with E0001.
+// A file that parses stops at name resolution, which comes in sitting 11.
 
 system Demo {}

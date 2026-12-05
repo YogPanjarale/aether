@@ -1,0 +1,22 @@
+//@ check-fail
+//@ debug: parse
+// Each broken member gives one error; the good tasks still parse.
+
+system Obc {
+    board = SimSat.take()
+    shared status: Status
+
+    task sample every 100 ms deadline 20 ms deadline 30 ms {
+        work()
+    }
+
+    task health on to_health.rx {
+        check()
+    }
+
+    task downlink every 1 s on fault retry {
+        send()
+    }
+
+    task ok every 1 s { }
+}
