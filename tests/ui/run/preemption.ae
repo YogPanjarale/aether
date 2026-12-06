@@ -1,0 +1,26 @@
+//@ run-pass
+//@ run-for: 5ms
+// Activations take simulated time, and a task of higher priority that is
+// released meanwhile runs first: at the next loop iteration of the task
+// it preempts, which then carries on where it was.
+//
+// The simulated processor runs one AIR statement per cycle at 100 MHz, so
+// `crunch`'s loop of 30 000 iterations takes a few milliseconds.
+
+@profile(realtime)
+system Busy {
+    task crunch every 10 ms priority 1 {
+        let start = clock.now()
+        log.info("crunch starts")
+        var total: Int64 = 0
+        for i in 0..30000 {
+            total += i as Int64
+        }
+        let took = clock.now() - start
+        log.info("crunch ends with {total} after {took}")
+    }
+
+    task beat every 1 ms priority 2 {
+        log.info("beat")
+    }
+}

@@ -1,6 +1,6 @@
-[0] info shuffle: moved out 1
-[0] info shuffle: pair holds 3 and 2
+[450 ns] info shuffle: moved out 1
+[640 ns] info shuffle: pair holds 3 and 2
 [100 ms] info shuffle: moved out 1
-[100 ms] info shuffle: pair holds 3 and 2
+[100.001 ms] info shuffle: pair holds 3 and 2
 [200 ms] info shuffle: moved out 1
-[200 ms] info shuffle: pair holds 3 and 2
+[200.001 ms] info shuffle: pair holds 3 and 2

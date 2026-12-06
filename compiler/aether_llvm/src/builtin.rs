@@ -149,7 +149,9 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         ))
     }
 
-    pub fn builtin(&mut self, b: &Builtin, args: &[Operand], dest: &Place) -> R<()> {
+    /// Compiles a built-in operation. Returns the status of one that can
+    /// raise (`tick`), as an `i1`.
+    pub fn builtin(&mut self, b: &Builtin, args: &[Operand], dest: &Place) -> R<Option<IntValue<'ctx>>> {
         let ctx = self.cg.ctx;
         let size = self.cg.size_ty();
         let d = self.place(dest)?;
@@ -390,6 +392,13 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let t = self.rt_int("aether_rt_clock_now", &[])?;
                 self.b.build_store(d.ptr, t)?;
             }
+            Builtin::Tick => {
+                let r = self.rt_int(crate::RT_TICK, &[])?;
+                let stop = self
+                    .b
+                    .build_int_compare(IntPredicate::NE, r, r.get_type().const_zero(), "")?;
+                return Ok(Some(stop));
+            }
             Builtin::FaultLogCount => {
                 let n = self.rt_int("aether_rt_fault_count", &[])?;
                 self.b.build_store(d.ptr, n)?;
@@ -408,7 +417,7 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.pure(b, args, &d.ty, d.ptr)?
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     /// A `Result<_, E>` from a runtime status: 0 is `Ok` (its payload

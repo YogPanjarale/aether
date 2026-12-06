@@ -94,17 +94,20 @@ fn telemetry.summarise(_1: &Ring<Reading, 10>, _2: Mode, _3: u16) -> Option<Hous
     return
 
   bb8:
-    _15 = &(*_1)
-    _14 = call ring_at(copy _15, copy _12) -> bb9
+    _6 = call tick() -> bb9
 
   bb9:
+    _15 = &(*_1)
+    _14 = call ring_at(copy _15, copy _12) -> bb10
+
+  bb10:
     _16 = copy _14
     _17 = sub(copy (*_16).0, 0.0_f32)
     _8 = add(copy _8, copy _17)
     _18 = lt(copy (*_16).1, copy _9)
-    if copy _18 -> [true: bb10, false: bb6]
+    if copy _18 -> [true: bb11, false: bb6]
 
-  bb10:
+  bb11:
     _9 = copy (*_16).1
     goto bb6
 }
@@ -400,45 +403,48 @@ task body main.Obc.build_telemetry.body(_1: &var (), _2: &var (Ring<Reading, 10>
   bb2:
     _9 = &(*_2).0
     _10 = Mode.Nominal
-    _11 = call fault_log_count() -> bb5
+    _11 = call fault_log_count() -> bb6
 
   bb3:
     _5 = variant(_4)
     switch copy _5 -> [0: bb2, 1: bb4]
 
   bb4:
+    _3 = call tick() -> bb5
+
+  bb5:
     _6 = copy (_4 as Some).0
     _7 = &var (*_2).0
     _3 = call ring_push_overwrite(copy _7, copy _6) -> bb1
 
-  bb5:
-    _8 = call telemetry.summarise(copy _9, copy _10, copy _11) -> bb6
-
   bb6:
-    _12 = variant(_8)
-    switch copy _12 -> [1: bb8, otherwise: bb7]
+    _8 = call telemetry.summarise(copy _9, copy _10, copy _11) -> bb7
 
   bb7:
-    return
+    _12 = variant(_8)
+    switch copy _12 -> [1: bb9, otherwise: bb8]
 
   bb8:
-    _13 = move (_8 as Some).0
-    _15 = false
-    _16 = call telemetry.TelemetryFrame.empty() -> [return: bb9, unwind: bb22]
+    return
 
   bb9:
-    _14 = call pool_take[frame_pool](move _16) -> bb10
+    _13 = move (_8 as Some).0
+    _15 = false
+    _16 = call telemetry.TelemetryFrame.empty() -> [return: bb10, unwind: bb23]
 
   bb10:
-    _15 = true
-    _17 = variant(_14)
-    switch copy _17 -> [1: bb12, otherwise: bb11]
+    _14 = call pool_take[frame_pool](move _16) -> bb11
 
   bb11:
-    _18 = checked add(copy (*_2).1, 1_u32)
-    assert(not copy _18.1, ArithmeticFault) -> [success: bb13, unwind: bb22]
+    _15 = true
+    _17 = variant(_14)
+    switch copy _17 -> [1: bb13, otherwise: bb12]
 
   bb12:
+    _18 = checked add(copy (*_2).1, 1_u32)
+    assert(not copy _18.1, ArithmeticFault) -> [success: bb14, unwind: bb23]
+
+  bb13:
     _20 = false
     _19 = move (_14 as Some).0
     _20 = true
@@ -447,58 +453,58 @@ task body main.Obc.build_telemetry.body(_1: &var (), _2: &var (Ring<Reading, 10>
     _23 = &var (*_19).0
     _24 = &_13
     _25 = &var (*_23)[0_usize..256_usize]
-    _22 = call encode[Housekeeping](copy _24, copy _25) -> bb14
+    _22 = call encode[Housekeeping](copy _24, copy _25) -> bb15
 
-  bb13:
+  bb14:
     (*_2).1 = copy _18.0
     drop(_14) if _15
     return
 
-  bb14:
-    _26 = variant(_22)
-    switch copy _26 -> [0: bb15, 1: bb16]
-
   bb15:
+    _26 = variant(_22)
+    switch copy _26 -> [0: bb16, 1: bb17]
+
+  bb16:
     _21 = copy (_22 as Ok).0
     (*_19).1 = copy _21
     _29 = false
     _20 = false
-    _28 = call send[frames](move _19) -> bb19
-
-  bb16:
-    _27 = TelemetryFault.Encode
-    raise move _27 -> [unwind: bb23]
+    _28 = call send[frames](move _19) -> bb20
 
   bb17:
-    _30 = variant(_28)
-    switch copy _30 -> [1: bb20, otherwise: bb18]
+    _27 = TelemetryFault.Encode
+    raise move _27 -> [unwind: bb24]
 
   bb18:
+    _30 = variant(_28)
+    switch copy _30 -> [1: bb21, otherwise: bb19]
+
+  bb19:
     drop(_28) if _29
     drop(_19) if _20
     return
 
-  bb19:
-    _29 = true
-    goto bb17
-
   bb20:
-    _31 = checked add(copy (*_2).1, 1_u32)
-    assert(not copy _31.1, ArithmeticFault) -> [success: bb21, unwind: bb24]
-
-  bb21:
-    (*_2).1 = copy _31.0
+    _29 = true
     goto bb18
 
-  bb22 (cleanup):
+  bb21:
+    _31 = checked add(copy (*_2).1, 1_u32)
+    assert(not copy _31.1, ArithmeticFault) -> [success: bb22, unwind: bb25]
+
+  bb22:
+    (*_2).1 = copy _31.0
+    goto bb19
+
+  bb23 (cleanup):
     drop(_14) if _15
     resume
 
-  bb23 (cleanup):
+  bb24 (cleanup):
     drop(_19) if _20
     resume
 
-  bb24 (cleanup):
+  bb25 (cleanup):
     drop(_28) if _29
     drop(_19) if _20
     resume
@@ -531,9 +537,9 @@ task body main.Obc.downlink.body(_1: &var (Uart,), _2: &var ()) -> () {
     let _3: Option<Owned<TelemetryFrame>>
     let _4: bool                           // drop flag of _3
     let _5: u32
-    let _6: Owned<TelemetryFrame>          // frame: Owned<TelemetryFrame>
-    let _7: bool                           // drop flag of _6
-    let _8: ()
+    let _6: ()
+    let _7: Owned<TelemetryFrame>          // frame: Owned<TelemetryFrame>
+    let _8: bool                           // drop flag of _7
     let _9: Result<(), UartError>
     let _10: &[u8]
     let _11: usize
@@ -545,7 +551,7 @@ task body main.Obc.downlink.body(_1: &var (Uart,), _2: &var ()) -> () {
 
   bb0:
     _4 = false
-    _7 = false
+    _8 = false
     goto bb1
 
   bb1:
@@ -562,34 +568,41 @@ task body main.Obc.downlink.body(_1: &var (Uart,), _2: &var ()) -> () {
     switch copy _5 -> [0: bb2, 1: bb4]
 
   bb4:
-    _7 = false
-    _6 = move (_3 as Some).0
-    _7 = true
-    _4 = false
-    _11 = len((*_6).0)
-    _12 = le(copy (*_6).1, copy _11)
-    assert(copy _12, ContractFault) -> [success: bb7, unwind: bb9]
+    _6 = call tick() -> [return: bb5, unwind: bb10]
 
   bb5:
-    _14 = variant(_9)
-    switch copy _14 -> [1: bb8, otherwise: bb6]
+    _8 = false
+    _7 = move (_3 as Some).0
+    _8 = true
+    _4 = false
+    _11 = len((*_7).0)
+    _12 = le(copy (*_7).1, copy _11)
+    assert(copy _12, ContractFault) -> [success: bb8, unwind: bb11]
 
   bb6:
-    drop(_6) if _7
-    goto bb1
+    _14 = variant(_9)
+    switch copy _14 -> [1: bb9, otherwise: bb7]
 
   bb7:
-    _10 = &(*_6).0[0_usize..copy (*_6).1]
-    _13 = &var (*_1).0
-    _9 = call uart_write(copy _13, copy _10) -> bb5
+    drop(_7) if _8
+    goto bb1
 
   bb8:
+    _10 = &(*_7).0[0_usize..copy (*_7).1]
+    _13 = &var (*_1).0
+    _9 = call uart_write(copy _13, copy _10) -> bb6
+
+  bb9:
     _15 = copy (_9 as Err).0
     _16 = &_15
-    _8 = call log.warn["downlink failed: {e:?}"](copy _16) -> bb6
+    _6 = call log.warn["downlink failed: {e:?}"](copy _16) -> bb7
 
-  bb9 (cleanup):
-    drop(_6) if _7
+  bb10 (cleanup):
+    drop(_3) if _4
+    resume
+
+  bb11 (cleanup):
+    drop(_7) if _8
     drop(_3) if _4
     resume
 }

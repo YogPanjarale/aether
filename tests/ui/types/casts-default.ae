@@ -1,0 +1,12 @@
+//@ check-pass
+// `as` on a value whose type comes from unsuffixed literals: the type
+// takes its default, `Int`, so widening it is allowed.
+
+fn widen() -> Int64 {
+    var total: Int64 = 0
+    for i in 0..10 {
+        total += i as Int64
+    }
+    let n = 7
+    total + (n as Int64)
+}

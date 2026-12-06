@@ -84,10 +84,11 @@ const LEVELS: [&str; 4] = ["debug", "info", "warn", "error"];
 /// Starts a log line at `level`: 0 debug, 1 info, 2 warn, 3 error.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_begin(level: u8) {
+    let now = crate::now();
     let s = unsafe { state() };
     s.line.clear();
     let _ = s.line.write_str("[");
-    duration(&mut s.line, s.now);
+    duration(&mut s.line, now);
     let level = LEVELS.get(usize::from(level)).copied().unwrap_or("info");
     let _ = write!(s.line, "] {level} ");
     if !s.task.is_null() {

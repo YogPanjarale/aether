@@ -1,6 +1,6 @@
-[0] info restarts: restarts: n = 1
-[0] info ignores: ignores: n = 254
-[0] info counts: 0 faults so far
+[50 ns] info restarts: restarts: n = 1
+[100 ns] info ignores: ignores: n = 254
+[170 ns] info counts: 0 faults so far
 [100 ms] info restarts: restarts: n = 2
 [100 ms] fault restarts: SensorFault.Implausible, restarting
 [100 ms] info ignores: ignores: n = 255

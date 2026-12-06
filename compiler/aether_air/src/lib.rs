@@ -645,6 +645,10 @@ pub enum Builtin {
     ClockNow,
     /// `fault_log.count() -> u16`.
     FaultLogCount,
+    /// The start of each loop iteration: a point where the task may be
+    /// preempted, or stopped (`TimingFault`) in the simulator. It can
+    /// raise, so it has an unwind edge. Inserted by lowering.
+    Tick,
     /// `(&packet, &var [u8]) -> Result<usize, EncodeError>`.
     Encode(AdtId),
     /// `Volt.from_counts(raw: u16, full_scale: f32, bits: u8) -> f32`.

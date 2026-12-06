@@ -5,13 +5,16 @@
 //! `pb15` 32 … 47), and an `OutputPin` is its pin's handle plus
 //! [`OUTPUT`].
 //!
-//! The ADC reads a fixed, slowly changing level per channel, and the UARTs
-//! accept every write. Sensor models and the simulated link come with the
-//! runtime row (sittings 38–42).
+//! The ADC reads a fixed, slowly changing level per channel and takes 50 us,
+//! and the UARTs accept every write. Sensor models and the simulated link
+//! come later in the runtime row (sittings 40–41).
 
 use crate::state;
 
 pub const OUTPUT: i64 = 0x100;
+
+/// How long an ADC conversion takes.
+pub const ADC_CONVERSION_NS: i64 = 50_000;
 
 pub struct Board {
     /// Each pin's level.
@@ -42,11 +45,15 @@ pub extern "C" fn aether_rt_peripheral(id: u32) -> i64 {
 /// `value` points to a `UInt16`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_adc_read(_adc: i64, ch: u8, value: *mut u16) -> u8 {
-    let now = unsafe { state() }.now;
+    // A conversion takes 50 us, the bound `Adc.read` declares.
+    crate::charge(ADC_CONVERSION_NS);
+    let now = crate::now();
     // A step every 100 ms that repeats each 1.6 s, so readings vary a
     // little.
     let step = (now / 100_000_000).rem_euclid(16) as u16;
     unsafe { *value = (adc_level(ch) + step) & 0x0FFF };
+    #[cfg(feature = "sim")]
+    crate::sched::preemption_point();
     0
 }
 

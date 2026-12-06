@@ -13,15 +13,17 @@
 //! Their signatures are documented in `compiler/aether_llvm`, which emits
 //! the calls.
 //!
-//! # The simulator, as of sitting 34
+//! # The simulator, as of sitting 38
 //!
 //! Time is simulated and starts at 0. Periodic tasks are released at
 //! multiples of their period. A task released by a channel is released
 //! when the channel holds a message and its `min_interval` has passed
 //! since its last release. Released tasks run one at a time, highest rank
-//! first, and **each activation takes no simulated time**: execution times,
-//! deadlines and `TimingFault` come with the runtime row (sittings 38–42),
-//! as do the sensor models behind `Adc` and the UART link.
+//! first. An activation takes simulated time: compiled code counts cycles
+//! ([`aether_rt_cycles`], 10 ns each) and an ADC read takes 50 us. A task
+//! of higher rank preempts at the next loop iteration, `send` or ADC read
+//! (see `sched`). Deadlines and `TimingFault` come in sitting 39, and the
+//! sensor models behind `Adc` and the UART link in sittings 40–41.
 
 #![no_std]
 
@@ -33,6 +35,7 @@ mod board;
 mod ccsds;
 mod channel;
 mod fmt;
+#[cfg(feature = "sim")]
 mod sched;
 #[cfg(feature = "sim")]
 pub mod sim;
@@ -41,10 +44,14 @@ use core::cell::UnsafeCell;
 
 use abi::{Program, Task};
 
-/// The runtime's state. The simulator is single-threaded.
+/// The runtime's state. In the simulator each task has a thread, but only
+/// one thread runs at a time (see `sched`), handing over through a mutex.
 struct State {
     program: *const Program,
-    now: i64,
+    /// The simulated time when the cycle count was last read into it.
+    base_time: i64,
+    /// [`aether_rt_cycles`] at `base_time`.
+    base_cycles: u64,
     /// The running task, for log lines.
     task: *const Task,
     /// Faults recorded since start.
@@ -60,12 +67,13 @@ struct State {
 
 struct Global(UnsafeCell<State>);
 
-// The simulator runs on one thread.
+// One thread at a time uses it, and threads hand over through a mutex.
 unsafe impl Sync for Global {}
 
 static STATE: Global = Global(UnsafeCell::new(State {
     program: core::ptr::null(),
-    now: 0,
+    base_time: 0,
+    base_cycles: 0,
     task: core::ptr::null(),
     faults: 0,
     raised: None,
@@ -84,6 +92,40 @@ static STATE: Global = Global(UnsafeCell::new(State {
 #[allow(clippy::mut_from_ref)]
 unsafe fn state() -> &'static mut State {
     unsafe { &mut *STATE.0.get() }
+}
+
+/// The work compiled code has done, in cycles: each block of AIR adds its
+/// statement count when it starts. Simulated time moves on by
+/// [`NS_PER_CYCLE`] per cycle while a task runs.
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals)]
+pub static mut aether_rt_cycles: u64 = 0;
+
+/// The simulated processor: 100 MHz, one AIR statement per cycle.
+pub const NS_PER_CYCLE: i64 = 10;
+
+fn cycles() -> u64 {
+    unsafe { core::ptr::read_volatile(&raw const aether_rt_cycles) }
+}
+
+/// Charges `ns` of simulated time to the running task, for runtime
+/// operations that take time on the board (an ADC conversion).
+fn charge(ns: i64) {
+    let c = (ns / NS_PER_CYCLE) as u64;
+    unsafe { core::ptr::write_volatile(&raw mut aether_rt_cycles, cycles() + c) };
+}
+
+/// The simulated time now, in nanoseconds since start.
+fn now() -> i64 {
+    let s = unsafe { state() };
+    s.base_time + (cycles() - s.base_cycles) as i64 * NS_PER_CYCLE
+}
+
+/// Sets the simulated time, with the cycle count as it is now.
+fn set_now(t: i64) {
+    let s = unsafe { state() };
+    s.base_time = t;
+    s.base_cycles = cycles();
 }
 
 /// The `kind` of a runtime fault (`aether_llvm::FAULT_ARITHMETIC`, …).
@@ -164,6 +206,9 @@ pub unsafe extern "C" fn aether_rt_send(ch: *mut abi::Channel, value: *const u8)
         }
     }
     unsafe { channel::push(ch, value) };
+    // The message may release a task of higher priority.
+    #[cfg(feature = "sim")]
+    sched::preemption_point();
     0
 }
 
@@ -179,6 +224,8 @@ pub unsafe extern "C" fn aether_rt_try_send(ch: *mut abi::Channel, value: *const
         return 1;
     }
     unsafe { channel::push(ch, value) };
+    #[cfg(feature = "sim")]
+    sched::preemption_point();
     0
 }
 
@@ -210,7 +257,17 @@ pub unsafe extern "C" fn aether_rt_take(ch: *mut abi::Channel, out: *mut u8) {
 /// `clock.now()`: nanoseconds since start.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_clock_now() -> i64 {
-    unsafe { state() }.now
+    now()
+}
+
+/// A point where the running task may be preempted: the start of each loop
+/// iteration. Returns whether the activation must stop (always false
+/// until deadlines are enforced).
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_tick() -> u8 {
+    #[cfg(feature = "sim")]
+    sched::preemption_point();
+    0
 }
 
 /// `fault_log.count()`, saturating.
@@ -248,4 +305,5 @@ pub use fmt::{
     aether_rt_log_f32, aether_rt_log_f64, aether_rt_log_i64, aether_rt_log_quantity, aether_rt_log_text,
     aether_rt_log_u64,
 };
+#[cfg(feature = "sim")]
 pub use sched::run;

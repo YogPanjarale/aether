@@ -375,6 +375,8 @@ impl Fb<'_, '_> {
             value,
         });
         self.push_scope(ScopeKind::Block);
+        let u = self.unit();
+        self.builtin_into(u, Builtin::Tick, Vec::new());
         f(self);
         self.pop_scope();
         self.loops.pop();

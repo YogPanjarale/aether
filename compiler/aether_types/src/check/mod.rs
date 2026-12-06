@@ -1907,6 +1907,9 @@ impl Cx<'_> {
             return Ty::Error;
         };
         let st = self.expr(x, None);
+        // `as` doesn't constrain its operand, so an open literal type takes
+        // its default (`Int`, `Float`) now, as SPEC 5.1 says.
+        self.default_var(&st);
         let s = self.shallow(&st);
         if matches!(s, Ty::Error | Ty::Never) || target.is_error() || s == target {
             return target;

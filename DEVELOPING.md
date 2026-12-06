@@ -59,7 +59,7 @@ $CARGO_TARGET_DIR/debug/aether build examples/obc/src/main.ae && build/main --fo
 | `compiler/aether_llvm` | The LLVM backend: AIR to LLVM IR through `inkwell`, object files, and linking with the runtime. The crate documentation gives the layouts, the calling convention and the runtime functions compiled code calls |
 | `compiler/aether_diag` | Diagnostics, rendered as text or JSON |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
-| `runtime/aether_rt` | The runtime, `no_std` with a `sim` feature (on by default) for the simulator: the scheduler on simulated time, channels, pools, faults, log lines, CCSDS counters and CRC, the SimSat stand-ins, and `aether_rt_main`. Built as `libaether_rt.a` |
+| `runtime/aether_rt` | The runtime, `no_std` with a `sim` feature (on by default) for the simulator: the scheduler on simulated time (each task on its own thread, one running at a time), channels, pools, faults, log lines, CCSDS counters and CRC, the SimSat stand-ins, and `aether_rt_main`. Built as `libaether_rt.a` |
 
 ## UI tests
 
@@ -105,7 +105,7 @@ The demo's AIR is recorded in `compiler/aether_air/tests/obc.air` and compared b
 
 **Stack sizes** come from LLVM: the backend gives every function the attribute `"warn-stack-size"="0"`, collects LLVM's "stack frame size" warnings with a diagnostic handler (through `llvm-sys`, which inkwell doesn't wrap), and adds up the deepest call path (`aether_llvm/src/stack.rs`). `aether report memory` compiles the debug build in memory to fill its stack table; `aether build` checks `E0501` for the build it makes.
 
-Its tests (`cargo test -p aether_llvm`) run compiled code in LLVM's JIT. The programs are in `compiler/aether_llvm/tests/programs/`, and the tests stand in for the runtime: they record each raise and each pool slot returned. One test compiles every program in the demo and `tests/ui` that passes `check`, and has LLVM verify the result. Whole programs, with the real runtime, are tested by `tests/ui/run/` and by `compiler/aether/tests/build.rs`, which builds the demo and runs it for 5 simulated seconds.
+Its tests (`cargo test -p aether_llvm`) run compiled code in LLVM's JIT. The programs are in `compiler/aether_llvm/tests/programs/`, and the tests stand in for the runtime: they record each raise and each pool slot returned, count cycles into a dummy counter, and never preempt. One test compiles every program in the demo and `tests/ui` that passes `check`, and has LLVM verify the result. Whole programs, with the real runtime, are tested by `tests/ui/run/` and by `compiler/aether/tests/build.rs`, which builds the demo and runs it for 5 simulated seconds.
 
 **Backends** implement `aether_air::backend::Backend`: a name, the targets they support (`SimSat`, `Wasm32`, `Host`), and `build(request) -> Output`, which writes object files and reports stack frame sizes. The driver goes through `backend::build`, which validates the module and checks the target first.
 

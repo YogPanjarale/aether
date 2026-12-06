@@ -33,6 +33,15 @@ extern "C" fn rt_owned_drop(slot: *mut u8) {
     DROPPED.with(|d| d.borrow_mut().push(slot as usize));
 }
 
+/// The cycle count compiled code adds to (`aether_rt_cycles`). Tests run
+/// in parallel, so it only ever grows here; no test reads it.
+static CYCLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A loop iteration: never stops the activation here.
+extern "C" fn rt_tick() -> u8 {
+    0
+}
+
 extern "C" fn rt_missing() {
     panic!("a test called a runtime function the JIT tests don't have");
 }
@@ -79,11 +88,18 @@ impl Jit {
         if let Some(f) = module.get_function(aether_llvm::RT_OWNED_DROP) {
             ee.add_global_mapping(&f, rt_owned_drop as *const () as usize);
         }
+        if let Some(f) = module.get_function(aether_llvm::RT_TICK) {
+            ee.add_global_mapping(&f, rt_tick as *const () as usize);
+        }
+        if let Some(g) = module.get_global(aether_llvm::RT_CYCLES) {
+            ee.add_global_mapping(&g, CYCLES.as_ptr() as usize);
+        }
         // The rest of the runtime isn't here; no test calls it.
         for (name, _) in aether_llvm::RUNTIME {
             if let Some(f) = module.get_function(name)
                 && *name != aether_llvm::RT_RAISE
                 && *name != aether_llvm::RT_OWNED_DROP
+                && *name != aether_llvm::RT_TICK
             {
                 ee.add_global_mapping(&f, rt_missing as *const () as usize);
             }

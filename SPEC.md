@@ -742,12 +742,14 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 
 ### 11.1 The simulator program
 
-This is provisional: the runtime row (sittings 38–42) adds timing, the simulated link and sensor models, and may change the output.
+This is provisional: the runtime row (sittings 38–42) adds deadlines, the simulated link and sensor models, and may change the output.
 
 - **Command line:** `<program> [--for <duration>]`. The duration is a number and one of `ns`, `us`, `ms` or `s` (`500ms`, `1.5s`); the default is `1s`. The program runs from time 0 until that time, exclusive.
 - **Start:** each task's `owns`, then its `state`, in declaration order.
 - **Releases:** a periodic task is released at 0 and every period after. A task released by `on ch.rx` is released when the channel has a message and `min_interval` has passed since its last release, at most once per instant; a message sent at an instant can release it at that instant.
-- **Order:** released tasks run one at a time, highest priority first. In M1's simulator an activation takes no simulated time.
+- **Order:** released tasks run one at a time, highest priority first.
+- **Time:** an activation takes simulated time from a cost model, not a measurement of any processor. Each AIR block costs its statement count plus one, at 10 ns each (100 MHz), so debug and release builds take the same time. An `Adc.read` takes 50 us; other runtime operations take none. Start takes no time.
+- **Preemption:** the start of each loop iteration, each `send` and `try_send`, and each `Adc.read` are preemption points. At one, if a task of higher priority has been released, it runs first, and the preempted task carries on afterwards. So a preemption happens at the first preemption point after the release. A periodic release that comes while the task's previous activation is still running is skipped.
 - **Output,** on stdout, one line each:
   - a log call: `[time] level task: message`;
   - a fault: `[time] fault task: Type.Variant, what`, where `what` is `restarting`, `ignored` or `no handler; stopping`. Runtime faults print as `ArithmeticFault` or `ContractFault`;

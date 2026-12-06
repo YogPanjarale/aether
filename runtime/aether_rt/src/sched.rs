@@ -1,15 +1,27 @@
-//! The scheduler, on simulated time (see the crate documentation).
+//! The scheduler, on simulated time (SPEC 11.1).
+//!
+//! Each task runs on its own host thread, but only one thread runs at a
+//! time: a baton (a mutex and a condition variable) says whose turn it is,
+//! the scheduler's or one task's. That keeps the simulation deterministic.
+//!
+//! Simulated time moves on while a task runs, by the cycles its compiled
+//! code counts ([`crate::aether_rt_cycles`]) and by what runtime operations
+//! charge. The running task offers to give way at each loop iteration and
+//! after each `send` and ADC read ([`preemption_point`]). If a task of
+//! higher priority is due by then, it hands the baton back and the
+//! scheduler runs the other task first. So a preemption happens at the
+//! first such point after the release, not at the release itself.
 
 use core::fmt::Write;
+use std::sync::{Condvar, Mutex};
+use std::vec::Vec;
 
 use crate::abi::{self, Program, Task};
 use crate::fmt::{Line, duration};
-use crate::{FAULT_ARITHMETIC, FAULT_CONTRACT, emit, state};
-
-/// How many tasks a program may have.
-const MAX_TASKS: usize = 64;
+use crate::{FAULT_ARITHMETIC, FAULT_CONTRACT, emit, now, set_now, state};
 
 /// Why the simulation stopped early.
+#[derive(Clone, Copy, Debug)]
 pub enum Stopped {
     /// A fault in a task without `on fault`, or one raised at start.
     Fault,
@@ -17,12 +29,189 @@ pub enum Stopped {
     Error,
 }
 
+/// What a task thread is asked to do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Command {
+    /// Take the task's peripherals and make its state.
+    Start,
+    /// Run one activation.
+    Activate,
+    /// Carry on after being preempted.
+    Resume,
+}
+
+/// What a task thread reports when it hands the baton back.
+#[derive(Clone, Copy)]
+enum Report {
+    /// The activation finished (or the start did), with this outcome.
+    Done(Result<(), Stopped>),
+    /// It stopped at a preemption point and waits to be resumed.
+    Preempted,
+}
+
+/// Whose turn it is.
+struct Turn {
+    /// `None`: the scheduler's. `Some(i)`: task `i`'s.
+    who: Option<usize>,
+    command: Command,
+    report: Report,
+}
+
+struct Baton {
+    turn: Mutex<Turn>,
+    changed: Condvar,
+}
+
+static BATON: Baton = Baton {
+    turn: Mutex::new(Turn {
+        who: None,
+        command: Command::Start,
+        report: Report::Preempted,
+    }),
+    changed: Condvar::new(),
+};
+
+/// The scheduler's view of one task.
 struct Slot {
     task: *const Task,
     /// The next release of a periodic task.
     next: i64,
     /// The last release of a task released by a channel.
     last: Option<i64>,
+    /// Released and not yet started.
+    pending: bool,
+    /// Started and preempted.
+    preempted: bool,
+}
+
+/// The scheduler's state, shared with the running task's preemption
+/// points. Only the thread holding the baton touches it.
+struct Sched {
+    slots: Vec<Slot>,
+    /// The task whose activation is running, if any.
+    running: Option<usize>,
+    until: i64,
+}
+
+struct Shared(core::cell::UnsafeCell<Option<Sched>>);
+unsafe impl Sync for Shared {}
+static SCHED: Shared = Shared(core::cell::UnsafeCell::new(None));
+
+#[allow(clippy::mut_from_ref)]
+fn sched() -> &'static mut Sched {
+    unsafe { (*SCHED.0.get()).as_mut().expect("the scheduler is running") }
+}
+
+/// A task's table entry, handed to its thread. The tables are static and
+/// only the thread holding the baton reads or writes through them.
+struct TaskRef(&'static Task);
+
+unsafe impl Send for TaskRef {}
+
+impl TaskRef {
+    fn get(self) -> &'static Task {
+        self.0
+    }
+}
+
+/// How much host stack each task thread gets.
+const THREAD_STACK: usize = 8 << 20;
+
+/// Gives the baton to task `i` with `command` and waits until it comes
+/// back.
+fn hand_to(i: usize, command: Command) -> Report {
+    let mut turn = BATON.turn.lock().unwrap();
+    turn.who = Some(i);
+    turn.command = command;
+    BATON.changed.notify_all();
+    while turn.who.is_some() {
+        turn = BATON.changed.wait(turn).unwrap();
+    }
+    turn.report
+}
+
+/// On a task thread: hands the baton back with `report`, then waits for
+/// the next turn and returns its command.
+fn hand_back(i: usize, report: Report) -> Command {
+    let mut turn = BATON.turn.lock().unwrap();
+    turn.who = None;
+    turn.report = report;
+    BATON.changed.notify_all();
+    while turn.who != Some(i) {
+        turn = BATON.changed.wait(turn).unwrap();
+    }
+    turn.command
+}
+
+/// A task thread: waits for its turn, does what it's told, reports.
+fn worker(i: usize, task: &'static Task) {
+    let mut command = {
+        let mut turn = BATON.turn.lock().unwrap();
+        while turn.who != Some(i) {
+            turn = BATON.changed.wait(turn).unwrap();
+        }
+        turn.command
+    };
+    loop {
+        let outcome = match command {
+            Command::Start => start(task),
+            Command::Activate => activate(task),
+            Command::Resume => unreachable!("a task is resumed inside its activation"),
+        };
+        command = hand_back(i, Report::Done(outcome));
+    }
+}
+
+/// Whether a task of higher priority than the running one is due at `t`,
+/// or the simulation's time is up.
+fn should_yield(t: i64) -> bool {
+    let sc = sched();
+    if t >= sc.until {
+        return true;
+    }
+    let Some(r) = sc.running else { return false };
+    let rank = unsafe { &*sc.slots[r].task }.rank;
+    sc.slots.iter().enumerate().any(|(j, slot)| {
+        let task = unsafe { &*slot.task };
+        j != r && task.rank > rank && (slot.pending || slot.preempted || released(slot, t))
+    })
+}
+
+/// Whether a task is released by `t`.
+fn released(slot: &Slot, t: i64) -> bool {
+    let task = unsafe { &*slot.task };
+    if task.release == abi::RELEASE_EVERY {
+        slot.next <= t
+    } else {
+        sporadic_ready(slot, t)
+    }
+}
+
+/// A task released by a channel is ready when the channel has a message
+/// and `min_interval` has passed since its last release, at most once per
+/// instant.
+fn sporadic_ready(slot: &Slot, t: i64) -> bool {
+    let task = unsafe { &*slot.task };
+    let ch = unsafe { &*task.channel };
+    ch.len > 0 && slot.last.is_none_or(|l| l != t && t - l >= task.interval_ns)
+}
+
+/// Called by the running task: gives way if a task of higher priority is
+/// due, or the time is up. Returns when it's this task's turn again.
+pub fn preemption_point() {
+    if unsafe { (*SCHED.0.get()).is_none() } {
+        return;
+    }
+    let Some(i) = sched().running else { return };
+    let t = now();
+    if !should_yield(t) {
+        return;
+    }
+    let task = unsafe { state() }.task;
+    set_now(t);
+    let command = hand_back(i, Report::Preempted);
+    debug_assert_eq!(command, Command::Resume);
+    enter(task);
 }
 
 /// Runs a program from time 0 until `until_ns` (exclusive).
@@ -34,110 +223,129 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
     let s = unsafe { state() };
     s.program = program;
     let program = unsafe { &*program };
-    let mut slots: [Slot; MAX_TASKS] = [const {
-        Slot {
-            task: core::ptr::null(),
-            next: 0,
-            last: None,
-        }
-    }; MAX_TASKS];
-    let mut n = 0;
+    let mut slots = Vec::new();
     for i in 0..program.system_count as usize {
         let system = unsafe { &*program.systems.add(i) };
         for t in 0..system.task_count as usize {
-            if n == MAX_TASKS {
-                emit("error: more than 64 tasks");
-                return Err(Stopped::Error);
-            }
-            let task = unsafe { system.tasks.add(t) };
-            slots[n].task = task;
-            n += 1;
+            slots.push(Slot {
+                task: unsafe { system.tasks.add(t) },
+                next: 0,
+                last: None,
+                pending: false,
+                preempted: false,
+            });
         }
     }
-    let slots = &mut slots[..n];
-
-    // Start: each task takes its peripherals, then gets its state, in
-    // declaration order.
-    for slot in slots.iter() {
-        let task = unsafe { &*slot.task };
-        enter(task);
-        let raised = unsafe { (task.setup)(task.owns) } || unsafe { (task.init)(task.state) };
-        if raised {
-            report(task, "at start; stopping");
-            return Err(Stopped::Fault);
+    let tasks: Vec<&'static Task> = slots.iter().map(|s| unsafe { &*s.task }).collect();
+    unsafe {
+        *SCHED.0.get() = Some(Sched {
+            slots,
+            running: None,
+            until: until_ns,
+        })
+    };
+    for (i, task) in tasks.iter().copied().enumerate() {
+        let task = TaskRef(task);
+        let spawned = std::thread::Builder::new()
+            .name(std::format!("aether-task-{i}"))
+            .stack_size(THREAD_STACK)
+            .spawn(move || worker(i, task.get()));
+        if spawned.is_err() {
+            emit("error: the simulator couldn't start a thread for a task");
+            return Err(Stopped::Error);
         }
-        check_stop()?;
     }
 
-    let mut now = 0;
-    while now < until_ns {
-        unsafe { state() }.now = now;
-        // Periodic releases due now.
-        let mut pending = [false; MAX_TASKS];
-        for (i, slot) in slots.iter_mut().enumerate() {
+    // Start: each task takes its peripherals, then makes its state, in
+    // declaration order. It takes no simulated time.
+    for i in 0..tasks.len() {
+        if let Report::Done(Err(e)) = hand_to(i, Command::Start) {
+            return Err(e);
+        }
+        set_now(0);
+    }
+
+    loop {
+        let t = now();
+        if t >= until_ns {
+            return Ok(());
+        }
+        let sc = sched();
+        // Mark what's released by now.
+        for slot in sc.slots.iter_mut() {
             let task = unsafe { &*slot.task };
-            if task.release == abi::RELEASE_EVERY && slot.next <= now {
-                pending[i] = true;
-                slot.next += task.interval_ns.max(1);
-            }
-        }
-        // Run what's released, highest rank first, until nothing is. A
-        // message sent now can release a task now, once.
-        let mut ran_on = [false; MAX_TASKS];
-        loop {
-            let mut best: Option<usize> = None;
-            for (i, slot) in slots.iter().enumerate() {
-                let task = unsafe { &*slot.task };
-                let ready = pending[i]
-                    || (task.release == abi::RELEASE_ON && !ran_on[i] && sporadic_ready(slot, now));
-                if ready && best.is_none_or(|b| unsafe { &*slots[b].task }.rank < task.rank) {
-                    best = Some(i);
+            if task.release == abi::RELEASE_EVERY && slot.next <= t {
+                slot.pending = true;
+                // Releases missed while the task was still busy are skipped.
+                let period = task.interval_ns.max(1);
+                while slot.next <= t {
+                    slot.next += period;
                 }
             }
-            let Some(i) = best else { break };
-            let task = unsafe { &*slots[i].task };
-            if pending[i] {
-                pending[i] = false;
-            } else {
-                ran_on[i] = true;
-                slots[i].last = Some(now);
-            }
-            activate(task)?;
         }
-        // The next time anything can be released.
-        let mut next = until_ns;
-        for slot in slots.iter() {
+        // The highest priority that is ready.
+        let mut best: Option<usize> = None;
+        for (i, slot) in sc.slots.iter().enumerate() {
             let task = unsafe { &*slot.task };
-            if task.release == abi::RELEASE_EVERY {
-                next = next.min(slot.next);
-            } else if unsafe { &*task.channel }.len > 0 {
-                let at = slot.last.map_or(now, |l| l + task.interval_ns);
-                next = next.min(at.max(now + 1));
+            let ready = slot.pending
+                || slot.preempted
+                || (task.release == abi::RELEASE_ON && sporadic_ready(slot, t));
+            if ready && best.is_none_or(|b| unsafe { &*sc.slots[b].task }.rank < task.rank) {
+                best = Some(i);
             }
         }
-        now = next;
+        let Some(i) = best else {
+            // Idle until the next release.
+            let mut next = until_ns;
+            for slot in &sc.slots {
+                let task = unsafe { &*slot.task };
+                if task.release == abi::RELEASE_EVERY {
+                    next = next.min(slot.next);
+                } else if unsafe { &*task.channel }.len > 0 {
+                    let at = slot.last.map_or(t, |l| l + task.interval_ns.max(1));
+                    next = next.min(at.max(t + 1));
+                }
+            }
+            set_now(next);
+            continue;
+        };
+        let slot = &mut sc.slots[i];
+        let command = if slot.preempted {
+            slot.preempted = false;
+            Command::Resume
+        } else {
+            if slot.pending {
+                slot.pending = false;
+            } else {
+                slot.last = Some(t);
+            }
+            Command::Activate
+        };
+        sc.running = Some(i);
+        set_now(t);
+        let report = hand_to(i, command);
+        let sc = sched();
+        sc.running = None;
+        match report {
+            Report::Preempted => sc.slots[i].preempted = true,
+            Report::Done(Ok(())) => {}
+            Report::Done(Err(e)) => return Err(e),
+        }
     }
-    Ok(())
 }
 
-fn sporadic_ready(slot: &Slot, now: i64) -> bool {
-    let task = unsafe { &*slot.task };
-    let ch = unsafe { &*task.channel };
-    ch.len > 0 && slot.last.is_none_or(|l| now - l >= task.interval_ns)
-}
-
-fn enter(task: &Task) {
+fn enter(task: *const Task) {
     let s = unsafe { state() };
     s.task = task;
-    s.raised = None;
 }
 
 fn check_stop() -> Result<(), Stopped> {
+    let t = now();
     let s = unsafe { state() };
     if let Some(why) = s.stop.take() {
         let mut line = Line::new();
         let _ = line.write_str("[");
-        duration(&mut line, s.now);
+        duration(&mut line, t);
         let _ = write!(line, "] error: {why}");
         emit(line.as_str());
         return Err(Stopped::Error);
@@ -145,9 +353,22 @@ fn check_stop() -> Result<(), Stopped> {
     Ok(())
 }
 
+/// At start: `owns`, then `state`.
+fn start(task: &Task) -> Result<(), Stopped> {
+    enter(task);
+    unsafe { state() }.raised = None;
+    let raised = unsafe { (task.setup)(task.owns) } || unsafe { (task.init)(task.state) };
+    if raised {
+        report(task, "at start; stopping");
+        return Err(Stopped::Fault);
+    }
+    check_stop()
+}
+
 /// One activation, and what follows a fault.
 fn activate(task: &Task) -> Result<(), Stopped> {
     enter(task);
+    unsafe { state() }.raised = None;
     let raised = unsafe { (task.body)(task.owns, task.state) };
     check_stop()?;
     if !raised {
@@ -178,11 +399,12 @@ fn activate(task: &Task) -> Result<(), Stopped> {
 
 /// Records the raised fault and prints `[time] fault task: Name, what`.
 fn report(task: &Task, what: &str) {
+    let t = now();
     let s = unsafe { state() };
     s.faults = s.faults.saturating_add(1);
     let mut line = Line::new();
     let _ = line.write_str("[");
-    duration(&mut line, s.now);
+    duration(&mut line, t);
     let _ = write!(line, "] fault {}: ", task.name.as_str());
     match s.raised {
         Some((FAULT_ARITHMETIC, _)) => {

@@ -1,5 +1,5 @@
-[0] info check: dividing by zero
-[0] fault check: ArithmeticFault, ignored
+[130 ns] info check: dividing by zero
+[150 ns] fault check: ArithmeticFault, ignored
 [100 ms] info check: indexing at 5
 [100 ms] fault check: ContractFault, ignored
 [200 ms] info check: overflowing

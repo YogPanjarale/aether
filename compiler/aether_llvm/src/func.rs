@@ -105,6 +105,7 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
     }
 
     fn block(&mut self, block: &Block) -> R<()> {
+        self.count_cycles(block.stmts.len() as u64 + 1)?;
         for s in &block.stmts {
             match s {
                 Stmt::Assign(place, rv) => {
@@ -716,12 +717,20 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     let Callee::Builtin(b) = callee else {
                         unreachable!()
                     };
-                    self.builtin(b, args, dest)?;
+                    let raised = self.builtin(b, args, dest)?;
                     let to = match next {
                         Some(bb) => self.blocks[bb.0 as usize],
                         None => self.unreachable_block()?,
                     };
-                    self.b.build_unconditional_branch(to)?;
+                    match raised {
+                        Some(r) => {
+                            let fail = self.unwind_to(*unwind);
+                            self.b.build_conditional_branch(r, fail, to)?;
+                        }
+                        None => {
+                            self.b.build_unconditional_branch(to)?;
+                        }
+                    }
                     return Ok(());
                 };
                 let g = self.cg.air.function(*id);
@@ -798,6 +807,19 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.b.build_unreachable()?;
             }
         }
+        Ok(())
+    }
+
+    /// Adds a block's work to the simulator's cycle count
+    /// (`aether_rt_cycles`): one cycle per AIR statement and terminator.
+    /// Counting AIR rather than machine code gives the same time in debug
+    /// and release builds.
+    fn count_cycles(&self, n: u64) -> R<()> {
+        let g = self.cg.cycles();
+        let i64t = self.cg.ctx.i64_type();
+        let c = self.b.build_load(i64t, g, "cycles")?.into_int_value();
+        let c = self.b.build_int_add(c, i64t.const_int(n, false), "")?;
+        self.b.build_store(g, c)?;
         Ok(())
     }
 

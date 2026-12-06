@@ -121,6 +121,10 @@ pub const FAULT_CONTRACT: u32 = 0xFFFF_FF02;
 /// The runtime functions compiled code calls.
 pub const RT_RAISE: &str = "aether_rt_raise";
 pub const RT_OWNED_DROP: &str = "aether_rt_owned_drop";
+/// The runtime's preemption point at each loop iteration (`Builtin::Tick`).
+pub const RT_TICK: &str = "aether_rt_tick";
+/// The runtime's cycle count, which compiled code adds to.
+pub const RT_CYCLES: &str = "aether_rt_cycles";
 
 /// Every runtime function and its signature: the result, then the
 /// parameters. `v` is void, `p` a pointer, `b` `u8`, `h` `u16`, `i` `u32`,
@@ -135,6 +139,7 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_take", "vpp"),
     ("aether_rt_clock_now", "l"),
     ("aether_rt_fault_count", "h"),
+    ("aether_rt_tick", "b"),
     ("aether_rt_ccsds_sequence", "hh"),
     ("aether_rt_crc16", "hpl"),
     ("aether_rt_peripheral", "li"),
@@ -372,6 +377,16 @@ impl<'ctx> Codegen<'ctx, '_> {
             }
             self.fns.push(fv);
         }
+    }
+
+    /// The runtime's cycle count, `aether_rt_cycles` (see `func.rs`).
+    pub fn cycles(&self) -> PointerValue<'ctx> {
+        let g = self.module.get_global(RT_CYCLES).unwrap_or_else(|| {
+            let g = self.module.add_global(self.ctx.i64_type(), None, RT_CYCLES);
+            g.set_linkage(Linkage::External);
+            g
+        });
+        g.as_pointer_value()
     }
 
     /// A runtime function, declared on first use (see [`RUNTIME`]).

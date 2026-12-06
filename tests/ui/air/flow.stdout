@@ -170,18 +170,21 @@ fn flow.find(_1: &[i32; 4], _2: i32) -> Option<usize> {
     return
 
   bb4:
+    _3 = call tick() -> bb5
+
+  bb5:
     _7 = copy _5
     _9 = len((*_1))
     _10 = lt(copy _7, copy _9)
-    assert(copy _10, ContractFault) -> bb6
+    assert(copy _10, ContractFault) -> bb7
 
-  bb5:
+  bb6:
     _0 = Some(copy _7)
     return
 
-  bb6:
+  bb7:
     _8 = eq(copy (*_1)[_7], copy _2)
-    if copy _8 -> [true: bb5, false: bb2]
+    if copy _8 -> [true: bb6, false: bb2]
 }
 
 fn flow.sums(_1: [i32; 4], _2: &Vec<i32, 8>) -> i32 {
@@ -233,93 +236,105 @@ fn flow.sums(_1: [i32; 4], _2: &Vec<i32, 8>) -> i32 {
   bb3:
     _10 = len(_1)
     _11 = 0_usize
-    goto bb6
+    goto bb7
 
   bb4:
-    _8 = copy _1[_6]
-    _9 = checked add(copy _3, copy _8)
-    assert(not copy _9.1, ArithmeticFault) -> bb5
+    _4 = call tick() -> bb5
 
   bb5:
+    _8 = copy _1[_6]
+    _9 = checked add(copy _3, copy _8)
+    assert(not copy _9.1, ArithmeticFault) -> bb6
+
+  bb6:
     _3 = copy _9.0
     goto bb2
 
-  bb6:
-    _12 = lt(copy _11, copy _10)
-    if copy _12 -> [true: bb9, false: bb8]
-
   bb7:
-    _11 = add(copy _11, 1_usize)
-    goto bb6
+    _12 = lt(copy _11, copy _10)
+    if copy _12 -> [true: bb10, false: bb9]
 
   bb8:
-    _17 = &(*_2)
-    _16 = call vec_len(copy _17) -> bb11
+    _11 = add(copy _11, 1_usize)
+    goto bb7
 
   bb9:
+    _17 = &(*_2)
+    _16 = call vec_len(copy _17) -> bb13
+
+  bb10:
+    _4 = call tick() -> bb11
+
+  bb11:
     _13 = &_1[_11]
     _14 = copy _13
     _15 = checked add(copy _3, copy (*_14))
-    assert(not copy _15.1, ArithmeticFault) -> bb10
-
-  bb10:
-    _3 = copy _15.0
-    goto bb7
-
-  bb11:
-    _18 = 0_usize
-    goto bb12
+    assert(not copy _15.1, ArithmeticFault) -> bb12
 
   bb12:
-    _19 = lt(copy _18, copy _16)
-    if copy _19 -> [true: bb15, false: bb14]
+    _3 = copy _15.0
+    goto bb8
 
   bb13:
-    _18 = add(copy _18, 1_usize)
-    goto bb12
+    _18 = 0_usize
+    goto bb14
 
   bb14:
-    _24 = 3_i32
-    _25 = 1_i32
-    goto bb18
+    _19 = lt(copy _18, copy _16)
+    if copy _19 -> [true: bb17, false: bb16]
 
   bb15:
-    _21 = &(*_2)
-    _20 = call vec_at(copy _21, copy _18) -> bb16
+    _18 = add(copy _18, 1_usize)
+    goto bb14
 
   bb16:
-    _22 = copy _20
-    _23 = checked add(copy _3, copy (*_22))
-    assert(not copy _23.1, ArithmeticFault) -> bb17
+    _24 = 3_i32
+    _25 = 1_i32
+    goto bb21
 
   bb17:
-    _3 = copy _23.0
-    goto bb13
+    _4 = call tick() -> bb18
 
   bb18:
-    _26 = le(copy _25, copy _24)
-    if copy _26 -> [true: bb21, false: bb20]
+    _21 = &(*_2)
+    _20 = call vec_at(copy _21, copy _18) -> bb19
 
   bb19:
-    _29 = eq(copy _25, copy _24)
-    if copy _29 -> [true: bb20, false: bb23]
+    _22 = copy _20
+    _23 = checked add(copy _3, copy (*_22))
+    assert(not copy _23.1, ArithmeticFault) -> bb20
 
   bb20:
+    _3 = copy _23.0
+    goto bb15
+
+  bb21:
+    _26 = le(copy _25, copy _24)
+    if copy _26 -> [true: bb24, false: bb23]
+
+  bb22:
+    _29 = eq(copy _25, copy _24)
+    if copy _29 -> [true: bb23, false: bb27]
+
+  bb23:
     _0 = copy _3
     return
 
-  bb21:
+  bb24:
+    _4 = call tick() -> bb25
+
+  bb25:
     _27 = copy _25
     _28 = checked add(copy _3, copy _27)
-    assert(not copy _28.1, ArithmeticFault) -> bb22
+    assert(not copy _28.1, ArithmeticFault) -> bb26
 
-  bb22:
+  bb26:
     _3 = copy _28.0
-    goto bb19
+    goto bb22
 
-  bb23:
+  bb27:
     _25 = add(copy _25, 1_i32)
-    goto bb18
+    goto bb21
 }
 
 fn flow.waits(_1: u32) -> bool {
@@ -328,8 +343,8 @@ fn flow.waits(_1: u32) -> bool {
     let _2: u32          // var n: UInt32
     let _3: usize
     let _4: bool
-    let _5: bool
-    let _6: ()
+    let _5: ()
+    let _6: bool
     let _7: (u32, bool)
 
   bb0:
@@ -342,8 +357,7 @@ fn flow.waits(_1: u32) -> bool {
     if copy _4 -> [true: bb2, false: bb6]
 
   bb2:
-    _5 = lt(copy _2, copy _1)
-    if copy _5 -> [true: bb7, false: bb4]
+    _5 = call tick() -> bb7
 
   bb3:
     _3 = add(copy _3, 1_usize)
@@ -361,10 +375,14 @@ fn flow.waits(_1: u32) -> bool {
     goto bb5
 
   bb7:
-    _7 = checked add(copy _2, 1_u32)
-    assert(not copy _7.1, ArithmeticFault) -> bb8
+    _6 = lt(copy _2, copy _1)
+    if copy _6 -> [true: bb8, false: bb4]
 
   bb8:
+    _7 = checked add(copy _2, 1_u32)
+    assert(not copy _7.1, ArithmeticFault) -> bb9
+
+  bb9:
     _2 = copy _7.0
     goto bb3
 }
@@ -392,55 +410,61 @@ fn flow.counts(_1: Option<i32>) -> i32 {
     goto bb1
 
   bb1:
-    _5 = variant(_2)
-    switch copy _5 -> [1: bb2, otherwise: bb8]
+    _4 = call tick() -> bb2
 
   bb2:
-    _6 = copy (_2 as Some).0
-    _8 = gt(copy _6, 0_i32)
-    if copy _8 -> [true: bb3, false: bb4]
+    _5 = variant(_2)
+    switch copy _5 -> [1: bb3, otherwise: bb9]
 
   bb3:
-    _10 = checked sub(copy _6, 1_i32)
-    assert(not copy _10.1, ArithmeticFault) -> bb6
+    _6 = copy (_2 as Some).0
+    _8 = gt(copy _6, 0_i32)
+    if copy _8 -> [true: bb4, false: bb5]
 
   bb4:
-    _7 = None
-    goto bb5
+    _10 = checked sub(copy _6, 1_i32)
+    assert(not copy _10.1, ArithmeticFault) -> bb7
 
   bb5:
-    _2 = copy _7
-    _11 = checked add(copy _3, 1_i32)
-    assert(not copy _11.1, ArithmeticFault) -> bb7
+    _7 = None
+    goto bb6
 
   bb6:
-    _9 = copy _10.0
-    _7 = Some(copy _9)
-    goto bb5
+    _2 = copy _7
+    _11 = checked add(copy _3, 1_i32)
+    assert(not copy _11.1, ArithmeticFault) -> bb8
 
   bb7:
+    _9 = copy _10.0
+    _7 = Some(copy _9)
+    goto bb6
+
+  bb8:
     _3 = copy _11.0
     goto bb1
 
-  bb8:
-    _13 = gt(copy _3, 3_i32)
-    if copy _13 -> [true: bb10, false: bb11]
-
   bb9:
+    _4 = call tick() -> bb11
+
+  bb10:
     _0 = copy _12
     return
 
-  bb10:
-    _12 = copy _3
-    goto bb9
-
   bb11:
-    _14 = checked add(copy _3, 1_i32)
-    assert(not copy _14.1, ArithmeticFault) -> bb12
+    _13 = gt(copy _3, 3_i32)
+    if copy _13 -> [true: bb12, false: bb13]
 
   bb12:
+    _12 = copy _3
+    goto bb10
+
+  bb13:
+    _14 = checked add(copy _3, 1_i32)
+    assert(not copy _14.1, ArithmeticFault) -> bb14
+
+  bb14:
     _3 = copy _14.0
-    goto bb8
+    goto bb9
 }
 
 fn flow.chain(_1: Option<i32>) -> Option<i32> {
