@@ -175,6 +175,7 @@ fn backends_get_valid_modules_for_their_targets() {
     let dir = std::env::temp_dir();
     let request = |target| Request {
         module: &m,
+        name: "main",
         target,
         opt: OptLevel::Debug,
         out_dir: &dir,
@@ -196,6 +197,7 @@ fn backends_get_valid_modules_for_their_targets() {
         &mut b,
         &Request {
             module: &broken,
+            name: "main",
             target: Target::SimSat,
             opt: OptLevel::Debug,
             out_dir: &dir,

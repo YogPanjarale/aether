@@ -52,6 +52,8 @@ pub enum OptLevel {
 #[derive(Clone, Debug)]
 pub struct Request<'a> {
     pub module: &'a Module,
+    /// The program's name, for file names: `main` gives `main.o`.
+    pub name: &'a str,
     pub target: Target,
     pub opt: OptLevel,
     /// The directory object files go into.

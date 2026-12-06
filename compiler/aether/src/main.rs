@@ -10,7 +10,10 @@
 //! list of statements) and print the AST. `aether debug resolve <file>`
 //! loads and resolves a program and lists what every name refers to.
 //! `aether debug types <file>` prints every item's types, and `aether debug
-//! air <file>` checks a program, then prints its AIR.
+//! air <file>` checks a program, then prints its AIR. `aether debug llvm
+//! <file>` prints the LLVM IR the backend makes for it.
+//!
+//! `build` checks a program and compiles it with the LLVM backend.
 
 use std::process::ExitCode;
 
@@ -28,6 +31,11 @@ Commands:
   check <file.ae>              Check a program without building it
   report memory <file.ae>      Check, then print the memory report
   report schedule <file.ae>    Check, then print the schedule report
+  build <file.ae>              Check, then compile to an object file
+
+Build options:
+  --out-dir <dir>   Where the object file goes (default: `build`)
+  --release         Optimise
 
 Options:
   --message-format json   With `check`: print diagnostics as JSON lines on stdout
@@ -76,6 +84,8 @@ fn main() -> ExitCode {
         ["debug", "resolve", file] => debug_resolve(file),
         ["debug", "types", file] => debug_types(file),
         ["debug", "air", file] => debug_air(file),
+        ["debug", "llvm", file] => debug_llvm(file),
+        ["build", rest @ ..] => build(rest),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
         ["report", kind @ ("memory" | "schedule"), file] => report(file, kind),
         ["report", kind, _] => usage(&format!(
@@ -255,6 +265,83 @@ fn debug_air(file: &str) -> ExitCode {
             eprintln!("internal error: invalid AIR: {p}");
         }
         ExitCode::from(EXIT_ERRORS)
+    }
+}
+
+/// `aether build [--release] [--out-dir <dir>] <file>`: checks the
+/// program, then compiles it to `<dir>/<name>.o`, where `name` is the
+/// file's stem. Linking comes with the runtime (sitting 34).
+fn build(args: &[&str]) -> ExitCode {
+    let mut file = None;
+    let mut out_dir = "build";
+    let mut opt = aether_air::backend::OptLevel::Debug;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--release" => opt = aether_air::backend::OptLevel::Release,
+            "--out-dir" => match args.get(i + 1) {
+                Some(d) => {
+                    out_dir = d;
+                    i += 1;
+                }
+                None => return usage("`--out-dir` needs a directory"),
+            },
+            a if a.starts_with('-') => return usage(&format!("unknown option `{a}` for `build`")),
+            a if file.is_none() => file = Some(a),
+            _ => return usage("`build` takes one file"),
+        }
+        i += 1;
+    }
+    let Some(file) = file else {
+        return usage("`build` needs a file, e.g. `aether build main.ae`");
+    };
+    let (program, res, types) = match checked(file) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    let module = aether_air::lower(&program, &res, &types);
+    let name = std::path::Path::new(file)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("main");
+    let request = aether_air::backend::Request {
+        module: &module,
+        name,
+        target: aether_air::backend::Target::SimSat,
+        opt,
+        out_dir: std::path::Path::new(out_dir),
+    };
+    match aether_air::backend::build(&mut aether_llvm::LlvmBackend, &request) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprint!("{}", Diagnostic::error(e.message).render(None));
+            ExitCode::from(EXIT_ERRORS)
+        }
+    }
+}
+
+/// `aether debug llvm <file>`: the unoptimised LLVM IR of a program.
+fn debug_llvm(file: &str) -> ExitCode {
+    let (program, res, types) = match checked(file) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    let module = aether_air::lower(&program, &res, &types);
+    let context = aether_llvm::inkwell::context::Context::create();
+    let result = aether_llvm::machine(
+        aether_air::backend::Target::SimSat,
+        aether_air::backend::OptLevel::Debug,
+    )
+    .and_then(|m| aether_llvm::codegen(&context, &module, &m, "main"));
+    match result {
+        Ok(m) => {
+            print!("{}", m.print_to_string().to_string());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprint!("{}", Diagnostic::error(e.message).render(None));
+            ExitCode::from(EXIT_ERRORS)
+        }
     }
 }
 

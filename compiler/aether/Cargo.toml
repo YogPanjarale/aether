@@ -10,6 +10,7 @@ publish.workspace = true
 aether_air.workspace = true
 aether_analysis.workspace = true
 aether_diag.workspace = true
+aether_llvm.workspace = true
 aether_resolve.workspace = true
 aether_types.workspace = true
 aether_syntax.workspace = true

@@ -410,6 +410,7 @@ impl<'a> Cx<'a> {
                 fb.vars.insert(id, l);
             }
         }
+        fb.track_params();
         fb.body(&decl.body);
         fb.finish()
     }
@@ -540,10 +541,18 @@ impl<'c, 'a> Fb<'c, 'a> {
             },
         );
         self.params += 1;
-        if self.track(l) {
-            self.set_flag(l, true);
-        }
         l
+    }
+
+    /// Drop flags for the parameters, once all are declared: parameters
+    /// are `_1 … _n`, so their flags come after.
+    fn track_params(&mut self) {
+        for i in 1..=self.params {
+            let l = Local(i);
+            if self.track(l) {
+                self.set_flag(l, true);
+            }
+        }
     }
 
     /// A source binding, in the innermost block scope.

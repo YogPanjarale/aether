@@ -5,3 +5,4 @@ docs/art/concepts/mock/
 Thumbs.db
 /target/
 llvm_hello_out/
+/build/

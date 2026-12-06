@@ -5,6 +5,7 @@ members = [
     "compiler/aether_air",
     "compiler/aether_analysis",
     "compiler/aether_diag",
+    "compiler/aether_llvm",
     "compiler/aether_resolve",
     "compiler/aether_types",
     "compiler/aether_syntax",
@@ -22,6 +23,7 @@ publish = false
 aether_air = { path = "compiler/aether_air" }
 aether_analysis = { path = "compiler/aether_analysis" }
 aether_diag = { path = "compiler/aether_diag" }
+aether_llvm = { path = "compiler/aether_llvm" }
 aether_resolve = { path = "compiler/aether_resolve" }
 aether_types = { path = "compiler/aether_types" }
 aether_syntax = { path = "compiler/aether_syntax" }

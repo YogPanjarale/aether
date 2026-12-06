@@ -506,10 +506,16 @@ impl Fb<'_, '_> {
         // Collections: elements by index.
         let src = self.src(iter);
         let (by_ref, coll) = match (&src, &iter.kind) {
-            (SrcTy::Ref { mutable, .. }, ExprKind::Borrow { expr, .. }) => {
-                let p = self.place(expr);
-                (Some(*mutable), self.deref_all(p))
-            }
+            (SrcTy::Ref { mutable, .. }, ExprKind::Borrow { expr, .. }) => match self.try_place(expr) {
+                Some(p) => (Some(*mutable), self.deref_all(p)),
+                None => {
+                    // `&xs[a..b]`: the slice, borrowed once.
+                    let t = self.ty_of(iter);
+                    let r = self.temp(t);
+                    self.expr_into(Place::local(r), iter);
+                    (Some(*mutable), Place::local(r).deref())
+                }
+            },
             (SrcTy::Ref { mutable, .. }, _) => {
                 let p = self.place(iter);
                 (Some(*mutable), self.deref_all(p))

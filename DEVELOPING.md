@@ -49,12 +49,13 @@ $CARGO_TARGET_DIR/debug/aether --version
 
 | Crate | What it is |
 | --- | --- |
-| `compiler/aether` | The `aether` command: `--version`, `--help`, `check`, `report`, `check --message-format json`, and `debug parse`, `debug parse-stmts`, `debug resolve`, `debug types` and `debug air` for tests |
+| `compiler/aether` | The `aether` command: `--version`, `--help`, `check`, `report`, `check --message-format json`, `build`, and `debug parse`, `debug parse-stmts`, `debug resolve`, `debug types`, `debug air` and `debug llvm` for tests |
 | `compiler/aether_syntax` | Spans, the unit table, tokens, the lexer, the AST, the parser and an AST printer |
 | `compiler/aether_resolve` | Loading a program's modules (the entry file and its imports, plus the built-in `boards.SimSat`) and name resolution |
 | `compiler/aether_types` | Types: the `Ty` representation, lowering written types, item signatures, attributes and derives, the type checker |
 | `compiler/aether_analysis` | The checks after typing: moves, lexical borrows, where borrows may be kept, peripheral ownership, effects, the real-time rules and fault handlers, memory budgets and the schedule (with both reports) |
 | `compiler/aether_air` | AIR, the intermediate representation backends start from: lowering a checked program into one control-flow graph per function, the text dump, the validator, and the backend interface (see below) |
+| `compiler/aether_llvm` | The LLVM backend: AIR to LLVM IR through `inkwell`, then object files. The crate documentation gives the layouts, the calling convention and the runtime functions compiled code calls |
 | `compiler/aether_diag` | Diagnostics, rendered as text or JSON |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
 | `spikes/llvm_hello` | Proof that inkwell → object → lld → binary works. Deleted once the real backend exists |
@@ -97,6 +98,10 @@ Expected output goes next to the test in `name.stderr` and `name.stdout`. A miss
 `aether debug air <file>` prints AIR. `validate::module` checks that every place fits its type, that assignments and calls match, and that the control flow is sound. `aether debug air` and the backend interface both run it.
 
 The demo's AIR is recorded in `compiler/aether_air/tests/obc.air` and compared by `cargo test -p aether_air`. `BLESS=1 cargo test -p aether_air` rewrites it, so review the diff. `tests/ui/air/` has smaller programs, one per area.
+
+**The LLVM backend** (`compiler/aether_llvm`) is the one backend. `aether build <file>` writes `build/<name>.o` (`--release` optimises, `--out-dir` moves it), and `aether debug llvm <file>` prints the unoptimised IR. A raise is a status flag every function returns, not LLVM's exception unwinding. Built-in operations other than `clamp`, `try_from` and `from_counts` wait for the runtime (sitting 32).
+
+Its tests (`cargo test -p aether_llvm`) run compiled code in LLVM's JIT. The programs are in `compiler/aether_llvm/tests/programs/`, and the tests stand in for the runtime: they record each raise and each pool slot returned. One test compiles every program in the demo and `tests/ui` that passes `check`, with built-in calls replaced by stand-ins, and has LLVM verify the result.
 
 **Backends** implement `aether_air::backend::Backend`: a name, the targets they support (`SimSat`, `Wasm32`, `Host`), and `build(request) -> Output`, which writes object files and reports stack frame sizes. The driver goes through `backend::build`, which validates the module and checks the target first.
 

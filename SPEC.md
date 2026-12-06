@@ -730,7 +730,8 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout |
-| `aether build`, `aether sim` | From sitting 29; specified in their briefs |
+| `aether build [--release] [--out-dir <dir>] <file.ae>` | Runs `check`, then compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`). Until the runtime exists (sittings 32–34), a program using built-in operations is reported as not compilable yet, with exit code 1 |
+| `aether sim` | With the runtime, later in M1; specified in its brief |
 
 **Exit codes:** 0 for success (warnings allowed), 1 if the program has errors, 2 if the command was used wrongly. The `report` commands print nothing to stdout if `check` finds errors.
 

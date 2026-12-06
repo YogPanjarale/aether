@@ -65,6 +65,11 @@ impl Validator<'_> {
             self.problem("too few locals for its parameters");
             return;
         }
+        for (i, l) in f.locals.iter().enumerate().take(f.params as usize + 1).skip(1) {
+            if !matches!(l.kind, crate::LocalKind::Named { .. }) {
+                self.problem(format!("parameter `_{i}` isn't a named local"));
+            }
+        }
         for (i, b) in f.blocks.iter().enumerate() {
             self.at = format!("bb{i}");
             for s in &b.stmts {

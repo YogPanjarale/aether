@@ -1,0 +1,115 @@
+// Compiled and run by tests/run.rs: drops, references, patterns and
+// conversions, without built-in operations.
+
+struct Buf {
+    data: [UInt8; 4]
+    len: Size
+}
+
+struct Two {
+    a: Owned<Buf>
+    b: Owned<Buf>
+}
+
+enum Msg {
+    Data(Owned<Buf>)
+    Empty
+}
+
+@derive(Copy)
+struct Point {
+    x: Int32
+    y: Int32
+}
+
+@fault
+enum Oops {
+    Bad(UInt16)
+}
+
+fn check(v: UInt16) -> UInt16 {
+    if v > 100 {
+        raise Oops.Bad(v)
+    }
+    v
+}
+
+// The slot is dropped when `check` raises, too.
+fn hold(a: Owned<Buf>, v: UInt16) -> UInt16 {
+    check(v)
+}
+
+// Takes `a` out of the struct; `b` is dropped with what's left.
+fn take_a(t: Two) -> Owned<Buf> {
+    let Two { a, .. } = t
+    a
+}
+
+fn ignore(o: Owned<Buf>?) {}
+
+fn ignore_all(xs: [Owned<Buf>; 2]) {}
+
+fn ignore_msg(m: Msg) {}
+
+fn size_of_msg(m: Msg) -> Size {
+    match m {
+        .Data(b) => b.len
+        .Empty => 0
+    }
+}
+
+fn bump(p: &var Point) {
+    p.x += 1
+    p.y = p.y * 2
+}
+
+fn bumped(p: Point) -> Point {
+    var q = p
+    bump(&var q)
+    q
+}
+
+fn first_byte(b: &Buf) -> UInt8 { b.data[0] }
+
+fn or_zero(o: Int32?) -> Int32 {
+    let Some(v) = o else { return 0 }
+    v
+}
+
+fn plus_one(o: Int32?) -> Int32? {
+    let v = o?
+    Some(v + 1)
+}
+
+fn countdown(start: Int32?) -> Int32 {
+    var left = start
+    var steps = 0
+    while let Some(n) = left {
+        left = if n > 0 { Some(n - 1) } else { None }
+        steps += 1
+    }
+    steps
+}
+
+fn middle(xs: &[UInt8; 8], lo: Size, hi: Size) -> UInt8 {
+    var total: UInt8 = 0
+    for x in &xs[lo..hi] {
+        total += *x
+    }
+    total
+}
+
+fn ms(d: Duration) -> Float32 { d.value_in(ms) }
+fn twice(d: Duration) -> Duration { d * 2 }
+fn scaled(d: Duration) -> Duration { d * 1.5 }
+
+fn zeros() -> [UInt8; 8] { [7; 8] }
+
+fn name() -> Str { "obc" }
+
+fn letter(c: Char) -> Bool { c == 'x' }
+
+fn fit(n: Int32) -> UInt8 { UInt8.clamp(n) }
+
+@profile(realtime)
+system S {}
