@@ -1,0 +1,36 @@
+error[E0301]: use of moved value `f`
+  --> tests/ui/moves/moves.ae:14:11
+   |
+13 |     send(f)
+   |          - value moved here
+14 |     peek(&f)
+   |           ^ value used after move
+   |
+help: `Frame` is not `Copy`; add `@derive(Copy)` to its declaration
+
+error[E0301]: use of moved value `f`
+  --> tests/ui/moves/moves.ae:21:11
+   |
+19 |         send(f)
+   |              - value moved here
+20 |     }
+21 |     peek(&f)
+   |           ^ value used after move
+   |
+help: `Frame` is not `Copy`; add `@derive(Copy)` to its declaration
+
+error[E0301]: use of moved value `f`
+  --> tests/ui/moves/moves.ae:26:14
+   |
+26 |         send(f)
+   |              ^ value moved here, in the previous iteration of the loop
+   |
+help: `Frame` is not `Copy`; add `@derive(Copy)` to its declaration
+
+error[E0306]: cannot move `f.bytes` out of a borrow (`&Frame`)
+  --> tests/ui/moves/moves.ae:41:17
+   |
+41 |     let bytes = f.bytes
+   |                 ^^^^^^^ moves a `Vec<UInt8, 8>`, which is not `Copy`
+   |
+help: borrow it with `&` instead

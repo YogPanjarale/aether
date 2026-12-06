@@ -75,6 +75,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
     let mut diags = Vec::new();
     let mut exprs = HashMap::new();
     let mut locals = HashMap::new();
+    let mut consumes = std::collections::HashSet::new();
     for i in 0..res.defs.len() {
         let id = DefId(i as u32);
         let def = res.def(id);
@@ -106,6 +107,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
         diags.extend(cx.diags);
         exprs.extend(cx.exprs);
         locals.extend(cx.locals);
+        consumes.extend(cx.consumes);
     }
     for (f, file) in program.files.iter().enumerate() {
         for item in &file.ast.items {
@@ -114,10 +116,12 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
                 diags.extend(found.diags);
                 exprs.extend(found.exprs);
                 locals.extend(found.locals);
+                consumes.extend(found.consumes);
             }
         }
     }
     types.exprs = exprs;
+    types.consumes = consumes;
     types.locals.extend(locals);
     diags
 }
@@ -175,6 +179,8 @@ struct Cx<'a> {
     /// Channel endpoints used in a task body, for `E0601`: the channel,
     /// whether it's `rx`, and where.
     endpoints: Vec<(LocalId, bool, Span)>,
+    /// Method calls that take their receiver by value.
+    consumes: Vec<Key>,
 }
 
 impl<'a> Cx<'a> {
@@ -209,6 +215,7 @@ impl<'a> Cx<'a> {
             released_by: None,
             in_task: false,
             endpoints: Vec::new(),
+            consumes: Vec::new(),
         }
     }
 }

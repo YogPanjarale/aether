@@ -84,6 +84,9 @@ pub struct Types {
     /// Every expression's type in checked bodies, by file and span. Filled
     /// in by [`crate::check::check`].
     pub exprs: HashMap<(FileId, u32, u32), Ty>,
+    /// Method calls whose method takes `self` by value, so the receiver
+    /// moves (SPEC 9.1), by file and the call's span.
+    pub consumes: std::collections::HashSet<(FileId, u32, u32)>,
     /// The `@derive`s on each struct and enum.
     pub derives: HashMap<DefId, crate::attrs::Derives>,
 }

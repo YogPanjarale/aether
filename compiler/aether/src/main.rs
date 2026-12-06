@@ -184,7 +184,7 @@ fn check(file: &str, json: bool) -> ExitCode {
     let diag = Diagnostic::error("type checking is not implemented yet")
         .with_code("E0001")
         .in_file(entry.source.name.clone())
-        .note("the program passed every type check; moves, borrows, effects and the system analyses are checked from sitting 20");
+        .note("the program passed every type check and the move check; borrows, effects and the system analyses are checked from sitting 20");
     if json {
         println!("{}", diag.to_json());
     } else {
@@ -198,7 +198,12 @@ fn check(file: &str, json: bool) -> ExitCode {
 fn front_end(file: SourceFile) -> (Program, Vec<Diagnostic>) {
     let (program, res, mut errors) = aether_resolve::check(file, &RealFs);
     if let (Some(res), true) = (&res, errors.is_empty()) {
-        let (_, more) = aether_types::analyse(&program, res);
+        let (types, more) = aether_types::analyse(&program, res);
+        // The analyses need a well-typed program (SPEC 12.1: one mistake,
+        // one diagnostic).
+        if more.is_empty() {
+            errors.extend(aether_analysis::check(&program, res, &types));
+        }
         errors.extend(more);
         aether_resolve::sort(&program, &mut errors);
     }

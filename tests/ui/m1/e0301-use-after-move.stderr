@@ -1,9 +1,9 @@
 error[E0301]: use of moved value `r`
-  --> tests/ui/m1/e0301-use-after-move.ae:22:19
+  --> tests/ui/m1/e0301-use-after-move.ae:21:19
    |
-21 |         a.tx.send(r)
+20 |         a.tx.send(r)
    |                   - value moved into channel `a` here
-22 |         b.tx.send(r)
+21 |         b.tx.send(r)
    |                   ^ value used after move
    |
 help: `Reading` is not `Copy`; add `@derive(Copy)` to its declaration

@@ -1,0 +1,42 @@
+//@ check-fail
+// Moves (SPEC 9.1) and moving out of borrows (SPEC 9.2).
+
+struct Frame {
+    pub bytes: Vec<UInt8, 8>
+    pub seq: UInt16
+}
+
+fn send(f: Frame) { }
+fn peek(f: &Frame) { }
+
+fn twice(f: Frame) {
+    send(f)
+    peek(&f)
+}
+
+fn in_a_branch(f: Frame, urgent: Bool) {
+    if urgent {
+        send(f)
+    }
+    peek(&f)
+}
+
+fn in_a_loop(f: Frame) {
+    for i in 0..3 {
+        send(f)
+    }
+}
+
+fn fine(f: Frame, urgent: Bool) {
+    let seq = f.seq
+    peek(&f)
+    if urgent {
+        send(f)
+        return
+    }
+    send(f)
+}
+
+fn out_of_a_borrow(f: &Frame) {
+    let bytes = f.bytes
+}

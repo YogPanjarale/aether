@@ -163,14 +163,14 @@ fn e0603_deadline_miss() {
 #[test]
 fn e0301_use_after_move() {
     let c = Case::load("e0301-use-after-move");
-    let (c1, _) = c.find(21, "r", 0);
-    let (c2, _) = c.find(22, "r", 0);
+    let (c1, _) = c.find(20, "r", 0);
+    let (c2, _) = c.find(21, "r", 0);
     c.check(
         Diagnostic::error("use of moved value `r`")
             .with_code("E0301")
             .in_file(c.file())
-            .secondary(21, c1, 1, "value moved into channel `a` here")
-            .primary(22, c2, 1, "value used after move")
+            .secondary(20, c1, 1, "value moved into channel `a` here")
+            .primary(21, c2, 1, "value used after move")
             .help("`Reading` is not `Copy`; add `@derive(Copy)` to its declaration"),
     );
 }

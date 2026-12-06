@@ -607,9 +607,14 @@ Each task's total blocking bound is used by the schedule analysis (section 10).
 
 Values of non-`Copy` types move on assignment, argument passing, `send`, `return` and pattern binding.
 
-- Using a moved value is `E0301`, with a secondary label at the move.
-- **Branches:** a value moved in one branch of an `if` or `match` counts as moved after it.
-- **Loops:** moving inside a loop a value declared outside the loop is `E0301`, pointing at the second iteration's use.
+- Using a moved value is `E0301`, with a secondary label at the move ("value moved into channel `a` here" for `send`). For a user type, a help suggests `@derive(Copy)`.
+- **What moves:** a local, parameter or `self`, or a field path of one (`r.temp`), whose type isn't `Copy`, used as a value: a `let` initializer, an assigned value, an argument, a `return`, `break` or block value, a struct, tuple or array element, the receiver of a method taking `self`, the operand of `?`, and a matched value whose pattern binds a non-`Copy` part.
+- **What doesn't:** `&x` and `&var x`, a receiver taken as `&self` or `&var self`, operator operands, `let _ = x`, and the paths in `log` formats.
+- **Fields:** moving `r.v` moves only that field. Using `r` afterwards is `E0301` ("use of partly moved value"); other fields stay usable.
+- **Branches:** a value moved in one branch of an `if` or `match` counts as moved after it, unless that branch never finishes (`return`, `break`, `continue`, `raise`).
+- **Loops:** moving inside a loop a value declared outside the loop is `E0301`, pointing at the second iteration's use, unless the move is always followed by leaving the loop. A `let` inside the loop is a new value each time round.
+- **Re-initialising:** assigning to a moved `var` makes it usable again.
+- **Tasks:** a task's `owns` and `state` stay with it between activations, so moving one out is `E0306`; borrow it instead.
 
 ### 9.2 Borrows (lexical in M1)
 
@@ -838,7 +843,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0206` | Unused value |
 | `E0304` | A derive on a type with a field that doesn't support it |
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
-| `E0306` | Cannot move out of a borrow |
+| `E0306` | Cannot move out of a borrow, an array element, or a task's `owns` or `state` |
 | `E0505` | Static memory exceeds the budget |
 | `E0604` | `rx.take()` outside a task released by that channel |
 | `E0605` | Deadline longer than the period |

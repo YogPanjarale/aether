@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "compiler/aether",
+    "compiler/aether_analysis",
     "compiler/aether_diag",
     "compiler/aether_resolve",
     "compiler/aether_types",
@@ -17,6 +18,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+aether_analysis = { path = "compiler/aether_analysis" }
 aether_diag = { path = "compiler/aether_diag" }
 aether_resolve = { path = "compiler/aether_resolve" }
 aether_types = { path = "compiler/aether_types" }

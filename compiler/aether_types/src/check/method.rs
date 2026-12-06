@@ -622,6 +622,9 @@ impl Cx<'_> {
         if let (Ty::Vec(x, _), "get") = (&t, name.name.as_str()) {
             self.require(name.span, x, crate::attrs::Trait::Copy, "`get` needs");
         }
+        if m.recv == Recv::Value {
+            self.consumes.push(super::key(self.file, span));
+        }
         if m.recv == Recv::RefVar {
             self.mutable_receiver(receiver, rt, &name.name);
         }

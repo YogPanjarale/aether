@@ -1,0 +1,663 @@
+//! Moves (SPEC.md 9.1) and moving out of borrows (SPEC 9.2).
+//!
+//! Each body is walked in evaluation order, keeping the set of places that
+//! have moved. A place is a local, a parameter, `self`, or a field path of
+//! one (`r.temp`). Branches join their sets, and loop bodies are walked
+//! twice, so a move in one iteration meets a use in the next.
+
+use std::collections::HashSet;
+
+use aether_diag::Diagnostic;
+use aether_resolve::{FileId, LocalId, LocalKind, Program, Res, Resolution};
+use aether_syntax::Span;
+use aether_syntax::ast::*;
+use aether_types::attrs::{Trait, supports};
+use aether_types::{Ty, Types};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Root {
+    Local(LocalId),
+    SelfValue,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Place {
+    root: Root,
+    path: Vec<String>,
+}
+
+impl Place {
+    /// Is this place `other`, or inside it?
+    fn within(&self, other: &Place) -> bool {
+        self.root == other.root && self.path.starts_with(&other.path)
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Moved {
+    place: Place,
+    at: Span,
+    ty: Ty,
+    /// The channel, for a move into `send`.
+    into: Option<String>,
+}
+
+/// The places moved so far; `None` where control can't reach.
+type State = Option<Vec<Moved>>;
+
+fn join(a: State, b: State) -> State {
+    match (a, b) {
+        (None, x) | (x, None) => x,
+        (Some(mut a), Some(b)) => {
+            for m in b {
+                if !a.iter().any(|x| x.place == m.place && x.at == m.at) {
+                    a.push(m);
+                }
+            }
+            Some(a)
+        }
+    }
+}
+
+/// The states that leave a loop by `break` and go round by `continue`.
+#[derive(Default)]
+struct Frame {
+    breaks: Vec<State>,
+    continues: Vec<State>,
+}
+
+fn strip(e: &Expr) -> &Expr {
+    match &e.kind {
+        ExprKind::Paren(x) => strip(x),
+        _ => e,
+    }
+}
+
+struct Mv<'a> {
+    program: &'a Program,
+    res: &'a Resolution,
+    types: &'a Types,
+    file: FileId,
+    diags: Vec<Diagnostic>,
+    state: State,
+    loops: Vec<Frame>,
+    /// Uses already reported, so the second walk of a loop body doesn't
+    /// report them again.
+    reported: HashSet<(u32, u32)>,
+    /// In a task body, `owns` and `state` can't move out (they're kept
+    /// between activations).
+    task: bool,
+}
+
+pub(crate) fn function(
+    program: &Program,
+    res: &Resolution,
+    types: &Types,
+    file: FileId,
+    decl: &FnDecl,
+) -> Vec<Diagnostic> {
+    let mut mv = Mv::new(program, res, types, file);
+    mv.block(&decl.body);
+    mv.diags
+}
+
+pub(crate) fn task(
+    program: &Program,
+    res: &Resolution,
+    types: &Types,
+    file: FileId,
+    task: &TaskDecl,
+) -> Vec<Diagnostic> {
+    let mut mv = Mv::new(program, res, types, file);
+    for o in &task.owns {
+        mv.value(&o.value);
+    }
+    for s in &task.state {
+        mv.value(&s.value);
+    }
+    mv.task = true;
+    mv.block(&task.body);
+    mv.diags
+}
+
+impl<'a> Mv<'a> {
+    fn new(program: &'a Program, res: &'a Resolution, types: &'a Types, file: FileId) -> Mv<'a> {
+        Mv {
+            program,
+            res,
+            types,
+            file,
+            diags: Vec::new(),
+            state: Some(Vec::new()),
+            loops: Vec::new(),
+            reported: HashSet::new(),
+            task: false,
+        }
+    }
+
+    // ---- helpers -------------------------------------------------------------
+
+    fn error(&mut self, span: Span, code: &'static str, message: String, label: &str) -> Option<usize> {
+        if !self.reported.insert((span.lo, span.hi)) {
+            return None;
+        }
+        let diag = Diagnostic::error(message).with_code(code);
+        self.diags
+            .push(self.program.file(self.file).source.primary(diag, span, label));
+        Some(self.diags.len() - 1)
+    }
+
+    fn add(&mut self, index: usize, f: impl FnOnce(Diagnostic) -> Diagnostic) {
+        let d = std::mem::replace(&mut self.diags[index], Diagnostic::error(""));
+        self.diags[index] = f(d);
+    }
+
+    fn text(&self, span: Span) -> String {
+        self.program.file(self.file).source.slice(span).to_string()
+    }
+
+    fn show(&self, t: &Ty) -> String {
+        t.display(self.res)
+    }
+
+    /// An expression's checked type. Struct shorthand (`Reading { temp }`)
+    /// has no expression of its own, so a local's type is looked up too.
+    fn ty(&self, e: &Expr) -> Option<Ty> {
+        let e = strip(e);
+        if let Some(t) = self.types.exprs.get(&(self.file, e.span.lo, e.span.hi)) {
+            return Some(t.clone());
+        }
+        match &e.kind {
+            ExprKind::Name(id) => match self.res.get(self.file, id.span) {
+                Some(Res::Local(l)) => self.types.locals.get(&l).cloned(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn copy(&self, t: &Ty) -> bool {
+        supports(self.types, self.res, t, Trait::Copy)
+    }
+
+    fn place(&self, e: &Expr) -> Option<Place> {
+        match &strip(e).kind {
+            ExprKind::Name(id) => match self.res.get(self.file, id.span) {
+                Some(Res::Local(l)) => match self.res.local(l).kind {
+                    // Channels and pools are the system's; they never move.
+                    LocalKind::Channel | LocalKind::Pool => None,
+                    _ => Some(Place {
+                        root: Root::Local(l),
+                        path: Vec::new(),
+                    }),
+                },
+                _ => None,
+            },
+            ExprKind::SelfValue => Some(Place {
+                root: Root::SelfValue,
+                path: Vec::new(),
+            }),
+            ExprKind::Field { base, name } => {
+                if self.res.get(self.file, name.span).is_some() {
+                    return None;
+                }
+                if matches!(self.ty(base), Some(Ty::Ref { .. } | Ty::Owned(_))) {
+                    return None;
+                }
+                let mut p = self.place(base)?;
+                p.path.push(name.name.clone());
+                Some(p)
+            }
+            _ => None,
+        }
+    }
+
+    fn place_name(&self, p: &Place) -> String {
+        let mut s = match p.root {
+            Root::Local(l) => self.res.local(l).name.clone(),
+            Root::SelfValue => "self".into(),
+        };
+        for f in &p.path {
+            s.push('.');
+            s.push_str(f);
+        }
+        s
+    }
+
+    /// What a value is reached through, if it can't be moved out of it: a
+    /// borrow, `Owned<T>`, or an array element.
+    fn behind(&self, e: &Expr) -> Option<String> {
+        match &strip(e).kind {
+            ExprKind::Unary { op: UnOp::Deref, .. } => Some("a borrow".into()),
+            ExprKind::Index { .. } => Some("an array element".into()),
+            ExprKind::Field { base, name } if self.res.get(self.file, name.span).is_none() => {
+                match self.ty(base) {
+                    Some(t @ Ty::Ref { .. }) => Some(format!("a borrow (`{}`)", self.show(&t))),
+                    Some(t @ Ty::Owned(_)) => Some(format!("`{}`", self.show(&t))),
+                    _ => self.behind(base),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    // ---- uses ------------------------------------------------------------------
+
+    /// Reports a use of a place that has moved, or that is inside or
+    /// contains one that has.
+    fn use_place(&mut self, span: Span, p: &Place) {
+        let Some(moved) = &self.state else { return };
+        let Some(m) = moved
+            .iter()
+            .find(|m| p.within(&m.place) || m.place.within(p))
+            .cloned()
+        else {
+            return;
+        };
+        let partly = m.place != *p && m.place.within(p);
+        let name = self.place_name(if partly { p } else { &m.place });
+        let message = if partly {
+            format!("use of partly moved value `{name}`")
+        } else {
+            format!("use of moved value `{name}`")
+        };
+        // A move in a loop that meets itself in the next iteration gets one
+        // label, not two on the same spot.
+        let label = if m.at == span {
+            "value moved here, in the previous iteration of the loop"
+        } else {
+            "value used after move"
+        };
+        let Some(i) = self.error(span, "E0301", message, label) else {
+            return;
+        };
+        if m.at != span {
+            let at = match &m.into {
+                Some(c) => format!("value moved into channel `{c}` here"),
+                None if m.at.lo > span.lo => "value moved here, in the previous iteration of the loop".into(),
+                None => "value moved here".into(),
+            };
+            let source = &self.program.file(self.file).source;
+            let d = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
+            self.diags[i] = source.secondary(d, m.at, at);
+        }
+        let shown = self.show(&m.ty);
+        match m.ty {
+            Ty::Adt(_) => self.add(i, |d| {
+                d.help(format!(
+                    "`{shown}` is not `Copy`; add `@derive(Copy)` to its declaration"
+                ))
+            }),
+            _ => self.add(i, |d| d.note(format!("`{shown}` is not `Copy`, so it moves"))),
+        }
+    }
+
+    /// An expression used as a value: a place whose type isn't `Copy`
+    /// moves.
+    fn value(&mut self, e: &Expr) {
+        self.value_into(e, None);
+    }
+
+    fn value_into(&mut self, e: &Expr, into: Option<String>) {
+        let t = self.ty(e);
+        let moves = t.as_ref().is_some_and(|t| !self.copy(t));
+        if let Some(p) = self.place(e) {
+            self.use_place(e.span, &p);
+            if !moves {
+                return;
+            }
+            let t = t.expect("checked above");
+            if self.task
+                && let Root::Local(l) = p.root
+                && let kind @ (LocalKind::Owns | LocalKind::State) = self.res.local(l).kind
+            {
+                let what = if kind == LocalKind::Owns { "owns" } else { "state" };
+                let name = self.place_name(&p);
+                if let Some(i) = self.error(
+                    e.span,
+                    "E0306",
+                    format!("cannot move `{name}` out of the task"),
+                    &format!("moves a `{}`", self.show(&t)),
+                ) {
+                    self.add(i, |d| {
+                        d.note(format!("`{what}` values stay with the task between activations"))
+                            .help("borrow it with `&` or `&var` instead")
+                    });
+                }
+                return;
+            }
+            if let Some(s) = &mut self.state {
+                s.push(Moved {
+                    place: p,
+                    at: e.span,
+                    ty: t,
+                    into,
+                });
+            }
+            return;
+        }
+        if moves && let Some(why) = self.behind(e) {
+            let t = t.expect("checked above");
+            let shown = self.show(&t);
+            let text = self.text(strip(e).span);
+            if let Some(i) = self.error(
+                e.span,
+                "E0306",
+                format!("cannot move `{text}` out of {why}"),
+                &format!("moves a `{shown}`, which is not `Copy`"),
+            ) {
+                let help = match t {
+                    Ty::Adt(_) => format!("borrow it with `&` instead, or add `@derive(Copy)` to `{shown}`"),
+                    _ => "borrow it with `&` instead".into(),
+                };
+                self.add(i, |d| d.help(help));
+            }
+        }
+        self.walk(e);
+    }
+
+    /// An expression read without moving: a borrow, a receiver taken by
+    /// reference, a comparison operand.
+    fn read(&mut self, e: &Expr) {
+        match self.place(e) {
+            Some(p) => self.use_place(e.span, &p),
+            None => self.walk(e),
+        }
+    }
+
+    /// An argument: a `&var` binding passed on is reborrowed, not moved
+    /// (SPEC 9.2).
+    fn arg(&mut self, e: &Expr) {
+        if matches!(self.ty(e), Some(Ty::Ref { mutable: true, .. })) && self.place(e).is_some() {
+            self.read(e);
+        } else {
+            self.value(e);
+        }
+    }
+
+    // ---- expressions --------------------------------------------------------------
+
+    fn walk(&mut self, e: &Expr) {
+        let e = strip(e);
+        match &e.kind {
+            ExprKind::Number(_)
+            | ExprKind::Quantity(..)
+            | ExprKind::Str(_)
+            | ExprKind::Char(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Name(_)
+            | ExprKind::SelfValue
+            | ExprKind::Variant(_)
+            | ExprKind::Error
+            | ExprKind::Paren(_) => {}
+            ExprKind::Field { base, .. } => self.read(base),
+            ExprKind::Call { callee, args } => {
+                self.walk(callee);
+                for a in args {
+                    self.arg(&a.value);
+                }
+            }
+            ExprKind::MethodCall { receiver, name, args } => {
+                if self.types.consumes.contains(&(self.file, e.span.lo, e.span.hi)) {
+                    self.value(receiver);
+                } else {
+                    self.read(receiver);
+                }
+                let into = match (name.name.as_str(), self.ty(receiver), &strip(receiver).kind) {
+                    (
+                        "send" | "try_send",
+                        Some(Ty::Endpoint { rx: false, .. }),
+                        ExprKind::Field { base, .. },
+                    ) => Some(self.text(base.span)),
+                    _ => None,
+                };
+                for a in args {
+                    match &into {
+                        Some(c) => self.value_into(&a.value, Some(c.clone())),
+                        None => self.arg(&a.value),
+                    }
+                }
+            }
+            ExprKind::Index { base, index } => {
+                self.read(base);
+                self.value(index);
+            }
+            ExprKind::Range { lo, hi, .. } => {
+                for x in lo.iter().chain(hi) {
+                    self.value(x);
+                }
+            }
+            ExprKind::Unary { expr, .. } | ExprKind::Borrow { expr, .. } => self.read(expr),
+            ExprKind::Binary { lhs, rhs, .. } => {
+                self.read(lhs);
+                self.read(rhs);
+            }
+            ExprKind::Cast { expr, .. } | ExprKind::Try(expr) => self.value(expr),
+            ExprKind::Struct { fields, .. } => {
+                for f in fields {
+                    match &f.value {
+                        Some(v) => self.value(v),
+                        // `Reading { temp }` uses the local `temp`.
+                        None => self.value(&Expr {
+                            kind: ExprKind::Name(f.name.clone()),
+                            span: f.name.span,
+                        }),
+                    }
+                }
+            }
+            ExprKind::Array(xs) | ExprKind::Tuple(xs) => {
+                for x in xs {
+                    self.value(x);
+                }
+            }
+            ExprKind::ArrayRepeat { value, .. } => self.value(value),
+            ExprKind::Block(b) => self.block(b),
+            ExprKind::If { cond, then, else_ } => {
+                self.cond(cond);
+                let before = self.state.clone();
+                self.block(then);
+                let after_then = std::mem::replace(&mut self.state, before);
+                if let Some(x) = else_ {
+                    self.value(x);
+                }
+                self.state = join(after_then, self.state.take());
+            }
+            ExprKind::Match { scrutinee, arms } => {
+                self.scrutinee(scrutinee, arms.iter().map(|a| &a.pat));
+                let before = self.state.clone();
+                let mut after: State = None;
+                for arm in arms {
+                    self.state = before.clone();
+                    self.declare(&arm.pat);
+                    if let Some(g) = &arm.guard {
+                        self.read(g);
+                    }
+                    self.value(&arm.body);
+                    after = join(after, self.state.take());
+                }
+                self.state = after;
+            }
+            ExprKind::For { pat, iter, body } => {
+                self.value(iter);
+                self.looping(
+                    &|mv: &mut Mv| {
+                        mv.declare(pat);
+                        mv.block(body);
+                    },
+                    true,
+                );
+            }
+            ExprKind::While { cond, body, .. } => self.looping(
+                &|mv: &mut Mv| {
+                    mv.cond(cond);
+                    mv.block(body);
+                },
+                true,
+            ),
+            ExprKind::Loop(body) => self.looping(&|mv: &mut Mv| mv.block(body), false),
+            ExprKind::Break(v) => {
+                if let Some(v) = v {
+                    self.value(v);
+                }
+                let s = self.state.take();
+                if let Some(f) = self.loops.last_mut() {
+                    f.breaks.push(s);
+                }
+            }
+            ExprKind::Continue => {
+                let s = self.state.take();
+                if let Some(f) = self.loops.last_mut() {
+                    f.continues.push(s);
+                }
+            }
+            ExprKind::Return(v) => {
+                if let Some(v) = v {
+                    self.value(v);
+                }
+                self.state = None;
+            }
+            ExprKind::Raise(x) => {
+                self.value(x);
+                self.state = None;
+            }
+        }
+    }
+
+    /// Walks a loop body twice: the second time starts with what the first
+    /// moved, so a move meets the next iteration's use. `may_skip` is set
+    /// for `for` and `while`, which can finish without a `break`.
+    fn looping(&mut self, body: &dyn Fn(&mut Self), may_skip: bool) {
+        let before = self.state.clone();
+        self.loops.push(Frame::default());
+        body(self);
+        let first = self.loops.pop().expect("pushed");
+        let mut head = join(before, self.state.take());
+        for c in first.continues {
+            head = join(head, c);
+        }
+        self.state = head.clone();
+        self.loops.push(Frame::default());
+        body(self);
+        let second = self.loops.pop().expect("pushed");
+        let mut after: State = None;
+        for b in first.breaks.into_iter().chain(second.breaks) {
+            after = join(after, b);
+        }
+        if may_skip {
+            after = join(after, head);
+            after = join(after, self.state.take());
+            for c in second.continues {
+                after = join(after, c);
+            }
+        }
+        self.state = after;
+    }
+
+    fn cond(&mut self, c: &Cond) {
+        match c {
+            Cond::Expr(e) => self.value(e),
+            Cond::Let { pat, value } => {
+                self.scrutinee(value, std::iter::once(pat));
+                self.declare(pat);
+            }
+        }
+    }
+
+    // ---- patterns ----------------------------------------------------------------
+
+    fn bound(&self, p: &Pat, out: &mut Vec<LocalId>) {
+        match &p.kind {
+            PatKind::Ident { name, .. } => {
+                if let Some(Res::Local(l)) = self.res.get(self.file, name.span) {
+                    out.push(l);
+                }
+            }
+            PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter().for_each(|p| self.bound(p, out)),
+            PatKind::Variant { args, .. } => {
+                for p in args.iter().flatten() {
+                    self.bound(p, out);
+                }
+            }
+            PatKind::Struct { fields, .. } => {
+                for f in fields {
+                    match &f.pat {
+                        Some(p) => self.bound(p, out),
+                        None => {
+                            if let Some(Res::Local(l)) = self.res.get(self.file, f.name.span) {
+                                out.push(l);
+                            }
+                        }
+                    }
+                }
+            }
+            PatKind::Wild | PatKind::Literal(_) | PatKind::Range { .. } | PatKind::Error => {}
+        }
+    }
+
+    /// The value a pattern matches moves if a binding takes part of it by
+    /// value and that part isn't `Copy`. Matching on a borrow binds borrows.
+    fn scrutinee<'p>(&mut self, e: &Expr, pats: impl Iterator<Item = &'p Pat>) {
+        if matches!(self.ty(e), Some(Ty::Ref { .. })) {
+            return self.read(e);
+        }
+        let mut locals = Vec::new();
+        for p in pats {
+            self.bound(p, &mut locals);
+        }
+        let moves = locals
+            .iter()
+            .any(|l| self.types.locals.get(l).is_some_and(|t| !self.copy(t)));
+        if moves { self.value(e) } else { self.read(e) }
+    }
+
+    /// New bindings are new values, even in a loop.
+    fn declare(&mut self, p: &Pat) {
+        let mut locals = Vec::new();
+        self.bound(p, &mut locals);
+        if let Some(s) = &mut self.state {
+            s.retain(|m| !matches!(m.place.root, Root::Local(l) if locals.contains(&l)));
+        }
+    }
+
+    // ---- statements ----------------------------------------------------------------
+
+    fn block(&mut self, b: &Block) {
+        for s in &b.stmts {
+            match &s.kind {
+                StmtKind::Let {
+                    pat, value, else_, ..
+                } => {
+                    self.scrutinee(value, std::iter::once(pat));
+                    if let Some(b) = else_ {
+                        let before = self.state.clone();
+                        self.block(b);
+                        self.state = before;
+                    }
+                    self.declare(pat);
+                }
+                StmtKind::Assign { target, op, value } => {
+                    self.value(value);
+                    match (op, self.place(target)) {
+                        (AssignOp::Set, Some(p)) => {
+                            // Assigning to a field of a moved value uses it.
+                            let whole_moved = self
+                                .state
+                                .as_ref()
+                                .is_some_and(|s| s.iter().any(|m| p.within(&m.place) && m.place != p));
+                            if whole_moved {
+                                self.use_place(target.span, &p);
+                            }
+                            if let Some(s) = &mut self.state {
+                                s.retain(|m| !m.place.within(&p));
+                            }
+                        }
+                        (AssignOp::Set, None) => self.walk(target),
+                        _ => self.read(target),
+                    }
+                }
+                StmtKind::Expr(e) => self.value(e),
+                StmtKind::Error => {}
+            }
+        }
+    }
+}

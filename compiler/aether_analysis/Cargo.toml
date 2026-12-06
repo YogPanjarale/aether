@@ -1,0 +1,13 @@
+[package]
+name = "aether_analysis"
+description = "The checks after typing: moves, borrows, ownership of peripherals, effects, real-time rules, budgets and the schedule (SPEC.md sections 8 to 10)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aether_diag.workspace = true
+aether_resolve.workspace = true
+aether_syntax.workspace = true
+aether_types.workspace = true

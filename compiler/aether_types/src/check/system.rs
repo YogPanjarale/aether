@@ -20,6 +20,7 @@ pub(super) struct Found {
     pub diags: Vec<Diagnostic>,
     pub exprs: HashMap<Key, Ty>,
     pub locals: HashMap<LocalId, Ty>,
+    pub consumes: Vec<Key>,
 }
 
 impl Found {
@@ -27,6 +28,7 @@ impl Found {
         self.diags.extend(cx.diags);
         self.exprs.extend(cx.exprs);
         self.locals.extend(cx.locals);
+        self.consumes.extend(cx.consumes);
     }
 }
 

@@ -6,10 +6,21 @@ version = 4
 name = "aether"
 version = "0.0.1"
 dependencies = [
+ "aether_analysis",
  "aether_diag",
  "aether_resolve",
  "aether_syntax",
  "aether_tests",
+ "aether_types",
+]
+
+[[package]]
+name = "aether_analysis"
+version = "0.0.1"
+dependencies = [
+ "aether_diag",
+ "aether_resolve",
+ "aether_syntax",
  "aether_types",
 ]
 

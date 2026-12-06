@@ -52,7 +52,8 @@ $CARGO_TARGET_DIR/debug/aether --version
 | `compiler/aether` | The `aether` command: `--version`, `--help`, `check`, `report`, `check --message-format json`, and `debug parse`, `debug parse-stmts`, `debug resolve` and `debug types` for tests |
 | `compiler/aether_syntax` | Spans, the unit table, tokens, the lexer, the AST, the parser and an AST printer |
 | `compiler/aether_resolve` | Loading a program's modules (the entry file and its imports, plus the built-in `boards.SimSat`) and name resolution |
-| `compiler/aether_types` | Types: the `Ty` representation, lowering written types, item signatures |
+| `compiler/aether_types` | Types: the `Ty` representation, lowering written types, item signatures, attributes and derives, the type checker |
+| `compiler/aether_analysis` | The checks after typing: moves now; borrows, `owns`, effects, real-time rules, budgets and the schedule to come |
 | `compiler/aether_diag` | Diagnostics, rendered as text or JSON |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
 | `spikes/llvm_hello` | Proof that inkwell → object → lld → binary works. Deleted once the real backend exists |
