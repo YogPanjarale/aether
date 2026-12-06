@@ -341,11 +341,22 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                         }
                         Some(_) => {}
                     }
-                    if profile == Profile::WasmBrowser {
-                        for m in members {
-                            if let SystemMember::Task(t) = m {
-                                cx.browser_task(t);
+                    for m in members {
+                        match m {
+                            SystemMember::Task(t) if profile == Profile::WasmBrowser => cx.browser_task(t),
+                            SystemMember::Task(t) if matches!(t.release, Release::Async) => {
+                                let i = cx.error(
+                                    t.name.span,
+                                    "E0190",
+                                    "async tasks are not supported in profile `realtime` yet".into(),
+                                    "async task",
+                                );
+                                cx.add(i, |d| {
+                                    d.note("async tasks run in web pages, `@profile(wasm_browser)`, so far")
+                                        .help("in a real-time system, use a periodic task at a low priority")
+                                });
                             }
+                            _ => {}
                         }
                     }
                     if !item.attrs.iter().any(|a| a.name.name == "profile") {

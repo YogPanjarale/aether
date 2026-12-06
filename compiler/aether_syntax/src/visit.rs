@@ -86,6 +86,7 @@ pub fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &Expr) {
             v.visit_expr(receiver);
             args.iter().for_each(|a| v.visit_expr(&a.value));
         }
+        ExprKind::Await(e) => v.visit_expr(e),
         ExprKind::Index { base, index } => {
             v.visit_expr(base);
             v.visit_expr(index);

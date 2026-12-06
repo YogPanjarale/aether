@@ -512,3 +512,64 @@ fn web_programs_build_for_wasm32_and_run_in_node() {
     assert!(String::from_utf8_lossy(&sim.stderr).contains("this one is for a web page"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn async_tasks_wait_on_the_page_without_blocking_it() {
+    let Some(rt) = aether_tests::build_browser_runtime() else {
+        panic!("the browser runtime didn't build: is the wasm32-unknown-unknown target installed?");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-async-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "examples/web/beacon/src/main.ae",
+        ])
+        .env("AETHER_RT_WASM_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+
+    // Three pings a second apart, three blinks 700 ms apart, then the
+    // awaited `settle`: about 2.5 s in all.
+    let script = dir.join("run.mjs");
+    std::fs::write(
+        &script,
+        "import { readFileSync } from \"node:fs\";\n\
+         import { start } from \"./main.js\";\n\
+         const lines = [];\n\
+         const p = await start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)), output: (l) => lines.push(l) });\n\
+         setTimeout(() => { p.stop(); console.log(lines.join(\"\\n\")); }, 3200);\n",
+    )
+    .unwrap();
+    let Ok(node) = Command::new("node").arg(&script).output() else {
+        std::fs::remove_dir_all(&dir).unwrap();
+        panic!("`node` is needed to run WebAssembly in the tests");
+    };
+    std::fs::remove_dir_all(&dir).unwrap();
+    let out = String::from_utf8_lossy(&node.stdout).into_owned();
+    assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
+    let messages: Vec<&str> = out
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    // The two tasks interleave by time; each one's own lines are in order.
+    let of = |task: &str| -> Vec<&str> {
+        messages
+            .iter()
+            .filter_map(|m| m.strip_prefix(&format!("info {task}: ")))
+            .collect()
+    };
+    assert_eq!(of("blinker"), ["blink 0", "blink 1", "blink 2"], "{out}");
+    let listener = of("listener");
+    assert_eq!(
+        &listener[..3],
+        ["ping 1, total 1", "ping 2, total 3", "ping 3, total 6"],
+        "{out}"
+    );
+    assert_eq!(listener.len(), 4, "{out}");
+    assert!(listener[3].starts_with("done; settled for 5"), "{out}");
+}

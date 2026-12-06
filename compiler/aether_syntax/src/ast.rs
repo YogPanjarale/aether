@@ -206,6 +206,8 @@ pub enum ExprKind {
         name: Ident,
         args: Vec<Arg>,
     },
+    /// `e.await`, in an async function or task.
+    Await(Box<Expr>),
     Index {
         base: Box<Expr>,
         index: Box<Expr>,
@@ -455,6 +457,8 @@ pub struct Effect {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FnDecl {
+    /// `async fn`: calling it gives a future, which `.await` runs.
+    pub is_async: bool,
     pub name: Ident,
     pub self_param: Option<SelfParam>,
     pub params: Vec<Param>,
@@ -612,6 +616,9 @@ pub enum Release {
     Every(Expr),
     /// `on to_health.rx min_interval 100 ms`
     On { source: Vec<Ident>, min_interval: Expr },
+    /// `async task`: started once, when the system starts, and run until
+    /// its body ends, waiting with `.await`.
+    Async,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

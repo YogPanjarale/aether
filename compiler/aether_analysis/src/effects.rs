@@ -77,6 +77,9 @@ struct Summary {
     block_call: Option<(Site, String)>,
     raises: Vec<Raise>,
     endless: Option<Box<Origin>>,
+    /// The code has an `.await`: a loop that has one gives the page back
+    /// each time round, so it isn't endless for a web page.
+    awaits: bool,
 }
 
 impl Summary {
@@ -116,6 +119,7 @@ impl Summary {
         if self.endless.is_none() {
             self.endless = other.endless;
         }
+        self.awaits |= other.awaits;
     }
 
     /// The summary as seen through a call to `name` at `call`.
@@ -490,7 +494,17 @@ impl<'a> Fx<'a> {
                     }
                 },
                 "hw" | "block" => {}
-                other @ ("alloc" | "io" | "net" | "await") => {
+                "await" if decl.is_async => {}
+                "await" => {
+                    let i = self.error(
+                        site,
+                        "E0208",
+                        "only an async function can use `await`".into(),
+                        "not async",
+                    );
+                    self.add(i, |d| d.help("declare it with `async fn`"));
+                }
+                other @ ("alloc" | "io" | "net") => {
                     self.error(
                         site,
                         "E0190",
@@ -614,6 +628,7 @@ impl<'a> Fx<'a> {
         let name = &task.name.name;
         if profile == aether_types::attrs::Profile::WasmBrowser {
             self.browser_task(name, &s);
+            self.page_loop(task, &s);
             self.handlers(file, task, &s);
             return;
         }
@@ -654,6 +669,7 @@ impl<'a> Fx<'a> {
                 (Release::On { .. }, None) => {
                     "a sporadic task runs again for each message; move the body out of the loop,\nor write `while cond bound N { ... }`"
                 }
+                (Release::Async, None) => "give the loop a bound: `while cond bound N { ... }`",
             };
             self.add(i, |d| d.help(help));
         }
@@ -752,6 +768,32 @@ impl<'a> Fx<'a> {
                 }
             }
         }
+    }
+
+    /// `E0504` in a web page: a loop with no bound and no `.await` never
+    /// gives the page back.
+    fn page_loop(&mut self, task: &TaskDecl, s: &Summary) {
+        let Some(o) = &s.endless else { return };
+        let (site, label) = match o.via {
+            None => (o.at, "this loop has no bound and doesn't wait".to_string()),
+            Some(call) => (call, format!("`{}` has a loop with no bound", o.path[0])),
+        };
+        let name = &task.name.name;
+        let i = self.error(
+            site,
+            "E0504",
+            format!("task `{name}` has a loop that never gives the page back"),
+            &label,
+        );
+        self.add(i, |d| {
+            d.note("a web page runs its tasks one at a time on its event loop: while this loop runs, nothing else on the page can")
+        });
+        let help = if matches!(task.release, Release::Async) {
+            "wait in the loop with `.await`, such as `sleep(100 ms).await`, or give it a bound: `while cond bound N { ... }`"
+        } else {
+            "a periodic task already repeats; move the body out of the loop,\nor make it an `async task` that waits in the loop with `.await`"
+        };
+        self.add(i, |d| d.help(help));
     }
 
     /// `E0901`: a task that can raise a fault needs `on fault`.
@@ -964,7 +1006,9 @@ impl Body<'_, '_> {
             })),
             (b, _) => b,
         };
-        if let Some(word) = endless {
+        if let Some(word) = endless
+            && !s.awaits
+        {
             // The outermost loop is the one to fix.
             s.endless = Some(Box::new(Origin {
                 what: format!("`{word}`"),
@@ -1004,6 +1048,11 @@ impl Body<'_, '_> {
                     let site = self.site(e.span);
                     s.then(self.fx.callee(d, site));
                 }
+                s
+            }
+            ExprKind::Await(x) => {
+                let mut s = self.expr(x);
+                s.awaits = true;
                 s
             }
             ExprKind::MethodCall { receiver, name, args } => {

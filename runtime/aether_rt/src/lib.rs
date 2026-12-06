@@ -75,6 +75,8 @@ struct State {
     raised: Option<(u32, u32)>,
     /// Set when something compiled code did must stop the simulation.
     stop: Option<&'static str>,
+    /// What the async task being polled waits for, when it suspends.
+    wait: Wait,
     line: fmt::Line,
     #[cfg(not(any(feature = "rp2040", feature = "browser")))]
     board: board::Board,
@@ -95,11 +97,27 @@ static STATE: Global = Global(UnsafeCell::new(State {
     deadline_misses: 0,
     raised: None,
     stop: None,
+    wait: Wait::NONE,
     line: fmt::Line::new(),
     #[cfg(not(any(feature = "rp2040", feature = "browser")))]
     board: board::Board::new(),
     sequences: [0; 2048],
 }));
+
+/// What a suspended async task waits for: a time, a message on a
+/// channel, or both (the earlier wakes it).
+#[derive(Clone, Copy)]
+pub(crate) struct Wait {
+    pub until: Option<i64>,
+    pub channel: *const abi::Channel,
+}
+
+impl Wait {
+    pub const NONE: Wait = Wait {
+        until: None,
+        channel: core::ptr::null(),
+    };
+}
 
 /// The runtime's state.
 ///
@@ -340,6 +358,33 @@ pub unsafe extern "C" fn aether_rt_try_send(ch: *mut abi::Channel, value: *const
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_try_recv(ch: *mut abi::Channel, out: *mut u8) -> u8 {
     u8::from(exclusive(|| unsafe { channel::pop(&mut *ch, out) }))
+}
+
+/// One try of `ch.rx.recv().await`: as [`aether_rt_try_recv`], but an empty
+/// channel is what the polled task waits for.
+///
+/// # Safety
+///
+/// As [`aether_rt_try_recv`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_recv(ch: *mut abi::Channel, out: *mut u8) -> u8 {
+    let got = exclusive(|| unsafe { channel::pop(&mut *ch, out) });
+    if !got {
+        unsafe { state() }.wait.channel = ch;
+    }
+    u8::from(got)
+}
+
+/// One try of `sleep(d).await`: 1 once the clock reads `until`; otherwise
+/// 0, and `until` is when the polled task wakes.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_wait_until(until: i64) -> u8 {
+    if now() >= until {
+        return 1;
+    }
+    let s = unsafe { state() };
+    s.wait.until = Some(s.wait.until.map_or(until, |u| u.min(until)));
+    0
 }
 
 /// `ch.rx.take()`, in the task the channel released.

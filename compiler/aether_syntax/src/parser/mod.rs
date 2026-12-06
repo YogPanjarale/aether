@@ -701,14 +701,11 @@ impl<'a> Parser<'a> {
                 T::Dot => {
                     self.bump();
                     if self.at_kw(K::Await) {
-                        let span = self.bump().span;
-                        self.error(
-                            "E0190",
-                            "`.await` is not supported yet",
+                        let span = expr.span.to(self.bump().span);
+                        expr = Expr {
+                            kind: ExprKind::Await(Box::new(expr)),
                             span,
-                            "async code",
-                            Some("M1 has no async code; tasks block for a bounded time instead"),
-                        );
+                        };
                         continue;
                     }
                     let Some(name) = self.ident("a field or method name") else {

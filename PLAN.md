@@ -197,6 +197,13 @@ AIR stays in every case: every target depends on it.
     - a release build (stripped, release runtime) is 41 KB, 16 KB gzipped.
 
     The download-size report (76) will make this a number the build checks.
+- **Sittings 60–64:** async tasks, M2's second row, on plan (five briefs, worked through in one go).
+  - **Language:** `async fn`, `async task`, `.await`, `sleep(d)` and `ch.rx.recv()`, with `E0208`–`E0210`. A loop with no bound and no `.await` in a web page is `E0504`.
+  - **State machines in AIR:** `Suspend`, `start`/`poll` of awaited calls, and frames chosen by liveness at the resume points.
+  - **Backend and runtime:** each async function is a poll function over its frame. The browser runtime polls async tasks when their time comes or their channel has a message; faults restart them as other tasks.
+  - **Example and tests:** `examples/web/beacon` runs in Node, in a test. `report memory` counts async frames as static memory.
+  - **Not done:** `select`, `with_timeout`, `send(x).await` on `block` channels, and async tasks in `@profile(realtime)` (the guide's background executor).
+  - **Fixed on the way:** a task body ending in `while … bound N` gave invalid AIR (its `Bool` went to the body's `()` result). This bug was there in M1.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

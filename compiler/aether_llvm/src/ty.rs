@@ -103,6 +103,7 @@ impl<'ctx> Codegen<'ctx, '_> {
             Ty::Owned(_) => self.ptr().into(),
             Ty::Peripheral(_) => ctx.i64_type().into(),
             Ty::Adt(id) => self.adts[id].into(),
+            Ty::Frame(id) => self.frames[id].into(),
             Ty::Never => ctx.struct_type(&[], false).into(),
             Ty::Slice(_) => unreachable!("a slice is only behind a reference"),
         }

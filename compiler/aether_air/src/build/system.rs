@@ -136,6 +136,7 @@ impl Cx<'_> {
             mutable: true,
             inner: Box::new(t),
         };
+        fb.is_async = matches!(t.release, ast::Release::Async);
         fb.param("owns", &by_ref(owns_ty));
         fb.param("state", &by_ref(state_ty));
         fb.task = Some(TaskEnv {
@@ -182,6 +183,7 @@ impl Cx<'_> {
                     min_interval_ns: c.min_interval_ns.unwrap_or(0),
                 }
             }
+            ast::Release::Async => Release::Async,
         };
         let period = c.period_ns.or(c.min_interval_ns).unwrap_or(0);
         Task {

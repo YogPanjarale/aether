@@ -12,6 +12,8 @@ pub enum PreludeKind {
     Value,
     /// An ambient service: `log`, `clock`, `fault_log` (SPEC 9.4).
     Service,
+    /// A built-in function: `sleep`, awaited in async code.
+    Fn,
 }
 
 /// A name from the prelude.
@@ -69,6 +71,8 @@ const VALUES: &[&str] = &["Some", "None", "Ok", "Err", "Full"];
 
 const SERVICES: &[&str] = &["log", "clock", "fault_log"];
 
+const FUNCTIONS: &[&str] = &["sleep"];
+
 /// Looks a name up in the prelude. `Full` is both a type and a value; as a
 /// value it's found here only by [`prelude_value`].
 pub fn prelude(name: &str) -> Option<Prelude> {
@@ -84,12 +88,19 @@ pub fn prelude(name: &str) -> Option<Prelude> {
             kind: PreludeKind::Type,
         });
     }
-    prelude_value(name).or_else(|| {
-        SERVICES.iter().find(|&&s| s == name).map(|&n| Prelude {
-            name: n,
-            kind: PreludeKind::Service,
+    prelude_value(name)
+        .or_else(|| {
+            SERVICES.iter().find(|&&s| s == name).map(|&n| Prelude {
+                name: n,
+                kind: PreludeKind::Service,
+            })
         })
-    })
+        .or_else(|| {
+            FUNCTIONS.iter().find(|&&s| s == name).map(|&n| Prelude {
+                name: n,
+                kind: PreludeKind::Fn,
+            })
+        })
 }
 
 /// A prelude variant constructor (`Some`, `None`, `Ok`, `Err`, `Full`).
@@ -108,6 +119,7 @@ pub fn prelude_names() -> impl Iterator<Item = &'static str> {
         .chain(QUANTITIES.iter().map(|q| q.name()))
         .chain(VALUES.iter().copied())
         .chain(SERVICES.iter().copied())
+        .chain(FUNCTIONS.iter().copied())
 }
 
 /// What a member of a built-in module is.

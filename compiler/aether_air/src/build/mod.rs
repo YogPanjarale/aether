@@ -55,6 +55,12 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         }
         let Some(path) = def.item else { continue };
         let id = cx.reserve(cx.qualified(d));
+        // Calls can see that it's async before its body is built.
+        if let Some(aether_types::ItemSig::Fn(sig)) = types.items.get(&d)
+            && sig.is_async
+        {
+            cx.module.functions[id.0 as usize].frame = Some(Frame::default());
+        }
         cx.fns.insert(d, id);
         bodies.push((d, path, id));
     }
@@ -116,6 +122,7 @@ impl<'a> Cx<'a> {
             params: 0,
             locals: Vec::new(),
             blocks: Vec::new(),
+            frame: None,
         });
         FnId(self.module.functions.len() as u32 - 1)
     }
@@ -343,7 +350,9 @@ impl<'a> Cx<'a> {
             Ty::Array(x, _) | Ty::Option(x) => self.is_copy(x),
             Ty::Result(a, b) => self.is_copy(a) && self.is_copy(b),
             Ty::Adt(id) => self.copy.get(id).copied().unwrap_or(false),
-            Ty::Slice(_) | Ty::Vec(..) | Ty::Ring(..) | Ty::Owned(_) | Ty::Peripheral(_) => false,
+            Ty::Slice(_) | Ty::Vec(..) | Ty::Ring(..) | Ty::Owned(_) | Ty::Peripheral(_) | Ty::Frame(_) => {
+                false
+            }
         }
     }
 
@@ -416,6 +425,7 @@ impl<'a> Cx<'a> {
         let ret = self.ty(&sig.ret);
         let res = self.res;
         let mut fb = Fb::new(self, file, name, FnKind::Fn, ret);
+        fb.is_async = sig.is_async;
         if let (Some(p), DefKind::Method { owner }) = (sig.self_param, res.def(d).kind) {
             let t = aether_types::Ty::Adt(owner);
             let t = match p {
@@ -509,6 +519,8 @@ pub(crate) struct Fb<'c, 'a> {
     /// Moves out of a match's scrutinee that wait for its guard.
     pending: Vec<(Local, Vec<Proj>)>,
     unit: Option<Local>,
+    /// An async function or task body: lowered as a state machine.
+    is_async: bool,
     /// Cleanup blocks, by the locals they drop and how many parts each
     /// had then.
     cleanups: HashMap<Vec<(Local, usize)>, BlockId>,
@@ -537,6 +549,7 @@ impl<'c, 'a> Fb<'c, 'a> {
             task: None,
             pending: Vec::new(),
             unit: None,
+            is_async: false,
             cleanups: HashMap::new(),
         };
         fb.locals.push(LocalDecl {
@@ -1144,13 +1157,18 @@ impl<'c, 'a> Fb<'c, 'a> {
                 }
             })
             .collect();
-        Function {
+        let mut f = Function {
             name: self.name,
             kind: self.kind,
             params: self.params,
             locals: self.locals,
             blocks,
+            frame: None,
+        };
+        if self.is_async {
+            f.frame = Some(crate::coroutine::frame(&f));
         }
+        f
     }
 }
 
@@ -1213,6 +1231,7 @@ fn successors_mut(t: &mut Terminator) -> Vec<&mut BlockId> {
         Terminator::Call { next, unwind: u, .. } => next.as_mut().into_iter().chain(unwind(u)).collect(),
         Terminator::Assert { next, unwind: u, .. } => std::iter::once(next).chain(unwind(u)).collect(),
         Terminator::Raise { unwind: u, .. } => unwind(u).into_iter().collect(),
+        Terminator::Suspend { resume } => vec![resume],
         Terminator::Resume | Terminator::Return | Terminator::Unreachable => Vec::new(),
     }
 }

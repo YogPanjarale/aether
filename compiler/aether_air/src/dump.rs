@@ -50,6 +50,7 @@ pub fn ty(m: &Module, t: &Ty) -> String {
         Ty::Owned(x) => format!("Owned<{}>", ty(m, x)),
         Ty::Adt(id) => short(&m.adt(*id).name).into(),
         Ty::Peripheral(p) => (*p).into(),
+        Ty::Frame(id) => format!("frame<{}>", m.function(*id).name),
         Ty::Never => "!".into(),
     }
 }
@@ -166,6 +167,7 @@ fn system(m: &Module, index: u32, s: &System) -> String {
                 channel_name(m, channel),
                 ns(min_interval_ns)
             ),
+            Release::Async => "async".into(),
         };
         let prio = match t.priority {
             Some(p) => format!("priority {p}"),
@@ -226,7 +228,25 @@ pub fn function(m: &Module, f: &Function) -> String {
         FnKind::TaskInit => "task init",
         FnKind::TaskBody => "task body",
     };
+    let kind = if f.frame.is_some() {
+        format!("async {kind}")
+    } else {
+        kind.to_string()
+    };
     let mut out = format!("{kind} {}({params}) -> {} {{\n", f.name, ty(m, f.ret()));
+    if let Some(fr) = &f.frame {
+        let keep = list(fr.locals.iter().map(|l| format!("_{}", l.0)));
+        let _ = writeln!(out, "    // frame: {keep}");
+        let states = list(
+            std::iter::once("0: bb0".to_string()).chain(
+                fr.resumes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| format!("{}: bb{}", i + 1, b.0)),
+            ),
+        );
+        let _ = writeln!(out, "    // states: {states}");
+    }
     let decls: Vec<(String, String)> = f
         .locals
         .iter()
@@ -443,6 +463,8 @@ fn terminator(m: &Module, f: &Function, t: &Terminator) -> String {
             let name = match callee {
                 Callee::Fn(id) => m.function(*id).name.clone(),
                 Callee::Builtin(b) => builtin(m, b),
+                Callee::Start(id) => format!("start[{}]", m.function(*id).name),
+                Callee::Poll(id) => format!("poll[{}]", m.function(*id).name),
             };
             format!(
                 "{} = call {name}({}){}",
@@ -471,6 +493,7 @@ fn terminator(m: &Module, f: &Function, t: &Terminator) -> String {
         }
         Terminator::Raise { value, unwind } => format!("raise {}{}", op(value), targets(None, *unwind, "")),
         Terminator::Resume => "resume".into(),
+        Terminator::Suspend { resume } => format!("suspend -> bb{}", resume.0),
         Terminator::Return => "return".into(),
         Terminator::Unreachable => "unreachable".into(),
     }
@@ -483,6 +506,8 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::TrySend(c) => format!("try_send[{}]", channel_name(m, *c)),
         Builtin::Take(c) => format!("take[{}]", channel_name(m, *c)),
         Builtin::TryRecv(c) => format!("try_recv[{}]", channel_name(m, *c)),
+        Builtin::Recv(c) => format!("recv[{}]", channel_name(m, *c)),
+        Builtin::WaitUntil => "wait_until".into(),
         Builtin::PoolTake(p) => format!("pool_take[{}]", pool_name(m, *p)),
         Builtin::VecNew => "vec_new".into(),
         Builtin::RingNew => "ring_new".into(),

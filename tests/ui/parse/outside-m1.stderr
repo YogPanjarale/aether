@@ -14,26 +14,10 @@ error[E0190]: closures are not supported yet
   |
 help: closures arrive after M1; use a `for` loop or a named function
 
-error[E0190]: `.await` is not supported yet
- --> tests/ui/parse/outside-m1.ae:9:29
-  |
-9 |     let passes = res.json().await?
-  |                             ^^^^^ async code
-  |
-help: M1 has no async code; tasks block for a bounded time instead
-
-error[E0190]: `async` is not supported yet
-  --> tests/ui/parse/outside-m1.ae:12:1
-   |
-12 | async fn fetch() { }
-   | ^^^^^ not in M1
-   |
-help: async functions and tasks are not in M1
-
 error[E0101]: a task must be inside a `system`
-  --> tests/ui/parse/outside-m1.ae:14:1
+  --> tests/ui/parse/outside-m1.ae:11:1
    |
-14 | task blink every 500 ms { }
+11 | task blink every 500 ms { }
    | ^^^^ task outside a system
    |
 help: declare tasks in a system: `system Name { task ... }`

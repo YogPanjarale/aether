@@ -437,6 +437,7 @@ impl<'a> Mv<'a> {
                 }
                 self.release(mark);
             }
+            ExprKind::Await(x) => self.walk(x),
             ExprKind::MethodCall { receiver, name, args } => {
                 let key = (self.file, e.span.lo, e.span.hi);
                 if self.types.consumes.contains(&key) {

@@ -1,0 +1,8 @@
+error[E0190]: async tasks are not supported in profile `realtime` yet
+ --> tests/ui/browser/realtime_async.ae:6:16
+  |
+6 |     async task downlink {
+  |                ^^^^^^^^ async task
+  |
+note: async tasks run in web pages, `@profile(wasm_browser)`, so far
+help: in a real-time system, use a periodic task at a low priority

@@ -517,6 +517,7 @@ impl Eval<'_> {
         match &task.release {
             Release::Every(e) => c.period_ns = self.duration(file, e),
             Release::On { min_interval, .. } => c.min_interval_ns = self.duration(file, min_interval),
+            Release::Async => {}
         }
         if let Some(d) = &task.deadline {
             c.deadline_ns = self.duration(file, d);

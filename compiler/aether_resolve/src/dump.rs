@@ -50,6 +50,7 @@ fn describe(program: &Program, res: &Resolution, r: Res, at: aether_syntax::Span
                 PreludeKind::Type => "type",
                 PreludeKind::Value => "variant",
                 PreludeKind::Service => "service",
+                PreludeKind::Fn => "function",
             };
             format!("prelude {kind} {}", p.name)
         }

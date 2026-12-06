@@ -1,0 +1,18 @@
+error[E0504]: task `spin` has a loop that never gives the page back
+ --> tests/ui/browser/async_loop.ae:9:9
+  |
+9 |         loop {
+  |         ^^^^ this loop has no bound and doesn't wait
+  |
+note: a web page runs its tasks one at a time on its event loop: while this loop runs, nothing else on the page can
+help: a periodic task already repeats; move the body out of the loop,
+      or make it an `async task` that waits in the loop with `.await`
+
+error[E0504]: task `busy` has a loop that never gives the page back
+  --> tests/ui/browser/async_loop.ae:18:9
+   |
+18 |         while n < 10 {
+   |         ^^^^^ this loop has no bound and doesn't wait
+   |
+note: a web page runs its tasks one at a time on its event loop: while this loop runs, nothing else on the page can
+help: wait in the loop with `.await`, such as `sleep(100 ms).await`, or give it a bound: `while cond bound N { ... }`

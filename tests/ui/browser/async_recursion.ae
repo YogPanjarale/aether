@@ -1,0 +1,26 @@
+//@ check-fail
+// An awaited call keeps its state in its caller's, so an async function
+// can't await itself, directly or through another.
+
+async fn countdown(n: UInt32) -> UInt32 {
+    if n == 0 {
+        return 0
+    }
+    countdown(n - 1).await
+}
+
+async fn ping(n: UInt32) {
+    pong(n).await
+}
+
+async fn pong(n: UInt32) {
+    ping(n).await
+}
+
+@profile(wasm_browser)
+system Page {
+    async task run {
+        let _ = countdown(3).await
+        ping(1).await
+    }
+}

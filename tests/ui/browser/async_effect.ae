@@ -1,0 +1,12 @@
+//@ check-fail
+// `uses await` belongs to async functions.
+
+fn plain() uses await {
+}
+
+@profile(wasm_browser)
+system Page {
+    task tick every 1 s {
+        plain()
+    }
+}

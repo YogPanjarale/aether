@@ -1,0 +1,9 @@
+//@ check-fail
+// Async tasks run in web pages so far; a real-time system rejects them.
+
+@profile(realtime)
+system Sat {
+    async task downlink {
+        sleep(1 s).await
+    }
+}

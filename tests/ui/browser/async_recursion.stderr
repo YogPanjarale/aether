@@ -1,0 +1,19 @@
+error[E0210]: the async function `countdown` awaits itself
+ --> tests/ui/browser/async_recursion.ae:9:5
+  |
+9 |     countdown(n - 1).await
+  |     ^^^^^^^^^^^^^^^^ awaits `countdown`
+  |
+note: the awaits go `countdown` → `countdown`
+note: an awaited call keeps its state inside its caller's, so an async function can't await itself
+help: write the repetition as a loop, or make the inner function an ordinary `fn`
+
+error[E0210]: the async function `ping` awaits itself through other calls
+  --> tests/ui/browser/async_recursion.ae:13:5
+   |
+13 |     pong(n).await
+   |     ^^^^^^^ awaits `pong`
+   |
+note: the awaits go `ping` → `pong` → `ping`
+note: an awaited call keeps its state inside its caller's, so an async function can't await itself
+help: write the repetition as a loop, or make the inner function an ordinary `fn`

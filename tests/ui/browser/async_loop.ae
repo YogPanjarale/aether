@@ -1,0 +1,31 @@
+//@ check-fail
+// A loop with no bound that never awaits freezes the page, in any task.
+
+@profile(wasm_browser)
+system Page {
+    task spin every 1 s
+        state n: UInt32 = 0
+    {
+        loop {
+            n += 1
+        }
+    }
+
+    async task busy
+        state n: UInt32 = 0
+    {
+        sleep(1 ms).await
+        while n < 10 {
+            n += 0
+        }
+    }
+
+    async task fine
+        state n: UInt32 = 0
+    {
+        loop {
+            sleep(100 ms).await
+            n += 1
+        }
+    }
+}

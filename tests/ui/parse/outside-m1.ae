@@ -6,10 +6,7 @@ comptime assert size_of<Reading>() == 16
 
 fn update() {
     status.with(|s| s.dropped += 1)
-    let passes = res.json().await?
 }
-
-async fn fetch() { }
 
 task blink every 500 ms { }
 

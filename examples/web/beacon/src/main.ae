@@ -1,0 +1,48 @@
+// Async tasks in a web page. `source` is an ordinary periodic task; the
+// two async tasks wait instead: `listener` for messages on a channel, and
+// `blinker` for time to pass. While one waits, the page is free.
+
+@derive(Copy, Debug)
+struct Ping {
+    n: UInt32
+}
+
+// Waits for `d`, and says how long it really waited.
+async fn settle(d: Duration) -> Duration {
+    let start = clock.now()
+    sleep(d).await
+    clock.now() - start
+}
+
+@profile(wasm_browser)
+system Beacon {
+    channel pings: Channel<Ping, capacity = 4, overflow = drop_oldest>
+
+    task source every 1 s
+        state n: UInt32 = 0
+    {
+        n += 1
+        pings.tx.send(Ping { n })
+    }
+
+    async task listener {
+        var total: UInt32 = 0
+        loop {
+            let p = pings.rx.recv().await
+            total += p.n
+            log.info("ping {p.n}, total {total}")
+            if p.n == 3 {
+                break
+            }
+        }
+        let waited = settle(500 ms).await
+        log.info("done; settled for {waited}")
+    }
+
+    async task blinker {
+        for i in 0..3 {
+            sleep(700 ms).await
+            log.info("blink {i}")
+        }
+    }
+}

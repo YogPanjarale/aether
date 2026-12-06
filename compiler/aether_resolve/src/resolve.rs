@@ -856,6 +856,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             Res::Def(id) => self.cx.res.def(id).kind.describe(),
             Res::Module(_) => "module",
             Res::Prelude(p) if p.kind == PreludeKind::Value => "variant",
+            Res::Prelude(p) if p.kind == PreludeKind::Fn => "function",
             Res::Prelude(_) => "service",
             Res::Local(id) => self.cx.res.local(id).kind.describe(),
             Res::SelfValue | Res::Board => "value",
@@ -1110,6 +1111,7 @@ impl<'c, 'p> Walker<'c, 'p> {
                 }
                 self.expr(min_interval);
             }
+            Release::Async => {}
         }
         for e in task.deadline.iter().chain(&task.priority) {
             self.expr(e);
@@ -1294,6 +1296,9 @@ impl<'c, 'p> Walker<'c, 'p> {
             ExprKind::Call { callee, args } => {
                 self.expr(callee);
                 self.args(args);
+            }
+            ExprKind::Await(e) => {
+                self.expr(e);
             }
             ExprKind::MethodCall { receiver, name, args } => {
                 let recv = self.expr(receiver);

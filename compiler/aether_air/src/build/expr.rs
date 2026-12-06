@@ -47,7 +47,12 @@ impl Fb<'_, '_> {
         let n = b.stmts.len();
         for (i, s) in b.stmts.iter().enumerate() {
             match &s.kind {
-                StmtKind::Expr(e) if i + 1 == n => {
+                // A block whose value is discarded, such as a unit
+                // function's or a task's body, discards its final value
+                // too: `while … bound N`'s `Bool` (SPEC 6.1).
+                StmtKind::Expr(e)
+                    if i + 1 == n && !(self.place_ty(&dest).is_unit() && !self.ty_of(e).is_unit()) =>
+                {
                     self.push_scope(ScopeKind::Stmt);
                     self.expr_into(dest.clone(), e);
                     self.pop_scope();
@@ -398,6 +403,8 @@ impl Fb<'_, '_> {
                 self.assign(dest, rv);
             }
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => self.call_into(dest, e),
+            // The call does the waiting: see `await_call`, `sleep` and `wait`.
+            ExprKind::Await(x) => self.expr_into(dest, x),
             ExprKind::Unary { op, expr } => {
                 let t = self.src(expr);
                 let x = self.operand(expr);

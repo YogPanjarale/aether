@@ -15,7 +15,6 @@ fn not_in_m1(kind: &T) -> Option<(&'static str, &'static str)> {
         _ => return None,
     };
     Some(match word {
-        "async" => ("async tasks are", "use a periodic task at the lowest priority"),
         "interrupt" => ("interrupt handlers are", "interrupts are planned for after M1"),
         "shared" => ("shared state is", "pass values between tasks through a channel"),
         "mode" | "initial" => ("modes are", "modes are planned for after M1"),
@@ -133,8 +132,13 @@ impl<'a> Parser<'a> {
                 })
             }
             T::Keyword(K::Task) => self
-                .parse_task(attrs, start)
+                .parse_task(attrs, start, false)
                 .map(|t| SystemMember::Task(Box::new(t))),
+            T::Keyword(K::Async) if matches!(self.nth(1), T::Keyword(K::Task)) => {
+                self.bump();
+                self.parse_task(attrs, start, true)
+                    .map(|t| SystemMember::Task(Box::new(t)))
+            }
             _ => {
                 self.error_expected(SYSTEM_ITEMS);
                 None
@@ -156,11 +160,13 @@ impl<'a> Parser<'a> {
         given
     }
 
-    fn parse_task(&mut self, attrs: Vec<Attribute>, start: Span) -> Option<TaskDecl> {
+    fn parse_task(&mut self, attrs: Vec<Attribute>, start: Span, is_async: bool) -> Option<TaskDecl> {
         let header = self.header(|p| -> Option<_> {
             p.bump();
             let name = p.ident("a task name")?;
-            let release = if p.at_word("every") {
+            let release = if is_async {
+                Release::Async
+            } else if p.at_word("every") {
                 p.bump();
                 Release::Every(p.header_expr())
             } else if p.at_word("on") {

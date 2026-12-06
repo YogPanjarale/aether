@@ -387,6 +387,9 @@ impl Validator<'_> {
                 if let Callee::Builtin(b) = callee {
                     self.builtin(b, &ts, args.len(), dest_ty.as_ref());
                 }
+                if let Callee::Start(id) | Callee::Poll(id) = callee {
+                    self.coroutine_call(callee, *id, &ts, dest_ty.as_ref());
+                }
                 if let Callee::Fn(id) = callee {
                     match self.m.functions.get(id.0 as usize) {
                         None => self.problem(format_args!("a call to a missing function #{}", id.0)),
@@ -441,7 +444,50 @@ impl Validator<'_> {
                     self.problem("`resume` outside a cleanup block");
                 }
             }
+            Terminator::Suspend { resume } => {
+                match &self.f.frame {
+                    None => self.problem("`suspend` in a function that isn't async"),
+                    Some(fr) if !fr.resumes.contains(resume) => {
+                        self.problem(format_args!("`suspend` to bb{}, which isn't a state", resume.0))
+                    }
+                    Some(_) => {}
+                }
+                self.target(*resume, false);
+            }
             Terminator::Return | Terminator::Unreachable => {}
+        }
+    }
+
+    /// `start[f](&var frame, args...)` and `poll[f](&var frame) -> T?`.
+    fn coroutine_call(&mut self, callee: &Callee, id: FnId, ts: &[Ty], dest: Option<&Ty>) {
+        let Some(g) = self.m.functions.get(id.0 as usize) else {
+            return self.problem(format_args!("a call to a missing function #{}", id.0));
+        };
+        if g.frame.is_none() {
+            return self.problem(format_args!("`{}` is started or polled, but isn't async", g.name));
+        }
+        if self.f.frame.is_none() {
+            return self.problem(format_args!("`{}` is awaited outside an async function", g.name));
+        }
+        let frame = Ty::reference(true, Ty::Frame(id));
+        let name = g.name.clone();
+        let mut want = vec![frame];
+        if matches!(callee, Callee::Start(_)) {
+            want.extend((1..=g.params).map(|i| g.locals[i as usize].ty.clone()));
+        }
+        if want.len() != ts.len() {
+            return self.problem(format_args!(
+                "`{name}` takes {} arguments when awaited, given {}",
+                want.len(),
+                ts.len()
+            ));
+        }
+        for (p, a) in want.iter().zip(ts) {
+            self.expect(p, a, &format!("argument to `{name}`"));
+        }
+        if let (Callee::Poll(_), Some(d)) = (callee, dest) {
+            let ret = Ty::Option(Box::new(g.ret().clone()));
+            self.expect(d, &ret, &format!("result of polling `{name}`"));
         }
     }
 }
@@ -560,6 +606,12 @@ impl Validator<'_> {
                 };
                 ("try_recv", vec![], W::Option(t(e)))
             }
+            Builtin::Recv(c) => {
+                let Some(e) = channel(c) else {
+                    return self.problem("a receive on a missing channel");
+                };
+                ("recv", vec![], W::Option(t(e)))
+            }
             Builtin::PoolTake(p) => {
                 let Some(e) = pool(p) else {
                     return self.problem("a take from a missing pool");
@@ -631,6 +683,7 @@ impl Validator<'_> {
                 ("log", (0..n).map(|_| W::AnyRef).collect(), W::T(unit()))
             }
             Builtin::ClockNow => ("clock.now", vec![], W::Int),
+            Builtin::WaitUntil => ("wait_until", vec![W::Int], W::T(Ty::Bool)),
             Builtin::FaultLogCount => ("fault_log.count", vec![], W::Int),
             Builtin::Tick => ("tick", vec![], W::T(unit())),
             Builtin::Encode(id) => (

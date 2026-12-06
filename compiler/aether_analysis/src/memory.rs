@@ -29,8 +29,11 @@ impl PoolRow {
     }
 }
 
+/// The static row of an async task's frame.
+const FRAME: &str = "async frame";
+
 struct StaticRow {
-    /// `channel` or `task state`.
+    /// `channel`, `task state` or `async frame`.
     kind: &'static str,
     name: String,
     size: u64,
@@ -292,11 +295,30 @@ impl Memory {
         out
     }
 
-    /// `E0501` alone: the stack over its budget.
-    pub(crate) fn check_stack(&self, program: &Program) -> Vec<Diagnostic> {
+    /// What only compiled code can show: `E0501`, the stack over its
+    /// budget, and `E0505` when async frames were counted (without them,
+    /// `aether check` has already reported it).
+    pub(crate) fn check_measured(&self, program: &Program) -> Vec<Diagnostic> {
+        let frames = self.statics.iter().any(|s| s.kind == FRAME);
         let mut diags = self.check(program);
-        diags.retain(|d| d.code == Some("E0501"));
+        diags.retain(|d| d.code == Some("E0501") || (frames && d.code == Some("E0505")));
         diags
+    }
+
+    /// Adds each async task's frame, measured by a backend, to the static
+    /// memory.
+    pub(crate) fn with_frames(mut self, frames: &[(String, String, u64)]) -> Memory {
+        for (task, at) in &self.tasks {
+            if let Some((_, _, size)) = frames.iter().find(|(s, t, _)| *s == self.system && t == task) {
+                self.statics.push(StaticRow {
+                    kind: FRAME,
+                    name: task.clone(),
+                    size: *size,
+                    at: *at,
+                });
+            }
+        }
+        self
     }
 
     /// `E0501`, `E0502` and `E0505`: stack (once measured), pool or static

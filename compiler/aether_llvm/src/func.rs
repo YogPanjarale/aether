@@ -1,8 +1,8 @@
 //! One AIR function as one LLVM function.
 
 use aether_air::{
-    Aggregate, BinOp, Block, Callee, Const, FloatTy, Function, IntTy, Local, Operand, Place, Proj, Rounding,
-    RuntimeFault, Rvalue, Stmt, Terminator, Ty, UnOp, Unwind,
+    Aggregate, BinOp, Block, Callee, Const, FloatTy, FnId, Function, IntTy, Local, Operand, Place, Proj,
+    Rounding, RuntimeFault, Rvalue, Stmt, Terminator, Ty, UnOp, Unwind,
 };
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
@@ -33,7 +33,14 @@ pub(crate) struct Fx<'a, 'ctx, 'm> {
     blocks: Vec<BasicBlock<'ctx>>,
     /// `ret i1 true`: leaving by a raise.
     raised: Option<BasicBlock<'ctx>>,
+    /// An async function: its id and its frame, the parameter of `poll`.
+    frame: Option<(FnId, PointerValue<'ctx>)>,
 }
+
+/// What `poll` of an async function returns.
+const POLL_READY: u64 = 0;
+const POLL_PENDING: u64 = 1;
+const POLL_RAISED: u64 = 2;
 
 pub(crate) fn define(cg: &mut Codegen, index: usize) -> R<()> {
     let f = &cg.air.functions[index];
@@ -54,6 +61,12 @@ pub(crate) fn define(cg: &mut Codegen, index: usize) -> R<()> {
         locals: Vec::new(),
         blocks,
         raised: None,
+        frame: f.frame.as_ref().map(|_| {
+            (
+                FnId(index as u32),
+                fv.get_nth_param(0).unwrap().into_pointer_value(),
+            )
+        }),
     };
     fx.slots()?;
     for (i, block) in f.blocks.iter().enumerate() {
@@ -61,7 +74,27 @@ pub(crate) fn define(cg: &mut Codegen, index: usize) -> R<()> {
         fx.block(block)?;
     }
     fx.entry.position_at_end(start);
-    fx.entry.build_unconditional_branch(fx.blocks[0])?;
+    match (&f.frame, fx.frame) {
+        // Continue where the last poll stopped.
+        (Some(frame), Some((id, ptr))) => {
+            let i32t = ctx.i32_type();
+            let st = fx.cg.frames[&id];
+            let p = fx.entry.build_struct_gep(st, ptr, 0, "")?;
+            let state = fx.entry.build_load(i32t, p, "state")?.into_int_value();
+            let cases: Vec<_> = std::iter::once(fx.blocks[0])
+                .chain(frame.resumes.iter().map(|b| fx.blocks[b.0 as usize]))
+                .enumerate()
+                .map(|(i, bb)| (i32t.const_int(i as u64, false), bb))
+                .collect();
+            let bad = ctx.append_basic_block(fv, "bad_state");
+            fx.entry.build_switch(state, bad, &cases)?;
+            fx.entry.position_at_end(bad);
+            fx.entry.build_unreachable()?;
+        }
+        _ => {
+            fx.entry.build_unconditional_branch(fx.blocks[0])?;
+        }
+    }
     Ok(())
 }
 
@@ -76,6 +109,18 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
     /// A stack slot for every local; parameters passed by pointer use the
     /// caller's copy, and `_0` is `%ret`.
     fn slots(&mut self) -> R<()> {
+        if let Some((id, frame)) = self.frame {
+            // The frame's locals are in the frame; the rest are on the stack.
+            let st = self.cg.frames[&id];
+            for (i, l) in self.f.locals.iter().enumerate() {
+                let slot = match self.cg.frame_field(id, Local(i as u32)) {
+                    Some(k) => self.entry.build_struct_gep(st, frame, k, &format!("_{i}"))?,
+                    None => self.alloca(&l.ty, &format!("_{i}"))?,
+                };
+                self.locals.push(slot);
+            }
+            return Ok(());
+        }
         let has_ret = !self.cg.is_zst(self.f.ret());
         let params = self.f.params as usize;
         for (i, l) in self.f.locals.iter().enumerate() {
@@ -661,10 +706,81 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         let bb = self.cg.ctx.append_basic_block(self.fv, "raised");
         let b = self.cg.ctx.create_builder();
         b.position_at_end(bb);
-        b.build_return(Some(&self.cg.ctx.bool_type().const_int(1, false)))
-            .expect("positioned");
+        b.build_return(Some(&self.code(true))).expect("positioned");
         self.raised = Some(bb);
         bb
+    }
+
+    /// What this function returns when it ends: by raising, or not.
+    fn code(&self, raised: bool) -> IntValue<'ctx> {
+        match (self.frame, raised) {
+            (Some(_), true) => self.cg.ctx.i8_type().const_int(POLL_RAISED, false),
+            (Some(_), false) => self.cg.ctx.i8_type().const_int(POLL_READY, false),
+            (None, r) => self.cg.ctx.bool_type().const_int(u64::from(r), false),
+        }
+    }
+
+    /// `start[f](&var frame, args...)`: the arguments into the frame, at
+    /// state 0.
+    fn start(&mut self, id: FnId, args: &[Operand]) -> R<()> {
+        let st = self.cg.frames[&id];
+        let frame = self.scalar(&args[0])?.into_pointer_value();
+        let p = self.b.build_struct_gep(st, frame, 0, "")?;
+        self.b.build_store(p, self.cg.ctx.i32_type().const_zero())?;
+        for (i, a) in args.iter().enumerate().skip(1) {
+            let k = self
+                .cg
+                .frame_field(id, Local(i as u32))
+                .expect("parameters are in the frame");
+            let p = self.b.build_struct_gep(st, frame, k, "")?;
+            self.write(p, a)?;
+        }
+        Ok(())
+    }
+
+    /// `poll[f](&var frame) -> T?`: `Some` of its result once it has
+    /// returned, `None` while it waits; a raise goes to `fail`.
+    fn poll(
+        &mut self,
+        id: FnId,
+        args: &[Operand],
+        dest: &Place,
+        next: BasicBlock<'ctx>,
+        fail: BasicBlock<'ctx>,
+    ) -> R<()> {
+        let ctx = self.cg.ctx;
+        let st = self.cg.frames[&id];
+        let frame = self.scalar(&args[0])?.into_pointer_value();
+        let fv = self.cg.fns[id.0 as usize];
+        let r = basic(self.b.build_call(fv, &[frame.into()], "")?.try_as_basic_value()).into_int_value();
+        let d = self.place(dest)?;
+        let (ready, pending) = (
+            ctx.append_basic_block(self.fv, "ready"),
+            ctx.append_basic_block(self.fv, "pending"),
+        );
+        let i8t = ctx.i8_type();
+        self.b.build_switch(
+            r,
+            fail,
+            &[
+                (i8t.const_int(POLL_READY, false), ready),
+                (i8t.const_int(POLL_PENDING, false), pending),
+            ],
+        )?;
+        self.b.position_at_end(ready);
+        self.cg.set_variant(&self.b, d.ptr, &d.ty, 1)?;
+        let ret = self.cg.air.function(id).ret().clone();
+        let to = self.cg.payload_field(&self.b, d.ptr, &d.ty, 1, 0)?;
+        let k = self.cg.frame_field(id, Local(0)).expect("`_0` is in the frame");
+        let from = self.b.build_struct_gep(st, frame, k, "")?;
+        if !self.cg.is_zst(&ret) {
+            self.copy(to, from, &ret)?;
+        }
+        self.b.build_unconditional_branch(next)?;
+        self.b.position_at_end(pending);
+        self.cg.set_variant(&self.b, d.ptr, &d.ty, 0)?;
+        self.b.build_unconditional_branch(next)?;
+        Ok(())
     }
 
     fn unreachable_block(&self) -> R<BasicBlock<'ctx>> {
@@ -713,6 +829,17 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 next,
                 unwind,
             } => {
+                if let Callee::Start(id) = callee {
+                    self.start(*id, args)?;
+                    let next = next.expect("a start returns");
+                    self.b.build_unconditional_branch(self.blocks[next.0 as usize])?;
+                    return Ok(());
+                }
+                if let Callee::Poll(id) = callee {
+                    let next = self.blocks[next.expect("a poll returns").0 as usize];
+                    let fail = self.unwind_to(*unwind);
+                    return self.poll(*id, args, dest, next, fail);
+                }
                 let Callee::Fn(id) = callee else {
                     let Callee::Builtin(b) = callee else {
                         unreachable!()
@@ -798,10 +925,23 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.b.build_unconditional_branch(to)?;
             }
             Terminator::Resume => {
-                self.b.build_return(Some(&ctx.bool_type().const_int(1, false)))?;
+                self.b.build_return(Some(&self.code(true)))?;
             }
             Terminator::Return => {
-                self.b.build_return(Some(&ctx.bool_type().const_int(0, false)))?;
+                self.b.build_return(Some(&self.code(false)))?;
+            }
+            Terminator::Suspend { resume } => {
+                let (id, frame) = self.frame.expect("`suspend` is in an async function");
+                let state = self
+                    .f
+                    .frame
+                    .as_ref()
+                    .and_then(|fr| fr.resumes.iter().position(|b| b == resume));
+                let state = state.expect("a resume point") as u64 + 1;
+                let p = self.b.build_struct_gep(self.cg.frames[&id], frame, 0, "")?;
+                self.b.build_store(p, ctx.i32_type().const_int(state, false))?;
+                self.b
+                    .build_return(Some(&ctx.i8_type().const_int(POLL_PENDING, false)))?;
             }
             Terminator::Unreachable => {
                 self.b.build_unreachable()?;

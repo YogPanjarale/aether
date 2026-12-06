@@ -10,7 +10,7 @@ fn report(src: &str) -> String {
     let res = res.unwrap();
     let (types, errors) = aether_types::analyse(&program, &res);
     assert!(errors.is_empty(), "{errors:#?}");
-    aether_analysis::memory_report(&program, &res, &types, None)
+    aether_analysis::memory_report(&program, &res, &types, None, &[])
 }
 
 /// A system with one channel of `T` (capacity 1), and `decls` before it.
@@ -89,8 +89,8 @@ fn with_stacks(stacks: &[(&str, &str, u64)]) -> (String, Vec<String>) {
         .iter()
         .map(|(s, t, b)| (s.to_string(), t.to_string(), *b))
         .collect();
-    let report = aether_analysis::memory_report(&program, &res, &types, Some(&stacks));
-    let errors = aether_analysis::stack_check(&program, &res, &types, &stacks)
+    let report = aether_analysis::memory_report(&program, &res, &types, Some(&stacks), &[]);
+    let errors = aether_analysis::stack_check(&program, &res, &types, &stacks, &[])
         .iter()
         .map(|d| {
             let l = d.main_label().unwrap();
@@ -112,7 +112,7 @@ fn the_stack_table_lists_each_task() {
     let (program, res, _) = check(SourceFile::new("main.ae", TWO_TASKS), &MemoryFs::default());
     let res = res.unwrap();
     let (types, _) = aether_types::analyse(&program, &res);
-    let report = aether_analysis::memory_report(&program, &res, &types, None);
+    let report = aether_analysis::memory_report(&program, &res, &types, None, &[]);
     assert!(report.contains("stack: computed by `aether build`"), "{report}");
 }
 

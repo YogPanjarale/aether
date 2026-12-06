@@ -102,7 +102,7 @@ pub use inkwell;
 use std::collections::HashMap;
 
 use aether_air::backend::{self, Backend, OptLevel, Output, Request, Target};
-use aether_air::{AdtId, ChannelId, Module, PoolId, Ty};
+use aether_air::{AdtId, ChannelId, FnId, Local, Module, PoolId, Ty};
 use inkwell::OptimizationLevel;
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::builder::BuilderError;
@@ -113,7 +113,7 @@ use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target as LlTarget, TargetData, TargetMachine,
     TargetTriple,
 };
-use inkwell::types::{BasicMetadataTypeEnum, StructType};
+use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum, StructType};
 use inkwell::values::{FunctionValue, GlobalValue, PointerValue};
 
 /// The `kind` of an `ArithmeticFault` given to `aether_rt_raise`.
@@ -139,6 +139,8 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_send", "bpp"),
     ("aether_rt_try_send", "bpp"),
     ("aether_rt_try_recv", "bpp"),
+    ("aether_rt_recv", "bpp"),
+    ("aether_rt_wait_until", "bl"),
     ("aether_rt_take", "vpp"),
     ("aether_rt_clock_now", "l"),
     ("aether_rt_fault_count", "h"),
@@ -191,6 +193,7 @@ impl Backend for LlvmBackend {
                 .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", object.display())))
         })?;
         let stacks = by_function(request.module, &deepest);
+        let frames = frame_sizes(request.module, &module, &machine);
         let mut executable = None;
         if request.link {
             if request.module.systems.is_empty() {
@@ -217,6 +220,7 @@ impl Backend for LlvmBackend {
             objects: vec![object],
             executable,
             stacks,
+            frames,
         })
     }
 }
@@ -287,9 +291,28 @@ fn by_function(air: &Module, deepest: &HashMap<String, u64>) -> Vec<(aether_air:
         .collect()
 }
 
-/// The deepest stack below each function, as `aether build` would give
-/// it for `opt`, without writing any files: for `aether report memory`.
-pub fn stack_sizes(air: &Module, opt: OptLevel) -> Result<Vec<(aether_air::FnId, u64)>, backend::Error> {
+/// The size of each async function's frame on the target, in bytes.
+fn frame_sizes(air: &Module, module: &LlModule, machine: &TargetMachine) -> Vec<(aether_air::FnId, u64)> {
+    let td = machine.get_target_data();
+    air.functions
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.frame.is_some())
+        .filter_map(|(i, f)| {
+            let st = module.get_struct_type(&format!("frame.{}", f.name))?;
+            Some((aether_air::FnId(i as u32), td.get_abi_size(&st)))
+        })
+        .collect()
+}
+
+/// The deepest stack below each function, and the size of each async
+/// function's frame, as `aether build` would give them for `opt`, without
+/// writing any files: for `aether report memory`.
+#[allow(clippy::type_complexity)]
+pub fn stack_sizes(
+    air: &Module,
+    opt: OptLevel,
+) -> Result<(Vec<(aether_air::FnId, u64)>, Vec<(aether_air::FnId, u64)>), backend::Error> {
     let context = Context::create();
     let machine = machine(Target::for_module(air), opt)?;
     let module = optimised(&context, air, &machine, "main", opt)?;
@@ -299,7 +322,7 @@ pub fn stack_sizes(air: &Module, opt: OptLevel) -> Result<Vec<(aether_air::FnId,
             .map(drop)
             .map_err(|e| backend::Error::new(format!("LLVM couldn't compile the program: {e}")))
     })?;
-    Ok(by_function(air, &deepest))
+    Ok((by_function(air, &deepest), frame_sizes(air, &module, &machine)))
 }
 
 /// The LLVM target machine for a target.
@@ -360,10 +383,12 @@ pub fn codegen<'ctx>(
         pools: HashMap::new(),
         encoders: HashMap::new(),
         debugs: HashMap::new(),
+        frames: HashMap::new(),
     };
     for i in 0..air.adts.len() {
         cg.adt_ty(AdtId(i as u32));
     }
+    cg.frame_types().map_err(|e| backend::Error::new(e.0))?;
     cg.declare_functions();
     cg.declare_systems().map_err(|e| backend::Error::new(e.0))?;
     for (i, f) in air.functions.iter().enumerate() {
@@ -409,6 +434,8 @@ pub(crate) struct Codegen<'ctx, 'm> {
     /// `encode` and `{x:?}` functions, per type.
     pub encoders: HashMap<AdtId, FunctionValue<'ctx>>,
     pub debugs: HashMap<Ty, FunctionValue<'ctx>>,
+    /// The frame of each async function: `{ i32 state, the frame's locals }`.
+    pub frames: HashMap<FnId, StructType<'ctx>>,
 }
 
 impl<'ctx> Codegen<'ctx, '_> {
@@ -417,6 +444,14 @@ impl<'ctx> Codegen<'ctx, '_> {
             .ctx
             .create_enum_attribute(Attribute::get_named_enum_kind_id("zeroext"), 0);
         for f in &self.air.functions {
+            if f.frame.is_some() {
+                // `poll(frame) -> i8`: 0 returned, 1 suspended, 2 raised.
+                let t = self.ctx.i8_type().fn_type(&[self.ptr().into()], false);
+                let fv = self.module.add_function(&f.name, t, None);
+                fv.add_attribute(AttributeLoc::Return, zeroext);
+                self.fns.push(fv);
+                continue;
+            }
             let mut params: Vec<BasicMetadataTypeEnum> = Vec::new();
             if !self.is_zst(f.ret()) {
                 params.push(self.ptr().into());
@@ -441,6 +476,63 @@ impl<'ctx> Codegen<'ctx, '_> {
             }
             self.fns.push(fv);
         }
+    }
+
+    /// Names a struct for each async function's frame, then gives each its
+    /// fields: a frame can hold the frames of the calls it awaits, in any
+    /// order. The front end rejects async functions that await themselves
+    /// (`E0210`), so no frame contains itself.
+    fn frame_types(&mut self) -> R<()> {
+        for (i, f) in self.air.functions.iter().enumerate() {
+            if f.frame.is_some() {
+                let st = self.ctx.opaque_struct_type(&format!("frame.{}", f.name));
+                self.frames.insert(FnId(i as u32), st);
+            }
+        }
+        let mut done = std::collections::HashSet::new();
+        for i in 0..self.air.functions.len() {
+            self.frame_body(FnId(i as u32), &mut Vec::new(), &mut done)?;
+        }
+        Ok(())
+    }
+
+    fn frame_body(
+        &mut self,
+        id: FnId,
+        path: &mut Vec<FnId>,
+        done: &mut std::collections::HashSet<FnId>,
+    ) -> R<()> {
+        let f = self.air.function(id);
+        let Some(frame) = &f.frame else { return Ok(()) };
+        if done.contains(&id) {
+            return Ok(());
+        }
+        if path.contains(&id) {
+            return Err(CgError(format!(
+                "internal error: the frame of `{}` contains itself",
+                f.name
+            )));
+        }
+        path.push(id);
+        // The frames it holds get their fields first, so they have a size.
+        for l in &frame.locals {
+            if let Ty::Frame(g) = &f.local(*l).ty {
+                self.frame_body(*g, path, done)?;
+            }
+        }
+        path.pop();
+        let mut fields: Vec<BasicTypeEnum> = vec![self.ctx.i32_type().into()];
+        fields.extend(frame.locals.iter().map(|l| self.llty(&f.local(*l).ty)));
+        self.frames[&id].set_body(&fields, false);
+        done.insert(id);
+        Ok(())
+    }
+
+    /// Where local `l` of async function `id` is in its frame: the field
+    /// index, after the state.
+    pub fn frame_field(&self, id: FnId, l: Local) -> Option<u32> {
+        let frame = self.air.function(id).frame.as_ref()?;
+        frame.locals.iter().position(|x| *x == l).map(|i| i as u32 + 1)
     }
 
     /// The runtime's cycle count, `aether_rt_cycles` (see `func.rs`).

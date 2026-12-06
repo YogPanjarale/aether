@@ -46,7 +46,6 @@ fn not_in_m1(kw: K) -> Option<&'static str> {
         K::Extern | K::Unsafe => "foreign code is not in M1",
         K::Interrupt | K::Bus | K::Link => "this hardware item is planned for after M1",
         K::Test => "`test` items are not in M1",
-        K::Async => "async functions and tasks are not in M1",
         _ => return None,
     })
 }
@@ -63,6 +62,7 @@ fn starts_item(kind: &T) -> bool {
                     | K::Packet
                     | K::Pub
                     | K::Fn
+                    | K::Async
                     | K::Struct
                     | K::Enum
                     | K::Const
@@ -332,6 +332,13 @@ impl<'a> Parser<'a> {
                 Some(f) => ItemKind::Fn(f),
                 None => ItemKind::Error,
             },
+            T::Keyword(K::Async) if matches!(self.nth(1), T::Keyword(K::Fn)) => {
+                self.bump();
+                match self.parse_fn() {
+                    Some(f) => ItemKind::Fn(FnDecl { is_async: true, ..f }),
+                    None => ItemKind::Error,
+                }
+            }
             T::Keyword(K::Extend) => self.parse_extend(),
             T::Keyword(K::Device) => self.parse_device(),
             T::Keyword(K::Board) => self.parse_board(),
@@ -636,6 +643,7 @@ impl<'a> Parser<'a> {
         let (name, self_param, params, ret, effects) = header;
         let body = self.parse_block();
         Some(FnDecl {
+            is_async: false,
             name: name?,
             self_param,
             params,
@@ -731,6 +739,11 @@ impl<'a> Parser<'a> {
         let name = if self.eat_kw(K::Raise) {
             Ident {
                 name: "raise".into(),
+                span,
+            }
+        } else if self.eat_kw(K::Await) {
+            Ident {
+                name: "await".into(),
                 span,
             }
         } else {

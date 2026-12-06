@@ -196,10 +196,14 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let ch = self.cg.channels[c];
                 self.rt("aether_rt_take", &[ch.into(), d.ptr.into()])?;
             }
-            Builtin::TryRecv(c) => {
+            Builtin::TryRecv(c) | Builtin::Recv(c) => {
                 let ch = self.cg.channels[c];
                 let p = self.cg.payload_field(&self.b, d.ptr, &d.ty, 1, 0)?;
-                let got = self.rt_int("aether_rt_try_recv", &[ch.into(), p.into()])?;
+                let f = match b {
+                    Builtin::Recv(_) => "aether_rt_recv",
+                    _ => "aether_rt_try_recv",
+                };
+                let got = self.rt_int(f, &[ch.into(), p.into()])?;
                 let et = self.cg.llty(&d.ty).into_struct_type();
                 let tp = self.b.build_struct_gep(et, d.ptr, 0, "")?;
                 self.b.build_store(tp, got)?;
@@ -397,6 +401,11 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
             Builtin::ClockNow => {
                 let t = self.rt_int("aether_rt_clock_now", &[])?;
                 self.b.build_store(d.ptr, t)?;
+            }
+            Builtin::WaitUntil => {
+                let until = self.scalar(&args[0])?;
+                let ready = self.rt_int("aether_rt_wait_until", &[until.into()])?;
+                self.b.build_store(d.ptr, ready)?;
             }
             Builtin::Tick => {
                 let r = self.rt_int(crate::RT_TICK, &[])?;

@@ -96,6 +96,10 @@ pub struct Output {
     /// call path. [`task_stacks`] turns these into the memory report's
     /// stack table and `E0501` (SPEC 10.1, 12.4).
     pub stacks: Vec<(FnId, u64)>,
+    /// The size of each async function's frame, in bytes (SPEC D.4).
+    /// [`task_frames`] gives the async tasks' frames, which are static
+    /// memory.
+    pub frames: Vec<(FnId, u64)>,
 }
 
 /// Why a build failed. Programs that pass `aether check` should never
@@ -161,6 +165,25 @@ pub struct TaskStack {
     pub system: String,
     pub task: String,
     pub bytes: u64,
+}
+
+/// Each async task's frame, from a backend's [`Output::frames`]: static
+/// memory, which holds the frames of the calls it awaits too.
+pub fn task_frames(module: &Module, frames: &[(FnId, u64)]) -> Vec<TaskStack> {
+    let mut out = Vec::new();
+    for system in &module.systems {
+        let short = system.name.rsplit('.').next().unwrap_or(&system.name);
+        for task in &system.tasks {
+            if let Some((_, bytes)) = frames.iter().find(|(f, _)| *f == task.body) {
+                out.push(TaskStack {
+                    system: short.to_string(),
+                    task: task.name.clone(),
+                    bytes: *bytes,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// Each task's stack, from a backend's [`Output::stacks`]. Tasks whose

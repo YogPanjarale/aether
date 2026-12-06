@@ -195,10 +195,6 @@ fn error_messages() {
         ),
         ("import a.*", &["error[E0190]: `*` imports are not in M1"]),
         (
-            "async fn f() { }",
-            &["error[E0190]: `async` is not supported yet"],
-        ),
-        (
             "task t every 1 s { }",
             &["error[E0101]: a task must be inside a `system`"],
         ),

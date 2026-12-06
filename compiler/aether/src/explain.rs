@@ -145,6 +145,46 @@ an error, so handle it with `match`, `?` or `or_raise`, or discard it with
 missing, or a `_ => ...` arm.",
     ),
     (
+        "E0208",
+        "`.await` outside async code",
+        "`.await` waits without blocking, so it can only be used where waiting
+is allowed: in an `async fn` or an `async task`. Only async functions can
+declare `uses await`.
+
+Example:
+
+    task tick every 1 s {
+        sleep(10 ms).await   // error: not in async code
+    }
+
+Fix: write `async task tick { ... }`, with a loop and `sleep` for the
+period, or move the waiting into an async task.",
+    ),
+    (
+        "E0209",
+        "Something awaited that can't be, or not awaited that must be",
+        "Three things can be awaited: a call of an `async fn`, `sleep(d)`, and
+`ch.rx.recv()`. Each of them must be awaited where it's called, with
+`.await` right after the call; a future can't be kept in a variable.
+
+Example:
+
+    let w = words.rx.recv()        // error: must be awaited
+    let w = words.rx.recv().await  // ok, in async code",
+    ),
+    (
+        "E0210",
+        "An async function awaits itself",
+        "An awaited call keeps its state inside its caller's, which is how
+async code needs no heap: each task's state has a size known when the
+program is built. So an async function can't await itself, directly or
+through other async functions, since its state would have to contain
+itself.
+
+Fix: write the repetition as a loop, or make the function that recurses
+an ordinary `fn`.",
+    ),
+    (
         "E0301",
         "Use of a moved value",
         "A value that isn't `Copy` has one owner. Passing it to a function or

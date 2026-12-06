@@ -1,0 +1,14 @@
+//@ check-pass
+//@ debug: air
+// A body whose value is discarded discards its final expression's value
+// too: here the `Bool` of `while … bound N`.
+
+@profile(realtime)
+system Sat {
+    task count every 1 s {
+        var n: UInt32 = 0
+        while n < 5 bound 5 {
+            n += 1
+        }
+    }
+}

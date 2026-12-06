@@ -350,20 +350,21 @@ fn report(t: &Target, kind: &str) -> ExitCode {
         "memory" => {
             // The stack table: compile the debug build in memory.
             let module = aether_air::lower(&program, &res, &types);
-            let stacks = match aether_llvm::stack_sizes(&module, aether_air::backend::OptLevel::Debug) {
-                Ok(s) => task_stacks(&module, &s),
-                Err(e) => {
-                    eprint!("{}", Diagnostic::error(e.message).render(None));
-                    return ExitCode::from(EXIT_ERRORS);
-                }
-            };
-            let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks);
+            let (stacks, frames) =
+                match aether_llvm::stack_sizes(&module, aether_air::backend::OptLevel::Debug) {
+                    Ok((s, f)) => (task_stacks(&module, &s), task_frames(&module, &f)),
+                    Err(e) => {
+                        eprint!("{}", Diagnostic::error(e.message).render(None));
+                        return ExitCode::from(EXIT_ERRORS);
+                    }
+                };
+            let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks, &frames);
             if !errors.is_empty() {
                 aether_resolve::sort(&program, &mut errors);
                 print_diagnostics(&program, &errors, false);
                 return ExitCode::from(EXIT_ERRORS);
             }
-            aether_analysis::memory_report(&program, &res, &types, Some(&stacks))
+            aether_analysis::memory_report(&program, &res, &types, Some(&stacks), &frames)
         }
         _ => {
             let module = aether_air::lower(&program, &res, &types);
@@ -786,7 +787,8 @@ fn compile(
         Ok(out) => {
             // `E0501`, now that the stacks are known.
             let stacks = task_stacks(&module, &out.stacks);
-            let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks);
+            let frames = task_frames(&module, &out.frames);
+            let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks, &frames);
             if errors.is_empty() {
                 return Ok((out.executable, out_dir));
             }
@@ -885,6 +887,16 @@ fn task_stacks(
     stacks: &[(aether_air::FnId, u64)],
 ) -> Vec<(String, String, u64)> {
     aether_air::backend::task_stacks(module, stacks)
+        .into_iter()
+        .map(|t| (t.system, t.task, t.bytes))
+        .collect()
+}
+
+fn task_frames(
+    module: &aether_air::Module,
+    frames: &[(aether_air::FnId, u64)],
+) -> Vec<(String, String, u64)> {
+    aether_air::backend::task_frames(module, frames)
         .into_iter()
         .map(|t| (t.system, t.task, t.bytes))
         .collect()

@@ -115,6 +115,13 @@ pub struct Pool {
 
 pub const RELEASE_EVERY: u8 = 0;
 pub const RELEASE_ON: u8 = 1;
+/// An async task: `body` starts it, `poll` runs it.
+pub const RELEASE_ASYNC: u8 = 2;
+
+/// What an async task's `poll` returns.
+pub const POLL_READY: u8 = 0;
+pub const POLL_PENDING: u8 = 1;
+pub const POLL_RAISED: u8 = 2;
 
 pub const ON_FAULT_NONE: u8 = 0;
 pub const ON_FAULT_RESTART: u8 = 1;
@@ -128,7 +135,8 @@ pub struct Task {
     pub setup: unsafe extern "C" fn(*mut u8) -> bool,
     /// Writes the `state` tuple.
     pub init: unsafe extern "C" fn(*mut u8) -> bool,
-    /// One activation, with the `owns` and `state` tuples.
+    /// One activation, with the `owns` and `state` tuples. For an async
+    /// task, it starts the body instead, which `poll` then runs.
     pub body: unsafe extern "C" fn(*mut u8, *mut u8) -> bool,
     pub owns: *mut u8,
     pub state: *mut u8,
@@ -142,4 +150,8 @@ pub struct Task {
     /// Higher runs first.
     pub rank: u32,
     pub on_fault: u8,
+    /// An async task: runs the body until it returns
+    /// ([`POLL_READY`]), waits ([`POLL_PENDING`]) or raises
+    /// ([`POLL_RAISED`]).
+    pub poll: Option<unsafe extern "C" fn() -> u8>,
 }

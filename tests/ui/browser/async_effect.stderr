@@ -1,0 +1,7 @@
+error[E0208]: only an async function can use `await`
+ --> tests/ui/browser/async_effect.ae:4:17
+  |
+4 | fn plain() uses await {
+  |                 ^^^^^ not async
+  |
+help: declare it with `async fn`

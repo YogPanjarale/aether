@@ -1,0 +1,74 @@
+
+system tail.Sat {
+    task count: every 1 s, deadline 1 s, priority auto (rank 1), no wcet
+        owns (), state ()
+        setup tail.Sat.count.setup, init tail.Sat.count.init, body tail.Sat.count.body
+}
+
+task setup tail.Sat.count.setup() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task init tail.Sat.count.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body tail.Sat.count.body(_1: &var (), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var ()      // owns: &var ()
+    let _2: &var ()      // state: &var ()
+    let _3: u32          // var n: UInt32
+    let _4: bool
+    let _5: usize
+    let _6: bool
+    let _7: ()
+    let _8: bool
+    let _9: (u32, bool)
+
+  bb0:
+    _3 = 0_u32
+    _5 = 0_usize
+    goto bb1
+
+  bb1:
+    _6 = lt(copy _5, 5_usize)
+    if copy _6 -> [true: bb2, false: bb6]
+
+  bb2:
+    _7 = call tick() -> bb7
+
+  bb3:
+    _5 = add(copy _5, 1_usize)
+    goto bb1
+
+  bb4:
+    _4 = true
+    goto bb5
+
+  bb5:
+    return
+
+  bb6:
+    _4 = false
+    goto bb5
+
+  bb7:
+    _8 = lt(copy _3, 5_u32)
+    if copy _8 -> [true: bb8, false: bb4]
+
+  bb8:
+    _9 = checked add(copy _3, 1_u32)
+    assert(not copy _9.1, ArithmeticFault) -> bb9
+
+  bb9:
+    _3 = copy _9.0
+    goto bb3
+}

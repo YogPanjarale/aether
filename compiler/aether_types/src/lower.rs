@@ -31,6 +31,9 @@ pub struct VariantSig {
 
 #[derive(Clone, Debug)]
 pub struct FnSig {
+    /// `async fn`: a call is awaited, and runs as part of the caller's
+    /// state machine.
+    pub is_async: bool,
     pub self_param: Option<SelfParam>,
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
@@ -318,6 +321,7 @@ impl Lower<'_> {
                     .collect(),
             ),
             ItemKind::Fn(decl) => ItemSig::Fn(FnSig {
+                is_async: decl.is_async,
                 self_param: decl.self_param,
                 params: decl
                     .params

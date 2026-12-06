@@ -139,6 +139,7 @@ impl Cx<'_> {
                 .push((l, true, Span::new(ch.span.lo as usize, rx.span.hi as usize)));
         }
         self.in_task = true;
+        self.in_async = matches!(task.release, Release::Async);
         self.block(&task.body, None, false);
         self.finish();
     }
@@ -265,6 +266,11 @@ impl Cx<'_> {
                 } else {
                     Ty::unit()
                 }
+            }
+            (true, "recv") => {
+                self.awaited(span, &format!("`{chan}.rx.recv()`"));
+                self.arguments(span, &name.name, &[], args);
+                elem
             }
             (true, "try_recv") => {
                 self.arguments(span, &name.name, &[], args);

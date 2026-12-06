@@ -1,0 +1,29 @@
+//@ check-fail
+// `.await` only goes in async code, on something that can be awaited; an
+// async call, `sleep` and `recv()` must be awaited.
+
+async fn later() -> UInt32 {
+    sleep(1 ms).await
+    1
+}
+
+fn plain() -> UInt32 {
+    later().await
+}
+
+@profile(wasm_browser)
+system Page {
+    channel words: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    task tick every 1 s {
+        sleep(1 ms).await
+    }
+
+    async task waiter {
+        let a = later()
+        sleep(5 ms)
+        let w = words.rx.recv()
+        let x: UInt32 = 3
+        let y = x.await
+    }
+}

@@ -89,6 +89,7 @@ pub fn expr(e: &Expr) -> String {
         } => {
             format!("(method {} {}{})", expr(receiver), name.name, args(a))
         }
+        ExprKind::Await(e) => format!("(await {})", expr(e)),
         ExprKind::Index { base, index } => format!("(index {} {})", expr(base), expr(index)),
         ExprKind::Range { lo, hi, inclusive } => {
             format!(
@@ -327,6 +328,7 @@ fn task(t: &TaskDecl) -> String {
         Release::On { source, min_interval } => {
             write!(s, " on {} min_interval {}", path(source), expr(min_interval)).unwrap()
         }
+        Release::Async => s.push_str(" async"),
     }
     if let Some(d) = &t.deadline {
         write!(s, " deadline {}", expr(d)).unwrap();
@@ -398,7 +400,7 @@ pub fn item(it: &Item) -> String {
             s + ")"
         }
         ItemKind::Fn(f) => {
-            let mut s = format!("(fn {}", f.name.name);
+            let mut s = format!("({}fn {}", if f.is_async { "async " } else { "" }, f.name.name);
             match f.self_param {
                 Some(SelfParam::Value) => s.push_str(" self"),
                 Some(SelfParam::Ref) => s.push_str(" &self"),

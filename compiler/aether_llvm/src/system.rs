@@ -195,7 +195,64 @@ impl<'ctx> Codegen<'ctx, '_> {
             self.ctx.i32_type().into(),
             self.ctx.i64_type().into(),
         );
-        self.table_ty(&[self.fat().into(), p, p, p, p, p, p, i8t, i64t, p, i64t, i32t, i8t])
+        self.table_ty(&[
+            self.fat().into(),
+            p,
+            p,
+            p,
+            p,
+            p,
+            p,
+            i8t,
+            i64t,
+            p,
+            i64t,
+            i32t,
+            i8t,
+            p,
+        ])
+    }
+
+    /// An async task's frame, and two functions for the runtime:
+    /// `i1 start(owns, state)` puts the body's parameters in the frame at
+    /// state 0, and `i8 poll()` runs it until it returns or suspends.
+    fn async_task(
+        &mut self,
+        si: usize,
+        ti: usize,
+        body: aether_air::FnId,
+    ) -> R<(FunctionValue<'ctx>, FunctionValue<'ctx>)> {
+        let ft = self.frames[&body];
+        let ty = aether_air::Ty::Frame(body);
+        let frame = self.storage(&format!("aether.frame.{si}.{ti}"), ft.into(), self.align_of(&ty));
+        let frame = frame.as_pointer_value();
+        let p = self.ptr();
+        let start = self.module.add_function(
+            &format!("aether.start.{si}.{ti}"),
+            self.ctx.bool_type().fn_type(&[p.into(), p.into()], false),
+            Some(Linkage::Internal),
+        );
+        let b = self.ctx.create_builder();
+        b.position_at_end(self.ctx.append_basic_block(start, "start"));
+        let at = b.build_struct_gep(ft, frame, 0, "")?;
+        b.build_store(at, self.ctx.i32_type().const_zero())?;
+        for i in 1..=2u32 {
+            let k = self
+                .frame_field(body, aether_air::Local(i))
+                .expect("parameters are in the frame");
+            let at = b.build_struct_gep(ft, frame, k, "")?;
+            b.build_store(at, start.get_nth_param(i - 1).unwrap())?;
+        }
+        b.build_return(Some(&self.ctx.bool_type().const_zero()))?;
+        let poll = self.module.add_function(
+            &format!("aether.poll.{si}.{ti}"),
+            self.ctx.i8_type().fn_type(&[], false),
+            Some(Linkage::Internal),
+        );
+        b.position_at_end(self.ctx.append_basic_block(poll, "start"));
+        let r = b.build_call(self.fns[body.0 as usize], &[frame.into()], "")?;
+        b.build_return(Some(&crate::func::basic(r.try_as_basic_value())))?;
+        Ok((start, poll))
     }
 
     /// Zeroed, writable storage for a value of type `t`.
@@ -374,7 +431,13 @@ impl<'ctx> Codegen<'ctx, '_> {
                     self.fns[task.init.0 as usize],
                     !self.is_zst(&state_t),
                 )?;
-                let body = self.fns[task.body.0 as usize];
+                let (body, poll) = match task.release {
+                    Release::Async => {
+                        let (start, poll) = self.async_task(si, ti, task.body)?;
+                        (start, poll.as_global_value().as_pointer_value().into())
+                    }
+                    _ => (self.fns[task.body.0 as usize], self.null()),
+                };
                 let drop_state = if self.needs_drop(&state_t) {
                     self.drop_glue(&state_t)?
                         .as_global_value()
@@ -389,6 +452,7 @@ impl<'ctx> Codegen<'ctx, '_> {
                         channel,
                         min_interval_ns,
                     } => (1, min_interval_ns, self.channels[&channel].into()),
+                    Release::Async => (2, 0, self.null()),
                 };
                 let on_fault = match task.on_fault {
                     None => 0,
@@ -410,6 +474,7 @@ impl<'ctx> Codegen<'ctx, '_> {
                     self.i64(task.deadline_ns as u64),
                     self.i32(u64::from(task.rank)),
                     self.i8(on_fault),
+                    poll,
                 ]));
             }
             let g = self.module.add_global(

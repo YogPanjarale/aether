@@ -16,7 +16,7 @@ use aether_diag::Diagnostic;
 use aether_resolve::builtins::PreludeKind;
 use aether_resolve::{DefId, DefKind, FileId, LocalId, LocalKind, ModuleId, Program, Res, Resolution};
 use aether_syntax::ast::*;
-use aether_syntax::{Number, Span};
+use aether_syntax::{Number, Span, units};
 
 use crate::attrs::{Trait, supports};
 use crate::consts::{Value, int_range};
@@ -24,6 +24,7 @@ use crate::lower::{FnSig, ItemSig, Types};
 use crate::ops::{self, Side, base_symbol};
 use crate::ty::{Const, FloatTy, IntTy, Ty, VarKind};
 
+mod asyncs;
 mod method;
 mod pat;
 mod system;
@@ -131,6 +132,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
     types.mutates = mutates;
     types.calls = calls;
     types.locals.extend(locals);
+    diags.extend(asyncs::cycles(program, res, types));
     diags
 }
 
@@ -184,6 +186,11 @@ struct Cx<'a> {
     /// In a task body: the channel whose `rx` releases the task, if any.
     released_by: Option<LocalId>,
     in_task: bool,
+    /// In an async function or task: `.await` is allowed.
+    in_async: bool,
+    /// The operand of the `.await` being checked: the call that may be
+    /// awaited. Taken by the call it names.
+    awaited: Option<Span>,
     /// Channel endpoints used in a task body, for `E0601`: the channel,
     /// whether it's `rx`, and where.
     endpoints: Vec<(LocalId, bool, Span)>,
@@ -226,6 +233,8 @@ impl<'a> Cx<'a> {
             take_allowed: false,
             released_by: None,
             in_task: false,
+            in_async: false,
+            awaited: None,
             endpoints: Vec::new(),
             consumes: Vec::new(),
             mutates: Vec::new(),
@@ -440,6 +449,7 @@ impl Cx<'_> {
                 }
             })
         });
+        self.in_async = sig.is_async;
         for (p, (_, t)) in decl.params.iter().zip(&sig.params) {
             if let Some(Res::Local(l)) = self.res.get(self.file, p.name.span) {
                 self.locals.insert(l, t.clone());
@@ -988,6 +998,7 @@ impl Cx<'_> {
             ExprKind::SelfValue => self.self_ty.clone().unwrap_or(Ty::Error),
             ExprKind::Field { base, name } => self.field(e.span, base, name),
             ExprKind::Call { callee, args } => self.call(e.span, callee, args, expected),
+            ExprKind::Await(inner) => self.await_(e.span, inner, expected),
             ExprKind::Struct { ty, fields } => self.struct_lit(ty, fields),
             ExprKind::Index { base, index } => self.index(base, index),
             ExprKind::Range { .. } => {
@@ -1407,6 +1418,63 @@ impl Cx<'_> {
         }
     }
 
+    /// `e.await`: `e` is a call of an async function, `sleep(d)` or
+    /// `ch.rx.recv()`, in an async function or task.
+    fn await_(&mut self, span: Span, inner: &Expr, expected: Option<&Ty>) -> Ty {
+        if !self.in_async {
+            let i = self.error(
+                span,
+                "E0208",
+                "`.await` can only be used in an async function or task".into(),
+                "not in async code",
+            );
+            let help = if self.in_task {
+                "declare the task with `async task`; an async task has no release and runs until its body ends"
+            } else {
+                "declare the function with `async fn`, and call it with `.await`"
+            };
+            self.add(i, |d| d.help(help));
+        }
+        let at = strip(inner).span;
+        self.awaited = Some(at);
+        let t = self.expr(inner, expected);
+        if self.awaited.take() == Some(at) && !matches!(self.shallow(&t), Ty::Error) {
+            let shown = self.show(&t);
+            let i = self.error(
+                at,
+                "E0209",
+                format!("a value of type `{shown}` can't be awaited"),
+                "not an async call",
+            );
+            self.add(i, |d| {
+                d.note("what can be awaited is a call of an `async fn`, `sleep(d)` and `ch.rx.recv()`")
+            });
+        }
+        t
+    }
+
+    /// Whether the call at `span` is the operand of `.await`. A call that
+    /// must be awaited and isn't is `E0209`.
+    pub(super) fn awaited(&mut self, span: Span, what: &str) -> bool {
+        if self.awaited == Some(span) {
+            self.awaited = None;
+            return true;
+        }
+        let i = self.error(span, "E0209", format!("{what} must be awaited"), "not awaited");
+        self.add(i, |d| {
+            d.help("write `.await` after the call, in an async function or task")
+        });
+        false
+    }
+
+    /// A call of user function `d` must be awaited if it's async.
+    pub(super) fn async_call(&mut self, span: Span, d: DefId) {
+        if matches!(self.types.items.get(&d), Some(ItemSig::Fn(s)) if s.is_async) {
+            let name = self.res.def(d).name.clone();
+            self.awaited(span, &format!("`{name}` is an async function, so a call of it"));
+        }
+    }
+
     fn call(&mut self, span: Span, callee: &Expr, args: &[Arg], expected: Option<&Ty>) -> Ty {
         match &strip(callee).kind {
             // `SensorFault.Implausible(t)`.
@@ -1432,8 +1500,22 @@ impl Cx<'_> {
                     return Ty::Error;
                 };
                 let name = self.res.def(d).name.clone();
+                if sig.is_async {
+                    self.awaited(span, &format!("`{name}` is an async function, so a call of it"));
+                }
                 self.arguments(span, &name, &sig.params, args);
                 sig.ret.clone()
+            }
+            Some(Res::Prelude(p)) if p.kind == PreludeKind::Fn => {
+                // `sleep(d)`.
+                self.awaited(span, "`sleep`");
+                self.arguments(
+                    span,
+                    p.name,
+                    &[("d".into(), Ty::Quantity(units::QuantityKind::Duration))],
+                    args,
+                );
+                Ty::unit()
             }
             Some(Res::Def(d)) if self.res.def(d).kind != DefKind::Enum => {
                 let def = self.res.def(d);

@@ -383,10 +383,6 @@ fn features_outside_m1_get_one_clear_error() {
             "let hot = xs.filter(|r| { r.temp > t })",
             &["error[E0190]: closures are not supported yet"],
         ),
-        (
-            "let p = res.json().await?",
-            &["error[E0190]: `.await` is not supported yet"],
-        ),
     ];
     for (src, want) in cases {
         assert_eq!(headlines(src), *want, "{src}");

@@ -34,12 +34,14 @@ pub fn task_blocking(
 /// lines (SPEC 12.4). Only meaningful when `check` found no errors.
 ///
 /// `stacks` gives each task's stack as `(system, task, bytes)`, measured by
-/// a backend; without them the report says where they come from.
+/// a backend; without them the report says where they come from. `frames`
+/// gives each async task's frame the same way, as static memory.
 pub fn memory_report(
     program: &Program,
     res: &Resolution,
     types: &Types,
     stacks: Option<&[(String, String, u64)]>,
+    frames: &[(String, String, u64)],
 ) -> String {
     let reports: Vec<String> = memory::systems(program, res, types)
         .into_iter()
@@ -47,6 +49,7 @@ pub fn memory_report(
             Some(s) => m.with_stacks(s),
             None => m,
         })
+        .map(|m| m.with_frames(frames))
         .map(|m| m.report())
         .collect();
     reports.join("\n")
@@ -55,15 +58,19 @@ pub fn memory_report(
 /// `E0501`: a system whose tasks' stacks add up to more than its
 /// `@budget(stack = …)`. Runs after code generation, with the stacks a
 /// backend measured.
+///
+/// With async tasks' `frames`, also `E0505`: static memory over its
+/// budget once the frames are counted.
 pub fn stack_check(
     program: &Program,
     res: &Resolution,
     types: &Types,
     stacks: &[(String, String, u64)],
+    frames: &[(String, String, u64)],
 ) -> Vec<Diagnostic> {
     memory::systems(program, res, types)
         .into_iter()
-        .flat_map(|m| m.with_stacks(stacks).check_stack(program))
+        .flat_map(|m| m.with_stacks(stacks).with_frames(frames).check_measured(program))
         .collect()
 }
 

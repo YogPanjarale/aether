@@ -523,5 +523,6 @@ fn header_span(source: &aether_syntax::source::SourceFile, t: &Task) -> (Span, S
             find("min_interval", min_interval.span),
             format!("deadline {} (the minimum interval)", dur(t.deadline)),
         ),
+        (None, Release::Async) => (t.decl.name.span, "an async task".into()),
     }
 }

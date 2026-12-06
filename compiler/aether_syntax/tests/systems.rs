@@ -150,10 +150,6 @@ fn error_messages() {
             &["error[E0190]: `priority background` is not supported yet"],
         ),
         (
-            "system S { async task t { } }",
-            &["error[E0190]: async tasks are not supported yet"],
-        ),
-        (
             "system S { shared status: Status }",
             &["error[E0190]: shared state is not supported yet"],
         ),

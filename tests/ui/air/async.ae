@@ -1,0 +1,25 @@
+//@ check-pass
+//@ debug: air
+// Async code as state machines (SPEC D.4): each `.await` loops on one try,
+// suspending until it succeeds; an awaited call keeps its frame in the
+// caller's. The frame holds what is live where a state resumes.
+
+async fn settle(d: Duration) -> Duration {
+    let start = clock.now()
+    sleep(d).await
+    clock.now() - start
+}
+
+@profile(wasm_browser)
+system Page {
+    channel words: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    async task listener
+        state total: UInt32 = 0
+    {
+        let w = words.rx.recv().await
+        total += w
+        let took = settle(5 ms).await
+        log.info("{w} {took}")
+    }
+}

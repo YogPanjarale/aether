@@ -46,6 +46,7 @@
 
 pub mod backend;
 pub mod build;
+pub mod coroutine;
 pub mod dump;
 pub mod validate;
 
@@ -196,6 +197,9 @@ pub enum Ty {
     Adt(AdtId),
     /// A SimSat peripheral handle: `Adc`, `Uart`, `Pin`, `OutputPin`, `Gpio`.
     Peripheral(&'static str),
+    /// The state of a running call of an async function: its frame (see
+    /// [`Frame`]). Only a local of an async function has this type.
+    Frame(FnId),
     Never,
 }
 
@@ -285,6 +289,27 @@ pub struct Function {
     pub locals: Vec<LocalDecl>,
     /// `bb0` is the entry.
     pub blocks: Vec<Block>,
+    /// An async function or task body: a state machine. `None` for the
+    /// others.
+    pub frame: Option<Frame>,
+}
+
+/// How an async function runs as a state machine (SPEC D.4). A call
+/// starts it, then polls it: each poll runs from where the last stopped
+/// until it returns or reaches a [`Terminator::Suspend`].
+///
+/// The locals in [`Frame::locals`] live in the frame, which the caller
+/// owns, so they keep their values while the function is suspended. The
+/// others are temporaries that never live across a suspension, and are
+/// on the stack of each poll.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Frame {
+    /// The locals kept in the frame, in order: always `_0` and the
+    /// parameters.
+    pub locals: Vec<Local>,
+    /// Where each suspension resumes: state `i + 1` is `resumes[i]`;
+    /// state 0 is the start, `bb0`.
+    pub resumes: Vec<BlockId>,
 }
 
 impl Function {
@@ -567,6 +592,12 @@ pub enum Terminator {
     },
     /// The end of a cleanup block: continue raising.
     Resume,
+    /// In an async function: stop this poll, to continue at `resume` with
+    /// the next. A waiting operation just before it has told the runtime
+    /// what to wait for.
+    Suspend {
+        resume: BlockId,
+    },
     Return,
     Unreachable,
 }
@@ -601,6 +632,13 @@ impl RuntimeFault {
 pub enum Callee {
     Fn(FnId),
     Builtin(Builtin),
+    /// Starts a call of an async function: `(&var frame, args...)` puts the
+    /// arguments in the frame, ready for the first poll.
+    Start(FnId),
+    /// Runs a started async function until it returns or suspends:
+    /// `(&var frame) -> T?`, `Some(result)` once it has returned. It can
+    /// raise.
+    Poll(FnId),
 }
 
 /// The built-in operations. Arguments that are receivers come first, as
@@ -615,6 +653,13 @@ pub enum Builtin {
     Take(ChannelId),
     /// `ch.rx.try_recv() -> T?`; also each step of `drain()`.
     TryRecv(ChannelId),
+    /// One try of `ch.rx.recv().await -> T?`: an item, or `None` after
+    /// telling the runtime to poll the task again when one arrives.
+    Recv(ChannelId),
+    /// One try of `sleep(d).await`: `(until: i64) -> Bool`, true once the
+    /// clock reads `until`; otherwise it tells the runtime to poll the
+    /// task again then.
+    WaitUntil,
     /// `pool.take(init) -> Owned<T>?`.
     PoolTake(PoolId),
     /// `Vec.new()`, `Ring.new()`.
@@ -751,6 +796,8 @@ pub enum Release {
         channel: ChannelId,
         min_interval_ns: i64,
     },
+    /// An async task: started once, then polled until its body ends.
+    Async,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

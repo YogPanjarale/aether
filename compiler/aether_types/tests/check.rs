@@ -960,7 +960,7 @@ fn channels() {
     assert_eq!(
         errors(&system("r.rx.send(1)", "")),
         [
-            "E0204: `Channel<UInt8, capacity = 4, overflow = reject>.rx` has no method `send` @ 16:6 (unknown method) note: its methods are `try_recv`, `drain` and `take`"
+            "E0204: `Channel<UInt8, capacity = 4, overflow = reject>.rx` has no method `send` @ 16:6 (unknown method) note: its methods are `recv`, `try_recv`, `drain` and `take`"
         ]
     );
     assert_eq!(

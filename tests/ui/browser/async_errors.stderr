@@ -1,0 +1,47 @@
+error[E0208]: `.await` can only be used in an async function or task
+  --> tests/ui/browser/async_errors.ae:11:5
+   |
+11 |     later().await
+   |     ^^^^^^^^^^^^^ not in async code
+   |
+help: declare the function with `async fn`, and call it with `.await`
+
+error[E0208]: `.await` can only be used in an async function or task
+  --> tests/ui/browser/async_errors.ae:19:9
+   |
+19 |         sleep(1 ms).await
+   |         ^^^^^^^^^^^^^^^^^ not in async code
+   |
+help: declare the task with `async task`; an async task has no release and runs until its body ends
+
+error[E0209]: `later` is an async function, so a call of it must be awaited
+  --> tests/ui/browser/async_errors.ae:23:17
+   |
+23 |         let a = later()
+   |                 ^^^^^^^ not awaited
+   |
+help: write `.await` after the call, in an async function or task
+
+error[E0209]: `sleep` must be awaited
+  --> tests/ui/browser/async_errors.ae:24:9
+   |
+24 |         sleep(5 ms)
+   |         ^^^^^^^^^^^ not awaited
+   |
+help: write `.await` after the call, in an async function or task
+
+error[E0209]: `words.rx.recv()` must be awaited
+  --> tests/ui/browser/async_errors.ae:25:17
+   |
+25 |         let w = words.rx.recv()
+   |                 ^^^^^^^^^^^^^^^ not awaited
+   |
+help: write `.await` after the call, in an async function or task
+
+error[E0209]: a value of type `UInt32` can't be awaited
+  --> tests/ui/browser/async_errors.ae:27:17
+   |
+27 |         let y = x.await
+   |                 ^ not an async call
+   |
+note: what can be awaited is a call of an `async fn`, `sleep(d)` and `ch.rx.recv()`

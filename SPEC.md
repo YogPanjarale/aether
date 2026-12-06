@@ -998,6 +998,9 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0204` | No such field, variant, method or associated function; or a method called through its type, or an associated function called on a value |
 | `E0205` | Invalid `as` conversion |
 | `E0206` | Unused value |
+| `E0208` | `.await` outside an async function or task, or `uses await` on a function that isn't async (M2, Appendix D.4) |
+| `E0209` | A value awaited that can't be, or an async call, `sleep` or `recv()` not awaited (M2, Appendix D.4) |
+| `E0210` | An async function awaits itself, directly or through others (M2, Appendix D.4) |
 | `E0304` | A derive on a type with a field that doesn't support it |
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow, an array element, or a task's `owns` or `state` |
@@ -1099,7 +1102,7 @@ From sitting 58. A program whose systems have `@profile(wasm_browser)` is built 
 
 ### D.1 Rules
 
-Tasks in a web page run on the browser's event loop. Until async tasks arrive (PLAN's M2 row), they are the tasks of section 7: periodic (`every`) and released by a channel (`on ch.rx min_interval T`).
+Tasks in a web page run on the browser's event loop. They are the tasks of section 7, periodic (`every`) and released by a channel (`on ch.rx min_interval T`), and from sitting 60 async tasks (D.4).
 
 | Rule | Error |
 | --- | --- |
@@ -1108,7 +1111,9 @@ Tasks in a web page run on the browser's event loop. Until async tasks arrive (P
 | The same for `hw` | `E0403` |
 | `import boards.X` in a program for a web page | `E0110` "module `boards.X` is not available in profile `wasm-browser`" |
 
-- The real-time rules (`E0402`, `E0504`) and the schedule analysis (`E0603`) don't apply. A loop without a bound isn't an error, though it freezes the page while it runs.
+| A loop with no bound (`loop`, `while` without `bound`) and no `.await` in it, in a task body or anything it calls: it never gives the page back | `E0504` "task `t` has a loop that never gives the page back", at the loop or at the call that leads to it |
+
+- The real-time rule `E0402` and the schedule analysis (`E0603`) don't apply. A loop counts as waiting if an `.await` appears anywhere in its body, even on a path the loop may not take each time round; that case can still freeze the page.
 - `report schedule` prints "not applicable" under the header. `report memory` works as in M1, with the profile in its header.
 
 ### D.2 Building and running
@@ -1121,3 +1126,48 @@ Tasks in a web page run on the browser's event loop. Until async tasks arrive (P
 - **Scheduling:** released tasks run one at a time to completion, the earliest release first, then in declaration order. A periodic release the page was too busy for is skipped, as on the simulator. `clock.now()` is nanoseconds since `main`, from `performance.now()`.
 - **Faults** are handled by `on fault` as on the simulator. A fault with no handler stops the program: no more tasks run.
 - `aether sim` and `aether flash` refuse a web page program (exit 2).
+
+### D.3 Not yet
+
+`extern "js"`, `@export(js)`, the DOM layer and WebSockets are PLAN's next M2 rows. `select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`.
+
+### D.4 Async functions and tasks
+
+From sitting 60. Written as in the guide ("Async tasks"), with what M2 supports so far.
+
+**Syntax.**
+
+- `async fn name(params) -> T uses ... { body }` declares an async function, at the top level or in `extend`. It may declare the effect `await`; only an async function may (`E0208`).
+- `async task name owns ... state ... on fault ... { body }` in a system declares an async task. It has no release: it starts once, when the system starts, after every task's `owns` and `state`, and runs until its body ends. `priority`, `deadline` and `@wcet` are `E0406` as for any task in a web page. In `@profile(realtime)` an async task is `E0190`.
+- `e.await` is a postfix operator, binding like a method call: `words.rx.recv().await`, `c.bump_later(10 ms).await`.
+
+**What can be awaited** (`E0209` otherwise), and only in an async function or task body (`E0208`):
+
+| Expression | Type | Waits for |
+| --- | --- | --- |
+| `f(args).await`, `x.m(args).await`, `T.f(args).await` with `f` an `async fn` | `f`'s return type | `f` to return; a fault it raises propagates as from any call |
+| `sleep(d).await`, `d: Duration` | `()` | the clock to read `now + d` (`ArithmeticFault` if that overflows) |
+| `ch.rx.recv().await` | the element type | a message on `ch`, which it takes |
+
+Each must be awaited where it's called: an async call, `sleep(d)` or `recv()` without `.await` right after it is `E0209`, as is `.await` on anything else. There are no future values.
+
+- An async function may not await itself, directly or through other async functions: `E0210`, with the path. Its state lives inside its caller's (below), so it would have to contain itself.
+- An endless loop must await (D.1, `E0504`).
+
+**State machines.** AIR lowers each `.await` to a loop around one try, with `Suspend` when it can't finish:
+
+- a call of an async function: `start[f](&var frame, args)`, then `poll[f](&var frame) -> T?`;
+- `sleep`: `wait_until(until) -> Bool`;
+- `recv`: `recv[ch]() -> T?`.
+
+A suspended function continues at that loop next time it's polled. The function's **frame** holds its state number and every local that is live where some state resumes, besides `_0`, the parameters, the frames of the calls it awaits and any local that is borrowed. Its other locals are on the stack of one poll. An awaited call's frame is a local of its caller, so a task's frame contains every frame it can need, with a size known when the program is built. `aether debug air` prints each async function's frame and states.
+
+**Running.** An async task's frame is static memory. `aether report memory` lists it as `async frame` in the static table, measured by the backend, and the static budget (`E0505`) counts it from `aether report memory` and `aether build` on.
+
+The browser runtime polls an async task:
+- when it has just started;
+- when the channel it waits on holds a message;
+- when the time it waits for has come.
+
+These wake-ups join the other releases in `aether_step`, earliest first, so a message a periodic task sends wakes a waiting task in the same step. A poll that returns ends the task; a raise is handled by `on fault`. With `restart`, the state is made again and the body starts again from the top; with `ignore`, the body starts again with the state as it was.
+

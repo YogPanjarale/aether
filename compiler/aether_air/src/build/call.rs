@@ -22,6 +22,11 @@ enum Recv {
 impl Fb<'_, '_> {
     /// Ends the block with a call; `dest` holds the result after it.
     pub(super) fn call(&mut self, callee: Callee, args: Vec<Operand>, dest: Place) {
+        if let Callee::Fn(f) = callee
+            && self.cx.module.function(f).frame.is_some()
+        {
+            return self.await_call(f, args, dest);
+        }
         // Arrays passed where slices are wanted.
         let params: Vec<Option<Ty>> = match &callee {
             Callee::Fn(f) => {
@@ -30,6 +35,13 @@ impl Fb<'_, '_> {
                     .map(|i| g.locals.get(i as usize).map(|l| l.ty.clone()))
                     .collect()
             }
+            Callee::Start(f) => {
+                let g = self.cx.module.function(*f);
+                std::iter::once(None)
+                    .chain((1..=g.params).map(|i| g.locals.get(i as usize).map(|l| l.ty.clone())))
+                    .collect()
+            }
+            Callee::Poll(_) => Vec::new(),
             Callee::Builtin(Builtin::UartWrite) => {
                 vec![
                     None,
@@ -55,8 +67,8 @@ impl Fb<'_, '_> {
         // Any user function can raise, if only `ArithmeticFault`; built-in
         // operations don't, apart from `tick` (`TimingFault`).
         let unwind = match callee {
-            Callee::Fn(_) | Callee::Builtin(Builtin::Tick) => self.unwind(),
-            Callee::Builtin(_) => Unwind::Continue,
+            Callee::Fn(_) | Callee::Poll(_) | Callee::Builtin(Builtin::Tick) => self.unwind(),
+            Callee::Builtin(_) | Callee::Start(_) => Unwind::Continue,
         };
         let diverges = self.place_ty(&dest) == Ty::Never;
         let next = (!diverges).then(|| self.new_block());
@@ -75,6 +87,94 @@ impl Fb<'_, '_> {
         }
     }
 
+    /// `f(args).await`: starts the call in a frame that is a local of
+    /// this function, then polls it, suspending until it has returned.
+    fn await_call(&mut self, f: FnId, args: Vec<Operand>, dest: Place) {
+        let frame = self.temp(Ty::Frame(f));
+        let r = self.temp(Ty::reference(true, Ty::Frame(f)));
+        self.assign(
+            Place::local(r),
+            Rvalue::Ref {
+                mutable: true,
+                place: Place::local(frame),
+            },
+        );
+        let mut all = vec![Operand::Copy(Place::local(r))];
+        all.extend(args);
+        let u = self.unit();
+        self.call(Callee::Start(f), all, u);
+        self.wait(dest, |fb, t| {
+            let r = fb.temp(Ty::reference(true, Ty::Frame(f)));
+            fb.assign(
+                Place::local(r),
+                Rvalue::Ref {
+                    mutable: true,
+                    place: Place::local(frame),
+                },
+            );
+            fb.call(
+                Callee::Poll(f),
+                vec![Operand::Copy(Place::local(r))],
+                Place::local(t),
+            );
+        });
+    }
+
+    /// The loop of an awaited operation: `step` writes a `T?` to its
+    /// local; `None` suspends, to run `step` again at the next poll, and
+    /// `Some(x)` writes `x` to `dest`.
+    pub(super) fn wait(&mut self, dest: Place, step: impl FnOnce(&mut Self, Local)) {
+        let ty = Ty::Option(Box::new(self.place_ty(&dest)));
+        let head = self.new_block();
+        self.goto(head);
+        self.switch_to(head);
+        let t = self.temp(ty);
+        step(self, t);
+        let d = self.temp(Ty::Int(IntTy::U32));
+        self.assign(Place::local(d), Rvalue::Variant(Place::local(t)));
+        let (pending, ready) = (self.new_block(), self.new_block());
+        self.terminate(Terminator::Switch {
+            value: Operand::Copy(Place::local(d)),
+            cases: vec![(0, pending), (1, ready)],
+            default: None,
+        });
+        self.switch_to(pending);
+        self.terminate(Terminator::Suspend { resume: head });
+        self.switch_to(ready);
+        let v = self.use_place(Place::local(t).project(Proj::Variant(1)).field(0));
+        self.assign(dest, Rvalue::Use(v));
+    }
+
+    /// `sleep(d).await`: waits until the clock reads `now + d`.
+    fn sleep(&mut self, dest: Place, d: &Expr) {
+        let i64t = Ty::Int(IntTy::I64);
+        let d = self.operand(d);
+        let now = self.temp(i64t.clone());
+        self.builtin_into(Place::local(now), Builtin::ClockNow, Vec::new());
+        let until = self.temp(i64t.clone());
+        let sum = self.checked(BinOp::Add, Operand::Copy(Place::local(now)), d, i64t);
+        self.assign(Place::local(until), sum);
+        let head = self.new_block();
+        self.goto(head);
+        self.switch_to(head);
+        let ready = self.temp(Ty::Bool);
+        self.builtin_into(
+            Place::local(ready),
+            Builtin::WaitUntil,
+            vec![Operand::Copy(Place::local(until))],
+        );
+        let (pending, done) = (self.new_block(), self.new_block());
+        self.terminate(Terminator::If {
+            cond: Operand::Copy(Place::local(ready)),
+            then: done,
+            else_: pending,
+        });
+        self.switch_to(pending);
+        self.terminate(Terminator::Suspend { resume: head });
+        self.switch_to(done);
+        self.assign(dest, Rvalue::Use(Operand::Const(Const::Unit)));
+    }
+
     pub(super) fn builtin_into(&mut self, dest: Place, b: Builtin, args: Vec<Operand>) {
         self.call(Callee::Builtin(b), args, dest);
     }
@@ -87,6 +187,11 @@ impl Fb<'_, '_> {
                         if matches!(self.cx.res.def(d).kind, DefKind::Fn | DefKind::Method { .. }) =>
                     {
                         self.user_call(dest, d, None, args);
+                    }
+                    Some(Res::Prelude(p)) if p.kind == PreludeKind::Fn => {
+                        if let [a] = args.as_slice() {
+                            self.sleep(dest, &a.value);
+                        }
                     }
                     // `Full(x)` is represented as `x`.
                     Some(Res::Prelude(p)) if p.name == "Full" => {
@@ -218,6 +323,12 @@ impl Fb<'_, '_> {
         // Channels and pools.
         match self.sys_item(receiver) {
             Some(SysItem::Channel(c)) => {
+                if m == "recv" {
+                    self.wait(dest, |fb, t| {
+                        fb.builtin_into(Place::local(t), Builtin::Recv(c), Vec::new())
+                    });
+                    return;
+                }
                 let b = match m {
                     "send" => Builtin::Send(c),
                     "try_send" => Builtin::TrySend(c),

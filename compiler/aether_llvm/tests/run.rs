@@ -662,7 +662,7 @@ fn top(i: Size) -> UInt8 {
         stacks.iter().find(|(f, _)| f.0 as usize == i).unwrap().1
     };
     for opt in [OptLevel::Debug, OptLevel::Release] {
-        let stacks = aether_llvm::stack_sizes(&module, opt).unwrap();
+        let (stacks, _) = aether_llvm::stack_sizes(&module, opt).unwrap();
         let (leaf, small, caller, top) = (
             find(&stacks, "leaf"),
             find(&stacks, "small"),

@@ -1,0 +1,52 @@
+//@ check-pass
+// Async tasks and functions in a web page (SPEC D.4): a task that waits
+// for messages and time, an async function awaited from it, and an async
+// method.
+
+struct Counter {
+    n: UInt32
+}
+
+extend Counter {
+    async fn bump_later(&var self, d: Duration) -> UInt32 {
+        sleep(d).await
+        self.n += 1
+        self.n
+    }
+}
+
+async fn twice(d: Duration) -> Duration {
+    let start = clock.now()
+    sleep(d).await
+    sleep(d).await
+    clock.now() - start
+}
+
+@profile(wasm_browser)
+system Page {
+    channel words: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    task source every 1 s
+        state n: UInt32 = 0
+    {
+        n += 1
+        words.tx.send(n)
+    }
+
+    async task listener
+        state seen: UInt32 = 0
+    {
+        var c = Counter { n: 0 }
+        loop {
+            let w = words.rx.recv().await
+            seen += w
+            let k = c.bump_later(10 ms).await
+            log.info("{w} {k} {seen}")
+            if k == 3 {
+                break
+            }
+        }
+        let took = twice(5 ms).await
+        log.info("took {took}")
+    }
+}
