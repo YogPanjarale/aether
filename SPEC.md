@@ -724,7 +724,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
   - Without a written deadline, the `E0603` label is on the period ("deadline 20 ms (the period)"), or on `min_interval` for a sporadic task.
   - An interfering task of equal priority is listed as `(same priority, N releases)`.
   - When the response time passes the period before settling, the note says "worst-case response time is more than T:", and the help asks to reduce execution times, since relaxing the deadline can't help.
-- **Tasks without `@wcet`** are not analysed. They are listed in the schedule report as assumptions with `?` in place of numbers. A task with any higher-priority unanalysed task is also unanalysed. The host-simulator estimate the guide describes comes with the simulator (sittings 40–44).
+- **Tasks without `@wcet`** are not analysed by `check`. A task with any higher-priority unanalysed task is also unanalysed. `aether report schedule` fills them in with an estimate from the simulator (section 12.3), which never makes an error; otherwise they are listed as assumptions with `?` in place of numbers.
 
 ## 11. Command line
 
@@ -734,7 +734,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check <file.ae>` | Parse, resolve, type-check and run every analysis except stack. Prints diagnostics to stderr |
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
-| `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout |
+| `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3) |
 | `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error |
 | `aether sim` | With the runtime, later in M1; specified in its brief |
 
@@ -742,17 +742,19 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 
 ### 11.1 The simulator program
 
-This is provisional: the runtime row (sittings 38–42) adds deadlines, the simulated link and sensor models, and may change the output.
+This is provisional: the runtime row (sittings 38–42) adds the simulated link and sensor models, and may change the output.
 
-- **Command line:** `<program> [--for <duration>]`. The duration is a number and one of `ns`, `us`, `ms` or `s` (`500ms`, `1.5s`); the default is `1s`. The program runs from time 0 until that time, exclusive.
+- **Command line:** `<program> [--for <duration>] [--timing]`. The duration is a number and one of `ns`, `us`, `ms` or `s` (`500ms`, `1.5s`); the default is `1s`. The program runs from time 0 until that time, exclusive.
+- **`--timing`:** at the end, whether the time ran out or the program stopped, one line per task in declaration order: `timing <system> <task> <activations> <longest>`. `system` is qualified (`main.Obc`), and `longest` is the most processor time a finished activation took, in nanoseconds: only the time it ran, including a restart after a fault, not time spent waiting or preempted. This is the interface `report schedule` reads; it isn't meant for people.
 - **Start:** each task's `owns`, then its `state`, in declaration order.
 - **Releases:** a periodic task is released at 0 and every period after. A task released by `on ch.rx` is released when the channel has a message and `min_interval` has passed since its last release, at most once per instant; a message sent at an instant can release it at that instant.
 - **Order:** released tasks run one at a time, highest priority first.
 - **Time:** an activation takes simulated time from a cost model, not a measurement of any processor. Each AIR block costs its statement count plus one, at 10 ns each (100 MHz), so debug and release builds take the same time. An `Adc.read` takes 50 us; other runtime operations take none. Start takes no time.
+- **Deadlines:** an activation still running at its deadline (its release plus the task's deadline, section 7.1) raises `TimingFault`: at its next loop iteration, or when it ends, if it ends later. The handler deals with it as with any fault, and it prints as `TimingFault`. A task released by a channel without `min_interval` has no deadline.
 - **Preemption:** the start of each loop iteration, each `send` and `try_send`, and each `Adc.read` are preemption points. At one, if a task of higher priority has been released, it runs first, and the preempted task carries on afterwards. So a preemption happens at the first preemption point after the release. A periodic release that comes while the task's previous activation is still running is skipped.
 - **Output,** on stdout, one line each:
   - a log call: `[time] level task: message`;
-  - a fault: `[time] fault task: Type.Variant, what`, where `what` is `restarting`, `ignored` or `no handler; stopping`. Runtime faults print as `ArithmeticFault` or `ContractFault`;
+  - a fault: `[time] fault task: Type.Variant, what`, where `what` is `restarting`, `ignored` or `no handler; stopping`. Runtime faults print as `ArithmeticFault`, `ContractFault` or `TimingFault`;
   - an error the simulator can't go on from, such as a `block` channel that is full: `[time] error: why`.
   - `time` is a duration as in section 9.4.
 - **After a fault:** `on fault restart` drops the task's `state` and makes it again; `on fault ignore` keeps it. Either way the fault counts in `fault_log`. A fault without a handler stops the program.
@@ -834,9 +836,17 @@ Schedule report · system Two · profile realtime
 **Summary line:**
 
 - `utilisation` is Σ (Cⱼ + Sⱼ) / Tⱼ over analysed tasks.
-- The line ends with `all deadlines met`, or with `N task(s) not analysed` when some aren't. (A missed deadline is an error, so it never reaches the report.)
+- The line ends with `all deadlines met`, or with `N task(s) not analysed` when some aren't. (A missed deadline is an error, so it never reaches the report, unless it rests on an estimate.)
 
 **Assumptions:** the section lists every `@wcet` and every task without one (`no @wcet`). It's left out if there are none.
+
+**Estimates.** If a task has no `@wcet`, the command builds the program (debug), runs it on the simulator for 10 s with `--timing` (section 11.1), and uses each such task's longest measured activation as its execution time:
+
+- The estimate, and every response and slack that depends on one (the task's own, or an interfering task's), is written with a leading `~`. A response that passes the period is written `> ~R`, with slack `< 0`.
+- A task that was never released in the run stays unanalysed.
+- The summary line lists, joined by ` · `: `N deadline(s) missed by estimate`, `N task(s) not analysed`, or else `all deadlines met`; then `N execution time(s) estimated`.
+- The assumption row reads `no @wcet; ~C measured, the longest of N activations in 10 s`, and the section ends with `(~: from the simulator's cost model, not a bound; add @wcet for a proof)`.
+- An estimate never makes an error: `E0603` comes only from `@wcet`. If the program can't be built or run, a warning goes to stderr and the report is printed without estimates. `tests/ui/m1/report-schedule-estimates.stdout` is the reference.
 
 ### 12.4 `aether report memory`
 

@@ -85,8 +85,9 @@ pub struct Config {
     pub bless: bool,
     /// Run only tests whose path contains one of these strings.
     pub filters: Vec<String>,
-    /// The runtime library `run-pass` programs link with, passed to the
-    /// compiler as `AETHER_RT_LIB`. `None` leaves the compiler to find it.
+    /// The runtime library `run-pass` programs (and `report schedule`, for
+    /// estimates) link with, passed to the compiler as `AETHER_RT_LIB`.
+    /// `None` leaves the compiler to find it.
     pub runtime: Option<PathBuf>,
 }
 
@@ -293,6 +294,11 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
             (_, Some(what)) => command.args(["debug", what.as_str()]),
             _ => command.arg("check"),
         };
+        // `report schedule` runs the program to estimate tasks without
+        // `@wcet`.
+        if let Some(rt) = &config.runtime {
+            command.env("AETHER_RT_LIB", rt);
+        }
         match command.arg(&rel).current_dir(&config.root).output() {
             Ok(o) => o,
             Err(e) => return Outcome::Failed(format!("cannot run {}: {e}", config.aether.display())),

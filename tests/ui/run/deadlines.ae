@@ -1,0 +1,40 @@
+//@ run-pass
+//@ run-for: 50ms
+// An activation still running at its deadline raises `TimingFault` at its
+// next loop iteration, which its `on fault` handler deals with. Without a
+// loop iteration left, it is raised when the activation ends.
+//
+// One AIR statement takes 10 ns in the simulator, so `spin`'s loop of
+// 10 000 iterations runs for about 1 ms.
+
+import boards.SimSat
+
+@profile(realtime)
+system Late {
+    board = SimSat.take()
+
+    // Each activation passes its 500 us deadline inside the loop.
+    task looping every 10 ms deadline 500 us priority 1
+        state runs: UInt32 = 0
+        on fault restart
+    {
+        runs += 1
+        log.info("activation {runs} starts")
+        var x: Int64 = 0
+        for i in 0..10000 {
+            x += i as Int64
+        }
+        log.info("never reached: {x}")
+    }
+
+    // Ends late, with no loop iteration after the deadline: two ADC reads
+    // take 100 us, longer than its 80 us deadline.
+    task reads every 20 ms deadline 80 us priority 2
+        owns adc = board.adc1
+        on fault ignore
+    {
+        let a = adc.read(0)
+        let b = adc.read(1)
+        log.info("read {a:?} {b:?}")
+    }
+}

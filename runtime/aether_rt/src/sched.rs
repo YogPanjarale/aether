@@ -11,6 +11,13 @@
 //! higher priority is due by then, it hands the baton back and the
 //! scheduler runs the other task first. So a preemption happens at the
 //! first such point after the release, not at the release itself.
+//!
+//! An activation still running at its deadline (its release plus the
+//! task's deadline) raises `TimingFault` at its next loop iteration
+//! ([`overdue`]), or when it ends if it has no loop iteration left.
+//!
+//! Each task's time on the processor is measured, activation by
+//! activation; `--timing` prints the longest ([`print_timing`]).
 
 use core::fmt::Write;
 use std::sync::{Condvar, Mutex};
@@ -18,7 +25,7 @@ use std::vec::Vec;
 
 use crate::abi::{self, Program, Task};
 use crate::fmt::{Line, duration};
-use crate::{FAULT_ARITHMETIC, FAULT_CONTRACT, emit, now, set_now, state};
+use crate::{FAULT_ARITHMETIC, FAULT_CONTRACT, FAULT_TIMING, emit, now, set_now, state};
 
 /// Why the simulation stopped early.
 #[derive(Clone, Copy, Debug)]
@@ -82,6 +89,13 @@ struct Slot {
     pending: bool,
     /// Started and preempted.
     preempted: bool,
+    /// The release of the activation that's pending or running.
+    released_at: i64,
+    /// Time on the processor in the current activation so far.
+    used: i64,
+    /// The longest activation so far, and how many have finished.
+    longest: i64,
+    activations: u64,
 }
 
 /// The scheduler's state, shared with the running task's preemption
@@ -214,6 +228,57 @@ pub fn preemption_point() {
     enter(task);
 }
 
+/// When the running activation's deadline is, if a task is running and has
+/// one.
+fn deadline() -> Option<i64> {
+    if unsafe { (*SCHED.0.get()).is_none() } {
+        return None;
+    }
+    let sc = sched();
+    let slot = &sc.slots[sc.running?];
+    // 0: no deadline (a task released by a channel without `min_interval`).
+    let d = unsafe { &*slot.task }.deadline_ns;
+    (d > 0).then(|| slot.released_at + d)
+}
+
+/// At a loop iteration: whether the running activation has reached its
+/// deadline. If so, `TimingFault` is raised.
+pub fn overdue() -> bool {
+    let late = deadline().is_some_and(|d| now() >= d);
+    if late {
+        unsafe { state() }.raised = Some((FAULT_TIMING, 0));
+    }
+    late
+}
+
+/// Prints each task's measured time, one line each:
+/// `timing <system> <task> <activations> <longest in ns>`.
+pub fn print_timing() {
+    let Some(sc) = (unsafe { (*SCHED.0.get()).as_ref() }) else {
+        return;
+    };
+    let program = unsafe { &*state().program };
+    let mut k = 0;
+    for i in 0..program.system_count as usize {
+        let system = unsafe { &*program.systems.add(i) };
+        for _ in 0..system.task_count {
+            let slot = &sc.slots[k];
+            let task = unsafe { &*slot.task };
+            let mut line = Line::new();
+            let _ = write!(
+                line,
+                "timing {} {} {} {}",
+                system.name.as_str(),
+                task.name.as_str(),
+                slot.activations,
+                slot.longest
+            );
+            emit(line.as_str());
+            k += 1;
+        }
+    }
+}
+
 /// Runs a program from time 0 until `until_ns` (exclusive).
 ///
 /// # Safety
@@ -233,6 +298,10 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
                 last: None,
                 pending: false,
                 preempted: false,
+                released_at: 0,
+                used: 0,
+                longest: 0,
+                activations: 0,
             });
         }
     }
@@ -275,11 +344,18 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
         for slot in sc.slots.iter_mut() {
             let task = unsafe { &*slot.task };
             if task.release == abi::RELEASE_EVERY && slot.next <= t {
-                slot.pending = true;
-                // Releases missed while the task was still busy are skipped.
+                // A release while the last one is still waiting or running
+                // is skipped.
+                let busy = slot.pending || slot.preempted;
                 let period = task.interval_ns.max(1);
                 while slot.next <= t {
+                    if !busy {
+                        slot.released_at = slot.next;
+                    }
                     slot.next += period;
+                }
+                if !slot.preempted {
+                    slot.pending = true;
                 }
             }
         }
@@ -318,6 +394,7 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
                 slot.pending = false;
             } else {
                 slot.last = Some(t);
+                slot.released_at = t;
             }
             Command::Activate
         };
@@ -326,10 +403,16 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
         let report = hand_to(i, command);
         let sc = sched();
         sc.running = None;
+        let slot = &mut sc.slots[i];
+        slot.used += now() - t;
         match report {
-            Report::Preempted => sc.slots[i].preempted = true,
-            Report::Done(Ok(())) => {}
-            Report::Done(Err(e)) => return Err(e),
+            Report::Preempted => slot.preempted = true,
+            Report::Done(done) => {
+                slot.longest = slot.longest.max(slot.used);
+                slot.activations += 1;
+                slot.used = 0;
+                done?;
+            }
         }
     }
 }
@@ -369,8 +452,13 @@ fn start(task: &Task) -> Result<(), Stopped> {
 fn activate(task: &Task) -> Result<(), Stopped> {
     enter(task);
     unsafe { state() }.raised = None;
-    let raised = unsafe { (task.body)(task.owns, task.state) };
+    let mut raised = unsafe { (task.body)(task.owns, task.state) };
     check_stop()?;
+    // Finished, but after its deadline: it was still running then.
+    if !raised && deadline().is_some_and(|d| now() > d) {
+        unsafe { state() }.raised = Some((FAULT_TIMING, 0));
+        raised = true;
+    }
     if !raised {
         return Ok(());
     }
@@ -412,6 +500,9 @@ fn report(task: &Task, what: &str) {
         }
         Some((FAULT_CONTRACT, _)) => {
             let _ = line.write_str("ContractFault");
+        }
+        Some((FAULT_TIMING, _)) => {
+            let _ = line.write_str("TimingFault");
         }
         Some((kind, variant)) => {
             let program = unsafe { &*s.program };

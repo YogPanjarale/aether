@@ -1,0 +1,23 @@
+//@ report: schedule
+// A task without `@wcet` gets an estimate: the simulator runs the program
+// for 10 s and the longest activation is used, marked `~`. `slow`'s
+// response rests on it, and so does `idle`'s, which `slow` can delay.
+
+@profile(realtime)
+system Est {
+    @wcet(1 ms)
+    task fast every 10 ms priority 3 {
+        log.debug("fast")
+    }
+
+    task slow every 50 ms deadline 20 ms priority 2 {
+        var x: Int64 = 0
+        for i in 0..500 {
+            x += i as Int64
+        }
+    }
+
+    @wcet(100 us)
+    task idle every 100 ms priority 1 {
+    }
+}

@@ -13,7 +13,7 @@
 //! Their signatures are documented in `compiler/aether_llvm`, which emits
 //! the calls.
 //!
-//! # The simulator, as of sitting 38
+//! # The simulator, as of sitting 39
 //!
 //! Time is simulated and starts at 0. Periodic tasks are released at
 //! multiples of their period. A task released by a channel is released
@@ -22,8 +22,9 @@
 //! first. An activation takes simulated time: compiled code counts cycles
 //! ([`aether_rt_cycles`], 10 ns each) and an ADC read takes 50 us. A task
 //! of higher rank preempts at the next loop iteration, `send` or ADC read
-//! (see `sched`). Deadlines and `TimingFault` come in sitting 39, and the
-//! sensor models behind `Adc` and the UART link in sittings 40–41.
+//! (see `sched`). An activation still running at its deadline raises
+//! `TimingFault`. The sensor models behind `Adc` and the UART link come in
+//! sittings 40–41.
 
 #![no_std]
 
@@ -131,6 +132,7 @@ fn set_now(t: i64) {
 /// The `kind` of a runtime fault (`aether_llvm::FAULT_ARITHMETIC`, …).
 pub const FAULT_ARITHMETIC: u32 = 0xFFFF_FF01;
 pub const FAULT_CONTRACT: u32 = 0xFFFF_FF02;
+pub const FAULT_TIMING: u32 = 0xFFFF_FF03;
 
 /// Writes a line of output: stdout in the simulator.
 fn emit(line: &str) {
@@ -260,13 +262,17 @@ pub extern "C" fn aether_rt_clock_now() -> i64 {
     now()
 }
 
-/// A point where the running task may be preempted: the start of each loop
-/// iteration. Returns whether the activation must stop (always false
-/// until deadlines are enforced).
+/// The start of each loop iteration: a point where the running task may be
+/// preempted. Returns 1, having raised `TimingFault`, when the activation
+/// has reached its deadline.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_tick() -> u8 {
     #[cfg(feature = "sim")]
-    sched::preemption_point();
+    {
+        sched::preemption_point();
+        u8::from(sched::overdue())
+    }
+    #[cfg(not(feature = "sim"))]
     0
 }
 

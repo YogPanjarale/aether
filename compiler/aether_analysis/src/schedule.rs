@@ -4,6 +4,11 @@
 //! For each task, `R = C + S + Σ ⌈R / Tⱼ⌉ · (Cⱼ + Sⱼ)` over the tasks with
 //! a priority at least as high, iterated in whole nanoseconds until it
 //! settles or passes the period. `R > D` is `E0603`.
+//!
+//! `aether report schedule` can also be given the simulator's measurements
+//! ([`Schedules::with_estimates`]): a task without `@wcet` then uses its
+//! longest measured activation. Estimates appear only in the report, marked
+//! `~`, and never make an error.
 
 use aether_diag::Diagnostic;
 use aether_resolve::{FileId, Program, Resolution};
@@ -14,8 +19,16 @@ use aether_types::Types;
 use crate::layout::table;
 
 fn dur(ns: i64) -> String {
+    if ns < 0 {
+        return format!("-{}", dur(-ns));
+    }
     aether_types::consts::duration(ns as f64 / 1e9)
 }
+
+/// How long the simulator runs to measure tasks without `@wcet`, as its
+/// `--for` takes it, and in nanoseconds.
+pub const ESTIMATE_RUN: &str = "10s";
+const ESTIMATE_RUN_NS: i64 = 10_000_000_000;
 
 /// A task's priority, ordered: written priorities above defaulted ones,
 /// higher numbers first, and defaulted ones deadline-monotonic.
@@ -33,13 +46,21 @@ struct Task<'a> {
     deadline: i64,
     prio: Prio,
     wcet: Option<i64>,
+    /// Without `@wcet`: the simulator's longest activation, and how many
+    /// activations it measured.
+    estimate: Option<(i64, u64)>,
     /// `None` when the task blocks without a bound (`E0402` reports it).
     blocking: Option<i64>,
 }
 
 impl Task<'_> {
+    /// `@wcet`, or the estimate.
+    fn cost(&self) -> Option<i64> {
+        self.wcet.or(self.estimate.map(|e| e.0))
+    }
+
     fn load(&self) -> Option<i64> {
-        Some(self.wcet? + self.blocking?)
+        Some(self.cost()? + self.blocking?)
     }
 }
 
@@ -96,6 +117,7 @@ pub(crate) fn analyse<'a>(program: &'a Program, res: &Resolution, types: &Types)
                     deadline: c.deadline_ns.unwrap_or(period),
                     prio: c.priority.map_or(Prio::Auto(0), Prio::Written),
                     wcet: c.wcet_ns,
+                    estimate: None,
                     blocking: blocking.get(&(fid, t.name.span.lo)).copied().flatten(),
                 });
             }
@@ -119,6 +141,15 @@ pub(crate) fn analyse<'a>(program: &'a Program, res: &Resolution, types: &Types)
         }
     }
     Schedules { systems }
+}
+
+impl System<'_> {
+    /// Whether task `i`'s response rests on an estimate: its own or an
+    /// interfering task's.
+    fn estimated(&self, i: usize) -> bool {
+        let est = |j: usize| self.tasks[j].wcet.is_none() && self.tasks[j].estimate.is_some();
+        est(i) || interferers(&self.tasks, i).into_iter().any(est)
+    }
 }
 
 /// The tasks that can delay task `i`: every other task with a priority at
@@ -170,6 +201,27 @@ fn respond(tasks: &[Task]) -> Vec<Response> {
 }
 
 impl Schedules<'_> {
+    /// Gives tasks without `@wcet` the simulator's measurements, as
+    /// `(system, task, activations, longest in ns)`, and analyses again.
+    /// The system is matched by its unqualified name.
+    pub(crate) fn with_estimates(mut self, measured: &[(String, String, u64, i64)]) -> Self {
+        for sys in &mut self.systems {
+            for t in &mut sys.tasks {
+                if t.wcet.is_some() {
+                    continue;
+                }
+                t.estimate = measured
+                    .iter()
+                    .find(|(s, task, n, _)| {
+                        s.rsplit('.').next() == Some(sys.name.as_str()) && *task == t.decl.name.name && *n > 0
+                    })
+                    .map(|&(_, _, n, ns)| (ns, n));
+            }
+            sys.responses = respond(&sys.tasks);
+        }
+        self
+    }
+
     /// `E0603` for every task whose response can pass its deadline.
     pub(crate) fn check(&self, program: &Program) -> Vec<Diagnostic> {
         let mut diags = Vec::new();
@@ -177,6 +229,10 @@ impl Schedules<'_> {
             let source = &program.file(sys.file).source;
             let at = |span: Span| format!("{}:{}", source.name, source.line_col(span.lo).0);
             for (i, t) in sys.tasks.iter().enumerate() {
+                // An estimate is no proof, so it never makes an error.
+                if sys.estimated(i) {
+                    continue;
+                }
                 let (r, parts, more) = match &sys.responses[i] {
                     Response::Exact { r, parts } if *r > t.deadline => (*r, parts, false),
                     Response::MoreThan { r, parts } => (*r, parts, true),
@@ -271,17 +327,30 @@ impl Schedules<'_> {
                 ];
                 let mut utilisation = 0.0;
                 let mut unknown = 0;
+                let mut missed = 0;
                 for &i in &order {
                     let t = &sys.tasks[i];
-                    let r = match &sys.responses[i] {
-                        Response::Exact { r, .. } => Some(*r),
-                        _ => None,
+                    // A response that passed the period: only an estimate
+                    // gets here, since otherwise it's `E0603`.
+                    let (r, more) = match &sys.responses[i] {
+                        Response::Exact { r, .. } => (Some(*r), false),
+                        Response::MoreThan { r, .. } => (Some(*r), true),
+                        Response::Unknown => (None, false),
                     };
                     match (r, t.load()) {
                         (Some(_), Some(load)) => utilisation += load as f64 / t.period as f64,
                         _ => unknown += 1,
                     }
-                    let q = |x: Option<i64>| x.map_or("?".to_string(), dur);
+                    if r.is_some_and(|r| more || r > t.deadline) {
+                        missed += 1;
+                    }
+                    let mark = if sys.estimated(i) { "~" } else { "" };
+                    let q = |x: Option<i64>| x.map_or("?".to_string(), |x| format!("{mark}{}", dur(x)));
+                    let wcet = match (t.wcet, t.estimate) {
+                        (Some(c), _) => dur(c),
+                        (None, Some((c, _))) => format!("~{}", dur(c)),
+                        (None, None) => "?".into(),
+                    };
                     rows.push(vec![
                         t.decl.name.name.clone(),
                         match t.prio {
@@ -294,34 +363,90 @@ impl Schedules<'_> {
                             dur(t.period)
                         },
                         dur(t.deadline),
-                        q(t.wcet),
-                        q(t.blocking),
-                        q(r),
-                        q(r.map(|r| t.deadline - r)),
+                        wcet,
+                        t.blocking.map_or("?".to_string(), dur),
+                        match (r, more) {
+                            (Some(r), true) => format!("> {mark}{}", dur(r)),
+                            _ => q(r),
+                        },
+                        match (r, more) {
+                            (Some(_), true) => "< 0".into(),
+                            _ => q(r.map(|r| t.deadline - r)),
+                        },
                     ]);
                 }
                 out.push('\n');
                 out.push_str(&table(&rows, 2));
-                let end = match unknown {
-                    0 => "all deadlines met".to_string(),
-                    1 => "1 task not analysed".to_string(),
-                    n => format!("{n} tasks not analysed"),
+                let plural = |n: usize, one: &str, many: &str| {
+                    if n == 1 {
+                        format!("1 {one}")
+                    } else {
+                        format!("{n} {many}")
+                    }
                 };
-                out.push_str(&format!("\n  utilisation {:.1} % · {end}\n", utilisation * 100.0));
+                let mut end = Vec::new();
+                if missed > 0 {
+                    end.push(plural(
+                        missed,
+                        "deadline missed by estimate",
+                        "deadlines missed by estimate",
+                    ));
+                }
+                if unknown > 0 {
+                    end.push(plural(unknown, "task not analysed", "tasks not analysed"));
+                }
+                if end.is_empty() {
+                    end.push("all deadlines met".into());
+                }
+                let estimates = sys
+                    .tasks
+                    .iter()
+                    .filter(|t| t.wcet.is_none() && t.estimate.is_some())
+                    .count();
+                if estimates > 0 {
+                    end.push(plural(
+                        estimates,
+                        "execution time estimated",
+                        "execution times estimated",
+                    ));
+                }
+                out.push_str(&format!(
+                    "\n  utilisation {:.1} % · {}\n",
+                    utilisation * 100.0,
+                    end.join(" · ")
+                ));
                 let assumptions: Vec<Vec<String>> = sys
                     .tasks
                     .iter()
-                    .map(
-                        |t| match (t.wcet, t.decl.attrs.iter().find(|a| a.name.name == "wcet")) {
-                            (Some(c), Some(a)) => {
+                    .map(|t| {
+                        match (
+                            t.wcet,
+                            t.decl.attrs.iter().find(|a| a.name.name == "wcet"),
+                            t.estimate,
+                        ) {
+                            (Some(c), Some(a), _) => {
                                 vec![t.decl.name.name.clone(), format!("@wcet({})", dur(c)), at(a.span)]
                             }
+                            (_, _, Some((c, n))) => vec![
+                                t.decl.name.name.clone(),
+                                format!(
+                                    "no @wcet; ~{} measured, the longest of {n} activations in {}",
+                                    dur(c),
+                                    dur(ESTIMATE_RUN_NS)
+                                ),
+                                at(t.decl.name.span),
+                            ],
                             _ => vec![t.decl.name.name.clone(), "no @wcet".into(), at(t.decl.name.span)],
-                        },
-                    )
+                        }
+                    })
                     .collect();
                 out.push_str(&format!("\n  assumptions ({}):\n", assumptions.len()));
                 out.push_str(&table(&assumptions, 4));
+                if estimates > 0 {
+                    out.push_str(
+                        "  (~: from the simulator's cost model, not a bound; add @wcet for a proof)\n",
+                    );
+                }
             }
             reports.push(out);
         }

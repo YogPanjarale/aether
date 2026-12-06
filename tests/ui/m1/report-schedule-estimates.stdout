@@ -1,0 +1,14 @@
+Schedule report · system Est · profile realtime
+
+  task  prio  period  deadline  wcet       blocking  response   slack
+  fast  3     10 ms   10 ms     1 ms       0         1 ms       9 ms
+  slow  2     50 ms   20 ms     ~55.07 us  0         ~1.055 ms  ~18.945 ms
+  idle  1     100 ms  100 ms    100 us     0         ~1.155 ms  ~98.845 ms
+
+  utilisation 10.2 % · all deadlines met · 1 execution time estimated
+
+  assumptions (3):
+    fast  @wcet(1 ms)                                                           tests/ui/m1/report-schedule-estimates.ae:8
+    slow  no @wcet; ~55.07 us measured, the longest of 200 activations in 10 s  tests/ui/m1/report-schedule-estimates.ae:13
+    idle  @wcet(100 us)                                                         tests/ui/m1/report-schedule-estimates.ae:20
+  (~: from the simulator's cost model, not a bound; add @wcet for a proof)

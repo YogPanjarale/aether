@@ -260,10 +260,69 @@ fn report(file: &str, kind: &str) -> ExitCode {
             }
             aether_analysis::memory_report(&program, &res, &types, Some(&stacks))
         }
-        _ => aether_analysis::schedule_report(&program, &res, &types),
+        _ => {
+            let module = aether_air::lower(&program, &res, &types);
+            let measured = measure(&module);
+            aether_analysis::schedule_report(&program, &res, &types, measured.as_deref())
+        }
     };
     print!("{out}");
     ExitCode::SUCCESS
+}
+
+/// For `report schedule`: if a task has no `@wcet`, builds the program,
+/// runs it on the simulator with `--timing`, and returns each task's
+/// measured time as `(system, task, activations, longest in ns)`. If it
+/// can't, says why on stderr and returns `None`.
+fn measure(module: &aether_air::Module) -> Option<Vec<(String, String, u64, i64)>> {
+    if module
+        .systems
+        .iter()
+        .flat_map(|s| &s.tasks)
+        .all(|t| t.wcet_ns.is_some())
+    {
+        return None;
+    }
+    let dir = std::env::temp_dir().join(format!("aether-measure-{}", std::process::id()));
+    let request = aether_air::backend::Request {
+        module,
+        name: "measure",
+        target: aether_air::backend::Target::SimSat,
+        opt: aether_air::backend::OptLevel::Debug,
+        out_dir: &dir,
+        link: true,
+    };
+    let result = aether_air::backend::build(&mut aether_llvm::LlvmBackend, &request)
+        .map_err(|e| e.message)
+        .and_then(|out| {
+            let exe = out.executable.ok_or("nothing was linked")?;
+            std::process::Command::new(exe)
+                .args(["--for", aether_analysis::ESTIMATE_RUN, "--timing"])
+                .output()
+                .map_err(|e| format!("couldn't run the simulator: {e}"))
+        });
+    let _ = std::fs::remove_dir_all(&dir);
+    let output = match result {
+        Ok(o) => o,
+        Err(why) => {
+            eprintln!("warning: tasks without @wcet aren't estimated: {why}");
+            return None;
+        }
+    };
+    let measured = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut w = line.strip_prefix("timing ")?.split(' ');
+            let (system, task) = (w.next()?.to_string(), w.next()?.to_string());
+            Some((system, task, w.next()?.parse().ok()?, w.next()?.parse().ok()?))
+        })
+        .collect();
+    if !output.status.success() {
+        eprintln!(
+            "warning: the simulator stopped early while measuring tasks without @wcet; the estimates cover the time before that"
+        );
+    }
+    Some(measured)
 }
 
 /// `aether debug air`: check, then lower to AIR and print it.

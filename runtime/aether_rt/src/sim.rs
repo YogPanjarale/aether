@@ -3,11 +3,12 @@
 //! The program's `main` calls [`aether_rt_main`]. Its command line:
 //!
 //! ```text
-//! program [--for <duration>]
+//! program [--for <duration>] [--timing]
 //! ```
 //!
 //! `--for` is how much simulated time to run, such as `500ms` or `10s`
-//! (default `1s`). Log lines and faults go to stdout. The exit code is 0
+//! (default `1s`). `--timing` prints each task's measured time at the end
+//! (see `sched::print_timing`). Log lines and faults go to stdout. The exit code is 0
 //! when the time runs out, and 1 when a fault or error stops the
 //! simulation.
 
@@ -58,6 +59,7 @@ pub unsafe extern "C" fn aether_rt_main(
         })
         .collect();
     let mut until = 1_000_000_000;
+    let mut timing = false;
     let mut i = 0;
     while i < args.len() {
         match (args[i].as_str(), args.get(i + 1)) {
@@ -71,8 +73,9 @@ pub unsafe extern "C" fn aether_rt_main(
                     return 2;
                 }
             },
+            ("--timing", _) => timing = true,
             (a, _) => {
-                eprintln!("error: unknown argument `{a}`; usage: program [--for <duration>]");
+                eprintln!("error: unknown argument `{a}`; usage: program [--for <duration>] [--timing]");
                 return 2;
             }
         }
@@ -82,6 +85,9 @@ pub unsafe extern "C" fn aether_rt_main(
         Ok(()) => 0,
         Err(_) => 1,
     };
+    if timing {
+        crate::sched::print_timing();
+    }
     let _ = std::io::stdout().flush();
     code
 }

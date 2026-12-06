@@ -69,9 +69,23 @@ pub fn stack_check(
 
 /// `aether report schedule`: one report per system, separated by blank
 /// lines (SPEC 12.3). Only meaningful when `check` found no errors.
-pub fn schedule_report(program: &Program, res: &Resolution, types: &Types) -> String {
-    schedule::analyse(program, res, types).report(program)
+/// The schedule report. `measured` is the simulator's `--timing` output as
+/// `(system, task, activations, longest in ns)`, if it was run: tasks
+/// without `@wcet` use it as an estimate.
+pub fn schedule_report(
+    program: &Program,
+    res: &Resolution,
+    types: &Types,
+    measured: Option<&[(String, String, u64, i64)]>,
+) -> String {
+    let s = schedule::analyse(program, res, types);
+    match measured {
+        Some(m) => s.with_estimates(m).report(program),
+        None => s.report(program),
+    }
 }
+
+pub use schedule::ESTIMATE_RUN;
 
 /// Runs every analysis and returns its errors.
 pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {

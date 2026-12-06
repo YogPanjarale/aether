@@ -5,12 +5,18 @@ use aether_resolve::{MemoryFs, check};
 use aether_syntax::SourceFile;
 
 fn report(src: &str) -> String {
+    measured_report(src, None)
+}
+
+/// The report with the simulator's measurements:
+/// `(system, task, activations, longest in ns)`.
+fn measured_report(src: &str, measured: Option<&[(String, String, u64, i64)]>) -> String {
     let (program, res, diags) = check(SourceFile::new("main.ae", src), &MemoryFs::default());
     assert!(diags.is_empty(), "{diags:#?}");
     let res = res.unwrap();
     let (types, errors) = aether_types::analyse(&program, &res);
     assert!(errors.is_empty(), "{errors:#?}");
-    aether_analysis::schedule_report(&program, &res, &types)
+    aether_analysis::schedule_report(&program, &res, &types, measured)
 }
 
 /// A system whose tasks are `tasks`, starting at line 3.
@@ -95,4 +101,39 @@ fn the_report() {
     );
     assert!(r.contains("utilisation 5.0 % · 2 tasks not analysed"), "{r}");
     assert!(r.contains("    b  no @wcet     main.ae:5\n"), "{r}");
+}
+
+#[test]
+fn estimates_fill_in_missing_wcets_but_never_make_errors() {
+    let src = sys(
+        "@wcet(2 ms)\ntask fast every 5 ms priority 3 {}\ntask slow every 20 ms deadline 5 ms priority 2 {}\ntask quiet on ch.rx min_interval 50 ms priority 1 {}",
+    );
+    let src = src.replace(
+        "system X {\n",
+        "system X {\nchannel ch: Channel<UInt8, capacity = 1, overflow = reject>\n",
+    );
+    // `check` knows nothing of estimates.
+    ok(&src);
+    let m = |task: &str, n: u64, ns: i64| ("main.X".to_string(), task.to_string(), n, ns);
+    // `slow` measured at 4 ms: with `fast` it passes its 5 ms deadline.
+    // `quiet` was never released, so it has no estimate.
+    let measured = [m("fast", 9, 1_000), m("slow", 3, 4_000_000), m("quiet", 0, 0)];
+    let out = measured_report(&src, Some(&measured));
+    let rows: Vec<&str> = out
+        .lines()
+        .filter(|l| l.starts_with("  slow") || l.contains("utilisation"))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "  slow   2     20 ms    5 ms      ~4 ms  0         ~8 ms     ~-3 ms",
+            "  utilisation 60.0 % · 1 deadline missed by estimate · 1 task not analysed · 1 execution time estimated",
+        ],
+        "{out}"
+    );
+    assert!(
+        out.contains("no @wcet; ~4 ms measured, the longest of 3 activations in 10 s"),
+        "{out}"
+    );
+    assert!(out.contains("not a bound"), "{out}");
 }

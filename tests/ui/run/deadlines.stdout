@@ -1,0 +1,16 @@
+[100.07 us] info reads: read Ok(2440) Ok(2005)
+[100.08 us] fault reads: TimingFault, ignored
+[100.13 us] info looping: activation 1 starts
+[500.05 us] fault looping: TimingFault, restarting
+[10 ms] info looping: activation 1 starts
+[10.5 ms] fault looping: TimingFault, restarting
+[20.1 ms] info reads: read Ok(2440) Ok(2005)
+[20.1 ms] fault reads: TimingFault, ignored
+[20.1 ms] info looping: activation 1 starts
+[20.5 ms] fault looping: TimingFault, restarting
+[30 ms] info looping: activation 1 starts
+[30.5 ms] fault looping: TimingFault, restarting
+[40.1 ms] info reads: read Ok(2440) Ok(2005)
+[40.1 ms] fault reads: TimingFault, ignored
+[40.1 ms] info looping: activation 1 starts
+[40.5 ms] fault looping: TimingFault, restarting
