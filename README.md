@@ -13,7 +13,7 @@ cd examples/obc
 aether sim                              # 10 simulated seconds; the ground station prints each telemetry packet
 aether sim --script test/eclipse.sim    # a sagging battery, a lost link and a failing ADC
 aether report schedule                  # response-time analysis of the four tasks
-./demo.sh                               # the 5-minute demo in DEMO.md, including seven rejected mistakes
+bash demo.sh                            # the 5-minute demo in DEMO.md, including seven rejected mistakes
 ```
 
 ## What's in this repository

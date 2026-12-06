@@ -406,7 +406,7 @@ Every quantity type has a dimension vector over seven base dimensions: time, len
 | `Celsius + Celsius` | `E0203`, with a note to subtract them or add a `TempDelta` |
 | `Celsius` multiplied or divided by anything | `E0203` |
 
-**Durations** are `Int64` nanoseconds. Arithmetic that produces a `Duration` from floats rounds to the nearest nanosecond.
+**Durations** are `Int64` nanoseconds. Arithmetic that produces a `Duration` from floats is done in `Float64` seconds and rounds to the nearest nanosecond. If the result doesn't fit in `Int64`, or isn't a number (`d / 0.0`), it raises `ArithmeticFault`, as integer overflow does. Through `Float64`, a duration over about 104 days (2^53 ns) loses its last nanoseconds.
 
 **Built-in quantity functions:**
 
@@ -973,7 +973,7 @@ Memory report · system Mem · profile realtime
 
 Codes the guide already defines: `E0110` (not used in M1), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`.
 
-New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics.md` once the spec is agreed.
+New codes this spec adds. Except the internal `E0001`, they are listed in the guide's diagnostics index (`docs/src/appendix/diagnostics.md`) too.
 
 | Code | Message |
 | --- | --- |
@@ -1008,7 +1008,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 
 1. **`ArithmeticFault`** is a new name. The guide says overflow is "a fault" without naming it. Keep it, or fold overflow into `ContractFault`?
 2. **Fault count in telemetry:** `fault_log.count()` is new API, needed because `shared` isn't in M1. Is the name right?
-3. **Report formats:** sections 12.3 and 12.4 add a `blocking` column, and a memory layout that differs slightly from the guide's illustrative examples. Should the guide be updated to match once these are built?
+3. **Report formats:** sections 12.3 and 12.4 add a `blocking` column, and a memory layout that differs slightly from the guide's illustrative examples. Should the guide be updated to match once these are built? Since sitting 49, the guide's "Hello, Satellite" page shows M1's real output, including the schedule report; the reports page (`docs/src/targets/reports.md`) and the onboard computer's reports are still the guide's illustrative versions.
 
 ## Appendix A. Collections in M1
 

@@ -554,10 +554,27 @@ fn durations_strings_and_conversions() {
     // Durations are nanoseconds.
     assert_eq!(call!(j, "ms", fn(i64) -> f32, 1_500_000), Ok(1.5));
     assert_eq!(call!(j, "twice", fn(i64) -> i64, 3), Ok(6));
-    // `d * 2` scales by a float, so it rounds and saturates (AIR's
-    // `FloatToInt`) rather than raising.
-    assert_eq!(call!(j, "twice", fn(i64) -> i64, i64::MAX), Ok(i64::MAX));
+    // `d * 2` scales by a float and rounds; a result outside `Int64`, or
+    // not a number, raises like integer overflow.
+    assert_eq!(
+        call!(j, "twice", fn(i64) -> i64, i64::MAX),
+        Err(vec![FAULT_ARITHMETIC])
+    );
+    assert_eq!(
+        call!(j, "twice", fn(i64) -> i64, i64::MIN),
+        Err(vec![FAULT_ARITHMETIC])
+    );
+    assert_eq!(call!(j, "twice", fn(i64) -> i64, 1 << 61), Ok(1 << 62));
     assert_eq!(call!(j, "scaled", fn(i64) -> i64, 1_000_000), Ok(1_500_000));
+    assert_eq!(call!(j, "per", fn(i64, f32) -> i64, 1_000, 4.0), Ok(250));
+    assert_eq!(
+        call!(j, "per", fn(i64, f32) -> i64, 1_000, 0.0),
+        Err(vec![FAULT_ARITHMETIC])
+    );
+    assert_eq!(
+        call!(j, "per", fn(i64, f32) -> i64, 0, 0.0),
+        Err(vec![FAULT_ARITHMETIC])
+    );
     assert_eq!(call!(j, "zeros", fn() -> [u8; 8],), Ok([7; 8]));
     let s = call!(j, "name", fn() -> Str,).unwrap();
     assert_eq!(

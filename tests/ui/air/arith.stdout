@@ -114,15 +114,19 @@ fn arith.quantities(_1: f32, _2: i64, _3: f32) -> i64 {
     let _11: f64
     let _12: f64
     let _13: f64
-    let _14: i64          // rate: Duration
-    let _15: f64
-    let _16: f64
+    let _14: bool
+    let _15: bool
+    let _16: i64          // rate: Duration
     let _17: f64
     let _18: f64
-    let _19: f32
-    let _20: f32
-    let _21: i64
-    let _22: (i64, bool)
+    let _19: f64
+    let _20: f64
+    let _21: bool
+    let _22: bool
+    let _23: f32
+    let _24: f32
+    let _25: i64
+    let _26: (i64, bool)
 
   bb0:
     _4 = div(copy _1, 2.0_f32)
@@ -137,20 +141,36 @@ fn arith.quantities(_1: f32, _2: i64, _3: f32) -> i64 {
     _11 = copy _3 as f64
     _12 = mul(copy _10, copy _11)
     _13 = mul(copy _12, 1000000000.0_f64)
-    _8 = round(copy _13) as i64
-    _15 = 1.0_f32 as f64
-    _16 = 10.0_f32 as f64
-    _17 = div(copy _15, copy _16)
-    _18 = mul(copy _17, 1000000000.0_f64)
-    _14 = round(copy _18) as i64
-    _19 = copy _4
-    _20 = copy _5
-    _21 = copy _8
-    _22 = checked add(copy _6, copy _14)
-    assert(not copy _22.1, ArithmeticFault) -> bb2
+    _14 = ge(copy _13, -9.223372036854776e18_f64)
+    assert(copy _14, ArithmeticFault) -> bb2
 
   bb2:
-    _0 = copy _22.0
+    _15 = lt(copy _13, 9.223372036854776e18_f64)
+    assert(copy _15, ArithmeticFault) -> bb3
+
+  bb3:
+    _8 = round(copy _13) as i64
+    _17 = 1.0_f32 as f64
+    _18 = 10.0_f32 as f64
+    _19 = div(copy _17, copy _18)
+    _20 = mul(copy _19, 1000000000.0_f64)
+    _21 = ge(copy _20, -9.223372036854776e18_f64)
+    assert(copy _21, ArithmeticFault) -> bb4
+
+  bb4:
+    _22 = lt(copy _20, 9.223372036854776e18_f64)
+    assert(copy _22, ArithmeticFault) -> bb5
+
+  bb5:
+    _16 = round(copy _20) as i64
+    _23 = copy _4
+    _24 = copy _5
+    _25 = copy _8
+    _26 = checked add(copy _6, copy _16)
+    assert(not copy _26.1, ArithmeticFault) -> bb6
+
+  bb6:
+    _0 = copy _26.0
     return
 }
 

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The M1 demo, step by step (see DEMO.md at the top of the repository).
 #
-#   examples/obc/demo.sh             pauses before each step: press Enter
-#   examples/obc/demo.sh --no-pause  runs straight through
+#   bash examples/obc/demo.sh             pauses before each step: press Enter
+#   bash examples/obc/demo.sh --no-pause  runs straight through
+#
+# (`bash` because the repository may not record the executable bit.)
 #
 # `aether` must be on PATH, or named by $AETHER. Each mistake is made in a
 # temporary copy of the program, so the real one is never changed. Needs

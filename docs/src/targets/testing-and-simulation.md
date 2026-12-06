@@ -55,15 +55,15 @@ test "housekeeping round-trips" for all (hk: Housekeeping) {
 `aether sim` runs the whole system on the host against a simulated board, with simulated time. Simulated time runs as fast as your machine allows, so an hour of orbit can take a few seconds.
 
 ```sh
-$ aether sim --board SimSat --duration 10 min --script test/eclipse.sim
+$ aether sim --for 10 min --script test/eclipse.sim
 ```
 
-Simulation scripts drive the board's inputs and inject faults:
+The board comes from the program's `system`, and `--for` sets how much simulated time to run (10 s if not given). Simulation scripts drive the board's inputs and inject faults. Voltages are what the ADC pin sees:
 
 ```text test/eclipse.sim
-at 0 s       adc1.ch0 = 3.95 V            # battery
+at 0 s       adc1.ch0 = 1.975 V           # battery 3.95 V, behind a 1:2 divider
 at 0 s       adc1.ch1 = 1.42 V            # thermistor ≈ 21 °C
-at 2 min     adc1.ch0 ramp to 3.35 V over 4 min
+at 2 min     adc1.ch0 ramp to 1.6 V over 4 min    # battery 3.2 V
 at 5 min     uart1 disconnect
 at 6 min     uart1 reconnect
 at 7 min     adc1 stuck for 3 s           # triggers SensorFault.Stuck

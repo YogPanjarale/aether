@@ -669,7 +669,8 @@ impl Fb<'_, '_> {
     /// Arithmetic: checked for integers (including `Duration` and
     /// `Instant`, which are nanoseconds), plain for floats. Mixing
     /// durations with floats works in `f64` seconds, and a `Duration`
-    /// result rounds to the nearest nanosecond (SPEC 5.3).
+    /// result rounds to the nearest nanosecond (SPEC 5.3), raising
+    /// `ArithmeticFault` if it doesn't fit.
     pub(super) fn arith(
         &mut self,
         op: ast::BinOp,
@@ -713,6 +714,29 @@ impl Fb<'_, '_> {
                     Operand::Const(Const::Float(1e9, FloatTy::F64)),
                 ),
             );
+            // Out of `Int64`'s range, or not a number (a division by
+            // zero), is an overflow, as for integer durations.
+            for (op, bound) in [(BinOp::Ge, i64::MIN as f64), (BinOp::Lt, -(i64::MIN as f64))] {
+                let ok = self.temp(Ty::Bool);
+                self.assign(
+                    Place::local(ok),
+                    Rvalue::Binary(
+                        op,
+                        Operand::Copy(Place::local(ns)),
+                        Operand::Const(Const::Float(bound, FloatTy::F64)),
+                    ),
+                );
+                let next = self.new_block();
+                let unwind = self.unwind();
+                self.terminate(Terminator::Assert {
+                    cond: Operand::Copy(Place::local(ok)),
+                    expected: true,
+                    fault: RuntimeFault::Arithmetic,
+                    next,
+                    unwind,
+                });
+                self.switch_to(next);
+            }
             Rvalue::FloatToInt(Rounding::Round, Operand::Copy(Place::local(ns)), IntTy::I64)
         } else {
             Rvalue::Cast(Operand::Copy(Place::local(v)), oa)

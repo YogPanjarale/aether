@@ -7,11 +7,11 @@ Everything is driven by one script, `examples/obc/demo.sh`, so the demo is the s
 ## Before you start
 
 1. Build the compiler and put it on `PATH` (`QUICKSTART.md`, step 1).
-2. Run `examples/obc/demo.sh --no-pause` once. That checks everything works, and it warms up the build.
+2. Run `bash examples/obc/demo.sh --no-pause` once. That checks everything works, and it warms up the build.
 3. Open `examples/obc/src/main.ae` in VS Code with the Aether extension (`editors/vscode/`), and keep a terminal beside it at large type.
 4. Optional, for the timeline: run `cd examples/obc && aether sim --for 2s --trace-file obc.json` and load `obc.json` at ui.perfetto.dev in a browser tab.
 
-Then run `examples/obc/demo.sh`. It pauses before each step; press Enter to go on.
+Then run `bash examples/obc/demo.sh`. It pauses before each step; press Enter to go on.
 
 ## The talk track
 

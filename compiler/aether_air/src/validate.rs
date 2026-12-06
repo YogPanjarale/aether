@@ -1,5 +1,6 @@
 //! Checks that AIR is well formed: every place fits its local's type, every
-//! assignment and call has matching types, and the control flow is sound
+//! assignment and call has matching types (built-ins included, as `Builtin`
+//! documents them), and the control flow is sound
 //! (targets exist, cleanup blocks are reached only by unwinding and end
 //! by resuming). A problem here is a bug in lowering, not in the program.
 
@@ -383,6 +384,9 @@ impl Validator<'_> {
                     ts.extend(self.operand(a));
                 }
                 let dest_ty = self.place(dest);
+                if let Callee::Builtin(b) = callee {
+                    self.builtin(b, &ts, args.len(), dest_ty.as_ref());
+                }
                 if let Callee::Fn(id) = callee {
                     match self.m.functions.get(id.0 as usize) {
                         None => self.problem(format_args!("a call to a missing function #{}", id.0)),
@@ -438,6 +442,232 @@ impl Validator<'_> {
                 }
             }
             Terminator::Return | Terminator::Unreachable => {}
+        }
+    }
+}
+
+/// What a built-in's argument or result must look like.
+enum W {
+    T(Ty),
+    Int,
+    Float,
+    /// A reference, `&var` if `mutable`, to something matching.
+    Ref(bool, Box<W>),
+    /// A shared or `&var` reference.
+    AnyRef,
+    Option(Box<W>),
+    Result(Box<W>, Box<W>),
+    /// A built-in error enum, or any ADT.
+    Adt,
+    Peripheral(&'static str),
+    AnyPeripheral,
+    Vec,
+    Ring,
+    /// Bytes to write: `[u8]` or `[u8; N]`.
+    Bytes,
+    Either(Box<W>, Box<W>),
+}
+
+impl W {
+    fn fits(&self, t: &Ty) -> bool {
+        match (self, t) {
+            (_, Ty::Never) => true,
+            (W::T(w), t) => w == t,
+            (W::Int, Ty::Int(_)) | (W::Float, Ty::Float(_)) | (W::Adt, Ty::Adt(_)) => true,
+            (W::Ref(m, w), Ty::Ref { mutable, inner }) => m == mutable && w.fits(inner),
+            (W::AnyRef, Ty::Ref { .. }) => true,
+            (W::Option(w), Ty::Option(t)) => w.fits(t),
+            (W::Result(a, b), Ty::Result(x, y)) => a.fits(x) && b.fits(y),
+            (W::Peripheral(n), Ty::Peripheral(m)) => n == m,
+            (W::AnyPeripheral, Ty::Peripheral(_)) => true,
+            (W::Vec, Ty::Vec(..)) | (W::Ring, Ty::Ring(..)) => true,
+            (W::Bytes, Ty::Slice(e) | Ty::Array(e, _)) => **e == Ty::Int(IntTy::U8),
+            (W::Either(a, b), t) => a.fits(t) || b.fits(t),
+            _ => false,
+        }
+    }
+
+    fn show(&self, v: &Validator) -> String {
+        match self {
+            W::T(t) => v.show(t),
+            W::Int => "an integer".into(),
+            W::Float => "a float".into(),
+            W::Ref(true, w) => format!("&var {}", w.show(v)),
+            W::Ref(false, w) => format!("&{}", w.show(v)),
+            W::AnyRef => "a reference".into(),
+            W::Option(w) => format!("{}?", w.show(v)),
+            W::Result(a, b) => format!("Result<{}, {}>", a.show(v), b.show(v)),
+            W::Adt => "an error enum".into(),
+            W::Peripheral(n) => (*n).into(),
+            W::AnyPeripheral => "a peripheral".into(),
+            W::Vec => "Vec".into(),
+            W::Ring => "Ring".into(),
+            W::Bytes => "bytes".into(),
+            W::Either(a, b) => format!("{} or {}", a.show(v), b.show(v)),
+        }
+    }
+}
+
+fn t(ty: Ty) -> Box<W> {
+    Box::new(W::T(ty))
+}
+
+impl Validator<'_> {
+    /// A built-in's arguments and result, as `Builtin` documents them.
+    /// `args` are the argument types found, `count` how many were given.
+    fn builtin(&mut self, b: &Builtin, args: &[Ty], count: usize, dest: Option<&Ty>) {
+        let unit = Ty::unit;
+        // The element of the collection the first argument refers to.
+        let elem = || match args.first() {
+            Some(Ty::Ref { inner, .. }) => match &**inner {
+                Ty::Vec(e, _) | Ty::Ring(e, _) => (**e).clone(),
+                _ => Ty::Never,
+            },
+            _ => Ty::Never,
+        };
+        let m = self.m;
+        let channel = |c: &ChannelId| {
+            let s = m.systems.get(c.system as usize)?;
+            s.channels.get(c.index as usize).map(|c| c.elem.clone())
+        };
+        let pool = |p: &PoolId| {
+            let s = m.systems.get(p.system as usize)?;
+            s.pools.get(p.index as usize).map(|p| p.elem.clone())
+        };
+        let (name, want, ret): (&str, Vec<W>, W) = match b {
+            Builtin::Send(c) => {
+                let Some(e) = channel(c) else {
+                    return self.problem("a send on a missing channel");
+                };
+                let ret = W::Either(t(unit()), Box::new(W::Result(t(unit()), t(e.clone()))));
+                ("send", vec![W::T(e)], ret)
+            }
+            Builtin::TrySend(c) => {
+                let Some(e) = channel(c) else {
+                    return self.problem("a send on a missing channel");
+                };
+                ("try_send", vec![W::T(e.clone())], W::Result(t(unit()), t(e)))
+            }
+            Builtin::Take(c) => {
+                let Some(e) = channel(c) else {
+                    return self.problem("a receive on a missing channel");
+                };
+                ("take", vec![], W::T(e))
+            }
+            Builtin::TryRecv(c) => {
+                let Some(e) = channel(c) else {
+                    return self.problem("a receive on a missing channel");
+                };
+                ("try_recv", vec![], W::Option(t(e)))
+            }
+            Builtin::PoolTake(p) => {
+                let Some(e) = pool(p) else {
+                    return self.problem("a take from a missing pool");
+                };
+                let owned = Ty::Owned(Box::new(e.clone()));
+                ("pool take", vec![W::T(e)], W::Option(t(owned)))
+            }
+            Builtin::VecNew => ("Vec.new", vec![], W::Vec),
+            Builtin::RingNew => ("Ring.new", vec![], W::Ring),
+            Builtin::VecPush => {
+                let e = elem();
+                let ret = W::Result(t(unit()), t(e.clone()));
+                ("push", vec![W::Ref(true, Box::new(W::Vec)), W::T(e)], ret)
+            }
+            Builtin::VecLen => ("len", vec![W::Ref(false, Box::new(W::Vec))], W::Int),
+            Builtin::RingLen => ("len", vec![W::Ref(false, Box::new(W::Ring))], W::Int),
+            Builtin::VecGet => {
+                let e = elem();
+                let ret = W::Option(Box::new(W::Either(t(e.clone()), Box::new(W::Ref(false, t(e))))));
+                ("get", vec![W::Ref(false, Box::new(W::Vec)), W::Int], ret)
+            }
+            Builtin::VecAt => (
+                "at",
+                vec![W::Ref(false, Box::new(W::Vec)), W::Int],
+                W::Ref(false, t(elem())),
+            ),
+            Builtin::RingAt => (
+                "at",
+                vec![W::Ref(false, Box::new(W::Ring)), W::Int],
+                W::Ref(false, t(elem())),
+            ),
+            Builtin::RingPushOverwrite => {
+                let e = elem();
+                (
+                    "push_overwrite",
+                    vec![W::Ref(true, Box::new(W::Ring)), W::T(e)],
+                    W::T(unit()),
+                )
+            }
+            Builtin::Peripheral(_) => ("a peripheral", vec![], W::AnyPeripheral),
+            Builtin::AdcRead => (
+                "read",
+                vec![W::Ref(true, Box::new(W::Peripheral("Adc"))), W::Int],
+                W::Result(Box::new(W::Int), Box::new(W::Adt)),
+            ),
+            Builtin::UartWrite => (
+                "write",
+                vec![
+                    W::Ref(true, Box::new(W::Peripheral("Uart"))),
+                    W::Ref(false, Box::new(W::Bytes)),
+                ],
+                W::Result(t(unit()), Box::new(W::Adt)),
+            ),
+            Builtin::PinIntoOutput => (
+                "into_output",
+                vec![W::Peripheral("Pin")],
+                W::Peripheral("OutputPin"),
+            ),
+            Builtin::PinSetHigh | Builtin::PinSetLow | Builtin::PinToggle => (
+                "a pin method",
+                vec![W::Ref(true, Box::new(W::Peripheral("OutputPin")))],
+                W::T(unit()),
+            ),
+            Builtin::Log { pieces, .. } => {
+                let n = pieces
+                    .iter()
+                    .filter(|p| matches!(p, LogPiece::Arg { .. }))
+                    .count();
+                ("log", (0..n).map(|_| W::AnyRef).collect(), W::T(unit()))
+            }
+            Builtin::ClockNow => ("clock.now", vec![], W::Int),
+            Builtin::FaultLogCount => ("fault_log.count", vec![], W::Int),
+            Builtin::Tick => ("tick", vec![], W::T(unit())),
+            Builtin::Encode(id) => (
+                "encode",
+                vec![W::Ref(false, t(Ty::Adt(*id))), W::Ref(true, Box::new(W::Bytes))],
+                W::Result(Box::new(W::Int), Box::new(W::Adt)),
+            ),
+            Builtin::FromCounts => ("from_counts", vec![W::Int, W::Float, W::Int], W::Float),
+            Builtin::TryFrom { .. } => (
+                "try_from",
+                vec![W::Int],
+                W::Result(Box::new(W::Int), Box::new(W::Adt)),
+            ),
+            Builtin::Clamp { .. } => ("clamp", vec![W::Int], W::Int),
+        };
+        if count != want.len() {
+            return self.problem(format_args!(
+                "built-in `{name}` takes {} arguments, given {count}",
+                want.len()
+            ));
+        }
+        for (i, (w, a)) in want.iter().zip(args).enumerate() {
+            if !w.fits(a) {
+                let (w, a) = (w.show(self), self.show(a));
+                self.problem(format_args!(
+                    "argument {} to built-in `{name}`: expected {w}, found `{a}`",
+                    i + 1
+                ));
+            }
+        }
+        if let Some(d) = dest
+            && !ret.fits(d)
+        {
+            let (w, d) = (ret.show(self), self.show(d));
+            self.problem(format_args!(
+                "result of built-in `{name}`: expected {w}, found `{d}`"
+            ));
         }
     }
 }

@@ -268,14 +268,19 @@ $ aether report schedule --mode nominal
 ## Run it
 
 ```sh
-$ aether sim --duration 10 min --script test/eclipse.sim
-[sim   0.000 s] mode nominal
-[sim   1.000 s] downlink: Housekeeping seq=1 temp=21.48 °C batt=3.95 V
+$ aether sim --for 10 min --script test/eclipse.sim
+[0] mode nominal
+[1.001 s] ground uart1: Housekeeping seq=1 op_mode=Nominal temp=21.48 °C battery=3.95 V samples=10 faults=0
 ...
-[sim 342.100 s] fault PowerFault.LowBattery(3.29 V) in health_check → escalate
-[sim 342.100 s] mode nominal → safe (build_telemetry stopped)
-[sim 600.000 s] stopped · 0 deadline misses · 2 frames dropped · 1 mode change
+[300.001 s] warn downlink: downlink failed: Disconnected
+...
+[328.1 s] fault health_check: PowerFault.LowBattery, escalating
+[328.1 s] mode nominal → safe (build_telemetry stopped)
+...
+[10 min] finished · 0 deadline misses · … · 300 packets received · 0 writes refused as busy
 ```
+
+Each line starts with the simulated time. The ground station's lines are what the simulated ground side decoded from the bytes `downlink` sent over `uart1`. The script (in [Testing and simulation](../targets/testing-and-simulation.md)) ramps the battery down from 2 minutes and drops the link between 5 and 6 minutes; the battery falls below 3.3 V at about 5 min 28 s. Once the system is in `safe`, `build_telemetry` stops, so after the link comes back there are no more packets to send: the ground received sequence numbers 0 to 299.
 
 ## Mistakes the compiler catches
 
@@ -295,7 +300,7 @@ error[E0702]: peripheral `board.adc1` is already owned
 29 |         owns adc = board.adc1
    |                    ^^^^^^^^^^ taken again by task `health_check`
    |
-help: give the ADC to one task, and send that task requests through a channel
+help: give the ADC to one task, and send that task commands through a channel
 ```
 
 ### 2. Waiting inside a real-time task

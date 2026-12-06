@@ -148,6 +148,11 @@ AIR stays in every case: every target depends on it.
   - **Demo script (47):** `examples/obc/demo.sh` runs the demo; `DEMO.md` is the talk track. A test runs the script and compares its output with `examples/obc/demo.expected`.
   - **Done-when met, as far as a test can tell:** the demo is scripted and runs the same each time. Whether it fits in five minutes needs a rehearsal by a person.
   - **Pace:** the demo row (planned 45–49) is done as 43–47. M1's planned work is finished two sittings early. The buffer (planned 50–58) is untouched.
+- **Sittings 48–50:** the first three buffer sittings, done in one session.
+  - **Loose ends (48):** a `Duration` from floats that overflows raises `ArithmeticFault`, and the AIR validator checks built-in calls. Counting the runtime's frames in stack sizes waits for the board work, because it needs nightly Rust.
+  - **The guide (49):** "Hello, Satellite", the simulation page and the onboard computer's run show M1's real commands and output. The diagnostics index lists M1's new codes.
+  - **A fresh clone (50):** the quickstart and the demo work from a clean checkout. One fix: run the demo script with `bash`, because the repository doesn't record the executable bit.
+  - **Pace:** 6 buffer sittings are left (planned 53–58, now 51–56). Next is the end-of-M1 decision: stop for the competition, or add the real board.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

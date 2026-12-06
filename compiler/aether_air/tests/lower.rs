@@ -151,6 +151,42 @@ fn the_validator_finds_malformed_air() {
     );
 }
 
+#[test]
+fn the_validator_checks_built_in_calls() {
+    let mut m = air("fn f() {\n var i = 0\n while i < 3 { i += 1 }\n}\n@profile(realtime)\nsystem S {}");
+    assert!(validate::module(&m).is_empty());
+    let f = m.functions.iter_mut().find(|f| f.name == "main.f").unwrap();
+    // Turn the loop's tick into a `clamp` of a `bool` into `()`.
+    let call = f
+        .blocks
+        .iter_mut()
+        .find(|b| {
+            matches!(
+                b.term,
+                Terminator::Call {
+                    callee: Callee::Builtin(Builtin::Tick),
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    let Terminator::Call { callee, args, .. } = &mut call.term else {
+        unreachable!()
+    };
+    *callee = Callee::Builtin(Builtin::Clamp { lo: 0, hi: 1 });
+    args.push(Operand::Const(Const::Bool(true)));
+    let problems = validate::module(&m);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(
+        problems[0].ends_with("argument 1 to built-in `clamp`: expected an integer, found `bool`"),
+        "{problems:?}"
+    );
+    assert!(
+        problems[1].ends_with("result of built-in `clamp`: expected an integer, found `()`"),
+        "{problems:?}"
+    );
+}
+
 struct Counting(usize);
 
 impl Backend for Counting {

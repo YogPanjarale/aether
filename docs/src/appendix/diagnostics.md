@@ -25,28 +25,53 @@ Every compiler error has a code. Run `aether explain <code>` for a longer explan
 
 | Code | Message | Explained in |
 | --- | --- | --- |
+| `E0101` | Syntax error: an unexpected or missing token | [Bindings and types](../basics/bindings-and-types.md) |
+| `E0102` | Invalid literal: too large, a bad escape or an unknown unit | [Bindings and types](../basics/bindings-and-types.md) |
+| `E0103` | Unterminated string or character literal | [Bindings and types](../basics/bindings-and-types.md) |
 | `E0110` | Module is not available in the active profile | [Targets and profiles](../targets/profiles.md) |
+| `E0111` | Unresolved name | [Modules and visibility](../basics/modules.md) |
+| `E0112` | Unresolved import or module | [Modules and visibility](../basics/modules.md) |
+| `E0113` | Duplicate definition | [Modules and visibility](../basics/modules.md) |
+| `E0114` | Item, field or function is private | [Modules and visibility](../basics/modules.md) |
+| `E0115` | Attribute not allowed here, given twice, or required and missing | [Structs and enums](../basics/structs-and-enums.md) |
+| `E0116` | Type alias or constant refers to itself | [Compile-time evaluation](../correctness/comptime.md) |
+| `E0130` | `comptime assert` failed | [Compile-time evaluation](../correctness/comptime.md) |
+| `E0131` | Not a constant expression | [Compile-time evaluation](../correctness/comptime.md) |
+| `E0190` | Not supported yet by this version of the compiler; the message names the milestone that adds it | [Roadmap](roadmap.md) |
+| `E0201` | Mismatched types | [Bindings and types](../basics/bindings-and-types.md) |
+| `E0202` | Wrong arguments or struct fields: a wrong count, an unknown, duplicate or missing name | [Functions](../basics/functions.md) |
 | `E0203` | Incompatible units in arithmetic | [Physical units](../correctness/units.md) |
+| `E0204` | No such field, variant, method or associated function | [Structs and enums](../basics/structs-and-enums.md) |
+| `E0205` | Invalid `as` conversion | [Bindings and types](../basics/bindings-and-types.md) |
+| `E0206` | Unused value, such as a `Result` that is never checked | [Errors](../basics/errors.md) |
 | `E0207` | `match` does not cover every value | [Pattern matching](../basics/pattern-matching.md) |
 | `E0301` | Use of a moved value | [Ownership and moves](../memory/ownership.md) |
 | `E0302` | Conflicting borrows | [Borrowing](../memory/borrowing.md) |
 | `E0303` | Returned borrow is not derived from the parameters named in `from` | [Borrowing](../memory/borrowing.md) |
+| `E0304` | Derive on a type with a field that doesn't support it | [Structs and enums](../basics/structs-and-enums.md) |
+| `E0305` | Cannot assign or mutably borrow through an immutable binding | [Borrowing](../memory/borrowing.md) |
+| `E0306` | Cannot move out of a borrow, an array element, or a task's `owns` or `state` | [Ownership and moves](../memory/ownership.md) |
 | `E0401` | Public function performs effects not declared in its signature | [Modules and visibility](../basics/modules.md) |
 | `E0402` | Real-time task calls a function that may block | [Effects](../memory/effects.md) |
 | `E0403` | Effect is not allowed in the active profile | [WebAssembly and the browser](../networking/webassembly.md) |
-| `E0405` | Real-time code allocates from an allocator without a time bound | [Allocators and growable data](../performance/allocators.md#allocation-in-real-time-code) |
 | `E0404` | Replacement runtime service exceeds the trait's effect bound | [Layers and runtimes](../extending/runtimes.md) |
+| `E0405` | Real-time code allocates from an allocator without a time bound | [Allocators and growable data](../performance/allocators.md#allocation-in-real-time-code) |
 | `E0501` | Stack budget may be exceeded | [Memory budgets](../memory/budgets.md) |
 | `E0502` | Pool memory exceeds the budget | [Memory budgets](../memory/budgets.md) |
 | `E0503` | Unbounded recursion | [Functions](../basics/functions.md) |
 | `E0504` | Unbounded loop in time-critical code | [Control flow](../basics/control-flow.md) |
+| `E0505` | Static memory exceeds the budget | [Memory budgets](../memory/budgets.md) |
 | `E0507` | Download size exceeds the budget | [A ground-station dashboard](../example/ground-dashboard.md) |
 | `E0601` | Channel endpoint used by more than one task | [Channels](../concurrency/channels.md) |
 | `E0602` | Message type does not match the channel | [Channels](../concurrency/channels.md) |
 | `E0603` | Task can miss its deadline | [Real-time tasks](../concurrency/real-time-tasks.md) |
+| `E0604` | `rx.take()` outside a task released by that channel | [Channels](../concurrency/channels.md) |
+| `E0605` | Deadline longer than the period | [Real-time tasks](../concurrency/real-time-tasks.md) |
 | `E0606` | Critical section may block | [Shared state](../concurrency/shared-state.md) |
 | `E0701` | Access not permitted by the register declaration | [Devices and registers](../hardware/devices-and-registers.md) |
 | `E0702` | Peripheral is already owned | [Boards](../hardware/boards.md) |
+| `E0703` | Malformed device declaration | [Devices and registers](../hardware/devices-and-registers.md) |
+| `E0704` | A system's `board` is missing, given twice, or not its first item | [Boards](../hardware/boards.md) |
 | `E0801` | Index or contract could not be established | [Range types and contracts](../correctness/contracts.md) |
 | `E0802` | Value is not provably within a range type for `as` | [Range types and contracts](../correctness/contracts.md) |
 | `E0901` | Fault has no handler | [Faults, supervision and modes](../concurrency/faults-and-supervision.md) |
