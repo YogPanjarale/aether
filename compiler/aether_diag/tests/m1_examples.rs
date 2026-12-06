@@ -144,13 +144,13 @@ fn e0203_celsius_plus_celsius() {
 #[test]
 fn e0603_deadline_miss() {
     let c = Case::load("e0603-deadline-miss");
-    let (col, w) = c.find(15, "deadline 5 ms", 0);
-    let wcet_at = format!("{}:14", c.file());
+    let (col, w) = c.find(14, "deadline 5 ms", 0);
+    let wcet_at = format!("{}:13", c.file());
     c.check(
         Diagnostic::error("task `slow` can miss its deadline")
             .with_code("E0603")
             .in_file(c.file())
-            .primary(15, col, w, "deadline 5 ms")
+            .primary(14, col, w, "deadline 5 ms")
             .note(format!(
                 "worst-case response time is 8 ms:\n  \
                  own execution      4 ms  (@wcet, {wcet_at})\n  \

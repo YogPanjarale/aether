@@ -1,5 +1,0 @@
-//@ check-fail
-// A file that parses stops at name resolution, which comes in sitting 11.
-
-@profile(realtime)
-system Demo {}

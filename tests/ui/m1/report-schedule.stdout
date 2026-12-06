@@ -7,5 +7,5 @@ Schedule report · system Two · profile realtime
   utilisation 40.0 % · all deadlines met
 
   assumptions (2):
-    fast  @wcet(1 ms)  tests/ui/m1/report-schedule.ae:10
-    slow  @wcet(4 ms)  tests/ui/m1/report-schedule.ae:13
+    fast  @wcet(1 ms)  tests/ui/m1/report-schedule.ae:9
+    slow  @wcet(4 ms)  tests/ui/m1/report-schedule.ae:12

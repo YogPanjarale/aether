@@ -1,5 +1,4 @@
 //@ check-fail
-//@ known-bug: sittings 20-27 (schedule analysis)
 // Demo rejection 4: `slow` can be preempted by `fast` twice before it finishes.
 
 import boards.SimSat

@@ -13,8 +13,11 @@ use aether_syntax::ast::{ItemKind, SystemMember};
 use aether_types::Types;
 
 mod effects;
+pub mod layout;
+mod memory;
 mod moves;
 mod owns;
+mod schedule;
 mod storage;
 
 /// Each task's total blocking bound in nanoseconds, or `None` when it has
@@ -27,10 +30,30 @@ pub fn task_blocking(
     effects::task_blocking(program, res, types)
 }
 
+/// `aether report memory`: one report per system, separated by blank
+/// lines (SPEC 12.4). Only meaningful when `check` found no errors.
+pub fn memory_report(program: &Program, res: &Resolution, types: &Types) -> String {
+    let reports: Vec<String> = memory::systems(program, res, types)
+        .iter()
+        .map(memory::Memory::report)
+        .collect();
+    reports.join("\n")
+}
+
+/// `aether report schedule`: one report per system, separated by blank
+/// lines (SPEC 12.3). Only meaningful when `check` found no errors.
+pub fn schedule_report(program: &Program, res: &Resolution, types: &Types) -> String {
+    schedule::analyse(program, res, types).report(program)
+}
+
 /// Runs every analysis and returns its errors.
 pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
     let mut diags = storage::check(program, res, types);
     diags.extend(effects::check(program, res, types));
+    for m in memory::systems(program, res, types) {
+        diags.extend(m.check(program));
+    }
+    diags.extend(schedule::analyse(program, res, types).check(program));
     for def in &res.defs {
         if !matches!(def.kind, DefKind::Fn | DefKind::Method { .. }) {
             continue;

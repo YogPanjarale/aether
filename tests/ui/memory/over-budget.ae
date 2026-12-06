@@ -1,0 +1,24 @@
+//@ check-fail
+// Static memory and pool memory over their `@budget` (SPEC 10.1).
+
+import boards.SimSat
+
+struct Frame {
+    bytes: [UInt8; 120]
+    len: Size
+}
+
+@profile(realtime)
+@budget(pool = 1 KiB, static = 256 B)
+system Mem {
+    board = SimSat.take()
+    channel big: Channel<Frame, capacity = 2, overflow = drop_oldest>
+    channel small: Channel<UInt8, capacity = 4, overflow = drop_oldest>
+    pool frames: Pool<Frame, 8>
+    task t every 100 ms
+        state n: UInt32 = 0
+        state flag: Bool = false
+    {
+        n += 1
+    }
+}

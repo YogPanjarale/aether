@@ -1,5 +1,5 @@
-//@ check-fail
-// Clean lexing: every literal form the lexer knows. Parsing comes next.
+//@ check-pass
+// Clean lexing: every literal form the lexer knows, in a program that passes every check.
 
 const ADDR: UInt32 = 0x4001_2000
 const FLAGS: UInt8 = 0b1010_0001

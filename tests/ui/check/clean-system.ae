@@ -1,0 +1,5 @@
+//@ check-pass
+// A program with no mistakes passes `aether check` (exit code 0).
+
+@profile(realtime)
+system Demo {}

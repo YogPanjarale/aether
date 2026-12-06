@@ -32,7 +32,7 @@ When you open or save an `.ae` file, the extension runs `aether check --message-
 - **Finding the compiler:** set **`aether.path`** to the compiler if `aether` isn't on your `PATH`. For a build from this repository that's `~/.cache/aether-target/debug/aether`.
 - **WSL:** the compiler is a Linux binary, so open the folder in VS Code through the WSL remote (**WSL: Open Folder in WSL**). The extension then runs inside WSL, next to the compiler.
 - **Turning it off:** use `aether.checkOnSave`. **Aether: Check File** runs a check by hand.
-- **Program-level messages aren't shown:** "type checking is not implemented yet" (`E0001`) is about the compiler, not your code, so it isn't displayed.
+- **Program-level messages aren't shown:** a diagnostic without a source location has nowhere to go, so it isn't displayed. (Older compilers sent "type checking is not implemented yet" (`E0001`) this way; since sitting 25, `aether check` runs every check and no longer does.)
 
 ## The file icon
 

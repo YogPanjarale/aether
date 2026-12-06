@@ -1,10 +1,9 @@
 //! The `aether` command.
 //!
 //! `check` and `report` load the program (the file and everything it
-//! imports), parse it and resolve its names, and report the errors. A
-//! program without errors is refused with a "not implemented" diagnostic
-//! until type checking exists (sitting 12). The commands are specified in
-//! SPEC.md section 11.
+//! imports), parse it, resolve its names, type-check it and run every
+//! analysis except stack sizes, and report the errors. `report` then prints
+//! its report. The commands are specified in SPEC.md section 11.
 //!
 //! The `debug` commands are for compiler tests. `aether debug parse <file>`
 //! and `aether debug parse-stmts <file>` parse one file (as items, or as a
@@ -74,7 +73,7 @@ fn main() -> ExitCode {
         ["debug", "resolve", file] => debug_resolve(file),
         ["debug", "types", file] => debug_types(file),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
-        ["report", "memory" | "schedule", file] => check(file, false),
+        ["report", kind @ ("memory" | "schedule"), file] => report(file, kind),
         ["report", kind, _] => usage(&format!(
             "unknown report `{kind}`; reports are `memory` and `schedule`"
         )),
@@ -175,22 +174,9 @@ fn check(file: &str, json: bool) -> ExitCode {
         return ExitCode::from(EXIT_ERRORS);
     }
 
-    // Nothing after name resolution exists yet. An empty file is fine;
-    // anything else is refused rather than accepted unchecked.
-    let entry = &program.files[0];
-    if entry.ast.imports.is_empty() && entry.ast.items.is_empty() {
-        return ExitCode::SUCCESS;
-    }
-    let diag = Diagnostic::error("type checking is not implemented yet")
-        .with_code("E0001")
-        .in_file(entry.source.name.clone())
-        .note("the program passed every type check, the move, borrow and peripheral checks, effects and the real-time rules; memory budgets and the schedule are checked from sitting 24");
-    if json {
-        println!("{}", diag.to_json());
-    } else {
-        eprint!("{}", diag.render(None));
-    }
-    ExitCode::from(EXIT_ERRORS)
+    // Every check SPEC 11 asks of `check` has run; stack sizes come with
+    // `aether build`.
+    ExitCode::SUCCESS
 }
 
 /// Loads, resolves and type-checks; each stage runs only if the one before
@@ -208,6 +194,37 @@ fn front_end(file: SourceFile) -> (Program, Vec<Diagnostic>) {
         aether_resolve::sort(&program, &mut errors);
     }
     (program, errors)
+}
+
+/// `aether report memory` and `aether report schedule`: check, then print
+/// the report (SPEC 11, 12.3 and 12.4). Nothing goes to stdout if the check
+/// finds errors.
+fn report(file: &str, kind: &str) -> ExitCode {
+    let file = match read(file) {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    let (program, res, mut errors) = aether_resolve::check(file, &RealFs);
+    let Some(res) = res.filter(|_| errors.is_empty()) else {
+        print_diagnostics(&program, &errors, false);
+        return ExitCode::from(EXIT_ERRORS);
+    };
+    let (types, more) = aether_types::analyse(&program, &res);
+    if more.is_empty() {
+        errors.extend(aether_analysis::check(&program, &res, &types));
+    }
+    errors.extend(more);
+    if !errors.is_empty() {
+        aether_resolve::sort(&program, &mut errors);
+        print_diagnostics(&program, &errors, false);
+        return ExitCode::from(EXIT_ERRORS);
+    }
+    let out = match kind {
+        "memory" => aether_analysis::memory_report(&program, &res, &types),
+        _ => aether_analysis::schedule_report(&program, &res, &types),
+    };
+    print!("{out}");
+    ExitCode::SUCCESS
 }
 
 fn debug_types(file: &str) -> ExitCode {

@@ -338,6 +338,10 @@ Any other attribute is `E0190`, and so is deriving anything but `Copy`, `Eq` and
 
 **Layout:** in M1, struct fields stay in declaration order, with natural alignment and tail padding. The compiler does not reorder them. Memory reports use these sizes.
 
+- **Enums**, `Option` and `Result` are a tag followed by the largest payload, at the payload's alignment, then tail padding. The tag is the `@repr` type, or `UInt8` (`UInt16` past 256 variants); `Option` and `Result` use `UInt8`. A variant's payload is laid out like a tuple.
+- **`Vec<T, N>` and `Ring<T, N>`** align to the larger of 8 and `T`'s alignment, and their size rounds up to it.
+- **Peripheral types** (`Adc`, `Pin`, …) are 8-byte handles.
+
 The only generic types in M1 are the built-in ones in the table above. User-written generic types are not in M1.
 
 ## 5. Types and expressions
@@ -679,6 +683,9 @@ Taking the same peripheral path twice, or a path and its parent (`board.pins` af
 
 - **Static memory** is the sum of all channel buffers and all task `state`. **Pool memory** is the sum of all pool sizes, bitmaps included. These follow the sizes in sections 4 and 7.
 - Pool memory over `@budget(pool = …)` is `E0502`. Static memory over `@budget(static = …)` is `E0505`. The label is on the largest contributor, with a note listing every contributor.
+  - The message is "static (or pool) memory of system `S` exceeds its budget". The primary label is at the largest contributor's name ("`c` is the largest part: 272 B"), and a secondary label is at `@budget`.
+  - The note gives the total and the budget, then the contributors as a table (section 12.2). When the total and the budget print the same after rounding, they're given in exact bytes.
+  - A task's `state` counts as one contributor, laid out like a struct of its names.
 - **Stack** (`E0501`) is checked after code generation from LLVM's stack-size section. A task's stack is its deepest call path.
   - The system's stack is the sum over all tasks. M1 runs every task on its own stack in the simulator; there are no interrupts.
 
@@ -707,6 +714,11 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
   - The table has one row per non-zero term: `own execution` with `(@wcet, file:line)`, `own blocking` with `(uses block(t))`, and `interference <task>` with `(higher priority, N releases)`, or `1 release`.
   - The help says: "relax the deadline to at least R, or reduce the execution time of `i` or of higher-priority tasks".
   - `tests/ui/m1/e0603-deadline-miss.stderr` is the reference.
+- **Priorities:** written priorities are used as given. Tasks without one are ordered deadline-monotonically below every written priority (section 7.1).
+- **Labels and notes:**
+  - Without a written deadline, the `E0603` label is on the period ("deadline 20 ms (the period)"), or on `min_interval` for a sporadic task.
+  - An interfering task of equal priority is listed as `(same priority, N releases)`.
+  - When the response time passes the period before settling, the note says "worst-case response time is more than T:", and the help asks to reduce execution times, since relaxing the deadline can't help.
 - **Tasks without `@wcet`** are not analysed. They are listed in the schedule report as assumptions with `?` in place of numbers. A task with any higher-priority unanalysed task is also unanalysed. The host-simulator estimate the guide describes comes with the simulator (sittings 40–44).
 
 ## 11. Command line
@@ -790,6 +802,7 @@ Schedule report · system Two · profile realtime
 
 - Tasks are sorted by priority, highest first; ties go by declaration order.
 - `period` is written `≥ T` for sporadic tasks.
+- `prio` is the written priority, or `auto` for a task whose priority is assigned (section 7.1).
 - `slack` is `D − R`.
 - An unanalysed task shows `?` for `wcet`, `response` and `slack`.
 
@@ -852,7 +865,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 
 | Code | Message |
 | --- | --- |
-| `E0001` | Not implemented yet. Internal; removed once every stage exists |
+| `E0001` | Not implemented yet. Internal; no longer emitted since `aether check` became complete in sitting 25 |
 | `E0101` | Syntax error: unexpected token, or a missing token |
 | `E0102` | Invalid literal: too large, a bad escape, an unknown unit, or an out-of-range discriminant or APID |
 | `E0103` | Unterminated string or character literal |

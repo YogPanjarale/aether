@@ -1,5 +1,4 @@
 //@ report: memory
-//@ known-bug: sittings 20-27 (memory report)
 
 import boards.SimSat
 

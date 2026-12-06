@@ -1,0 +1,27 @@
+error[E0505]: static memory of system `Mem` exceeds its budget
+  --> tests/ui/memory/over-budget.ae:15:13
+   |
+12 | @budget(pool = 1 KiB, static = 256 B)
+   | ------------------------------------- budget: 256 B static
+...
+15 |     channel big: Channel<Frame, capacity = 2, overflow = drop_oldest>
+   |             ^^^ `big` is the largest part: 272 B
+   |
+note: static memory is 300 B, over the budget of 256 B:
+        channel     big    272 B
+        channel     small  20 B
+        task state  t      8 B
+help: reduce a channel's capacity or a task's state, or raise `static` in `@budget`
+
+error[E0502]: pool memory of system `Mem` exceeds its budget
+  --> tests/ui/memory/over-budget.ae:17:10
+   |
+12 | @budget(pool = 1 KiB, static = 256 B)
+   | ------------------------------------- budget: 1.0 KiB pool
+...
+17 |     pool frames: Pool<Frame, 8>
+   |          ^^^^^^ `frames` is the largest part: 1.0 KiB
+   |
+note: pool memory is 1032 B, over the budget of 1024 B:
+        frames  1.0 KiB
+help: use fewer or smaller slots, or raise `pool` in `@budget`
