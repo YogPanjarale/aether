@@ -626,6 +626,7 @@ impl Cx<'_> {
             self.consumes.push(super::key(self.file, span));
         }
         if m.recv == Recv::RefVar {
+            self.mutates.push(super::key(self.file, span));
             self.mutable_receiver(receiver, rt, &name.name);
         }
         self.arguments(span, &name.name, &m.params, args);

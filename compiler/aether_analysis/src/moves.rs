@@ -1,4 +1,5 @@
-//! Moves (SPEC.md 9.1) and moving out of borrows (SPEC 9.2).
+//! Moves (SPEC.md 9.1), moving out of borrows and lexical borrows (SPEC
+//! 9.2; the borrows are in `borrows.rs`).
 //!
 //! Each body is walked in evaluation order, keeping the set of places that
 //! have moved. A place is a local, a parameter, `self`, or a field path of
@@ -13,6 +14,9 @@ use aether_syntax::Span;
 use aether_syntax::ast::*;
 use aether_types::attrs::{Trait, supports};
 use aether_types::{Ty, Types};
+
+mod borrows;
+use borrows::{Access, Borrow, Lasts};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Root {
@@ -87,6 +91,10 @@ struct Mv<'a> {
     /// In a task body, `owns` and `state` can't move out (they're kept
     /// between activations).
     task: bool,
+    /// The live borrows, innermost last.
+    borrows: Vec<Borrow>,
+    /// Conflicts reported: the borrow's start and the access.
+    conflicts: Vec<(Span, Span)>,
 }
 
 pub(crate) fn function(
@@ -132,6 +140,8 @@ impl<'a> Mv<'a> {
             loops: Vec::new(),
             reported: HashSet::new(),
             task: false,
+            borrows: Vec::new(),
+            conflicts: Vec::new(),
         }
     }
 
@@ -301,6 +311,12 @@ impl<'a> Mv<'a> {
     fn value_into(&mut self, e: &Expr, into: Option<String>) {
         let t = self.ty(e);
         let moves = t.as_ref().is_some_and(|t| !self.copy(t));
+        let kind = if moves && self.place(e).is_some() {
+            Access::Move
+        } else {
+            Access::Read
+        };
+        self.access(e, kind);
         if let Some(p) = self.place(e) {
             self.use_place(e.span, &p);
             if !moves {
@@ -359,6 +375,16 @@ impl<'a> Mv<'a> {
     /// An expression read without moving: a borrow, a receiver taken by
     /// reference, a comparison operand.
     fn read(&mut self, e: &Expr) {
+        self.access(e, Access::Read);
+        match self.place(e) {
+            Some(p) => self.use_place(e.span, &p),
+            None => self.walk(e),
+        }
+    }
+
+    /// The base of a field, index or `*`: checked for moves only, as the
+    /// whole path was checked against the live borrows.
+    fn within(&mut self, e: &Expr) {
         match self.place(e) {
             Some(p) => self.use_place(e.span, &p),
             None => self.walk(e),
@@ -390,19 +416,25 @@ impl<'a> Mv<'a> {
             | ExprKind::Variant(_)
             | ExprKind::Error
             | ExprKind::Paren(_) => {}
-            ExprKind::Field { base, .. } => self.read(base),
+            // The caller checked the whole path against the live borrows.
+            ExprKind::Field { base, .. } => self.within(base),
             ExprKind::Call { callee, args } => {
                 self.walk(callee);
+                let mark = self.mark();
                 for a in args {
                     self.arg(&a.value);
+                    self.lasting(mark, Lasts::Call);
                 }
+                self.release(mark);
             }
             ExprKind::MethodCall { receiver, name, args } => {
-                if self.types.consumes.contains(&(self.file, e.span.lo, e.span.hi)) {
+                let key = (self.file, e.span.lo, e.span.hi);
+                if self.types.consumes.contains(&key) {
                     self.value(receiver);
                 } else {
                     self.read(receiver);
                 }
+                let mark = self.mark();
                 let into = match (name.name.as_str(), self.ty(receiver), &strip(receiver).kind) {
                     (
                         "send" | "try_send",
@@ -416,10 +448,17 @@ impl<'a> Mv<'a> {
                         Some(c) => self.value_into(&a.value, Some(c.clone())),
                         None => self.arg(&a.value),
                     }
+                    self.lasting(mark, Lasts::Call);
                 }
+                // `&var self` borrows the receiver for the call, after the
+                // arguments are worked out, so `v.push(v.len())` is fine.
+                if self.types.mutates.contains(&key) {
+                    self.access(receiver, Access::Exclusive);
+                }
+                self.release(mark);
             }
             ExprKind::Index { base, index } => {
-                self.read(base);
+                self.within(base);
                 self.value(index);
             }
             ExprKind::Range { lo, hi, .. } => {
@@ -427,7 +466,12 @@ impl<'a> Mv<'a> {
                     self.value(x);
                 }
             }
-            ExprKind::Unary { expr, .. } | ExprKind::Borrow { expr, .. } => self.read(expr),
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                expr,
+            } => self.within(expr),
+            ExprKind::Unary { expr, .. } => self.read(expr),
+            ExprKind::Borrow { mutable, expr } => self.borrow(e, *mutable, expr),
             ExprKind::Binary { lhs, rhs, .. } => {
                 self.read(lhs);
                 self.read(rhs);
@@ -453,7 +497,12 @@ impl<'a> Mv<'a> {
             ExprKind::ArrayRepeat { value, .. } => self.value(value),
             ExprKind::Block(b) => self.block(b),
             ExprKind::If { cond, then, else_ } => {
+                let mark = self.mark();
                 self.cond(cond);
+                match **cond {
+                    Cond::Let { .. } => self.lasting(mark, Lasts::IfLet),
+                    Cond::Expr(_) => self.release(mark),
+                }
                 let before = self.state.clone();
                 self.block(then);
                 let after_then = std::mem::replace(&mut self.state, before);
@@ -461,9 +510,12 @@ impl<'a> Mv<'a> {
                     self.value(x);
                 }
                 self.state = join(after_then, self.state.take());
+                self.release(mark);
             }
             ExprKind::Match { scrutinee, arms } => {
+                let mark = self.mark();
                 self.scrutinee(scrutinee, arms.iter().map(|a| &a.pat));
+                self.lasting(mark, Lasts::Match);
                 let before = self.state.clone();
                 let mut after: State = None;
                 for arm in arms {
@@ -476,9 +528,12 @@ impl<'a> Mv<'a> {
                     after = join(after, self.state.take());
                 }
                 self.state = after;
+                self.release(mark);
             }
             ExprKind::For { pat, iter, body } => {
+                let mark = self.mark();
                 self.value(iter);
+                self.lasting(mark, Lasts::Loop);
                 self.looping(
                     &|mv: &mut Mv| {
                         mv.declare(pat);
@@ -486,11 +541,18 @@ impl<'a> Mv<'a> {
                     },
                     true,
                 );
+                self.release(mark);
             }
             ExprKind::While { cond, body, .. } => self.looping(
                 &|mv: &mut Mv| {
+                    let mark = mv.mark();
                     mv.cond(cond);
+                    match **cond {
+                        Cond::Let { .. } => mv.lasting(mark, Lasts::Loop),
+                        Cond::Expr(_) => mv.release(mark),
+                    }
                     mv.block(body);
+                    mv.release(mark);
                 },
                 true,
             ),
@@ -622,12 +684,18 @@ impl<'a> Mv<'a> {
     // ---- statements ----------------------------------------------------------------
 
     fn block(&mut self, b: &Block) {
+        let block = self.mark();
         for s in &b.stmts {
+            let mark = self.mark();
+            // A `let` that binds a borrow keeps it until the end of the
+            // block; every other borrow in a statement ends with it.
+            let mut keep = false;
             match &s.kind {
                 StmtKind::Let {
                     pat, value, else_, ..
                 } => {
                     self.scrutinee(value, std::iter::once(pat));
+                    keep = self.binds_borrow(value);
                     if let Some(b) = else_ {
                         let before = self.state.clone();
                         self.block(b);
@@ -637,6 +705,8 @@ impl<'a> Mv<'a> {
                 }
                 StmtKind::Assign { target, op, value } => {
                     self.value(value);
+                    keep = self.binds_borrow(value);
+                    self.access(target, Access::Assign);
                     match (op, self.place(target)) {
                         (AssignOp::Set, Some(p)) => {
                             // Assigning to a field of a moved value uses it.
@@ -658,6 +728,17 @@ impl<'a> Mv<'a> {
                 StmtKind::Expr(e) => self.value(e),
                 StmtKind::Error => {}
             }
+            if keep {
+                self.lasting(mark, Lasts::Block);
+            } else {
+                self.release(mark);
+            }
         }
+        self.release(block);
+    }
+
+    /// Does this value hold a borrow, so a `let` binding it keeps it?
+    fn binds_borrow(&self, value: &Expr) -> bool {
+        matches!(strip(value).kind, ExprKind::Borrow { .. }) || matches!(self.ty(value), Some(Ty::Ref { .. }))
     }
 }

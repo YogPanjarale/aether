@@ -1,0 +1,62 @@
+error[E0302]: cannot borrow `log` exclusively while it is borrowed
+  --> tests/ui/moves/borrows.ae:18:13
+   |
+16 |     for e in &log.entries {
+   |              ------------ shared borrow starts here, lasts for the whole loop
+17 |         if *e == 0 {
+18 |             log.clear()
+   |             ^^^ exclusive borrow needed here
+   |
+help: collect what to change during the loop, then change `log` after it
+
+error[E0302]: cannot borrow `log` exclusively while it is borrowed
+  --> tests/ui/moves/borrows.ae:29:5
+   |
+27 |     let first = &log.entries
+   |                 ------------ shared borrow starts here, lasts until the end of the block
+28 |     log.dropped += 1
+29 |     log.clear()
+   |     ^^^ exclusive borrow needed here
+   |
+note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
+
+error[E0302]: cannot borrow `log` exclusively while it is borrowed
+  --> tests/ui/moves/borrows.ae:30:16
+   |
+27 |     let first = &log.entries
+   |                 ------------ shared borrow starts here, lasts until the end of the block
+...
+30 |     count(&var log, &log.dropped)
+   |                ^^^ exclusive borrow needed here
+   |
+note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
+
+error[E0302]: cannot borrow `log.dropped` while it is borrowed exclusively
+  --> tests/ui/moves/borrows.ae:30:22
+   |
+30 |     count(&var log, &log.dropped)
+   |           -------- exclusive borrow starts here, lasts for the call
+   |                      ^^^^^^^^^^^ shared borrow needed here
+   |
+note: a borrow passed as an argument lasts for the whole call
+help: copy the value first, or split this into two calls
+
+error[E0190]: a struct can't hold a borrow in M1
+  --> tests/ui/moves/borrows.ae:34:13
+   |
+34 |     pub at: &UInt16
+   |             ^^^^^^^ `&UInt16` holds a borrow
+   |
+note: returning borrows, and keeping them in structs, enums, tuples and collections, come after M1
+help: store the value itself, or an index or key to find it
+
+error[E0190]: `newest` can't return a borrow in M1
+  --> tests/ui/moves/borrows.ae:37:25
+   |
+37 | fn newest(log: &Log) -> &UInt16 {
+   |                         ^^^^^^^ `&UInt16` holds a borrow
+   |
+note: returning borrows, and keeping them in structs, enums, tuples and collections, come after M1
+help: return the value itself, or take a `&var` parameter and write the result into it

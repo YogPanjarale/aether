@@ -303,11 +303,15 @@ impl Cx<'_> {
     /// bindings are then borrows (SPEC 6.4).
     pub(super) fn pat(&mut self, p: &Pat, ty: &Ty, by_ref: Option<bool>) -> P {
         let t = self.shallow(ty);
+        // A binding takes the borrow itself; any other pattern (`None`
+        // included, which is written like a name) looks through it.
+        let binding = match &p.kind {
+            PatKind::Ident { name, .. } => matches!(self.res.get(self.file, name.span), Some(Res::Local(_))),
+            _ => false,
+        };
         if let Ty::Ref { mutable, inner } = &t
-            && !matches!(
-                p.kind,
-                PatKind::Wild | PatKind::Ident { .. } | PatKind::Error | PatKind::Or(_)
-            )
+            && !binding
+            && !matches!(p.kind, PatKind::Wild | PatKind::Error | PatKind::Or(_))
         {
             let m = by_ref.map_or(*mutable, |outer| outer && *mutable);
             return self.pat(p, inner, Some(m));

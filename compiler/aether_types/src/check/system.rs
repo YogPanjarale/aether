@@ -21,6 +21,7 @@ pub(super) struct Found {
     pub exprs: HashMap<Key, Ty>,
     pub locals: HashMap<LocalId, Ty>,
     pub consumes: Vec<Key>,
+    pub mutates: Vec<Key>,
 }
 
 impl Found {
@@ -29,6 +30,7 @@ impl Found {
         self.exprs.extend(cx.exprs);
         self.locals.extend(cx.locals);
         self.consumes.extend(cx.consumes);
+        self.mutates.extend(cx.mutates);
     }
 }
 

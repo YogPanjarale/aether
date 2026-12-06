@@ -620,12 +620,16 @@ Values of non-`Copy` types move on assignment, argument passing, `send`, `return
 
 - A borrow `&x` or `&var x` that is passed directly as an argument lasts for the call.
 - A borrow bound to a name with `let` lasts until the end of that name's block.
-- `for x in &c` borrows `c` for the whole loop.
+- `for x in &c` borrows `c` for the whole loop. The borrow in the head of a `match`, `if let` or `while let` lasts for the whole construct.
+- Any other borrow lasts for its statement.
 - At any point a value has one `&var` borrow or any number of `&` borrows. A conflict is `E0302`. While a borrow is live, the value can't be moved (`E0302`).
+- **What conflicts:** while a `&` borrow is live, the value can't be borrowed with `&var`, assigned to, or moved. While a `&var` borrow is live, it can't be used at all, except through that borrow. A borrow of `x.a` and a use of `x.b` don't conflict. Borrowing an element borrows the whole array.
+- **`E0302`'s form:** the primary label is at the conflicting use ("exclusive borrow needed here", "shared borrow needed here", "used here", "assigned here" or "value moved here"). The secondary label is at the live borrow, and says how long it lasts.
+- **Receivers:** a `&var self` method borrows its receiver for the call, after the arguments are worked out, so `v.push(v.len())` is accepted.
 - **Fields through borrows:** reading a field through `&T`, `&var T` or `Owned<T>` copies it if its type is `Copy`. Moving a non-`Copy` field out of a borrow is `E0306`.
 - **Reborrowing:** passing a `&var T` binding to a `&var T` parameter reborrows it for the call. The binding stays usable afterwards.
 - **Method receivers** borrow automatically, as `&self` or `&var self`. The receiver must be a `var` binding, a `&var` borrow, or `Owned<T>` reached through one of those, otherwise `E0305`.
-- **Not in M1:** returning borrows, and borrows stored in structs, tuples or collections (`E0190`).
+- **Not in M1:** returning borrows, and borrows kept in structs, enums, packets, tuples, arrays, `Option`, `Result`, collections, channels, pools or task `state` (`E0190`). A borrow can be a parameter or a binding by itself. Matching on `&o` still binds each part as a borrow.
 
 Some valid programs are rejected because borrows are lexical. Flow-sensitive borrows come after M3 (`PLAN.md`).
 

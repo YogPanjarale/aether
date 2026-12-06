@@ -87,6 +87,9 @@ pub struct Types {
     /// Method calls whose method takes `self` by value, so the receiver
     /// moves (SPEC 9.1), by file and the call's span.
     pub consumes: std::collections::HashSet<(FileId, u32, u32)>,
+    /// Method calls whose method takes `&var self`, so the receiver is
+    /// borrowed exclusively for the call (SPEC 9.2).
+    pub mutates: std::collections::HashSet<(FileId, u32, u32)>,
     /// The `@derive`s on each struct and enum.
     pub derives: HashMap<DefId, crate::attrs::Derives>,
 }

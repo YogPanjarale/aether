@@ -1,0 +1,39 @@
+//@ check-fail
+// Lexical borrows (SPEC 9.2), and where M1 lets a borrow be kept.
+
+struct Log {
+    pub entries: Vec<UInt16, 16>
+    pub dropped: UInt16
+}
+
+extend Log {
+    pub fn clear(&var self) {
+        self.entries = Vec.new()
+    }
+}
+
+fn prune(log: &var Log) {
+    for e in &log.entries {
+        if *e == 0 {
+            log.clear()
+        }
+    }
+}
+
+fn count(log: &var Log, n: &UInt16) { }
+
+fn twice(log: Log) {
+    var log = log
+    let first = &log.entries
+    log.dropped += 1
+    log.clear()
+    count(&var log, &log.dropped)
+}
+
+struct Cursor {
+    pub at: &UInt16
+}
+
+fn newest(log: &Log) -> &UInt16 {
+    &log.dropped
+}

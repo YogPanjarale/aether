@@ -490,6 +490,12 @@ fn question_mark() {
 
 #[test]
 fn patterns_and_match() {
+    // Matching on a borrow looks through it, `None` included; bindings are
+    // borrows.
+    assert_eq!(
+        bindings("fn f(o: UInt8?) {\n match &o {\n Some(x) => {}\n None => {}\n }\n}"),
+        ["let x: &UInt8"]
+    );
     assert_eq!(
         bindings(&format!(
             "{ENUMS}fn f(m: Mode, p: P, o: (UInt8, Bool)?) -> Int16 {{\n let a = match m {{ .Fault(c) => c as Int16\n _ => 0 }}\n let b = match p {{ P {{ x, .. }} => x }}\n let d = match o {{ Some((n, true)) => n as Int16\n Some((_, false)) | None => 0 }}\n a + b + d\n}}"

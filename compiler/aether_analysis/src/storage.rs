@@ -1,0 +1,133 @@
+//! Where a borrow may be held in M1 (SPEC.md 9.2): in a parameter or a
+//! local, by itself. Returning a borrow, or keeping one in a struct, enum,
+//! tuple, array, `Option`, `Result`, collection, channel, pool or task
+//! `state`, comes after M1 (`E0190`). Lowered types are checked, so an
+//! alias can't hide a borrow.
+
+use aether_diag::Diagnostic;
+use aether_resolve::{DefKind, FileId, LocalKind, Program, Resolution};
+use aether_syntax::Span;
+use aether_syntax::ast::{ItemKind, Type};
+use aether_types::{ItemSig, Ty, Types};
+
+/// The thing holding a borrow inside `t`, if any. `inside` is what `t`
+/// itself is kept in; `None` for a binding, where a borrow is allowed.
+fn held(t: &Ty, inside: Option<&'static str>) -> Option<&'static str> {
+    match t {
+        Ty::Ref { inner, .. } => inside.or_else(|| held(inner, None)),
+        Ty::Tuple(ts) => ts.iter().find_map(|t| held(t, Some("a tuple"))),
+        Ty::Array(t, _) | Ty::Slice(t) => held(t, Some("an array")),
+        Ty::Option(t) => held(t, Some("an `Option`")),
+        Ty::Result(a, b) => held(a, Some("a `Result`")).or_else(|| held(b, Some("a `Result`"))),
+        Ty::Full(t) => held(t, Some("a `Result`")),
+        Ty::Vec(t, _) | Ty::Ring(t, _) => held(t, Some("a collection")),
+        Ty::Channel { elem, .. } => held(elem, Some("a channel")),
+        Ty::Pool(t, _) | Ty::Owned(t) => held(t, Some("a pool")),
+        _ => None,
+    }
+}
+
+struct Storage<'a> {
+    program: &'a Program,
+    res: &'a Resolution,
+    diags: Vec<Diagnostic>,
+}
+
+impl Storage<'_> {
+    fn error(&mut self, file: FileId, span: Span, message: String, label: String, help: &str) {
+        let d = Diagnostic::error(message).with_code("E0190");
+        let d = self.program.file(file).source.primary(d, span, label);
+        self.diags.push(
+            d.note("returning borrows, and keeping them in structs, enums, tuples and collections, come after M1")
+                .help(help),
+        );
+    }
+
+    fn field(&mut self, file: FileId, written: &Type, t: &Ty, owner: &'static str) {
+        if let Some(in_) = held(t, Some(owner)) {
+            let shown = t.display(self.res);
+            self.error(
+                file,
+                written.span,
+                format!("{in_} can't hold a borrow in M1"),
+                format!("`{shown}` holds a borrow"),
+                "store the value itself, or an index or key to find it",
+            );
+        }
+    }
+}
+
+pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
+    let mut st = Storage {
+        program,
+        res,
+        diags: Vec::new(),
+    };
+    for (id, def) in res.defs.iter().enumerate() {
+        let Some(path) = def.item else { continue };
+        let Some(sig) = types.items.get(&aether_resolve::DefId(id as u32)) else {
+            continue;
+        };
+        let item = &program.file(path.file).ast.items[path.index];
+        let item = match (&item.kind, path.member) {
+            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            _ => item,
+        };
+        match (&item.kind, sig) {
+            (ItemKind::Struct { fields, .. }, ItemSig::Struct(sigs)) => {
+                for (f, s) in fields.iter().zip(sigs) {
+                    st.field(path.file, &f.ty, &s.ty, "a struct");
+                }
+            }
+            (ItemKind::Enum { variants, .. }, ItemSig::Enum(sigs)) => {
+                for (v, s) in variants.iter().zip(sigs) {
+                    for (w, t) in v.payload.iter().zip(&s.payload) {
+                        st.field(path.file, w, t, "an enum");
+                    }
+                }
+            }
+            (ItemKind::Packet { fields, .. }, ItemSig::Packet(sigs)) => {
+                for (f, s) in fields.iter().zip(sigs) {
+                    st.field(path.file, &f.ty, &s.ty, "a packet");
+                }
+            }
+            (ItemKind::Fn(decl), ItemSig::Fn(sig))
+                if matches!(def.kind, DefKind::Fn | DefKind::Method { .. }) =>
+            {
+                if let (Some(w), Some(_)) = (&decl.ret, held(&sig.ret, Some("a return value"))) {
+                    let shown = sig.ret.display(res);
+                    st.error(
+                        path.file,
+                        w.span,
+                        format!("`{}` can't return a borrow in M1", decl.name.name),
+                        format!("`{shown}` holds a borrow"),
+                        "return the value itself, or take a `&var` parameter and write the result into it",
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    // Every binding, parameter and system name, with its checked type.
+    let mut locals: Vec<_> = types.locals.iter().collect();
+    locals.sort_by_key(|(l, _)| l.0);
+    for (&l, t) in locals {
+        let local = res.local(l);
+        let inside = match local.kind {
+            LocalKind::Binding { .. } | LocalKind::Param => None,
+            LocalKind::Channel | LocalKind::Pool => Some("a system"),
+            LocalKind::Owns | LocalKind::State => Some("a task's `state`"),
+        };
+        if let Some(in_) = held(t, inside) {
+            let shown = t.display(res);
+            st.error(
+                local.file,
+                local.span,
+                format!("{in_} can't hold a borrow in M1"),
+                format!("`{}` has type `{shown}`", local.name),
+                "keep each borrow in its own binding",
+            );
+        }
+    }
+    st.diags
+}
