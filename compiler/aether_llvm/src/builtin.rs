@@ -25,6 +25,12 @@ pub fn peripheral_id(path: &[String]) -> Option<u32> {
         ["adc1"] => Some(1),
         ["uart1"] => Some(2),
         ["uart2"] => Some(3),
+        // The Shrike-Lite's USB serial port, and its pins from 64.
+        ["usb"] => Some(4),
+        ["pins", pin] if pin.starts_with("gpio") => {
+            let n: u32 = pin["gpio".len()..].parse().ok().filter(|n| *n < 30)?;
+            Some(64 + n)
+        }
         ["pins", pin] => {
             let (bank, n) = pin.split_at(2);
             let n: u32 = n.parse().ok().filter(|n| *n < 16)?;

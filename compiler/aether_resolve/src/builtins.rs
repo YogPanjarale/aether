@@ -126,22 +126,43 @@ pub struct BuiltinModule {
     pub items: &'static [(&'static str, BuiltinItemKind)],
 }
 
-/// The standard modules of M1 (SPEC Appendix B). Every member is public.
-pub const STANDARD_MODULES: &[BuiltinModule] = &[BuiltinModule {
-    path: "boards.SimSat",
-    items: &[
-        ("take", BuiltinItemKind::Fn),
-        // The board type that `take()` gives.
-        ("SimSat", BuiltinItemKind::Type),
-        ("Adc", BuiltinItemKind::Type),
-        ("AdcError", BuiltinItemKind::Type),
-        ("Uart", BuiltinItemKind::Type),
-        ("UartError", BuiltinItemKind::Type),
-        ("Gpio", BuiltinItemKind::Type),
-        ("Pin", BuiltinItemKind::Type),
-        ("OutputPin", BuiltinItemKind::Type),
-    ],
-}];
+/// The standard modules (SPEC Appendix B): the boards. Every member is
+/// public. Both boards have the same peripheral types; the board type
+/// itself, which `take()` gives, has the board's name and fields.
+pub const STANDARD_MODULES: &[BuiltinModule] = &[
+    BuiltinModule {
+        path: "boards.SimSat",
+        items: &[
+            ("take", BuiltinItemKind::Fn),
+            ("SimSat", BuiltinItemKind::Type),
+            ("Adc", BuiltinItemKind::Type),
+            ("AdcError", BuiltinItemKind::Type),
+            ("Uart", BuiltinItemKind::Type),
+            ("UartError", BuiltinItemKind::Type),
+            ("Gpio", BuiltinItemKind::Type),
+            ("Pin", BuiltinItemKind::Type),
+            ("OutputPin", BuiltinItemKind::Type),
+        ],
+    },
+    // The Vicharak Shrike-Lite: a real RP2040 board.
+    BuiltinModule {
+        path: "boards.ShrikeLite",
+        items: &[
+            ("take", BuiltinItemKind::Fn),
+            ("ShrikeLite", BuiltinItemKind::Type),
+            ("Adc", BuiltinItemKind::Type),
+            ("AdcError", BuiltinItemKind::Type),
+            ("Uart", BuiltinItemKind::Type),
+            ("UartError", BuiltinItemKind::Type),
+            ("Gpio", BuiltinItemKind::Type),
+            ("Pin", BuiltinItemKind::Type),
+            ("OutputPin", BuiltinItemKind::Type),
+        ],
+    },
+];
+
+/// The board types, by the name of their module's last segment.
+pub const BOARDS: &[&str] = &["SimSat", "ShrikeLite"];
 
 /// The first segments reserved for standard modules (SPEC 1).
 pub const STANDARD_ROOTS: &[&str] = &["core", "boards"];

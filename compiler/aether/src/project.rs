@@ -28,10 +28,16 @@ pub struct Project {
 
 impl Project {
     /// Where `build` puts the program: `target/host/<debug|release>/`.
-    pub fn out_dir(&self, release: bool) -> PathBuf {
+    /// Where `build` puts the program: `target/host/debug` for SimSat,
+    /// `target/rp2040/debug` for the Shrike-Lite.
+    pub fn out_dir(&self, target: aether_air::backend::Target, release: bool) -> PathBuf {
+        let arch = match target {
+            aether_air::backend::Target::SimSat | aether_air::backend::Target::Host => "host",
+            t => t.name(),
+        };
         self.root
             .join("target")
-            .join("host")
+            .join(arch)
             .join(if release { "release" } else { "debug" })
     }
 }
@@ -124,15 +130,19 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>)
                 }
             }
             ("target", "profile" | "arch" | "board") => {
-                let want = match key {
-                    "profile" => "realtime",
-                    "arch" => "host",
-                    _ => "SimSat",
+                // The source's `import boards.X` decides the target; these
+                // only have to name one this compiler has.
+                let wants: &[&str] = match key {
+                    "profile" => &["realtime"],
+                    "arch" => &["host", "rp2040"],
+                    _ => &["SimSat", "ShrikeLite"],
                 };
-                if string != Some(want) {
+                if !string.is_some_and(|v| wants.contains(&v)) {
+                    let listed: Vec<String> = wants.iter().map(|w| format!("`{key} = \"{w}\"`")).collect();
                     return Err(Diagnostic::error(format!(
-                        "{}: this version of the compiler supports only `{key} = \"{want}\"`",
-                        at()
+                        "{}: this version of the compiler supports only {}",
+                        at(),
+                        listed.join(" or ")
                     )));
                 }
             }
@@ -244,7 +254,7 @@ mod tests {
         let e = read_manifest("[target]\narch = \"thumbv7em\"\n", "m.toml").unwrap_err();
         assert_eq!(
             e.message,
-            "m.toml:2: this version of the compiler supports only `arch = \"host\"`"
+            "m.toml:2: this version of the compiler supports only `arch = \"host\"` or `arch = \"rp2040\"`"
         );
         assert_eq!(
             read_manifest("[package]\n", "m.toml").unwrap_err().message,

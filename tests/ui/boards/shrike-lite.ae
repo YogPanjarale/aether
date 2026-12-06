@@ -1,0 +1,27 @@
+//@ check-pass
+// The Shrike-Lite board: `adc1`, `usb` and `pins.gpio0` to `gpio29`.
+import boards.ShrikeLite
+
+@profile(realtime)
+system Board {
+    board = ShrikeLite.take()
+
+    task blink every 500 ms deadline 10 ms priority 2
+        owns led = board.pins.gpio4.into_output()
+    {
+        led.toggle()
+    }
+
+    task report every 1 s deadline 100 ms priority 1
+        owns adc = board.adc1
+        owns usb = board.usb
+    {
+        match adc.read(4) {
+            Ok(raw) => {
+                let bytes = [UInt8.clamp(raw / 16); 1]
+                let _ = usb.write(&bytes[0..1])
+            }
+            Err(_) => {}
+        }
+    }
+}

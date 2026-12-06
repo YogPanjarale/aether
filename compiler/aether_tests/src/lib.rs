@@ -420,6 +420,39 @@ pub fn build_runtime() -> Option<PathBuf> {
     }
 }
 
+/// Builds the RP2040 runtime library (`cargo build-rp2040`), for tests that
+/// build programs for the Shrike-Lite, in the same target directory as
+/// [`build_runtime`]. `None` if it can't, such as without the
+/// `thumbv6m-none-eabi` Rust target.
+pub fn build_rp2040_runtime() -> Option<PathBuf> {
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+        .join("ui-runtime");
+    let status = Command::new(env!("CARGO"))
+        .args([
+            "build",
+            "--quiet",
+            "--offline",
+            "-p",
+            "aether_rt",
+            "--target",
+            "thumbv6m-none-eabi",
+        ])
+        .args(["--no-default-features", "--features", "rp2040", "--target-dir"])
+        .arg(&target)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status();
+    let lib = target.join("thumbv6m-none-eabi/debug/libaether_rt.a");
+    match status {
+        Ok(s) if s.success() && lib.is_file() => Some(lib),
+        _ => {
+            eprintln!("warning: couldn't build the RP2040 runtime");
+            None
+        }
+    }
+}
+
 /// A directory for one test's build output.
 fn temp_dir(rel: &str) -> PathBuf {
     std::env::temp_dir()

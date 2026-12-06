@@ -5,3 +5,6 @@ docs/art/concepts/mock/
 Thumbs.db
 /target/
 /build/
+
+# The Shrike-Lite's original MicroPython files, kept locally only
+/hardware/shrike-backup/

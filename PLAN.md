@@ -40,6 +40,18 @@ Fast track (see "Cuts if behind"): about 44 + 21 + 27 = **~92 sittings**.
 | 40–44 | Runtime: scheduler on simulated time, channels with overflow policies, pools, fault restarts, `SimSat` board, CCSDS packets | The demo runs for 10 simulated seconds and emits telemetry frames |
 | 45–49 | Demo program, polished rejections, `aether sim` traces, README and quickstart, demo script | A repeatable 5-minute demo |
 | 50–58 | Buffer | |
+| 51–57 (added) | **A real board**, the Vicharak Shrike-Lite (RP2040): LLVM's ARM target, a bare-metal runtime, flashing over USB; preemption and deadlines on the chip's timer; the ADC, and log lines and packets over USB serial; the ground side reading it from the PC; measured times in the reports | The demo runs on the board, and its packets decode on the PC |
+
+The board row uses the 6 buffer sittings left after sitting 50, plus one more, so M1 ends at sitting 57 instead of 56:
+
+| Sitting | Work |
+| --- | --- |
+| 51 | `thumbv6m` output, start-up code, linker script, UF2 files, `aether flash`; `boards.ShrikeLite` with its pins |
+| 52–53 | Preemption by priority on the timer, a stack per task, deadlines and `TimingFault` |
+| 54 | The ADC, and log lines and packets over USB serial |
+| 55 | The ground side reads the board's serial port from WSL, through a PowerShell bridge |
+| 56 | Measured execution times from the board in `report schedule`; the runtime's frames in stack sizes |
+| 57 | The demo on the board; DEMO and docs |
 
 The four rejections: two tasks owning one peripheral; an unbounded loop or blocking call in a real-time task; adding Celsius to Volts; a task set that misses its deadlines.
 
@@ -153,6 +165,11 @@ AIR stays in every case: every target depends on it.
   - **The guide (49):** "Hello, Satellite", the simulation page and the onboard computer's run show M1's real commands and output. The diagnostics index lists M1's new codes.
   - **A fresh clone (50):** the quickstart and the demo work from a clean checkout. One fix: run the demo script with `bash`, because the repository doesn't record the executable bit.
   - **Pace:** 6 buffer sittings are left (planned 53–58, now 51–56). Next is the end-of-M1 decision: stop for the competition, or add the real board.
+- **End of M1's planned work:** the owner connected a Vicharak Shrike-Lite (RP2040) and chose the real board. Its row is 7 sittings (51–57), the 6 buffer sittings plus one, so M1 is now ~57 sittings.
+- **Sitting 51:** the first board sitting, on plan.
+  - Aether programs for `boards.ShrikeLite` build into `.uf2` files, and `aether flash` puts them on the board.
+  - A heartbeat blinked the board's LED as expected, as the owner saw: the first Aether program on real hardware.
+  - Tasks run to completion for now; preemption is next.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

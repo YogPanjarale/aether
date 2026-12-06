@@ -32,11 +32,15 @@
 extern crate std;
 
 pub mod abi;
+#[cfg(not(feature = "rp2040"))]
 mod board;
 mod ccsds;
 mod channel;
 mod fmt;
+#[cfg(not(feature = "rp2040"))]
 mod link;
+#[cfg(feature = "rp2040")]
+mod rp2040;
 #[cfg(feature = "sim")]
 mod sched;
 #[cfg(feature = "sim")]
@@ -52,6 +56,8 @@ use abi::{Program, Task};
 
 /// The runtime's state. In the simulator each task has a thread, but only
 /// one thread runs at a time (see `sched`), handing over through a mutex.
+// The simulated clock's fields are unused on the board.
+#[cfg_attr(feature = "rp2040", allow(dead_code))]
 struct State {
     program: *const Program,
     /// The simulated time when the cycle count was last read into it.
@@ -68,6 +74,7 @@ struct State {
     /// Set when something compiled code did must stop the simulation.
     stop: Option<&'static str>,
     line: fmt::Line,
+    #[cfg(not(feature = "rp2040"))]
     board: board::Board,
     sequences: [u16; 2048],
 }
@@ -87,6 +94,7 @@ static STATE: Global = Global(UnsafeCell::new(State {
     raised: None,
     stop: None,
     line: fmt::Line::new(),
+    #[cfg(not(feature = "rp2040"))]
     board: board::Board::new(),
     sequences: [0; 2048],
 }));
@@ -112,24 +120,35 @@ pub static mut aether_rt_cycles: u64 = 0;
 /// The simulated processor: 100 MHz, one AIR statement per cycle.
 pub const NS_PER_CYCLE: i64 = 10;
 
+#[cfg(not(feature = "rp2040"))]
 fn cycles() -> u64 {
     unsafe { core::ptr::read_volatile(&raw const aether_rt_cycles) }
 }
 
 /// Charges `ns` of simulated time to the running task, for runtime
 /// operations that take time on the board (an ADC conversion).
+#[cfg(not(feature = "rp2040"))]
 fn charge(ns: i64) {
     let c = (ns / NS_PER_CYCLE) as u64;
     unsafe { core::ptr::write_volatile(&raw mut aether_rt_cycles, cycles() + c) };
 }
 
+/// The time now, in nanoseconds since start: simulated, or from the
+/// board's timer.
+#[cfg(feature = "rp2040")]
+fn now() -> i64 {
+    rp2040::now()
+}
+
 /// The simulated time now, in nanoseconds since start.
+#[cfg(not(feature = "rp2040"))]
 fn now() -> i64 {
     let s = unsafe { state() };
     s.base_time + (cycles() - s.base_cycles) as i64 * NS_PER_CYCLE
 }
 
 /// Sets the simulated time, with the cycle count as it is now.
+#[cfg(not(feature = "rp2040"))]
 fn set_now(t: i64) {
     let s = unsafe { state() };
     s.base_time = t;
@@ -145,7 +164,9 @@ pub const FAULT_TIMING: u32 = 0xFFFF_FF03;
 fn emit(line: &str) {
     #[cfg(feature = "sim")]
     sim::emit(line);
-    #[cfg(not(feature = "sim"))]
+    #[cfg(feature = "rp2040")]
+    rp2040::emit(line);
+    #[cfg(not(any(feature = "sim", feature = "rp2040")))]
     {
         unsafe extern "C" {
             fn aether_platform_write(ptr: *const u8, len: usize);
@@ -155,6 +176,39 @@ fn emit(line: &str) {
 }
 
 // ---- faults and pools ---------------------------------------------------
+
+/// Writes the name of a raised fault: `ArithmeticFault`,
+/// `PowerFault.LowBattery`.
+fn fault_name(line: &mut fmt::Line, raised: Option<(u32, u32)>) {
+    use core::fmt::Write as _;
+    match raised {
+        Some((FAULT_ARITHMETIC, _)) => {
+            let _ = line.write_str("ArithmeticFault");
+        }
+        Some((FAULT_CONTRACT, _)) => {
+            let _ = line.write_str("ContractFault");
+        }
+        Some((FAULT_TIMING, _)) => {
+            let _ = line.write_str("TimingFault");
+        }
+        Some((kind, variant)) => {
+            let program = unsafe { &*state().program };
+            if kind < program.fault_count {
+                let f = unsafe { &*program.faults.add(kind as usize) };
+                let _ = line.write_str(f.name.as_str());
+                if variant < f.variant_count {
+                    let v = unsafe { &*f.variants.add(variant as usize) };
+                    let _ = write!(line, ".{}", v.as_str());
+                }
+            } else {
+                let _ = write!(line, "fault {kind}");
+            }
+        }
+        None => {
+            let _ = line.write_str("a fault");
+        }
+    }
+}
 
 /// Records a fault raised by the running activation.
 ///
@@ -279,7 +333,9 @@ pub extern "C" fn aether_rt_tick() -> u8 {
         sched::preemption_point();
         u8::from(sched::overdue())
     }
-    #[cfg(not(feature = "sim"))]
+    #[cfg(feature = "rp2040")]
+    return rp2040::tick();
+    #[cfg(not(any(feature = "sim", feature = "rp2040")))]
     0
 }
 
@@ -309,6 +365,7 @@ pub unsafe extern "C" fn aether_rt_crc16(ptr: *const u8, len: u64) -> u16 {
     ccsds::crc16(unsafe { core::slice::from_raw_parts(ptr, len as usize) })
 }
 
+#[cfg(not(feature = "rp2040"))]
 pub use board::{
     aether_rt_adc_read, aether_rt_peripheral, aether_rt_pin_into_output, aether_rt_pin_set,
     aether_rt_uart_write,

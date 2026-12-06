@@ -273,3 +273,75 @@ fn the_demo_script_runs_as_recorded() {
         "the demo's output changed; check it, then run with BLESS=1:\n{out}"
     );
 }
+
+/// A Shrike-Lite program builds into an ELF file and a `.uf2` file for the
+/// RP2040; `aether sim` and `aether flash` say what they're for.
+#[test]
+fn shrike_lite_programs_build_for_the_rp2040() {
+    let Some(rt) = aether_tests::build_rp2040_runtime() else {
+        panic!("the RP2040 runtime didn't build: is the thumbv6m-none-eabi target installed?");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-shrike-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir"])
+        .arg(&dir)
+        .arg("examples/shrike/blink/src/main.ae")
+        .env("AETHER_RT_RP2040_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let elf = std::fs::read(dir.join("main.elf")).unwrap();
+    // A 32-bit ARM executable that starts at `aether_reset`.
+    assert_eq!(&elf[..6], b"\x7fELF\x01\x01");
+    assert_eq!(u16::from_le_bytes([elf[18], elf[19]]), 40, "EM_ARM");
+    let uf2 = std::fs::read(dir.join("main.uf2")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(uf2.len() % 512, 0);
+    let word = |block: usize, i: usize| {
+        let at = block * 512 + i * 4;
+        u32::from_le_bytes(uf2[at..at + 4].try_into().unwrap())
+    };
+    // The boot loader's page first, then the vector table's, whose first
+    // word is the initial stack pointer: the top of RAM.
+    assert_eq!(word(0, 3), 0x1000_0000);
+    assert_eq!(word(0, 7), aether_llvm::uf2::RP2040_FAMILY);
+    assert_eq!(word(1, 3), 0x1000_0100);
+    assert_eq!(word(1, 8), 0x2004_0000);
+    let blocks = uf2.len() / 512;
+    assert_eq!(word(blocks - 1, 6) as usize, blocks);
+
+    let sim = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["sim", "examples/shrike/blink/src/main.ae"])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert_eq!(sim.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&sim.stderr),
+        "error: `aether sim` runs SimSat programs; this one is for the ShrikeLite board\n\
+         note: build it with `aether build` and copy the `.uf2` file to the board\n"
+    );
+    // `flash` checks the board before waiting for one.
+    std::fs::create_dir_all(&dir).unwrap();
+    let flash = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .arg("flash")
+        .arg(format!("{root}/tests/ui/run/preemption.ae"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        flash.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&flash.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&flash.stderr)
+            .contains("`aether flash` is for real boards; this program is for SimSat"),
+        "{}",
+        String::from_utf8_lossy(&flash.stderr)
+    );
+}

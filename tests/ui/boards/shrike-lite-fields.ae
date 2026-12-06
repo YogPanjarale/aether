@@ -1,0 +1,15 @@
+//@ check-fail
+// SimSat's names aren't the Shrike-Lite's.
+import boards.ShrikeLite
+
+@profile(realtime)
+system Board {
+    board = ShrikeLite.take()
+
+    task a every 1 s priority 1
+        owns uart = board.uart1
+        owns pin = board.pins.pa5
+        owns last = board.pins.gpio30
+    {
+    }
+}

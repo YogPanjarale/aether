@@ -26,7 +26,7 @@ error[E0112]: there is no standard module `boards.Pico`
 8 | import boards.Pico
   |        ^^^^^^^^^^^ not a standard module
   |
-note: the standard modules in M1 are `boards.SimSat`
+note: the standard modules are `boards.SimSat` and `boards.ShrikeLite`
 
 error[E0111]: cannot find `sensors` in this scope
   --> tests/ui/resolve/import-errors.ae:11:5

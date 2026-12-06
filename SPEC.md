@@ -735,7 +735,8 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3) |
-| `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error |
+| `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead |
+| `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
 | `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
 | `aether new <name>` | Creates a project (section 11.3) |
 | `aether explain <code>` | Prints a longer explanation of a diagnostic code (section 14), with an example for the codes the demo shows. An unknown code is a usage error |
@@ -828,7 +829,8 @@ board = "SimSat"
 ```
 
 - `[package] name` is required; `version` and `edition` are optional strings.
-- `[target]` keys are optional, but if given must be the values above, the only ones M1 supports.
+- `[target]` keys are optional, but if given must be the values above, or `arch = "rp2040"` and `board = "ShrikeLite"` for the Shrike-Lite (Appendix B.2). The program's `import boards.X` decides what it's built for; the manifest only describes it.
+- **Build output:** a Shrike-Lite program goes in `target/rp2040/debug/` (`release`), as `<name>.elf` and `<name>.uf2`.
 - Other keys in these sections, and other sections (the guide's `[budget]`, `[dependencies]`, `[report]` and so on), get a warning on stderr and are ignored. Comments start with `#`. Values are strings in double quotes.
 - **`build` in a project** names the program after the package and writes it to `target/host/debug/` (`target/host/release/` with `--release`) unless `--out-dir` is given. It then prints `Built <path>` on stderr.
 - **`aether new <name>`** creates `<name>/aether.toml`, `<name>/src/main.ae` (the heartbeat from the guide's "Hello, Satellite", in a system named after the project: `hello_sat` gives `HelloSat`), and `<name>/.gitignore`. It prints `Created project ...` on stderr. An invalid name, or a directory that already exists, is an error.
@@ -1019,7 +1021,11 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 
 `get` returns a copy because M1 can't return borrows. The guide's `&T?` form arrives with returned borrows.
 
-## Appendix B. `boards.SimSat`
+## Appendix B. Boards
+
+A program imports one board module. Its board decides what `aether build` makes: a simulator program for `SimSat`, an RP2040 image for `ShrikeLite`.
+
+### B.1 `boards.SimSat`
 
 The module `boards.SimSat` declares the board below, its peripheral types, and a built-in `take()` that is valid only as `board = SimSat.take()` in a system. After `import boards.SimSat`, `SimSat` names the module, so `SimSat.take()` and `SimSat.Adc` resolve through it.
 
@@ -1041,6 +1047,29 @@ board SimSat {
 | `Gpio` | Fields `pa0` … `pa15` and `pb0` … `pb15` of type `Pin` |
 | `Pin` | `into_output(self) -> OutputPin uses hw` |
 | `OutputPin` | `set_high(&var self)`, `set_low(&var self)`, `toggle(&var self)`, all `uses hw` |
+
+### B.2 `boards.ShrikeLite`
+
+The Vicharak Shrike-Lite: an RP2040 microcontroller (Cortex-M0+, 264 KB of RAM, 2 MB of flash) beside a small FPGA, which Aether doesn't use. Added after M1's planned work, from sitting 51.
+
+```aether
+board ShrikeLite {
+    adc1: Adc           // channels 0 to 3 on GPIO 26 to 29, 4 the chip's temperature sensor
+    usb: Uart           // the USB serial port
+    pins: Gpio          // gpio0 … gpio29; the user LED is on gpio4, active high
+}
+```
+
+The peripheral types and error enums are B.1's. As of sitting 51:
+
+- **Pins:** work as on SimSat.
+- **`Adc.read`:** always returns `Err(.Timeout)`.
+- **`usb.write`:** always returns `Err(.Disconnected)`.
+- **Log lines:** go nowhere.
+- **Scheduling:** tasks run to completion, highest rank first, on the chip's 1 MHz timer. There's no preemption, and no `TimingFault`.
+- **A panic or a hard fault in the runtime:** blinks the LED about 8 times a second.
+
+PLAN's board row (sittings 51–57) adds the missing pieces.
 
 ## Appendix C. The M1 demo program
 

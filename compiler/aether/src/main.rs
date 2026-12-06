@@ -18,6 +18,7 @@
 use std::process::ExitCode;
 
 mod explain;
+mod flash;
 mod project;
 
 use aether_diag::Diagnostic;
@@ -35,8 +36,12 @@ Commands:
   check [file.ae]              Check a program without building it
   report memory [file.ae]      Check, then print the memory report
   report schedule [file.ae]    Check, then print the schedule report
-  build [file.ae]              Check, compile, and link a program for the simulator
+  build [file.ae]              Check, compile, and link a program for its board:
+                               a simulator program for SimSat, a .uf2 file
+                               for the Shrike-Lite
   sim [file.ae]                Build a program and run it on the simulator
+  flash [file.ae]              Build a Shrike-Lite program and copy it to the
+                               board, in USB boot mode (hold BOOTSEL)
   explain <code>               Explain a diagnostic code, such as E0702
 
 Without a file, a command works on the project around the current
@@ -44,7 +49,8 @@ directory: the nearest aether.toml, and its src/main.ae.
 
 Build options:
   --out-dir <dir>   Where the object file and program go (default: `build`,
-                    or `target/host/debug` in a project)
+                    or `target/host/debug` in a project; `target/rp2040/debug`
+                    for the Shrike-Lite)
   --release         Optimise
   --no-link         Stop at the object file
 
@@ -119,6 +125,7 @@ fn main() -> ExitCode {
         ["debug", "llvm", file] => debug_llvm(file),
         ["build", rest @ ..] => build(rest),
         ["sim", rest @ ..] => sim(rest),
+        ["flash", rest @ ..] => flash(rest),
         ["report", kind @ ("memory" | "schedule")] => match target("report", None) {
             Ok(t) => report(&t.file, kind),
             Err(code) => code,
@@ -462,16 +469,16 @@ fn build(args: &[&str]) -> ExitCode {
         Err(code) => return code,
     };
     let release = opt == aether_air::backend::OptLevel::Release;
-    // In a project, the program is named after it and goes in `target/`.
-    let (out_dir, name) = match &t.project {
-        Some(p) => (
-            out_dir.unwrap_or_else(|| p.out_dir(release)),
-            Some(p.name.as_str()),
-        ),
-        None => (out_dir.unwrap_or_else(|| "build".into()), None),
+    // In a project, the program is named after it and goes in
+    // `target/<target>/`.
+    let name = t.project.as_ref().map(|p| p.name.as_str());
+    let dir_for = |target: aether_air::backend::Target| match (&out_dir, &t.project) {
+        (Some(d), _) => d.clone(),
+        (None, Some(p)) => p.out_dir(target, release),
+        (None, None) => "build".into(),
     };
-    match compile(&t.file, name, opt, &out_dir, link) {
-        Ok(exe) => {
+    match compile(&t.file, name, opt, &dir_for, link, false) {
+        Ok((exe, out_dir)) => {
             if t.project.is_some() {
                 let built = exe.unwrap_or_else(|| out_dir.clone());
                 let cwd = std::env::current_dir().unwrap_or_default();
@@ -483,18 +490,90 @@ fn build(args: &[&str]) -> ExitCode {
     }
 }
 
-/// Checks a program, compiles it into `out_dir`, and links it unless
-/// `link` is false. Returns the program, if one was linked. Errors have
-/// been printed when it fails.
+/// `aether flash [--release] [file.ae]`: builds a program for a real board
+/// and copies it to the board (SPEC 11).
+fn flash(args: &[&str]) -> ExitCode {
+    let mut file = None;
+    let mut opt = aether_air::backend::OptLevel::Debug;
+    for a in args {
+        match *a {
+            "--release" => opt = aether_air::backend::OptLevel::Release,
+            a if a.starts_with('-') => return usage(&format!("unknown option `{a}` for `flash`")),
+            a if file.is_none() => file = Some(a),
+            _ => return usage("`flash` takes one file"),
+        }
+    }
+    let t = match target("flash", file) {
+        Ok(t) => t,
+        Err(code) => return code,
+    };
+    let release = opt == aether_air::backend::OptLevel::Release;
+    let name = t.project.as_ref().map(|p| p.name.as_str());
+    let dir_for = |target: aether_air::backend::Target| match &t.project {
+        Some(p) => p.out_dir(target, release),
+        None => "build".into(),
+    };
+    let image = match compile(&t.file, name, opt, &dir_for, true, false) {
+        Ok((Some(image), _)) if image.extension().is_some_and(|e| e == "uf2") => image,
+        Ok(_) => {
+            eprint!(
+                "{}",
+                Diagnostic::error("`aether flash` is for real boards; this program is for SimSat")
+                    .note("run it with `aether sim`")
+                    .render(None)
+            );
+            return ExitCode::from(EXIT_USAGE);
+        }
+        Err(code) => return code,
+    };
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let shown = image.strip_prefix(&cwd).unwrap_or(&image).display().to_string();
+    eprintln!("Built {shown}");
+    match flash::flash(&image) {
+        Ok(()) => {
+            eprintln!("Flashed {shown}; the board restarts and runs it");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprint!(
+                "{}",
+                Diagnostic::error(e)
+                    .note("to put the board in boot mode, hold BOOTSEL while plugging it in, then run `aether flash` again")
+                    .render(None)
+            );
+            ExitCode::from(EXIT_ERRORS)
+        }
+    }
+}
+
+/// Checks a program, compiles it for its board's target into
+/// `out_dir(target)`, and links it unless `link` is false. Returns the
+/// program, if one was linked, and the directory. For `sim`, a program
+/// for a real board is an error. Errors have been printed when it fails.
 fn compile(
     file: &str,
     name: Option<&str>,
     opt: aether_air::backend::OptLevel,
-    out_dir: &std::path::Path,
+    out_dir: &dyn Fn(aether_air::backend::Target) -> std::path::PathBuf,
     link: bool,
-) -> Result<Option<std::path::PathBuf>, ExitCode> {
+    sim: bool,
+) -> Result<(Option<std::path::PathBuf>, std::path::PathBuf), ExitCode> {
     let (program, res, types) = checked(file)?;
     let module = aether_air::lower(&program, &res, &types);
+    let target = aether_air::backend::Target::for_board(module.board.as_deref());
+    if sim && target != aether_air::backend::Target::SimSat {
+        let board = module.board.as_deref().unwrap_or_default();
+        eprint!(
+            "{}",
+            Diagnostic::error(format!(
+                "`aether sim` runs SimSat programs; this one is for the {board} board"
+            ))
+            .note("build it with `aether build` and copy the `.uf2` file to the board")
+            .render(None)
+        );
+        return Err(ExitCode::from(EXIT_USAGE));
+    }
+    let out_dir = out_dir(target);
     let name = name.unwrap_or_else(|| {
         std::path::Path::new(file)
             .file_stem()
@@ -504,9 +583,9 @@ fn compile(
     let request = aether_air::backend::Request {
         module: &module,
         name,
-        target: aether_air::backend::Target::SimSat,
+        target,
         opt,
-        out_dir,
+        out_dir: &out_dir,
         link,
     };
     match aether_air::backend::build(&mut aether_llvm::LlvmBackend, &request) {
@@ -515,7 +594,7 @@ fn compile(
             let stacks = task_stacks(&module, &out.stacks);
             let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks);
             if errors.is_empty() {
-                return Ok(out.executable);
+                return Ok((out.executable, out_dir));
             }
             if let Some(exe) = &out.executable {
                 let _ = std::fs::remove_file(exe);
@@ -573,9 +652,9 @@ fn sim(args: &[&str]) -> ExitCode {
         Err(code) => return code,
     };
     let dir = std::env::temp_dir().join(format!("aether-sim-{}", std::process::id()));
-    let exe = match compile(&t.file, None, opt, &dir, true) {
-        Ok(Some(exe)) => exe,
-        Ok(None) => return ExitCode::from(EXIT_ERRORS),
+    let exe = match compile(&t.file, None, opt, &|_| dir.clone(), true, true) {
+        Ok((Some(exe), _)) => exe,
+        Ok((None, _)) => return ExitCode::from(EXIT_ERRORS),
         Err(code) => {
             let _ = std::fs::remove_dir_all(&dir);
             return code;

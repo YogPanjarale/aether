@@ -38,6 +38,11 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         fns: HashMap::new(),
         items: HashMap::new(),
     };
+    cx.module.board = program
+        .modules
+        .iter()
+        .find_map(|m| m.name.strip_prefix("boards."))
+        .map(str::to_string);
     cx.declare_adts();
     // Functions get their ids first, so calls can refer to any of them.
     let mut bodies = Vec::new();
@@ -88,7 +93,7 @@ pub(crate) struct Cx<'a> {
     items: HashMap<LocalId, SysItem>,
 }
 
-const PERIPHERALS: &[&str] = &["Adc", "Uart", "Pin", "OutputPin", "Gpio", "SimSat"];
+const PERIPHERALS: &[&str] = &["Adc", "Uart", "Pin", "OutputPin", "Gpio", "SimSat", "ShrikeLite"];
 
 impl<'a> Cx<'a> {
     /// The module a definition is in, and its name: `sensors.read`.

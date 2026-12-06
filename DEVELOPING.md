@@ -36,6 +36,7 @@ export CARGO_TARGET_DIR=$HOME/.cache/aether-target
 
 ```bash
 cargo build                              # everything, including the runtime library
+cargo build-rp2040                       # the runtime for the Shrike-Lite board (RP2040)
 cargo test                               # unit tests, .ae UI tests (run-pass too)
 cargo test --test ui                     # only the .ae tests
 cargo test --test ui -- check/           # .ae tests whose path contains "check/"
@@ -127,6 +128,10 @@ The guide's site highlights `aether` blocks with the same grammar (`docs/theme/h
 ## Linking
 
 `aether build` links with `cc -fuse-ld=lld`: the program's object file, the runtime library, and what Rust's `std` needs on Linux (`-lpthread -ldl -lm -lc`). The simulator runtime uses `std`, so `cc` supplies libc and the C start-up files. `AETHER_CC` replaces `cc`. For embedded targets, the runtime will be `no_std` without the `sim` feature, and the backend will call `ld.lld` directly.
+
+**The Shrike-Lite (RP2040).** A program that imports `boards.ShrikeLite` is compiled for `thumbv6m-none-eabi` (Cortex-M0+). It's linked with `ld.lld` directly, using the runtime's linker script (`runtime/aether_rt/rp2040.ld`) and the RP2040 runtime library. That library is `aether_rt` built with the `rp2040` feature, without `sim`. `cargo build-rp2040`, an alias in `.cargo/config.toml`, builds it into `$CARGO_TARGET_DIR/thumbv6m-none-eabi/debug/`, where the compiler looks; `AETHER_RT_RP2040_LIB` overrides. The Rust target comes with the pinned toolchain (`rust-toolchain.toml`). `aether build` writes `<name>.elf` and `<name>.uf2`. `aether flash` copies the `.uf2` file to the board in USB boot mode: hold BOOTSEL while plugging it in. In WSL it finds the `RPI-RP2` drive through PowerShell. The board's original MicroPython files are backed up in `hardware/shrike-backup/`, which git ignores; restoring MicroPython means flashing Vicharak's MicroPython `.uf2`.
+
+To check the image without a board: `llvm-readelf -S <name>.elf` should show `.boot2` at `0x10000000` and `.vector_table` at `0x10000100`. The test `shrike_lite_programs_build_for_the_rp2040` checks the same in the `.uf2` file.
 
 **Finding the runtime:** `AETHER_RT_LIB` names `libaether_rt.a` if set. Otherwise the compiler looks next to its own binary, where `cargo build` leaves it (`$CARGO_TARGET_DIR/debug/`). A missing library is an error that says how to build it.
 

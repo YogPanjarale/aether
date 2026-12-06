@@ -58,6 +58,9 @@ pub struct Module {
     pub adts: Vec<Adt>,
     pub functions: Vec<Function>,
     pub systems: Vec<System>,
+    /// The board module the program imports: `SimSat` for
+    /// `boards.SimSat`. It decides what the program is built for.
+    pub board: Option<String>,
 }
 
 impl Module {

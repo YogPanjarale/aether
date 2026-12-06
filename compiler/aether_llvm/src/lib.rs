@@ -91,8 +91,9 @@ mod link;
 mod stack;
 mod system;
 mod ty;
+pub mod uf2;
 
-pub use link::{link, runtime_library};
+pub use link::{link, link_rp2040, rp2040_runtime_library, runtime_library};
 
 pub use inkwell;
 
@@ -172,7 +173,7 @@ impl Backend for LlvmBackend {
 
     /// `wasm32` waits for M2: SPEC 4's sizes are the host's.
     fn targets(&self) -> &[Target] {
-        &[Target::SimSat, Target::Host]
+        &[Target::SimSat, Target::Host, Target::Rp2040]
     }
 
     fn build(&mut self, request: &Request) -> Result<Output, backend::Error> {
@@ -196,9 +197,13 @@ impl Backend for LlvmBackend {
                     "nothing to run: the program has no `system`; `--no-link` builds just the object file",
                 ));
             }
-            let exe = request.out_dir.join(request.name);
-            link(std::slice::from_ref(&object), &runtime_library()?, &exe)?;
-            executable = Some(exe);
+            executable = Some(if request.target == Target::Rp2040 {
+                flash_image(&object, request.out_dir, request.name)?
+            } else {
+                let exe = request.out_dir.join(request.name);
+                link(std::slice::from_ref(&object), &runtime_library()?, &exe)?;
+                exe
+            });
         }
         Ok(Output {
             objects: vec![object],
@@ -206,6 +211,25 @@ impl Backend for LlvmBackend {
             stacks,
         })
     }
+}
+
+/// Links an RP2040 program into `<name>.elf` and writes `<name>.uf2`, the
+/// file that goes on the board; returns the `.uf2` file's path.
+fn flash_image(
+    object: &std::path::Path,
+    dir: &std::path::Path,
+    name: &str,
+) -> Result<std::path::PathBuf, backend::Error> {
+    let elf = dir.join(format!("{name}.elf"));
+    link_rp2040(&[object.to_path_buf()], &rp2040_runtime_library()?, &elf)?;
+    let bytes = std::fs::read(&elf)
+        .map_err(|e| backend::Error::new(format!("cannot read `{}`: {e}", elf.display())))?;
+    let segments =
+        uf2::segments(&bytes).map_err(|e| backend::Error::new(format!("`{}`: {e}", elf.display())))?;
+    let image = dir.join(format!("{name}.uf2"));
+    std::fs::write(&image, uf2::uf2(&segments, uf2::RP2040_FAMILY))
+        .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", image.display())))?;
+    Ok(image)
 }
 
 /// The module, compiled and, for release builds, optimised.
@@ -238,7 +262,7 @@ fn by_function(air: &Module, deepest: &HashMap<String, u64>) -> Vec<(aether_air:
 /// it for `opt`, without writing any files: for `aether report memory`.
 pub fn stack_sizes(air: &Module, opt: OptLevel) -> Result<Vec<(aether_air::FnId, u64)>, backend::Error> {
     let context = Context::create();
-    let machine = machine(Target::SimSat, opt)?;
+    let machine = machine(Target::for_board(air.board.as_deref()), opt)?;
     let module = optimised(&context, air, &machine, "main", opt)?;
     let deepest = stack::measure(&context, &module, || {
         machine
@@ -261,6 +285,15 @@ pub fn machine(target: Target, opt: OptLevel) -> Result<TargetMachine, backend::
             LlTarget::initialize_webassembly(&InitializationConfig::default());
             TargetTriple::create("wasm32-unknown-unknown")
         }
+        Target::Rp2040 => {
+            LlTarget::initialize_arm(&InitializationConfig::default());
+            TargetTriple::create("thumbv6m-none-eabi")
+        }
+    };
+    // The RP2040's Cortex-M0+ runs code from fixed addresses in flash.
+    let (cpu, reloc) = match target {
+        Target::Rp2040 => ("cortex-m0plus", RelocMode::Static),
+        _ => ("generic", RelocMode::PIC),
     };
     let llvm_target = LlTarget::from_triple(&triple).map_err(|e| backend::Error::new(e.to_string()))?;
     let level = match opt {
@@ -268,7 +301,7 @@ pub fn machine(target: Target, opt: OptLevel) -> Result<TargetMachine, backend::
         OptLevel::Release => OptimizationLevel::Default,
     };
     llvm_target
-        .create_target_machine(&triple, "generic", "", level, RelocMode::PIC, CodeModel::Default)
+        .create_target_machine(&triple, cpu, "", level, reloc, CodeModel::Default)
         .ok_or_else(|| backend::Error::new(format!("LLVM has no target machine for `{}`", target.name())))
 }
 

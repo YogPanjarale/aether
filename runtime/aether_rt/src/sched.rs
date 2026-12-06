@@ -25,7 +25,7 @@ use std::vec::Vec;
 
 use crate::abi::{self, Program, Task};
 use crate::fmt::{Line, duration};
-use crate::{FAULT_ARITHMETIC, FAULT_CONTRACT, FAULT_TIMING, emit, now, set_now, state};
+use crate::{FAULT_TIMING, emit, now, set_now, state};
 
 /// Why the simulation stopped early.
 #[derive(Clone, Copy, Debug)]
@@ -542,33 +542,7 @@ fn report(task: &Task, what: &str) {
     duration(&mut line, t);
     let _ = write!(line, "] fault {}: ", task.name.as_str());
     let name_at = line.as_str().len();
-    match s.raised {
-        Some((FAULT_ARITHMETIC, _)) => {
-            let _ = line.write_str("ArithmeticFault");
-        }
-        Some((FAULT_CONTRACT, _)) => {
-            let _ = line.write_str("ContractFault");
-        }
-        Some((FAULT_TIMING, _)) => {
-            let _ = line.write_str("TimingFault");
-        }
-        Some((kind, variant)) => {
-            let program = unsafe { &*s.program };
-            if kind < program.fault_count {
-                let f = unsafe { &*program.faults.add(kind as usize) };
-                let _ = line.write_str(f.name.as_str());
-                if variant < f.variant_count {
-                    let v = unsafe { &*f.variants.add(variant as usize) };
-                    let _ = write!(line, ".{}", v.as_str());
-                }
-            } else {
-                let _ = write!(line, "fault {kind}");
-            }
-        }
-        None => {
-            let _ = line.write_str("a fault");
-        }
-    }
+    crate::fault_name(&mut line, s.raised);
     let name_end = line.as_str().len();
     if matches!(s.raised, Some((FAULT_TIMING, _))) {
         s.deadline_misses = s.deadline_misses.saturating_add(1);

@@ -23,6 +23,9 @@ pub enum Target {
     Wasm32,
     /// A native program for the host OS (M3).
     Host,
+    /// The RP2040 microcontroller (Cortex-M0+), bare metal: the
+    /// Shrike-Lite board.
+    Rp2040,
 }
 
 impl Target {
@@ -31,12 +34,21 @@ impl Target {
             Target::SimSat => "simsat",
             Target::Wasm32 => "wasm32",
             Target::Host => "host",
+            Target::Rp2040 => "rp2040",
         }
     }
 
     /// The machine code runs on: the simulator is a host program.
     pub fn is_host_machine(self) -> bool {
         matches!(self, Target::SimSat | Target::Host)
+    }
+
+    /// What a program for `board` (`SimSat`, `ShrikeLite`) runs on.
+    pub fn for_board(board: Option<&str>) -> Target {
+        match board {
+            Some("ShrikeLite") => Target::Rp2040,
+            _ => Target::SimSat,
+        }
     }
 }
 

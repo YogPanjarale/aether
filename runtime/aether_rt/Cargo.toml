@@ -1,6 +1,6 @@
 [package]
 name = "aether_rt"
-description = "The Aether runtime: a no_std core (scheduler, channels, pools, faults) and the simulator platform"
+description = "The Aether runtime: a no_std core (scheduler, channels, pools, faults), the simulator platform and the RP2040 platform"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,3 +13,13 @@ crate-type = ["staticlib", "rlib"]
 default = ["sim"]
 # The simulator platform, which runs on the host with `std`.
 sim = []
+# The RP2040 platform (the Shrike-Lite board), bare metal. Build it with
+# `--target thumbv6m-none-eabi --no-default-features --features rp2040`.
+rp2040 = ["dep:rp2040-hal", "dep:rp2040-boot2"]
+
+[dependencies]
+# Clock set-up and the ROM's float routines. Without `rt`: the runtime has
+# its own start-up code and linker script (`src/rp2040/`).
+rp2040-hal = { version = "0.12", optional = true, features = ["critical-section-impl"] }
+# The second-stage boot loader that sets up the flash for execute-in-place.
+rp2040-boot2 = { version = "0.3", optional = true }

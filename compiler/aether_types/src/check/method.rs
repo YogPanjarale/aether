@@ -47,12 +47,42 @@ fn method(recv: Recv, params: &[(&str, Ty)], ret: Ty) -> Method {
 
 const LOG_LEVELS: &[&str] = &["debug", "info", "warn", "error"];
 
-/// `pa0` … `pa15`, `pb0` … `pb15`.
-fn is_pin(name: &str) -> bool {
-    let Some(n) = name.strip_prefix("pa").or_else(|| name.strip_prefix("pb")) else {
-        return false;
+/// A board's pins: SimSat's `pa0` … `pa15` and `pb0` … `pb15`, the
+/// Shrike-Lite's `gpio0` … `gpio29`.
+fn is_pin(board: &str, name: &str) -> bool {
+    let (n, count) = match board {
+        "ShrikeLite" => (name.strip_prefix("gpio"), 30),
+        _ => (name.strip_prefix("pa").or_else(|| name.strip_prefix("pb")), 16),
     };
-    !n.is_empty() && !(n.len() > 1 && n.starts_with('0')) && n.parse::<u8>().is_ok_and(|i| i < 16)
+    let Some(n) = n else { return false };
+    !n.is_empty() && !(n.len() > 1 && n.starts_with('0')) && n.parse::<u8>().is_ok_and(|i| i < count)
+}
+
+/// A board's fields and their types, and how to list them in messages.
+fn board_fields(
+    board: &str,
+) -> (
+    &'static [(&'static str, &'static str)],
+    &'static str,
+    &'static str,
+) {
+    match board {
+        "ShrikeLite" => (
+            &[("adc1", "Adc"), ("usb", "Uart"), ("pins", "Gpio")],
+            "`adc1`, `usb` and `pins`",
+            "`gpio0` to `gpio29`",
+        ),
+        _ => (
+            &[
+                ("adc1", "Adc"),
+                ("uart1", "Uart"),
+                ("uart2", "Uart"),
+                ("pins", "Gpio"),
+            ],
+            "`adc1`, `uart1`, `uart2` and `pins`",
+            "`pa0` to `pa15` and `pb0` to `pb15`",
+        ),
+    }
 }
 
 impl Cx<'_> {
@@ -65,19 +95,33 @@ impl Cx<'_> {
             .map_or(Ty::Error, |i| Ty::Builtin(DefId(i as u32)))
     }
 
-    /// A field of a SimSat peripheral: only `Gpio` has fields.
+    /// The board the program imports: `SimSat` or `ShrikeLite`.
+    fn board(&self) -> &'static str {
+        aether_resolve::builtins::BOARDS
+            .iter()
+            .copied()
+            .find(|b| {
+                self.res
+                    .defs
+                    .iter()
+                    .any(|d| d.kind == DefKind::Builtin(BuiltinItemKind::Type) && d.name == *b)
+            })
+            .unwrap_or("SimSat")
+    }
+
+    /// A field of a board or a peripheral: the board's peripherals, and the
+    /// pins of `Gpio`.
     pub(super) fn peripheral_field(&mut self, id: DefId, name: &Ident) -> Ty {
         let owner = self.res.def(id).name.clone();
-        if owner == "Gpio" && is_pin(&name.name) {
+        let board = self.board();
+        let (fields, listed, pins) = board_fields(board);
+        if owner == "Gpio" && is_pin(board, &name.name) {
             return self.simsat("Pin");
         }
-        if owner == "SimSat" {
-            match name.name.as_str() {
-                "adc1" => return self.simsat("Adc"),
-                "uart1" | "uart2" => return self.simsat("Uart"),
-                "pins" => return self.simsat("Gpio"),
-                _ => {}
-            }
+        if owner == board
+            && let Some((_, ty)) = fields.iter().find(|(f, _)| *f == name.name)
+        {
+            return self.simsat(ty);
         }
         let i = self.error(
             name.span,
@@ -85,15 +129,11 @@ impl Cx<'_> {
             format!("`{owner}` has no field `{}`", name.name),
             "unknown field",
         );
-        if owner == "SimSat" {
-            self.add(i, |d| {
-                d.note("its fields are `adc1`, `uart1`, `uart2` and `pins`")
-            });
+        if owner == board {
+            self.add(i, |d| d.note(format!("its fields are {listed}")));
         }
         if owner == "Gpio" {
-            self.add(i, |d| {
-                d.note("its fields are `pa0` to `pa15` and `pb0` to `pb15`")
-            });
+            self.add(i, |d| d.note(format!("its fields are {pins}")));
         }
         Ty::Error
     }
@@ -158,12 +198,13 @@ impl Cx<'_> {
             }
             // `SimSat.take()`, only in `board = SimSat.take()` (SPEC 7.1).
             DefKind::Builtin(BuiltinItemKind::Fn) => {
-                self.arguments(span, "SimSat.take", &[], args);
+                let board = self.board();
+                self.arguments(span, &format!("{board}.take"), &[], args);
                 if !self.take_allowed {
                     let i = self.error(
                         span,
                         "E0190",
-                        "`SimSat.take()` is only supported as `board = SimSat.take()` in a system".into(),
+                        format!("`{board}.take()` is only supported as `board = {board}.take()` in a system"),
                         "not in a system's `board` item",
                     );
                     self.add(i, |d| {
@@ -171,7 +212,7 @@ impl Cx<'_> {
                     });
                     return Ty::Error;
                 }
-                self.simsat("SimSat")
+                self.simsat(board)
             }
             kind => {
                 self.error(

@@ -194,7 +194,7 @@ fn resolve_import(
                         span,
                         "not a standard module",
                     )
-                    .note(format!("the standard modules in M1 are {}", names.join(", "))),
+                    .note(format!("the standard modules are {}", and_list(&names))),
             );
             return None;
         };
@@ -229,5 +229,14 @@ fn resolve_import(
             ));
             None
         }
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }

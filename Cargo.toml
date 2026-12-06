@@ -29,7 +29,7 @@ aether_types = { path = "compiler/aether_types" }
 aether_syntax = { path = "compiler/aether_syntax" }
 aether_tests = { path = "compiler/aether_tests" }
 # LLVM 23.1, matching the system LLVM (see DEVELOPING.md). Only the x86 and
-# WebAssembly targets for now; ARM joins when a real board does.
-inkwell = { version = "0.11", default-features = false, features = ["llvm23-1", "target-x86", "target-webassembly"] }
+# WebAssembly targets, and ARM for the RP2040 on the Shrike-Lite board.
+inkwell = { version = "0.11", default-features = false, features = ["llvm23-1", "target-x86", "target-webassembly", "target-arm"] }
 # The C API under inkwell, for what inkwell doesn't wrap (diagnostics).
 llvm-sys = "231"
