@@ -10,6 +10,10 @@
 //! - `//@ report: memory` or `//@ report: schedule`: `aether report <kind>`
 //!   must succeed; its report is compared with `name.stdout`.
 //!
+//! With `check-pass` or `check-fail`, `//@ debug: <stage>` runs `aether
+//! debug <stage>` instead (`parse`, `parse-stmts`, `resolve`, `types` or
+//! `air`).
+//!
 //! One more directive can go with any mode:
 //!
 //! - `//@ known-bug: <when>`: the expected output was written by hand for a
@@ -181,9 +185,9 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
         }
         if let Some(what) = directive.strip_prefix("debug:") {
             let what = what.trim();
-            if !matches!(what, "parse" | "parse-stmts" | "resolve" | "types") {
+            if !matches!(what, "parse" | "parse-stmts" | "resolve" | "types" | "air") {
                 return Err(format!(
-                    "unknown debug stage `{what}`; stages are `parse`, `parse-stmts`, `resolve` and `types`"
+                    "unknown debug stage `{what}`; stages are `parse`, `parse-stmts`, `resolve`, `types` and `air`"
                 ));
             }
             if debug.replace(what.to_string()).is_some() {

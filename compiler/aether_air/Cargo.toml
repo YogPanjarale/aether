@@ -1,0 +1,15 @@
+[package]
+name = "aether_air"
+description = "AIR, the Aether intermediate representation: one control-flow graph per function, lowered from the checked program, and the interface backends implement"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aether_resolve.workspace = true
+aether_syntax.workspace = true
+aether_types.workspace = true
+
+[dev-dependencies]
+aether_analysis.workspace = true

@@ -1,0 +1,58 @@
+//@ check-pass
+//@ debug: air
+// Pool slots and drops: `Owned` values are dropped at the end of their
+// scope, when overwritten, when a raise ends the activation, and when a
+// match moves only some of them. Peripherals, methods and logging.
+
+import boards.SimSat
+
+struct Buf {
+    data: [UInt8; 8]
+    len: Size
+}
+
+extend Buf {
+    fn fill(&var self, v: UInt8) { self.data[0] = v }
+    fn first(&self) -> UInt8 { self.data[0] }
+    fn take(self) -> Size { self.len }
+}
+
+@fault
+enum Oops {
+    Bad(UInt8)
+}
+
+@profile(realtime)
+system Drops {
+    board = SimSat.take()
+    channel out: Channel<Owned<Buf>, capacity = 2, overflow = reject>
+    pool bufs: Pool<Buf, 4>
+
+    task fill every 10 ms on fault ignore
+        owns led = board.pins.pa5.into_output()
+        state count: UInt8 = 0
+    {
+        led.toggle()
+        let Some(var a) = bufs.take(Buf { data: [0; 8], len: 0 }) else { return }
+        a.fill(count)
+        if a.first() > 100 {
+            raise Oops.Bad(a.first())
+        }
+        let pair = (bufs.take(Buf { data: [1; 8], len: 1 }), 5)
+        match pair {
+            (Some(b), n) if n > 3 => {
+                let _ = out.tx.send(b)
+            }
+            (_, _) => {}
+        }
+        log.info("count {count}, voltage {a.len}")
+        count += 1
+        let _ = out.tx.send(a)
+    }
+
+    task empty on out.rx min_interval 10 ms {
+        let b = out.rx.take()
+        let n = b.first()
+        log.debug("got {n}")
+    }
+}

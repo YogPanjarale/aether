@@ -730,7 +730,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout |
-| `aether build`, `aether sim` | Sittings 31–49; specified in their briefs |
+| `aether build`, `aether sim` | From sitting 29; specified in their briefs |
 
 **Exit codes:** 0 for success (warnings allowed), 1 if the program has errors, 2 if the command was used wrongly. The `report` commands print nothing to stdout if `check` finds errors.
 

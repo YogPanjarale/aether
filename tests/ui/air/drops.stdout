@@ -1,0 +1,281 @@
+struct drops.Buf { data: [u8; 8], len: usize }
+fault enum drops.Oops: u8 { Bad(u8) = 0 }
+
+system drops.Drops {
+    channel out: Owned<Buf>, capacity 2, reject
+    pool bufs: Buf, 4 slots
+    task fill: every 10 ms, deadline 10 ms, priority auto (rank 2), no wcet, on fault ignore
+        owns (led), state (count)
+        setup drops.Drops.fill.setup, init drops.Drops.fill.init, body drops.Drops.fill.body
+    task empty: on out, min_interval 10 ms, deadline 10 ms, priority auto (rank 1), no wcet
+        owns (), state ()
+        setup drops.Drops.empty.setup, init drops.Drops.empty.init, body drops.Drops.empty.body
+}
+
+fn drops.Buf.fill(_1: &var Buf, _2: u8) -> () {
+    let _0: ()
+    let _1: &var Buf  // self: &var Buf
+    let _2: u8        // v: UInt8
+    let _3: usize
+
+  bb0:
+    _3 = 0_usize
+    (*_1).0[_3] = copy _2
+    return
+}
+
+fn drops.Buf.first(_1: &Buf) -> u8 {
+    let _0: u8
+    let _1: &Buf   // self: &Buf
+    let _2: usize
+
+  bb0:
+    _2 = 0_usize
+    _0 = copy (*_1).0[_2]
+    return
+}
+
+fn drops.Buf.take(_1: Buf) -> usize {
+    let _0: usize
+    let _1: Buf    // self: Buf
+
+  bb0:
+    _0 = copy _1.1
+    return
+}
+
+task setup drops.Drops.fill.setup() -> (OutputPin,) {
+    let _0: (OutputPin,)
+    let _1: OutputPin
+    let _2: Pin
+
+  bb0:
+    _2 = call peripheral[board.pins.pa5]() -> bb1
+
+  bb1:
+    _1 = call pin_into_output(move _2) -> bb2
+
+  bb2:
+    _0 = (move _1,)
+    return
+}
+
+task init drops.Drops.fill.init() -> (u8,) {
+    let _0: (u8,)
+
+  bb0:
+    _0 = (0_u8,)
+    return
+}
+
+task body drops.Drops.fill.body(_1: &var (OutputPin,), _2: &var (u8,)) -> () {
+    let _0: ()
+    let _1: &var (OutputPin,)           // owns: &var (OutputPin,)
+    let _2: &var (u8,)                  // state: &var (UInt8,)
+    let _3: ()
+    let _4: &var OutputPin
+    let _5: Option<Owned<Buf>>
+    let _6: bool                        // drop flag of _5
+    let _7: Buf
+    let _8: [u8; 8]
+    let _9: u32
+    let _10: Owned<Buf>                 // var a: Owned<Buf>
+    let _11: bool                       // drop flag of _10
+    let _12: &var Buf
+    let _13: bool
+    let _14: u8
+    let _15: &Buf
+    let _16: Oops
+    let _17: u8
+    let _18: &Buf
+    let _19: (Option<Owned<Buf>>, i32)  // pair: (Owned<Buf>?, Int32)
+    let _20: bool                       // drop flag of _19
+    let _21: Option<Owned<Buf>>
+    let _22: bool                       // drop flag of _21
+    let _23: Buf
+    let _24: [u8; 8]
+    let _25: u32
+    let _26: Owned<Buf>                 // b: Owned<Buf>
+    let _27: bool                       // drop flag of _26
+    let _28: i32                        // n: Int32
+    let _29: bool
+    let _30: Result<(), Owned<Buf>>
+    let _31: bool                       // drop flag of _30
+    let _32: &u8
+    let _33: &usize
+    let _34: (u8, bool)
+    let _35: Result<(), Owned<Buf>>
+    let _36: bool                       // drop flag of _35
+
+  bb0:
+    _6 = false
+    _11 = false
+    _20 = false
+    _22 = false
+    _27 = false
+    _31 = false
+    _36 = false
+    _4 = &var (*_1).0
+    _3 = call pin_toggle(copy _4) -> bb1
+
+  bb1:
+    _6 = false
+    _8 = [0_u8; 8]
+    _7 = Buf { data: copy _8, len: 0_usize }
+    _5 = call pool_take[bufs](move _7) -> bb2
+
+  bb2:
+    _6 = true
+    _9 = variant(_5)
+    switch copy _9 -> [1: bb4, otherwise: bb3]
+
+  bb3:
+    drop(_5) if _6
+    return
+
+  bb4:
+    _11 = false
+    _10 = move (_5 as Some).0
+    _11 = true
+    _6 = false
+    drop(_5) if _6
+    _12 = &var (*_10)
+    _3 = call drops.Buf.fill(copy _12, copy (*_2).0) -> [return: bb5, unwind: bb19]
+
+  bb5:
+    _15 = &(*_10)
+    _14 = call drops.Buf.first(copy _15) -> [return: bb8, unwind: bb19]
+
+  bb6:
+    _18 = &(*_10)
+    _17 = call drops.Buf.first(copy _18) -> [return: bb9, unwind: bb19]
+
+  bb7:
+    _20 = false
+    _22 = false
+    _24 = [1_u8; 8]
+    _23 = Buf { data: copy _24, len: 1_usize }
+    _21 = call pool_take[bufs](move _23) -> bb10
+
+  bb8:
+    _13 = gt(copy _14, 100_u8)
+    if copy _13 -> [true: bb6, false: bb7]
+
+  bb9:
+    _16 = Oops.Bad(copy _17)
+    raise move _16 -> [unwind: bb19]
+
+  bb10:
+    _22 = true
+    _22 = false
+    _19 = (move _21, 5_i32)
+    _20 = true
+    drop(_21) if _22
+    _25 = variant(_19.0)
+    switch copy _25 -> [1: bb12, otherwise: bb11]
+
+  bb11:
+    _32 = &(*_2).0
+    _33 = &(*_10).1
+    _3 = call log.info["count {count}, voltage {a.len}"](copy _32, copy _33) -> bb16
+
+  bb12:
+    _27 = false
+    _26 = move (_19.0 as Some).0
+    _27 = true
+    _28 = copy _19.1
+    _29 = gt(copy _28, 3_i32)
+    if copy _29 -> [true: bb13, false: bb14]
+
+  bb13:
+    _20 = false
+    _31 = false
+    _27 = false
+    _30 = call send[out](move _26) -> bb15
+
+  bb14:
+    _27 = false
+    drop(_26) if _27
+    goto bb11
+
+  bb15:
+    _31 = true
+    drop(_30) if _31
+    drop(_26) if _27
+    goto bb11
+
+  bb16:
+    _34 = checked add(copy (*_2).0, 1_u8)
+    assert(not copy _34.1, ArithmeticFault) -> [success: bb17, unwind: bb20]
+
+  bb17:
+    (*_2).0 = copy _34.0
+    _36 = false
+    _11 = false
+    _35 = call send[out](move _10) -> bb18
+
+  bb18:
+    _36 = true
+    drop(_35) if _36
+    drop(_19) if _20
+    drop(_10) if _11
+    return
+
+  bb19 (cleanup):
+    drop(_10) if _11
+    resume
+
+  bb20 (cleanup):
+    drop(_19) if _20
+    drop(_10) if _11
+    resume
+}
+
+task setup drops.Drops.empty.setup() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task init drops.Drops.empty.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body drops.Drops.empty.body(_1: &var (), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var ()     // owns: &var ()
+    let _2: &var ()     // state: &var ()
+    let _3: Owned<Buf>  // b: Owned<Buf>
+    let _4: bool        // drop flag of _3
+    let _5: u8          // n: UInt8
+    let _6: &Buf
+    let _7: &u8
+
+  bb0:
+    _4 = false
+    _4 = false
+    _3 = call take[out]() -> bb1
+
+  bb1:
+    _4 = true
+    _6 = &(*_3)
+    _5 = call drops.Buf.first(copy _6) -> [return: bb2, unwind: bb4]
+
+  bb2:
+    _7 = &_5
+    _0 = call log.debug["got {n}"](copy _7) -> bb3
+
+  bb3:
+    drop(_3) if _4
+    return
+
+  bb4 (cleanup):
+    drop(_3) if _4
+    resume
+}

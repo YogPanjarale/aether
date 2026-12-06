@@ -49,11 +49,12 @@ $CARGO_TARGET_DIR/debug/aether --version
 
 | Crate | What it is |
 | --- | --- |
-| `compiler/aether` | The `aether` command: `--version`, `--help`, `check`, `report`, `check --message-format json`, and `debug parse`, `debug parse-stmts`, `debug resolve` and `debug types` for tests |
+| `compiler/aether` | The `aether` command: `--version`, `--help`, `check`, `report`, `check --message-format json`, and `debug parse`, `debug parse-stmts`, `debug resolve`, `debug types` and `debug air` for tests |
 | `compiler/aether_syntax` | Spans, the unit table, tokens, the lexer, the AST, the parser and an AST printer |
 | `compiler/aether_resolve` | Loading a program's modules (the entry file and its imports, plus the built-in `boards.SimSat`) and name resolution |
 | `compiler/aether_types` | Types: the `Ty` representation, lowering written types, item signatures, attributes and derives, the type checker |
 | `compiler/aether_analysis` | The checks after typing: moves, lexical borrows, where borrows may be kept, peripheral ownership, effects, the real-time rules and fault handlers, memory budgets and the schedule (with both reports) |
+| `compiler/aether_air` | AIR, the intermediate representation backends start from: lowering a checked program into one control-flow graph per function, the text dump, the validator, and the backend interface (see below) |
 | `compiler/aether_diag` | Diagnostics, rendered as text or JSON |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
 | `spikes/llvm_hello` | Proof that inkwell → object → lld → binary works. Deleted once the real backend exists |
@@ -76,10 +77,28 @@ Two optional modifiers:
   - `parse` and `parse-stmts` parse the file as items, or as a list of statements, and print the AST as S-expressions, or the errors.
   - `resolve` loads and resolves the program and lists what each name refers to, one per line: `line:column name -> meaning`.
   - `types` prints every item's signature, with written types lowered (aliases expanded) and constants evaluated: `const` values, enum discriminants, packet sizes, task timing and budgets. Under each function and task it lists the local bindings with their checked types, and under each task its `owns` names (`{unknown}` marks a binding whose type has an error).
+  - `air` checks the program, lowers it to AIR and prints it (see "AIR" below). It exits 1 if the check fails, or if the AIR is malformed, which is a compiler bug.
 
 Modules that tests import go in an `auxiliary/` directory next to them (`import auxiliary.sensors`). The runner doesn't treat files there as tests.
 
 Expected output goes next to the test in `name.stderr` and `name.stdout`. A missing file means no output is expected. `BLESS=1` writes these files from the actual output, so check the diff before accepting it.
+
+## AIR
+
+`compiler/aether_air` lowers a program that passed `aether check` into AIR, and every backend starts from AIR. The crate documentation (`src/lib.rs`) describes the model. In short:
+
+- **Functions:** each one is a control-flow graph over numbered locals (`_0` is the return value, then the parameters), as in rustc's MIR.
+- **Types:** these are representations. Range types are their base integer, quantities are `f32`, and `Duration` and `Instant` are `i64` nanoseconds.
+- **Checks:** integer overflow, division by zero, and index and slice bounds are explicit `assert`s. An index check is left out when the index's known interval proves it in bounds.
+- **Raising:** a raise ends the activation. Calls, asserts and raises have unwind edges to cleanup blocks, which drop the live `Owned` values (each with a drop flag), so pool slots return.
+- **Built-in operations:** channels, pools, collections, peripherals, `log`, `clock` and `encode` are calls to built-ins that the runtime implements.
+- **Systems:** these are data. Each task has `setup` (its `owns`), `init` (its `state`) and `body` functions.
+
+`aether debug air <file>` prints AIR. `validate::module` checks that every place fits its type, that assignments and calls match, and that the control flow is sound. `aether debug air` and the backend interface both run it.
+
+The demo's AIR is recorded in `compiler/aether_air/tests/obc.air` and compared by `cargo test -p aether_air`. `BLESS=1 cargo test -p aether_air` rewrites it, so review the diff. `tests/ui/air/` has smaller programs, one per area.
+
+**Backends** implement `aether_air::backend::Backend`: a name, the targets they support (`SimSat`, `Wasm32`, `Host`), and `build(request) -> Output`, which writes object files and reports stack frame sizes. The driver goes through `backend::build`, which validates the module and checks the target first.
 
 ## Editor support
 

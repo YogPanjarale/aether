@@ -1,0 +1,595 @@
+struct types.Reading { temp: f32, battery: f32, taken_at: i64 }
+enum types.Mode: u8 { Nominal = 1, Safe = 2 }
+fault enum types.SensorFault: u8 { ReadFailed = 0, Implausible(f32) = 1 }
+fault enum types.PowerFault: u8 { LowBattery(f32) = 0 }
+fault enum types.TelemetryFault: u8 { Encode = 0 }
+packet telemetry.Housekeeping apid 0x042 data 8 B, wire 16 B { op_mode: Mode as u8, temp: f32 as i16 per 0.01, battery: f32 as u16 per 0.001, samples: u8, faults: u16 }
+struct telemetry.TelemetryFrame { bytes: [u8; 256], len: usize }
+enum boards.SimSat.AdcError: u8 { Timeout = 0 }
+enum EncodeError: u8 { Range = 0, BufferTooSmall = 1 }
+enum boards.SimSat.UartError: u8 { Busy = 0, Disconnected = 1 }
+
+system main.Obc {
+    channel readings: Reading, capacity 16, drop_oldest
+    channel to_health: Reading, capacity 4, drop_oldest
+    channel frames: Owned<TelemetryFrame>, capacity 8, reject
+    pool frame_pool: TelemetryFrame, 32 slots
+    task sample: every 100 ms, deadline 20 ms, priority 3 (rank 1003), wcet 1 ms, on fault restart
+        owns (adc), state ()
+        setup main.Obc.sample.setup, init main.Obc.sample.init, body main.Obc.sample.body
+    task health_check: on to_health, min_interval 100 ms, deadline 50 ms, priority 4 (rank 1004), wcet 200 us, on fault ignore
+        owns (), state ()
+        setup main.Obc.health_check.setup, init main.Obc.health_check.init, body main.Obc.health_check.body
+    task build_telemetry: every 1 s, deadline 200 ms, priority 2 (rank 1002), wcet 5 ms, on fault restart
+        owns (), state (window, dropped)
+        setup main.Obc.build_telemetry.setup, init main.Obc.build_telemetry.init, body main.Obc.build_telemetry.body
+    task downlink: every 100 ms, deadline 100 ms, priority 1 (rank 1001), wcet 2 ms
+        owns (uart), state ()
+        setup main.Obc.downlink.setup, init main.Obc.downlink.init, body main.Obc.downlink.body
+}
+
+fn telemetry.summarise(_1: &Ring<Reading, 10>, _2: Mode, _3: u16) -> Option<Housekeeping> {
+    let _0: Option<Housekeeping>
+    let _1: &Ring<Reading, 10>    // window: &Ring<Reading, 10>
+    let _2: Mode                  // op_mode: Mode
+    let _3: u16                   // faults: UInt16
+    let _4: usize                 // n: Size range 0..=10
+    let _5: &Ring<Reading, 10>
+    let _6: ()
+    let _7: bool
+    let _8: f32                   // var total: TempDelta
+    let _9: f32                   // var battery: Volt
+    let _10: usize
+    let _11: &Ring<Reading, 10>
+    let _12: usize
+    let _13: bool
+    let _14: &Reading
+    let _15: &Ring<Reading, 10>
+    let _16: &Reading             // r: &Reading
+    let _17: f32
+    let _18: bool
+    let _19: f32                  // temp: Celsius
+    let _20: f32
+    let _21: f32
+    let _22: Housekeeping
+    let _23: u8
+
+  bb0:
+    _5 = &(*_1)
+    _4 = call ring_len(copy _5) -> bb1
+
+  bb1:
+    _7 = eq(copy _4, 0_usize)
+    if copy _7 -> [true: bb2, false: bb3]
+
+  bb2:
+    _0 = None
+    return
+
+  bb3:
+    _8 = 0.0_f32
+    _9 = 100.0_f32
+    _11 = &(*_1)
+    _10 = call ring_len(copy _11) -> bb4
+
+  bb4:
+    _12 = 0_usize
+    goto bb5
+
+  bb5:
+    _13 = lt(copy _12, copy _10)
+    if copy _13 -> [true: bb8, false: bb7]
+
+  bb6:
+    _12 = add(copy _12, 1_usize)
+    goto bb5
+
+  bb7:
+    _21 = copy _4 as f32
+    _20 = div(copy _8, copy _21)
+    _19 = add(0.0_f32, copy _20)
+    _23 = copy _4 as u8
+    _22 = Housekeeping { op_mode: copy _2, temp: copy _19, battery: copy _9, samples: copy _23, faults: copy _3 }
+    _0 = Some(move _22)
+    return
+
+  bb8:
+    _15 = &(*_1)
+    _14 = call ring_at(copy _15, copy _12) -> bb9
+
+  bb9:
+    _16 = copy _14
+    _17 = sub(copy (*_16).0, 0.0_f32)
+    _8 = add(copy _8, copy _17)
+    _18 = lt(copy (*_16).1, copy _9)
+    if copy _18 -> [true: bb10, false: bb6]
+
+  bb10:
+    _9 = copy (*_16).1
+    goto bb6
+}
+
+fn sensors.read_volts(_1: &var Adc, _2: u8) -> Result<f32, AdcError> {
+    let _0: Result<f32, AdcError>
+    let _1: &var Adc               // adc: &var Adc
+    let _2: u8                     // ch: UInt8 range 0..19
+    let _3: u16                    // raw: UInt16
+    let _4: Result<u16, AdcError>
+    let _5: &var Adc
+    let _6: u32
+    let _7: f32
+
+  bb0:
+    _5 = &var (*_1)
+    _4 = call adc_read(copy _5, copy _2) -> bb1
+
+  bb1:
+    _6 = variant(_4)
+    switch copy _6 -> [0: bb2, 1: bb3]
+
+  bb2:
+    _3 = copy (_4 as Ok).0
+    _7 = call from_counts(copy _3, 3.3_f32, 12_u8) -> bb4
+
+  bb3:
+    _0 = Err(copy (_4 as Err).0)
+    return
+
+  bb4:
+    _0 = Ok(copy _7)
+    return
+}
+
+fn sensors.to_celsius(_1: f32) -> f32 {
+    let _0: f32
+    let _1: f32  // v: Volt
+    let _2: f32
+    let _3: f32
+    let _4: f32
+
+  bb0:
+    _4 = sub(copy _1, 1.65_f32)
+    _3 = div(copy _4, 0.01_f32)
+    _2 = mul(copy _3, 1.0_f32)
+    _0 = add(25.0_f32, copy _2)
+    return
+}
+
+fn sensors.read(_1: &var Adc) -> Result<Reading, AdcError> {
+    let _0: Result<Reading, AdcError>
+    let _1: &var Adc                   // adc: &var Adc
+    let _2: f32                        // t: Volt
+    let _3: Result<f32, AdcError>
+    let _4: u32
+    let _5: f32                        // b: Volt
+    let _6: f32
+    let _7: Result<f32, AdcError>
+    let _8: u32
+    let _9: Reading
+    let _10: f32
+    let _11: i64
+
+  bb0:
+    _3 = call sensors.read_volts(copy _1, 1_u8) -> bb1
+
+  bb1:
+    _4 = variant(_3)
+    switch copy _4 -> [0: bb2, 1: bb3]
+
+  bb2:
+    _2 = copy (_3 as Ok).0
+    _7 = call sensors.read_volts(copy _1, 0_u8) -> bb4
+
+  bb3:
+    _0 = Err(copy (_3 as Err).0)
+    return
+
+  bb4:
+    _8 = variant(_7)
+    switch copy _8 -> [0: bb5, 1: bb6]
+
+  bb5:
+    _6 = copy (_7 as Ok).0
+    _5 = mul(copy _6, 2.0_f32)
+    _10 = call sensors.to_celsius(copy _2) -> bb7
+
+  bb6:
+    _0 = Err(copy (_7 as Err).0)
+    return
+
+  bb7:
+    _11 = call clock_now() -> bb8
+
+  bb8:
+    _9 = Reading { temp: copy _10, battery: copy _5, taken_at: copy _11 }
+    _0 = Ok(copy _9)
+    return
+}
+
+fn telemetry.TelemetryFrame.empty() -> TelemetryFrame {
+    let _0: TelemetryFrame
+    let _1: [u8; 256]
+
+  bb0:
+    _1 = [0_u8; 256]
+    _0 = TelemetryFrame { bytes: copy _1, len: 0_usize }
+    return
+}
+
+task setup main.Obc.sample.setup() -> (Adc,) {
+    let _0: (Adc,)
+    let _1: Adc
+
+  bb0:
+    _1 = call peripheral[board.adc1]() -> bb1
+
+  bb1:
+    _0 = (move _1,)
+    return
+}
+
+task init main.Obc.sample.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body main.Obc.sample.body(_1: &var (Adc,), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var (Adc,)                // owns: &var (Adc,)
+    let _2: &var ()                    // state: &var ()
+    let _3: Reading                    // r: Reading
+    let _4: Result<Reading, AdcError>
+    let _5: &var Adc
+    let _6: u32
+    let _7: SensorFault
+    let _8: ()
+
+  bb0:
+    _5 = &var (*_1).0
+    _4 = call sensors.read(copy _5) -> bb1
+
+  bb1:
+    _6 = variant(_4)
+    switch copy _6 -> [0: bb2, 1: bb3]
+
+  bb2:
+    _3 = copy (_4 as Ok).0
+    _8 = call send[readings](copy _3) -> bb4
+
+  bb3:
+    _7 = SensorFault.ReadFailed
+    raise move _7
+
+  bb4:
+    _0 = call send[to_health](copy _3) -> bb5
+
+  bb5:
+    return
+}
+
+task setup main.Obc.health_check.setup() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task init main.Obc.health_check.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body main.Obc.health_check.body(_1: &var (), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var ()      // owns: &var ()
+    let _2: &var ()      // state: &var ()
+    let _3: Reading      // r: Reading
+    let _4: ()
+    let _5: bool
+    let _6: bool
+    let _7: f32
+    let _8: SensorFault
+    let _9: bool
+    let _10: PowerFault
+
+  bb0:
+    _3 = call take[to_health]() -> bb1
+
+  bb1:
+    _6 = gt(copy _3.0, 120.0_f32)
+    if copy _6 -> [true: bb5, false: bb4]
+
+  bb2:
+    _8 = SensorFault.Implausible(copy _3.0)
+    raise move _8
+
+  bb3:
+    _9 = lt(copy _3.1, 3.3_f32)
+    if copy _9 -> [true: bb7, false: bb8]
+
+  bb4:
+    _7 = neg(60.0_f32)
+    _5 = lt(copy _3.0, copy _7)
+    goto bb6
+
+  bb5:
+    _5 = true
+    goto bb6
+
+  bb6:
+    if copy _5 -> [true: bb2, false: bb3]
+
+  bb7:
+    _10 = PowerFault.LowBattery(copy _3.1)
+    raise move _10
+
+  bb8:
+    return
+}
+
+task setup main.Obc.build_telemetry.setup() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task init main.Obc.build_telemetry.init() -> (Ring<Reading, 10>, u32) {
+    let _0: (Ring<Reading, 10>, u32)
+    let _1: Ring<Reading, 10>
+
+  bb0:
+    _1 = call ring_new() -> bb1
+
+  bb1:
+    _0 = (move _1, 0_u32)
+    return
+}
+
+task body main.Obc.build_telemetry.body(_1: &var (), _2: &var (Ring<Reading, 10>, u32)) -> () {
+    let _0: ()
+    let _1: &var ()                             // owns: &var ()
+    let _2: &var (Ring<Reading, 10>, u32)       // state: &var (Ring<Reading, 10>, UInt32)
+    let _3: ()
+    let _4: Option<Reading>
+    let _5: u32
+    let _6: Reading                             // r: Reading
+    let _7: &var Ring<Reading, 10>
+    let _8: Option<Housekeeping>
+    let _9: &Ring<Reading, 10>
+    let _10: Mode
+    let _11: u16
+    let _12: u32
+    let _13: Housekeeping                       // hk: Housekeeping
+    let _14: Option<Owned<TelemetryFrame>>
+    let _15: bool                               // drop flag of _14
+    let _16: TelemetryFrame
+    let _17: u32
+    let _18: (u32, bool)
+    let _19: Owned<TelemetryFrame>              // var frame: Owned<TelemetryFrame>
+    let _20: bool                               // drop flag of _19
+    let _21: usize
+    let _22: Result<usize, EncodeError>
+    let _23: &var [u8; 256]
+    let _24: &Housekeeping
+    let _25: &var [u8]
+    let _26: u32
+    let _27: TelemetryFault
+    let _28: Result<(), Owned<TelemetryFrame>>
+    let _29: bool                               // drop flag of _28
+    let _30: u32
+    let _31: (u32, bool)
+
+  bb0:
+    _15 = false
+    _20 = false
+    _29 = false
+    goto bb1
+
+  bb1:
+    _4 = call try_recv[readings]() -> bb3
+
+  bb2:
+    _9 = &(*_2).0
+    _10 = Mode.Nominal
+    _11 = call fault_log_count() -> bb5
+
+  bb3:
+    _5 = variant(_4)
+    switch copy _5 -> [0: bb2, 1: bb4]
+
+  bb4:
+    _6 = copy (_4 as Some).0
+    _7 = &var (*_2).0
+    _3 = call ring_push_overwrite(copy _7, copy _6) -> bb1
+
+  bb5:
+    _8 = call telemetry.summarise(copy _9, copy _10, copy _11) -> bb6
+
+  bb6:
+    _12 = variant(_8)
+    switch copy _12 -> [1: bb8, otherwise: bb7]
+
+  bb7:
+    return
+
+  bb8:
+    _13 = move (_8 as Some).0
+    _15 = false
+    _16 = call telemetry.TelemetryFrame.empty() -> [return: bb9, unwind: bb22]
+
+  bb9:
+    _14 = call pool_take[frame_pool](move _16) -> bb10
+
+  bb10:
+    _15 = true
+    _17 = variant(_14)
+    switch copy _17 -> [1: bb12, otherwise: bb11]
+
+  bb11:
+    _18 = checked add(copy (*_2).1, 1_u32)
+    assert(not copy _18.1, ArithmeticFault) -> [success: bb13, unwind: bb22]
+
+  bb12:
+    _20 = false
+    _19 = move (_14 as Some).0
+    _20 = true
+    _15 = false
+    drop(_14) if _15
+    _23 = &var (*_19).0
+    _24 = &_13
+    _25 = &var (*_23)[0_usize..256_usize]
+    _22 = call encode[Housekeeping](copy _24, copy _25) -> bb14
+
+  bb13:
+    (*_2).1 = copy _18.0
+    drop(_14) if _15
+    return
+
+  bb14:
+    _26 = variant(_22)
+    switch copy _26 -> [0: bb15, 1: bb16]
+
+  bb15:
+    _21 = copy (_22 as Ok).0
+    (*_19).1 = copy _21
+    _29 = false
+    _20 = false
+    _28 = call send[frames](move _19) -> bb19
+
+  bb16:
+    _27 = TelemetryFault.Encode
+    raise move _27 -> [unwind: bb23]
+
+  bb17:
+    _30 = variant(_28)
+    switch copy _30 -> [1: bb20, otherwise: bb18]
+
+  bb18:
+    drop(_28) if _29
+    drop(_19) if _20
+    return
+
+  bb19:
+    _29 = true
+    goto bb17
+
+  bb20:
+    _31 = checked add(copy (*_2).1, 1_u32)
+    assert(not copy _31.1, ArithmeticFault) -> [success: bb21, unwind: bb24]
+
+  bb21:
+    (*_2).1 = copy _31.0
+    goto bb18
+
+  bb22 (cleanup):
+    drop(_14) if _15
+    resume
+
+  bb23 (cleanup):
+    drop(_19) if _20
+    resume
+
+  bb24 (cleanup):
+    drop(_28) if _29
+    drop(_19) if _20
+    resume
+}
+
+task setup main.Obc.downlink.setup() -> (Uart,) {
+    let _0: (Uart,)
+    let _1: Uart
+
+  bb0:
+    _1 = call peripheral[board.uart1]() -> bb1
+
+  bb1:
+    _0 = (move _1,)
+    return
+}
+
+task init main.Obc.downlink.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body main.Obc.downlink.body(_1: &var (Uart,), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var (Uart,)                   // owns: &var (Uart,)
+    let _2: &var ()                        // state: &var ()
+    let _3: Option<Owned<TelemetryFrame>>
+    let _4: bool                           // drop flag of _3
+    let _5: u32
+    let _6: Owned<TelemetryFrame>          // frame: Owned<TelemetryFrame>
+    let _7: bool                           // drop flag of _6
+    let _8: ()
+    let _9: Result<(), UartError>
+    let _10: &[u8]
+    let _11: usize
+    let _12: bool
+    let _13: &var Uart
+    let _14: u32
+    let _15: UartError                     // e: UartError
+    let _16: &UartError
+
+  bb0:
+    _4 = false
+    _7 = false
+    goto bb1
+
+  bb1:
+    _4 = false
+    _3 = call try_recv[frames]() -> bb3
+
+  bb2:
+    drop(_3) if _4
+    return
+
+  bb3:
+    _4 = true
+    _5 = variant(_3)
+    switch copy _5 -> [0: bb2, 1: bb4]
+
+  bb4:
+    _7 = false
+    _6 = move (_3 as Some).0
+    _7 = true
+    _4 = false
+    _11 = len((*_6).0)
+    _12 = le(copy (*_6).1, copy _11)
+    assert(copy _12, ContractFault) -> [success: bb7, unwind: bb9]
+
+  bb5:
+    _14 = variant(_9)
+    switch copy _14 -> [1: bb8, otherwise: bb6]
+
+  bb6:
+    drop(_6) if _7
+    goto bb1
+
+  bb7:
+    _10 = &(*_6).0[0_usize..copy (*_6).1]
+    _13 = &var (*_1).0
+    _9 = call uart_write(copy _13, copy _10) -> bb5
+
+  bb8:
+    _15 = copy (_9 as Err).0
+    _16 = &_15
+    _8 = call log.warn["downlink failed: {e:?}"](copy _16) -> bb6
+
+  bb9 (cleanup):
+    drop(_6) if _7
+    drop(_3) if _4
+    resume
+}

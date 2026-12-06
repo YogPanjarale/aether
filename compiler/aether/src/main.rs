@@ -9,12 +9,15 @@
 //! and `aether debug parse-stmts <file>` parse one file (as items, or as a
 //! list of statements) and print the AST. `aether debug resolve <file>`
 //! loads and resolves a program and lists what every name refers to.
+//! `aether debug types <file>` prints every item's types, and `aether debug
+//! air <file>` checks a program, then prints its AIR.
 
 use std::process::ExitCode;
 
 use aether_diag::Diagnostic;
-use aether_resolve::{Program, RealFs};
+use aether_resolve::{Program, RealFs, Resolution};
 use aether_syntax::SourceFile;
+use aether_types::Types;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -72,6 +75,7 @@ fn main() -> ExitCode {
         ["debug", "parse", file] => debug_parse(file, false),
         ["debug", "resolve", file] => debug_resolve(file),
         ["debug", "types", file] => debug_types(file),
+        ["debug", "air", file] => debug_air(file),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
         ["report", kind @ ("memory" | "schedule"), file] => report(file, kind),
         ["report", kind, _] => usage(&format!(
@@ -196,18 +200,14 @@ fn front_end(file: SourceFile) -> (Program, Vec<Diagnostic>) {
     (program, errors)
 }
 
-/// `aether report memory` and `aether report schedule`: check, then print
-/// the report (SPEC 11, 12.3 and 12.4). Nothing goes to stdout if the check
-/// finds errors.
-fn report(file: &str, kind: &str) -> ExitCode {
-    let file = match read(file) {
-        Ok(f) => f,
-        Err(code) => return code,
-    };
+/// Runs the whole check (SPEC 11). With errors, prints them and gives the
+/// exit code; otherwise gives the checked program.
+fn checked(file: &str) -> Result<(Program, Resolution, Types), ExitCode> {
+    let file = read(file)?;
     let (program, res, mut errors) = aether_resolve::check(file, &RealFs);
     let Some(res) = res.filter(|_| errors.is_empty()) else {
         print_diagnostics(&program, &errors, false);
-        return ExitCode::from(EXIT_ERRORS);
+        return Err(ExitCode::from(EXIT_ERRORS));
     };
     let (types, more) = aether_types::analyse(&program, &res);
     if more.is_empty() {
@@ -217,14 +217,45 @@ fn report(file: &str, kind: &str) -> ExitCode {
     if !errors.is_empty() {
         aether_resolve::sort(&program, &mut errors);
         print_diagnostics(&program, &errors, false);
-        return ExitCode::from(EXIT_ERRORS);
+        return Err(ExitCode::from(EXIT_ERRORS));
     }
+    Ok((program, res, types))
+}
+
+/// `aether report memory` and `aether report schedule`: check, then print
+/// the report (SPEC 11, 12.3 and 12.4). Nothing goes to stdout if the check
+/// finds errors.
+fn report(file: &str, kind: &str) -> ExitCode {
+    let (program, res, types) = match checked(file) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
     let out = match kind {
         "memory" => aether_analysis::memory_report(&program, &res, &types),
         _ => aether_analysis::schedule_report(&program, &res, &types),
     };
     print!("{out}");
     ExitCode::SUCCESS
+}
+
+/// `aether debug air`: check, then lower to AIR and print it.
+fn debug_air(file: &str) -> ExitCode {
+    let (program, res, types) = match checked(file) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    let module = aether_air::lower(&program, &res, &types);
+    print!("{}", aether_air::dump::module(&module));
+    // A malformed module is a compiler bug.
+    let problems = aether_air::validate::module(&module);
+    if problems.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        for p in problems {
+            eprintln!("internal error: invalid AIR: {p}");
+        }
+        ExitCode::from(EXIT_ERRORS)
+    }
 }
 
 fn debug_types(file: &str) -> ExitCode {

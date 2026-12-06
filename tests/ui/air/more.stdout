@@ -1,0 +1,304 @@
+struct more.Sample { ch: u8, v: f32 }
+packet more.Status data 3 B, wire 11 B { level: f32 as u16 per 0.001, ok: u8 }
+fault enum more.Bad: u8 { Encode = 0 }
+enum boards.SimSat.AdcError: u8 { Timeout = 0 }
+enum EncodeError: u8 { Range = 0, BufferTooSmall = 1 }
+enum boards.SimSat.UartError: u8 { Busy = 0, Disconnected = 1 }
+
+system more.More {
+    task tick: every 50 ms, deadline 50 ms, priority auto (rank 1), no wcet, on fault ignore
+        owns (adc, uart), state (history, kept)
+        setup more.More.tick.setup, init more.More.tick.init, body more.More.tick.body
+}
+
+fn more.keep(_1: &var Vec<Sample, 4>, _2: Sample) -> bool {
+    let _0: bool
+    let _1: &var Vec<Sample, 4>  // v: &var Vec<Sample, 4>
+    let _2: Sample               // s: Sample
+    let _3: Result<(), Sample>
+    let _4: &var Vec<Sample, 4>
+    let _5: u32
+    let _6: u32
+
+  bb0:
+    _4 = &var (*_1)
+    _3 = call vec_push(copy _4, copy _2) -> bb1
+
+  bb1:
+    _5 = variant(_3)
+    switch copy _5 -> [0: bb4, otherwise: bb3]
+
+  bb2:
+    return
+
+  bb3:
+    _6 = variant(_3)
+    switch copy _6 -> [1: bb6, otherwise: bb5]
+
+  bb4:
+    _0 = true
+    goto bb2
+
+  bb5:
+    unreachable
+
+  bb6:
+    _0 = false
+    goto bb2
+}
+
+fn more.newest(_1: &Vec<Sample, 4>) -> f32 {
+    let _0: f32
+    let _1: &Vec<Sample, 4>  // v: &Vec<Sample, 4>
+    let _2: Option<Sample>
+    let _3: &Vec<Sample, 4>
+    let _4: u32
+    let _5: f32              // v: Volt
+    let _6: u32
+
+  bb0:
+    _3 = &(*_1)
+    _2 = call vec_get(copy _3, 0_usize) -> bb1
+
+  bb1:
+    _4 = variant(_2)
+    switch copy _4 -> [1: bb4, otherwise: bb3]
+
+  bb2:
+    return
+
+  bb3:
+    _6 = variant(_2)
+    switch copy _6 -> [0: bb6, otherwise: bb5]
+
+  bb4:
+    _5 = copy (_2 as Some).0.1
+    _0 = copy _5
+    goto bb2
+
+  bb5:
+    unreachable
+
+  bb6:
+    _0 = 0.0_f32
+    goto bb2
+}
+
+fn more.describe(_1: &Option<Sample>) -> u8 {
+    let _0: u8
+    let _1: &Option<Sample>  // o: &Sample?
+    let _2: u32
+    let _3: &Sample          // s: &Sample
+    let _4: u32
+
+  bb0:
+    _2 = variant((*_1))
+    switch copy _2 -> [1: bb3, otherwise: bb2]
+
+  bb1:
+    return
+
+  bb2:
+    _4 = variant((*_1))
+    switch copy _4 -> [0: bb5, otherwise: bb4]
+
+  bb3:
+    _3 = &((*_1) as Some).0
+    _0 = copy (*_3).0
+    goto bb1
+
+  bb4:
+    unreachable
+
+  bb5:
+    _0 = 0_u8
+    goto bb1
+}
+
+fn more.measure(_1: &var Adc) -> f32 {
+    let _0: f32
+    let _1: &var Adc               // adc: &var Adc
+    let _2: Result<u16, AdcError>
+    let _3: &var Adc
+    let _4: u32
+    let _5: u16                    // raw: UInt16
+    let _6: u32
+    let _7: u32
+
+  bb0:
+    _3 = &var (*_1)
+    _2 = call adc_read(copy _3, 3_u8) -> bb1
+
+  bb1:
+    _4 = variant(_2)
+    switch copy _4 -> [0: bb4, otherwise: bb3]
+
+  bb2:
+    return
+
+  bb3:
+    _6 = variant(_2)
+    switch copy _6 -> [1: bb6, otherwise: bb5]
+
+  bb4:
+    _5 = copy (_2 as Ok).0
+    _0 = call from_counts(copy _5, 3.3_f32, 12_u8) -> bb2
+
+  bb5:
+    unreachable
+
+  bb6:
+    _7 = variant((_2 as Err).0)
+    switch copy _7 -> [0: bb7, otherwise: bb5]
+
+  bb7:
+    _0 = 0.0_f32
+    goto bb2
+}
+
+fn more.pack(_1: Status, _2: &var [u8; 32]) -> usize {
+    let _0: usize
+    let _1: Status                      // s: Status
+    let _2: &var [u8; 32]               // buf: &var [UInt8; 32]
+    let _3: Result<usize, EncodeError>
+    let _4: &Status
+    let _5: &var [u8]
+    let _6: u32
+    let _7: Bad
+
+  bb0:
+    _4 = &_1
+    _5 = &var (*_2)[0_usize..32_usize]
+    _3 = call encode[Status](copy _4, copy _5) -> bb1
+
+  bb1:
+    _6 = variant(_3)
+    switch copy _6 -> [0: bb2, 1: bb3]
+
+  bb2:
+    _0 = copy (_3 as Ok).0
+    return
+
+  bb3:
+    _7 = Bad.Encode
+    raise move _7
+}
+
+task setup more.More.tick.setup() -> (Adc, Uart) {
+    let _0: (Adc, Uart)
+    let _1: Adc
+    let _2: Uart
+
+  bb0:
+    _1 = call peripheral[board.adc1]() -> bb1
+
+  bb1:
+    _2 = call peripheral[board.uart2]() -> bb2
+
+  bb2:
+    _0 = (move _1, move _2)
+    return
+}
+
+task init more.More.tick.init() -> (Ring<Sample, 8>, Vec<Sample, 4>) {
+    let _0: (Ring<Sample, 8>, Vec<Sample, 4>)
+    let _1: Ring<Sample, 8>
+    let _2: Vec<Sample, 4>
+
+  bb0:
+    _1 = call ring_new() -> bb1
+
+  bb1:
+    _2 = call vec_new() -> bb2
+
+  bb2:
+    _0 = (move _1, move _2)
+    return
+}
+
+task body more.More.tick.body(_1: &var (Adc, Uart), _2: &var (Ring<Sample, 8>, Vec<Sample, 4>)) -> () {
+    let _0: ()
+    let _1: &var (Adc, Uart)                        // owns: &var (Adc, Uart)
+    let _2: &var (Ring<Sample, 8>, Vec<Sample, 4>)  // state: &var (Ring<Sample, 8>, Vec<Sample, 4>)
+    let _3: f32                                     // v: Volt
+    let _4: &var Adc
+    let _5: Sample                                  // s: Sample
+    let _6: ()
+    let _7: &var Ring<Sample, 8>
+    let _8: bool
+    let _9: &var Vec<Sample, 4>
+    let _10: [u8; 32]                               // var buf: [UInt8; 32]
+    let _11: usize                                  // n: Size
+    let _12: Status
+    let _13: &var [u8; 32]
+    let _14: Result<(), UartError>
+    let _15: &[u8]
+    let _16: usize
+    let _17: bool
+    let _18: &var Uart
+    let _19: str
+    let _20: &str
+    let _21: char
+    let _22: &char
+    let _23: &Sample
+    let _24: &f32
+    let _25: f32
+    let _26: &Vec<Sample, 4>
+    let _27: u8
+    let _28: &Option<Sample>
+    let _29: Option<Sample>
+    let _30: &Vec<Sample, 4>
+
+  bb0:
+    _4 = &var (*_1).0
+    _3 = call more.measure(copy _4) -> bb1
+
+  bb1:
+    _5 = Sample { ch: 3_u8, v: copy _3 }
+    _7 = &var (*_2).0
+    _6 = call ring_push_overwrite(copy _7, copy _5) -> bb2
+
+  bb2:
+    _9 = &var (*_2).1
+    _8 = call more.keep(copy _9, copy _5) -> bb3
+
+  bb3:
+    _10 = [0_u8; 32]
+    _12 = Status { level: copy _3, ok: 1_u8 }
+    _13 = &var _10
+    _11 = call more.pack(move _12, copy _13) -> bb4
+
+  bb4:
+    _16 = len(_10)
+    _17 = le(copy _11, copy _16)
+    assert(copy _17, ContractFault) -> bb5
+
+  bb5:
+    _15 = &_10[0_usize..copy _11]
+    _18 = &var (*_1).1
+    _14 = call uart_write(copy _18, copy _15) -> bb6
+
+  bb6:
+    _19 = "obc"
+    _20 = &_19
+    _21 = 'x'
+    _22 = &_21
+    _23 = &_5
+    _24 = &_3
+    _6 = call log.info["{NAME} {MARK} sample {s:?} at {v}"](copy _20, copy _22, copy _23, copy _24) -> bb7
+
+  bb7:
+    _26 = &(*_2).1
+    _25 = call more.newest(copy _26) -> bb8
+
+  bb8:
+    _30 = &(*_2).1
+    _29 = call vec_get(copy _30, 1_usize) -> bb9
+
+  bb9:
+    _28 = &_29
+    _27 = call more.describe(copy _28) -> bb10
+
+  bb10:
+    return
+}

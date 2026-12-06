@@ -1,0 +1,303 @@
+enum RangeError: u8 { OutOfRange = 0 }
+
+system arith.Arith {
+}
+
+fn arith.ints(_1: i32, _2: i32, _3: u8) -> i32 {
+    let _0: i32
+    let _1: i32           // a: Int32
+    let _2: i32           // b: Int32
+    let _3: u8            // s: UInt8
+    let _4: i32           // x: Int32
+    let _5: i32
+    let _6: i32
+    let _7: (i32, bool)
+    let _8: (i32, bool)
+    let _9: i32
+    let _10: i32
+    let _11: (i32, bool)
+    let _12: (i32, bool)
+    let _13: (i32, bool)
+    let _14: i32          // y: Int32
+    let _15: (i32, bool)
+    let _16: i32          // z: Int32
+    let _17: i32
+    let _18: (i32, bool)
+    let _19: (i32, bool)
+    let _20: i32          // w: Int32
+    let _21: i32
+    let _22: i32
+    let _23: i32
+    let _24: i32
+    let _25: i32
+    let _26: (i32, bool)
+    let _27: (i32, bool)
+    let _28: i32
+    let _29: (i32, bool)
+
+  bb0:
+    _7 = checked mul(copy _2, 2_i32)
+    assert(not copy _7.1, ArithmeticFault) -> bb1
+
+  bb1:
+    _6 = copy _7.0
+    _8 = checked add(copy _1, copy _6)
+    assert(not copy _8.1, ArithmeticFault) -> bb2
+
+  bb2:
+    _5 = copy _8.0
+    _11 = checked div(copy _1, copy _2)
+    assert(not copy _11.1, ArithmeticFault) -> bb3
+
+  bb3:
+    _10 = copy _11.0
+    _12 = checked rem(copy _10, 3_i32)
+    assert(not copy _12.1, ArithmeticFault) -> bb4
+
+  bb4:
+    _9 = copy _12.0
+    _13 = checked sub(copy _5, copy _9)
+    assert(not copy _13.1, ArithmeticFault) -> bb5
+
+  bb5:
+    _4 = copy _13.0
+    _15 = checked sub(0_i32, copy _4)
+    assert(not copy _15.1, ArithmeticFault) -> bb6
+
+  bb6:
+    _14 = copy _15.0
+    _18 = checked shl(copy _1, 2_i32)
+    assert(not copy _18.1, ArithmeticFault) -> bb7
+
+  bb7:
+    _17 = copy _18.0
+    _19 = checked shr(copy _17, 1_i32)
+    assert(not copy _19.1, ArithmeticFault) -> bb8
+
+  bb8:
+    _16 = copy _19.0
+    _21 = and(copy _1, copy _2)
+    _23 = bitnot(copy _2)
+    _22 = xor(copy _1, copy _23)
+    _20 = or(copy _21, copy _22)
+    _26 = checked add(copy _14, copy _16)
+    assert(not copy _26.1, ArithmeticFault) -> bb9
+
+  bb9:
+    _25 = copy _26.0
+    _27 = checked add(copy _25, copy _20)
+    assert(not copy _27.1, ArithmeticFault) -> bb10
+
+  bb10:
+    _24 = copy _27.0
+    _28 = copy _3 as i32
+    _29 = checked add(copy _24, copy _28)
+    assert(not copy _29.1, ArithmeticFault) -> bb11
+
+  bb11:
+    _0 = copy _29.0
+    return
+}
+
+fn arith.quantities(_1: f32, _2: i64, _3: f32) -> i64 {
+    let _0: i64
+    let _1: f32           // v: Volt
+    let _2: i64           // t: Duration
+    let _3: f32           // f: Float32
+    let _4: f32           // half: Volt
+    let _5: f32           // ratio: Float32
+    let _6: i64           // longer: Duration
+    let _7: (i64, bool)
+    let _8: i64           // scaled: Duration
+    let _9: f64
+    let _10: f64
+    let _11: f64
+    let _12: f64
+    let _13: f64
+    let _14: i64          // rate: Duration
+    let _15: f64
+    let _16: f64
+    let _17: f64
+    let _18: f64
+    let _19: f32
+    let _20: f32
+    let _21: i64
+    let _22: (i64, bool)
+
+  bb0:
+    _4 = div(copy _1, 2.0_f32)
+    _5 = div(copy _1, 1.0_f32)
+    _7 = checked add(copy _2, 5000000_i64)
+    assert(not copy _7.1, ArithmeticFault) -> bb1
+
+  bb1:
+    _6 = copy _7.0
+    _9 = copy _2 as f64
+    _10 = mul(copy _9, 1e-9_f64)
+    _11 = copy _3 as f64
+    _12 = mul(copy _10, copy _11)
+    _13 = mul(copy _12, 1000000000.0_f64)
+    _8 = round(copy _13) as i64
+    _15 = 1.0_f32 as f64
+    _16 = 10.0_f32 as f64
+    _17 = div(copy _15, copy _16)
+    _18 = mul(copy _17, 1000000000.0_f64)
+    _14 = round(copy _18) as i64
+    _19 = copy _4
+    _20 = copy _5
+    _21 = copy _8
+    _22 = checked add(copy _6, copy _14)
+    assert(not copy _22.1, ArithmeticFault) -> bb2
+
+  bb2:
+    _0 = copy _22.0
+    return
+}
+
+fn arith.elapsed(_1: i64) -> i64 {
+    let _0: i64
+    let _1: i64          // start: Instant
+    let _2: i64
+    let _3: (i64, bool)
+
+  bb0:
+    _2 = call clock_now() -> bb1
+
+  bb1:
+    _3 = checked sub(copy _2, copy _1)
+    assert(not copy _3.1, ArithmeticFault) -> bb2
+
+  bb2:
+    _0 = copy _3.0
+    return
+}
+
+fn arith.index(_1: [u16; 4], _2: usize, _3: usize) -> u16 {
+    let _0: u16
+    let _1: [u16; 4]     // a: [UInt16; 4]
+    let _2: usize        // i: Size
+    let _3: usize        // j: Size range 0..4
+    let _4: u16
+    let _5: usize
+    let _6: bool
+    let _7: (u16, bool)
+    let _8: usize
+    let _9: (u16, bool)
+
+  bb0:
+    _5 = len(_1)
+    _6 = lt(copy _2, copy _5)
+    assert(copy _6, ContractFault) -> bb1
+
+  bb1:
+    _7 = checked add(copy _1[_2], copy _1[_3])
+    assert(not copy _7.1, ArithmeticFault) -> bb2
+
+  bb2:
+    _4 = copy _7.0
+    _8 = 3_usize
+    _9 = checked add(copy _4, copy _1[_8])
+    assert(not copy _9.1, ArithmeticFault) -> bb3
+
+  bb3:
+    _0 = copy _9.0
+    return
+}
+
+fn arith.slice(_1: &[u8; 16], _2: usize) -> u8 {
+    let _0: u8
+    let _1: &[u8; 16]    // buf: &[UInt8; 16]
+    let _2: usize        // n: Size
+    let _3: &[u8]        // head: &[UInt8]
+    let _4: usize
+    let _5: bool
+    let _6: &[u8]        // tail: &[UInt8]
+    let _7: usize
+    let _8: bool
+    let _9: usize
+    let _10: usize
+    let _11: bool
+    let _12: usize
+    let _13: usize
+    let _14: bool
+    let _15: (u8, bool)
+
+  bb0:
+    _4 = len((*_1))
+    _5 = le(copy _2, copy _4)
+    assert(copy _5, ContractFault) -> bb1
+
+  bb1:
+    _3 = &(*_1)[0_usize..copy _2]
+    _7 = len((*_1))
+    _8 = le(2_usize, copy _7)
+    assert(copy _8, ContractFault) -> bb2
+
+  bb2:
+    _6 = &(*_1)[2_usize..copy _7]
+    _9 = 0_usize
+    _10 = len((*_3))
+    _11 = lt(copy _9, copy _10)
+    assert(copy _11, ContractFault) -> bb3
+
+  bb3:
+    _12 = 1_usize
+    _13 = len((*_6))
+    _14 = lt(copy _12, copy _13)
+    assert(copy _14, ContractFault) -> bb4
+
+  bb4:
+    _15 = checked add(copy (*_3)[_9], copy (*_6)[_12])
+    assert(not copy _15.1, ArithmeticFault) -> bb5
+
+  bb5:
+    _0 = copy _15.0
+    return
+}
+
+fn arith.convert(_1: i32, _2: f32) -> u8 {
+    let _0: u8
+    let _1: i32                     // x: Int32
+    let _2: f32                     // f: Float32
+    let _3: i32                     // r: Int32
+    let _4: i64                     // ms: Duration
+    let _5: f32
+    let _6: f64
+    let _7: f64
+    let _8: i32
+    let _9: Result<u8, RangeError>
+    let _10: u32
+    let _11: u8                     // v: UInt8
+    let _12: u32
+
+  bb0:
+    _3 = round(copy _2) as i32
+    _4 = 250000000_i64
+    _6 = copy _4 as f64
+    _7 = mul(copy _6, 1e-9_f64)
+    _5 = copy _7 as f32
+    _8 = copy _3
+    _9 = call try_from[0..=255](copy _1) -> bb1
+
+  bb1:
+    _10 = variant(_9)
+    switch copy _10 -> [0: bb4, otherwise: bb3]
+
+  bb2:
+    return
+
+  bb3:
+    _12 = variant(_9)
+    switch copy _12 -> [1: bb6, otherwise: bb5]
+
+  bb4:
+    _11 = copy (_9 as Ok).0
+    _0 = copy _11
+    goto bb2
+
+  bb5:
+    unreachable
+
+  bb6:
+    _0 = call clamp[0..=255](copy _1) -> bb2
+}

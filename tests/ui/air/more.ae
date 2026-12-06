@@ -1,0 +1,80 @@
+//@ check-pass
+//@ debug: air
+// Collections, packets, peripherals and matching through references.
+
+import boards.SimSat
+import boards.SimSat.{Adc, AdcError}
+
+@derive(Copy, Debug)
+struct Sample {
+    ch: UInt8
+    v: Volt
+}
+
+packet Status {
+    level: Volt as UInt16 per 1 mV
+    ok: UInt8
+}
+
+const NAME: Str = "obc"
+const MARK: Char = 'x'
+
+fn keep(v: &var Vec<Sample, 4>, s: Sample) -> Bool {
+    match v.push(s) {
+        Ok(()) => true
+        Err(Full(_)) => false
+    }
+}
+
+fn newest(v: &Vec<Sample, 4>) -> Volt {
+    match v.get(0) {
+        Some(Sample { v, .. }) => v
+        None => 0.0 V
+    }
+}
+
+fn describe(o: &Sample?) -> UInt8 {
+    match o {
+        Some(s) => s.ch
+        None => 0
+    }
+}
+
+fn measure(adc: &var Adc) -> Volt uses hw, block(50 us) {
+    match adc.read(3) {
+        Ok(raw) => Volt.from_counts(raw, full_scale: 3.3 V, bits: 12)
+        Err(AdcError.Timeout) => 0.0 V
+    }
+}
+
+fn pack(s: Status, buf: &var [UInt8; 32]) -> Size {
+    s.encode(buf).or_raise(Bad.Encode)
+}
+
+@fault
+enum Bad {
+    Encode
+}
+
+@profile(realtime)
+system More {
+    board = SimSat.take()
+
+    task tick every 50 ms on fault ignore
+        owns adc = board.adc1
+        owns uart = board.uart2
+        state history: Ring<Sample, 8> = Ring.new()
+        state kept: Vec<Sample, 4> = Vec.new()
+    {
+        let v = measure(&var adc)
+        let s = Sample { ch: 3, v }
+        history.push_overwrite(s)
+        let _ = keep(&var kept, s)
+        var buf: [UInt8; 32] = [0; 32]
+        let n = pack(Status { level: v, ok: 1 }, &var buf)
+        let _ = uart.write(&buf[0..n])
+        log.info("{NAME} {MARK} sample {s:?} at {v}")
+        let _ = newest(&kept)
+        let _ = describe(&kept.get(1))
+    }
+}

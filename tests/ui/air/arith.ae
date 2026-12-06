@@ -1,0 +1,54 @@
+//@ check-pass
+//@ debug: air
+// Checked integer arithmetic, floats and quantities, durations, casts,
+// constants, indexing and slices.
+
+const LIMIT: UInt8 = 200
+
+fn ints(a: Int32, b: Int32, s: UInt8) -> Int32 {
+    let x = a + b * 2 - a / b % 3
+    let y = -x
+    let z = (a << 2) >> 1
+    let w = (a & b) | (a ^ ~b)
+    y + z + w + (s as Int32)
+}
+
+fn quantities(v: Volt, t: Duration, f: Float) -> Duration {
+    let half = v / 2.0
+    let ratio = v / 1.0 V
+    let longer = t + 5 ms
+    let scaled = t * f
+    let rate = 1.0 / 10 Hz
+    let _ = half
+    let _ = ratio
+    let _ = scaled
+    longer + rate
+}
+
+fn elapsed(start: Instant) -> Duration {
+    clock.now() - start
+}
+
+fn index(a: [UInt16; 4], i: Size, j: Size range 0..4) -> UInt16 {
+    a[i] + a[j] + a[3]
+}
+
+fn slice(buf: &[UInt8; 16], n: Size) -> UInt8 {
+    let head = &buf[0..n]
+    let tail = &buf[2..]
+    head[0] + tail[1]
+}
+
+fn convert(x: Int32, f: Float) -> UInt8 {
+    let r = f.round()
+    let ms = 250 ms
+    let _ = ms.value_in(s)
+    let _ = r
+    match UInt8.try_from(x) {
+        Ok(v) => v
+        Err(_) => UInt8.clamp(x)
+    }
+}
+
+@profile(realtime)
+system Arith {}

@@ -1,0 +1,438 @@
+//! Checks that AIR is well formed: every place fits its local's type, every
+//! assignment and call has matching types, and the control flow is sound
+//! (targets exist, cleanup blocks are reached only by unwinding and end
+//! by resuming). A problem here is a bug in lowering, not in the program.
+
+use crate::*;
+
+/// Every problem found in a module; empty when it's well formed.
+pub fn module(m: &Module) -> Vec<String> {
+    let mut problems = Vec::new();
+    for f in &m.functions {
+        let mut v = Validator {
+            m,
+            f,
+            problems: &mut problems,
+            at: String::new(),
+        };
+        v.function();
+    }
+    for s in &m.systems {
+        for t in &s.tasks {
+            for id in [t.setup, t.init, t.body] {
+                if id.0 as usize >= m.functions.len() {
+                    problems.push(format!("task `{}` refers to a missing function", t.name));
+                }
+            }
+        }
+    }
+    problems
+}
+
+struct Validator<'a> {
+    m: &'a Module,
+    f: &'a Function,
+    problems: &'a mut Vec<String>,
+    /// Where we are, for messages.
+    at: String,
+}
+
+fn is_int(t: &Ty) -> bool {
+    matches!(t, Ty::Int(_))
+}
+
+fn is_number(t: &Ty) -> bool {
+    matches!(t, Ty::Int(_) | Ty::Float(_))
+}
+
+impl Validator<'_> {
+    fn problem(&mut self, what: impl std::fmt::Display) {
+        let msg = format!("`{}` {}: {what}", self.f.name, self.at);
+        self.problems.push(msg);
+    }
+
+    fn show(&self, t: &Ty) -> String {
+        crate::dump::ty(self.m, t)
+    }
+
+    fn function(&mut self) {
+        let f = self.f;
+        if f.blocks.is_empty() {
+            self.problem("no blocks");
+            return;
+        }
+        if f.locals.is_empty() || f.params as usize >= f.locals.len() {
+            self.problem("too few locals for its parameters");
+            return;
+        }
+        for (i, b) in f.blocks.iter().enumerate() {
+            self.at = format!("bb{i}");
+            for s in &b.stmts {
+                self.stmt(s);
+            }
+            self.terminator(&b.term, b.cleanup);
+        }
+    }
+
+    fn local(&mut self, l: Local) -> Option<Ty> {
+        match self.f.locals.get(l.0 as usize) {
+            Some(d) => Some(d.ty.clone()),
+            None => {
+                self.problem(format_args!("no local _{}", l.0));
+                None
+            }
+        }
+    }
+
+    fn place(&mut self, p: &Place) -> Option<Ty> {
+        self.local(p.local)?;
+        for proj in &p.proj {
+            if let Proj::Index(i) = proj
+                && self.local(*i)? != Ty::Int(IntTy::Size)
+            {
+                self.problem(format_args!("index _{} isn't usize", i.0));
+            }
+        }
+        let t = self.m.try_place_ty(&self.f.locals, p);
+        if t.is_none() {
+            let shown = crate::dump::place(self.m, self.f, p);
+            self.problem(format_args!("`{shown}` doesn't fit its local's type"));
+        }
+        t
+    }
+
+    fn operand(&mut self, o: &Operand) -> Option<Ty> {
+        match o {
+            Operand::Copy(p) | Operand::Move(p) => self.place(p),
+            Operand::Const(c) => Some(match c {
+                Const::Int(_, t) => Ty::Int(*t),
+                Const::Float(_, t) => Ty::Float(*t),
+                Const::Bool(_) => Ty::Bool,
+                Const::Char(_) => Ty::Char,
+                Const::Str(_) => Ty::Str,
+                Const::Unit => Ty::unit(),
+            }),
+        }
+    }
+
+    /// `got` may go where `want` is expected; `!` goes anywhere.
+    fn expect(&mut self, want: &Ty, got: &Ty, what: &str) {
+        if want != got && *got != Ty::Never {
+            let (w, g) = (self.show(want), self.show(got));
+            self.problem(format_args!("{what}: expected `{w}`, found `{g}`"));
+        }
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        match s {
+            Stmt::Assign(p, rv) => {
+                let (Some(want), Some(got)) = (self.place(p), self.rvalue(rv)) else {
+                    return;
+                };
+                let shown = crate::dump::place(self.m, self.f, p);
+                self.expect(&want, &got, &format!("assignment to `{shown}`"));
+            }
+            Stmt::Drop { place, flag } => {
+                self.place(place);
+                if let Some(flag) = flag
+                    && self.local(*flag) != Some(Ty::Bool)
+                {
+                    self.problem(format_args!("drop flag _{} isn't bool", flag.0));
+                }
+            }
+        }
+    }
+
+    fn rvalue(&mut self, rv: &Rvalue) -> Option<Ty> {
+        Some(match rv {
+            Rvalue::Use(o) => self.operand(o)?,
+            Rvalue::Ref { mutable, place } => Ty::reference(*mutable, self.place(place)?),
+            Rvalue::Subslice {
+                mutable,
+                place,
+                lo,
+                hi,
+            } => {
+                for x in [lo, hi] {
+                    let t = self.operand(x)?;
+                    self.expect(&Ty::Int(IntTy::Size), &t, "slice bound");
+                }
+                match self.place(place)? {
+                    Ty::Array(x, _) | Ty::Slice(x) => Ty::reference(*mutable, Ty::Slice(x)),
+                    t => {
+                        let shown = self.show(&t);
+                        self.problem(format_args!("slicing `{shown}`"));
+                        return None;
+                    }
+                }
+            }
+            Rvalue::Binary(op, l, r) => {
+                let (l, r) = (self.operand(l)?, self.operand(r)?);
+                match op {
+                    BinOp::Shl | BinOp::Shr => {
+                        if !is_int(&l) || !is_int(&r) {
+                            self.problem("a shift of non-integers");
+                        }
+                    }
+                    _ => self.expect(&l, &r, &format!("`{}` operands", op.as_str())),
+                }
+                if op.is_comparison() { Ty::Bool } else { l }
+            }
+            Rvalue::Checked(op, l, r) => {
+                let (l, r) = (self.operand(l)?, self.operand(r)?);
+                if !is_int(&l) || !is_int(&r) {
+                    self.problem("checked arithmetic on non-integers");
+                }
+                if !matches!(op, BinOp::Shl | BinOp::Shr) {
+                    self.expect(&l, &r, &format!("`checked {}` operands", op.as_str()));
+                }
+                Ty::Tuple(vec![l, Ty::Bool])
+            }
+            Rvalue::Unary(op, x) => {
+                let t = self.operand(x)?;
+                let fits = match op {
+                    UnOp::Neg => matches!(t, Ty::Float(_)),
+                    UnOp::Not => t == Ty::Bool,
+                    UnOp::BitNot => is_int(&t),
+                };
+                if !fits {
+                    let shown = self.show(&t);
+                    self.problem(format_args!("{op:?} on `{shown}`"));
+                }
+                t
+            }
+            Rvalue::Cast(x, to) => {
+                let from = self.operand(x)?;
+                if !is_number(&from) || !is_number(to) {
+                    let (a, b) = (self.show(&from), self.show(to));
+                    self.problem(format_args!("cast from `{a}` to `{b}`"));
+                }
+                to.clone()
+            }
+            Rvalue::FloatToInt(_, x, to) => {
+                let from = self.operand(x)?;
+                if !matches!(from, Ty::Float(_)) {
+                    self.problem("rounding a non-float");
+                }
+                Ty::Int(*to)
+            }
+            Rvalue::Aggregate(a, xs) => {
+                let mut ts = Vec::new();
+                for x in xs {
+                    ts.push(self.operand(x)?);
+                }
+                self.aggregate(a, &ts)?
+            }
+            Rvalue::Repeat(x, n) => Ty::Array(Box::new(self.operand(x)?), *n),
+            Rvalue::Variant(p) => {
+                let t = self.place(p)?;
+                if self.m.variant_count(&t).is_none() {
+                    let shown = self.show(&t);
+                    self.problem(format_args!("the variant of `{shown}`"));
+                }
+                Ty::Int(IntTy::U32)
+            }
+            Rvalue::Len(p) => {
+                let t = self.place(p)?;
+                if !matches!(t, Ty::Array(..) | Ty::Slice(_)) {
+                    let shown = self.show(&t);
+                    self.problem(format_args!("the length of `{shown}`"));
+                }
+                Ty::Int(IntTy::Size)
+            }
+        })
+    }
+
+    fn aggregate(&mut self, a: &Aggregate, ts: &[Ty]) -> Option<Ty> {
+        let check = |v: &mut Self, want: Vec<Ty>, what: &str| {
+            if want.len() != ts.len() {
+                v.problem(format_args!(
+                    "{what}: {} values for {} fields",
+                    ts.len(),
+                    want.len()
+                ));
+                return;
+            }
+            for (w, g) in want.iter().zip(ts) {
+                v.expect(w, g, what);
+            }
+        };
+        Some(match a {
+            Aggregate::Tuple => Ty::Tuple(ts.to_vec()),
+            Aggregate::Array(x) => {
+                for t in ts {
+                    self.expect(x, t, "array element");
+                }
+                Ty::Array(Box::new(x.clone()), ts.len() as u64)
+            }
+            Aggregate::Struct(id) => {
+                let t = Ty::Adt(*id);
+                if matches!(self.m.adt(*id).kind, AdtKind::Enum { .. }) {
+                    self.problem("a struct literal of an enum");
+                }
+                check(self, self.m.fields(&t, None), "struct literal");
+                t
+            }
+            Aggregate::Enum(id, v) => {
+                let t = Ty::Adt(*id);
+                self.variant(&t, *v, ts)?;
+                t
+            }
+            Aggregate::Option(t, v) | Aggregate::Result(t, v) => {
+                self.variant(t, *v, ts)?;
+                t.clone()
+            }
+        })
+    }
+
+    fn variant(&mut self, t: &Ty, v: u32, ts: &[Ty]) -> Option<()> {
+        match self.m.variant_count(t) {
+            Some(n) if v < n => {}
+            _ => {
+                let shown = self.show(t);
+                self.problem(format_args!("no variant {v} in `{shown}`"));
+                return None;
+            }
+        }
+        let want = self.m.fields(t, Some(v));
+        if want.len() != ts.len() {
+            self.problem(format_args!(
+                "variant {v}: {} values for {} fields",
+                ts.len(),
+                want.len()
+            ));
+            return None;
+        }
+        for (w, g) in want.iter().zip(ts) {
+            self.expect(w, g, "variant payload");
+        }
+        Some(())
+    }
+
+    fn target(&mut self, b: BlockId, cleanup: bool) {
+        match self.f.blocks.get(b.0 as usize) {
+            None => self.problem(format_args!("no block bb{}", b.0)),
+            Some(block) if block.cleanup != cleanup => {
+                let what = if cleanup {
+                    "an unwind edge to"
+                } else {
+                    "a normal edge to"
+                };
+                self.problem(format_args!(
+                    "{what} bb{}, which is{} a cleanup block",
+                    b.0,
+                    if block.cleanup { "" } else { "n't" }
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+
+    fn unwind(&mut self, u: Unwind) {
+        if let Unwind::Cleanup(b) = u {
+            self.target(b, true);
+        }
+    }
+
+    fn terminator(&mut self, t: &Terminator, in_cleanup: bool) {
+        // A cleanup block only drops and resumes (or goes on to another).
+        let allowed_in_cleanup = matches!(t, Terminator::Resume | Terminator::Goto(_));
+        if in_cleanup && !allowed_in_cleanup {
+            self.problem("a cleanup block that doesn't resume");
+        }
+        match t {
+            Terminator::Goto(b) => self.target(*b, in_cleanup),
+            Terminator::If { cond, then, else_ } => {
+                if let Some(c) = self.operand(cond) {
+                    self.expect(&Ty::Bool, &c, "`if` condition");
+                }
+                self.target(*then, false);
+                self.target(*else_, false);
+            }
+            Terminator::Switch {
+                value,
+                cases,
+                default,
+            } => {
+                if let Some(v) = self.operand(value)
+                    && !is_int(&v)
+                {
+                    self.problem("a switch on a non-integer");
+                }
+                for (_, b) in cases {
+                    self.target(*b, false);
+                }
+                if let Some(d) = default {
+                    self.target(*d, false);
+                }
+            }
+            Terminator::Call {
+                callee,
+                args,
+                dest,
+                next,
+                unwind,
+            } => {
+                let mut ts = Vec::new();
+                for a in args {
+                    ts.extend(self.operand(a));
+                }
+                let dest_ty = self.place(dest);
+                if let Callee::Fn(id) = callee {
+                    match self.m.functions.get(id.0 as usize) {
+                        None => self.problem(format_args!("a call to a missing function #{}", id.0)),
+                        Some(g) => {
+                            let params: Vec<Ty> =
+                                (1..=g.params).map(|i| g.locals[i as usize].ty.clone()).collect();
+                            if params.len() != ts.len() {
+                                let name = g.name.clone();
+                                self.problem(format_args!(
+                                    "`{name}` takes {} arguments, given {}",
+                                    params.len(),
+                                    ts.len()
+                                ));
+                            } else {
+                                for (p, a) in params.iter().zip(&ts) {
+                                    self.expect(p, a, &format!("argument to `{}`", g.name));
+                                }
+                            }
+                            if let Some(d) = dest_ty {
+                                let ret = g.ret().clone();
+                                self.expect(&d, &ret, &format!("result of `{}`", g.name));
+                            }
+                        }
+                    }
+                }
+                if let Some(n) = next {
+                    self.target(*n, false);
+                }
+                self.unwind(*unwind);
+            }
+            Terminator::Assert {
+                cond, next, unwind, ..
+            } => {
+                if let Some(c) = self.operand(cond) {
+                    self.expect(&Ty::Bool, &c, "`assert` condition");
+                }
+                self.target(*next, false);
+                self.unwind(*unwind);
+            }
+            Terminator::Raise { value, unwind } => {
+                if let Some(Ty::Adt(id)) = self.operand(value) {
+                    if !matches!(self.m.adt(id).kind, AdtKind::Enum { fault: true, .. }) {
+                        self.problem("`raise` of a value that isn't a fault");
+                    }
+                } else {
+                    self.problem("`raise` of a value that isn't a fault");
+                }
+                self.unwind(*unwind);
+            }
+            Terminator::Resume => {
+                if !in_cleanup {
+                    self.problem("`resume` outside a cleanup block");
+                }
+            }
+            Terminator::Return | Terminator::Unreachable => {}
+        }
+    }
+}

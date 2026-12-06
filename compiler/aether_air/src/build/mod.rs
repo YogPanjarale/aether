@@ -1,0 +1,975 @@
+//! Lowering a checked program into AIR.
+//!
+//! [`lower`] expects a program that passed `aether check`: it relies on the
+//! resolution and every expression's type, and doesn't report errors.
+//!
+//! - `mod.rs`: the module context (types, functions) and the function
+//!   builder: locals, blocks, scopes, drop flags and cleanup blocks.
+//! - `expr.rs`: expressions and statements.
+//! - `call.rs`: calls, methods and the built-in operations.
+//! - `pat.rs`: patterns, `match`, `if let`, `let … else` and loops.
+//! - `system.rs`: systems and tasks.
+
+mod call;
+mod expr;
+mod pat;
+mod system;
+
+use std::collections::HashMap;
+
+use aether_resolve::{DefId, DefKind, FileId, LocalId, Program, Res, Resolution};
+use aether_syntax::ast::{self, ItemKind};
+use aether_syntax::units::QuantityKind;
+use aether_types::attrs::{Trait, supports};
+use aether_types::{ItemSig, Types};
+
+use crate::*;
+
+/// Lowers a checked program into AIR.
+pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
+    let mut cx = Cx {
+        program,
+        res,
+        types,
+        module: Module::default(),
+        adts: HashMap::new(),
+        std_adts: HashMap::new(),
+        copy: HashMap::new(),
+        fns: HashMap::new(),
+        items: HashMap::new(),
+    };
+    cx.declare_adts();
+    // Functions get their ids first, so calls can refer to any of them.
+    let mut bodies = Vec::new();
+    for (i, def) in res.defs.iter().enumerate() {
+        let d = DefId(i as u32);
+        if !matches!(def.kind, DefKind::Fn | DefKind::Method { .. }) {
+            continue;
+        }
+        let Some(path) = def.item else { continue };
+        let id = cx.reserve(cx.qualified(d));
+        cx.fns.insert(d, id);
+        bodies.push((d, path, id));
+    }
+    for (d, path, id) in bodies {
+        let item = &program.file(path.file).ast.items[path.index];
+        let item = match (&item.kind, path.member) {
+            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            _ => item,
+        };
+        let ItemKind::Fn(decl) = &item.kind else { continue };
+        let f = cx.function(d, path.file, decl);
+        cx.module.functions[id.0 as usize] = f;
+    }
+    cx.systems();
+    cx.module
+}
+
+/// What a system-level name stands for inside task bodies.
+#[derive(Clone, Copy)]
+enum SysItem {
+    Channel(ChannelId),
+    Pool(PoolId),
+}
+
+pub(crate) struct Cx<'a> {
+    program: &'a Program,
+    res: &'a Resolution,
+    types: &'a Types,
+    module: Module,
+    adts: HashMap<DefId, AdtId>,
+    /// The built-in enums: `AdcError`, `UartError`, `RangeError`,
+    /// `EncodeError`.
+    std_adts: HashMap<&'static str, AdtId>,
+    /// Which ADTs are `Copy`.
+    copy: HashMap<AdtId, bool>,
+    fns: HashMap<DefId, FnId>,
+    /// Channels and pools, by their resolved name.
+    items: HashMap<LocalId, SysItem>,
+}
+
+const PERIPHERALS: &[&str] = &["Adc", "Uart", "Pin", "OutputPin", "Gpio", "SimSat"];
+
+impl<'a> Cx<'a> {
+    /// The module a definition is in, and its name: `sensors.read`.
+    fn qualified(&self, d: DefId) -> String {
+        let def = self.res.def(d);
+        let module = &self.program.module(def.module).name;
+        match def.kind {
+            DefKind::Method { owner } => format!("{module}.{}.{}", self.res.def(owner).name, def.name),
+            _ => format!("{module}.{}", def.name),
+        }
+    }
+
+    /// Adds a function to be filled in later.
+    fn reserve(&mut self, name: String) -> FnId {
+        self.module.functions.push(Function {
+            name,
+            kind: FnKind::Fn,
+            params: 0,
+            locals: Vec::new(),
+            blocks: Vec::new(),
+        });
+        FnId(self.module.functions.len() as u32 - 1)
+    }
+
+    fn declare_adts(&mut self) {
+        let mut ids = Vec::new();
+        for (i, def) in self.res.defs.iter().enumerate() {
+            let d = DefId(i as u32);
+            if matches!(def.kind, DefKind::Struct | DefKind::Enum | DefKind::Packet) {
+                let id = self.push_adt(self.qualified(d), AdtKind::Struct(Vec::new()));
+                self.adts.insert(d, id);
+                let copy = supports(self.types, self.res, &aether_types::Ty::Adt(d), Trait::Copy);
+                self.copy.insert(id, copy);
+                ids.push((d, id));
+            }
+        }
+        for (d, id) in ids {
+            let kind = match self.types.items.get(&d) {
+                Some(ItemSig::Struct(fields)) => AdtKind::Struct(
+                    fields
+                        .iter()
+                        .map(|f| Field {
+                            name: f.name.clone(),
+                            ty: self.ty(&f.ty),
+                        })
+                        .collect(),
+                ),
+                Some(ItemSig::Enum(variants)) => {
+                    let discriminants = self.types.consts.discriminants.get(&d);
+                    AdtKind::Enum {
+                        tag: self.tag(d, variants.len()),
+                        variants: variants
+                            .iter()
+                            .enumerate()
+                            .map(|(i, v)| Variant {
+                                name: v.name.clone(),
+                                discriminant: discriminants
+                                    .and_then(|ds| ds.get(i).copied())
+                                    .unwrap_or(i as i128),
+                                fields: v.payload.iter().map(|t| self.ty(t)).collect(),
+                            })
+                            .collect(),
+                        fault: self.is_fault(d),
+                    }
+                }
+                Some(ItemSig::Packet(fields)) => AdtKind::Packet {
+                    fields: fields
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| PacketField {
+                            name: f.name.clone(),
+                            ty: self.ty(&f.ty),
+                            wire: match &f.wire {
+                                Some(aether_types::Ty::Int(t)) => Some(*t),
+                                Some(aether_types::Ty::Range { base, .. }) => Some(*base),
+                                _ => None,
+                            },
+                            per: self.packet_per(d, i),
+                        })
+                        .collect(),
+                    apid: self.types.consts.apids.get(&d).copied(),
+                    sizes: self.types.consts.packet_sizes.get(&d).copied(),
+                },
+                _ => continue,
+            };
+            self.module.adts[id.0 as usize].kind = kind;
+        }
+    }
+
+    fn push_adt(&mut self, name: String, kind: AdtKind) -> AdtId {
+        self.module.adts.push(Adt { name, kind });
+        AdtId(self.module.adts.len() as u32 - 1)
+    }
+
+    fn tag(&self, d: DefId, variants: usize) -> IntTy {
+        match self.types.consts.reprs.get(&d) {
+            Some(t) => *t,
+            None if variants > 256 => IntTy::U16,
+            None => IntTy::U8,
+        }
+    }
+
+    fn item(&self, d: DefId) -> Option<(FileId, &'a ast::Item)> {
+        let path = self.res.def(d).item?;
+        Some((path.file, &self.program.file(path.file).ast.items[path.index]))
+    }
+
+    fn is_fault(&self, d: DefId) -> bool {
+        self.item(d)
+            .is_some_and(|(_, item)| item.attrs.iter().any(|a| a.name.name == "fault"))
+    }
+
+    /// The `per q` step of a packet field, in its base unit.
+    fn packet_per(&self, d: DefId, i: usize) -> Option<f64> {
+        let (_, item) = self.item(d)?;
+        let ItemKind::Packet { fields, .. } = &item.kind else {
+            return None;
+        };
+        let per = fields.get(i)?.per.as_ref()?;
+        match &per.kind {
+            ast::ExprKind::Quantity(n, unit) => Some(number(n) * unit.scale),
+            ast::ExprKind::Number(n) => Some(number(n)),
+            _ => None,
+        }
+    }
+
+    /// A built-in enum, added on first use.
+    fn std_adt(&mut self, name: &'static str) -> AdtId {
+        if let Some(id) = self.std_adts.get(name) {
+            return *id;
+        }
+        let (qualified, variants): (String, &[&str]) = match name {
+            "AdcError" => ("boards.SimSat.AdcError".into(), &["Timeout"]),
+            "UartError" => ("boards.SimSat.UartError".into(), &["Busy", "Disconnected"]),
+            "RangeError" => ("RangeError".into(), &["OutOfRange"]),
+            _ => ("EncodeError".into(), &["Range", "BufferTooSmall"]),
+        };
+        let kind = AdtKind::Enum {
+            tag: IntTy::U8,
+            variants: variants
+                .iter()
+                .enumerate()
+                .map(|(i, v)| Variant {
+                    name: v.to_string(),
+                    discriminant: i as i128,
+                    fields: Vec::new(),
+                })
+                .collect(),
+            fault: false,
+        };
+        let id = self.push_adt(qualified, kind);
+        self.std_adts.insert(name, id);
+        self.copy.insert(id, true);
+        id
+    }
+
+    /// A constant inside a type, such as an array length.
+    fn constant(&self, c: &aether_types::Const) -> u64 {
+        let v = match c {
+            aether_types::Const::Value(v) => *v,
+            aether_types::Const::Expr { file, span, .. } => self
+                .types
+                .consts
+                .exprs
+                .get(&(*file, span.lo, span.hi))
+                .copied()
+                .unwrap_or(0),
+        };
+        u64::try_from(v).unwrap_or(0)
+    }
+
+    /// A source type's representation (SPEC 4).
+    fn ty(&mut self, t: &aether_types::Ty) -> Ty {
+        use aether_types::Ty as T;
+        match t {
+            T::Int(i) | T::Range { base: i, .. } => Ty::Int(*i),
+            T::Float(f) => Ty::Float(*f),
+            T::Bool => Ty::Bool,
+            T::Char => Ty::Char,
+            T::Str => Ty::Str,
+            T::Instant | T::Quantity(QuantityKind::Duration) => Ty::Int(IntTy::I64),
+            T::Quantity(_) => Ty::Float(FloatTy::F32),
+            T::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.ty(t)).collect()),
+            T::Array(x, n) => Ty::Array(Box::new(self.ty(x)), self.constant(n)),
+            T::Slice(x) => Ty::Slice(Box::new(self.ty(x))),
+            T::Ref { mutable, inner } => Ty::reference(*mutable, self.ty(inner)),
+            T::Option(x) => Ty::Option(Box::new(self.ty(x))),
+            T::Result(a, b) => Ty::Result(Box::new(self.ty(a)), Box::new(self.ty(b))),
+            T::Full(x) => self.ty(x),
+            T::Vec(x, n) => Ty::Vec(Box::new(self.ty(x)), self.constant(n)),
+            T::Ring(x, n) => Ty::Ring(Box::new(self.ty(x)), self.constant(n)),
+            T::Owned(x) => Ty::Owned(Box::new(self.ty(x))),
+            T::Adt(d) => match self.adts.get(d) {
+                Some(id) => Ty::Adt(*id),
+                None => Ty::unit(),
+            },
+            T::Builtin(d) => {
+                let name = self.res.def(*d).name.as_str();
+                match name {
+                    "AdcError" => Ty::Adt(self.std_adt("AdcError")),
+                    "UartError" => Ty::Adt(self.std_adt("UartError")),
+                    _ => Ty::Peripheral(
+                        PERIPHERALS
+                            .iter()
+                            .find(|p| **p == name)
+                            .copied()
+                            .unwrap_or("SimSat"),
+                    ),
+                }
+            }
+            T::Std(e) => Ty::Adt(self.std_adt(e.name())),
+            T::Never => Ty::Never,
+            // Channels, pools and endpoints aren't values; type variables
+            // and errors don't survive a successful check.
+            T::Channel { .. } | T::Pool(..) | T::Endpoint { .. } | T::Drain(_) | T::Var(..) | T::Error => {
+                Ty::unit()
+            }
+        }
+    }
+
+    fn is_copy(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Never => true,
+            // References copy in AIR: passing a `&var` binding reborrows it
+            // (SPEC 9.2).
+            Ty::Ref { .. } => true,
+            Ty::Tuple(ts) => ts.iter().all(|t| self.is_copy(t)),
+            Ty::Array(x, _) | Ty::Option(x) => self.is_copy(x),
+            Ty::Result(a, b) => self.is_copy(a) && self.is_copy(b),
+            Ty::Adt(id) => self.copy.get(id).copied().unwrap_or(false),
+            Ty::Slice(_) | Ty::Vec(..) | Ty::Ring(..) | Ty::Owned(_) | Ty::Peripheral(_) => false,
+        }
+    }
+
+    /// Whether dropping a value can return a pool slot.
+    fn needs_drop(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Owned(_) => true,
+            Ty::Tuple(ts) => ts.iter().any(|t| self.needs_drop(t)),
+            Ty::Array(x, _) | Ty::Option(x) | Ty::Vec(x, _) | Ty::Ring(x, _) => self.needs_drop(x),
+            Ty::Result(a, b) => self.needs_drop(a) || self.needs_drop(b),
+            Ty::Adt(id) => match &self.module.adt(*id).kind {
+                AdtKind::Struct(fields) => fields.iter().any(|f| self.needs_drop(&f.ty)),
+                AdtKind::Enum { variants, .. } => variants
+                    .iter()
+                    .any(|v| v.fields.iter().any(|t| self.needs_drop(t))),
+                AdtKind::Packet { .. } => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn fields(&self, t: &Ty, variant: Option<u32>) -> Vec<Ty> {
+        self.module.fields(t, variant)
+    }
+
+    /// The index of a variant of an enum, `Option` or `Result` by name.
+    fn variant_index(&self, t: &Ty, name: &str) -> Option<u32> {
+        match t {
+            Ty::Option(_) => match name {
+                "None" => Some(0),
+                "Some" => Some(1),
+                _ => None,
+            },
+            Ty::Result(..) => match name {
+                "Ok" => Some(0),
+                "Err" => Some(1),
+                _ => None,
+            },
+            Ty::Adt(id) => match &self.module.adt(*id).kind {
+                AdtKind::Enum { variants, .. } => {
+                    variants.iter().position(|v| v.name == name).map(|i| i as u32)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The index of a struct or packet field by name.
+    fn field_index(&self, t: &Ty, name: &str) -> Option<u32> {
+        match t {
+            Ty::Adt(id) => match &self.module.adt(*id).kind {
+                AdtKind::Struct(fields) => fields.iter().position(|f| f.name == name).map(|i| i as u32),
+                AdtKind::Packet { fields, .. } => {
+                    fields.iter().position(|f| f.name == name).map(|i| i as u32)
+                }
+                AdtKind::Enum { .. } => None,
+            },
+            Ty::Tuple(_) => name.parse().ok(),
+            _ => None,
+        }
+    }
+
+    /// Lowers one function or method.
+    fn function(&mut self, d: DefId, file: FileId, decl: &ast::FnDecl) -> Function {
+        let Some(ItemSig::Fn(sig)) = self.types.items.get(&d) else {
+            unreachable!("a checked function has a signature")
+        };
+        let name = self.qualified(d);
+        let ret = self.ty(&sig.ret);
+        let res = self.res;
+        let mut fb = Fb::new(self, file, name, FnKind::Fn, ret);
+        if let (Some(p), DefKind::Method { owner }) = (sig.self_param, res.def(d).kind) {
+            let t = aether_types::Ty::Adt(owner);
+            let t = match p {
+                ast::SelfParam::Value => t,
+                ast::SelfParam::Ref | ast::SelfParam::RefVar => aether_types::Ty::Ref {
+                    mutable: p == ast::SelfParam::RefVar,
+                    inner: Box::new(t),
+                },
+            };
+            let l = fb.param("self", &t);
+            fb.self_local = Some(l);
+        }
+        for (p, (_, t)) in decl.params.iter().zip(&sig.params) {
+            let l = fb.param(&p.name.name, t);
+            if let Some(Res::Local(id)) = res.get(file, p.name.span) {
+                fb.vars.insert(id, l);
+            }
+        }
+        fb.body(&decl.body);
+        fb.finish()
+    }
+}
+
+fn number(n: &aether_syntax::token::Number) -> f64 {
+    match n {
+        aether_syntax::token::Number::Int(i) => *i as f64,
+        aether_syntax::token::Number::Float(f) => *f,
+    }
+}
+
+// ---- the function builder ----------------------------------------------------
+
+struct BlockData {
+    stmts: Vec<Stmt>,
+    term: Option<Terminator>,
+    cleanup: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScopeKind {
+    /// A block, an arm or a loop body: bindings live here.
+    Block,
+    /// One statement: its temporaries live here.
+    Stmt,
+}
+
+struct Scope {
+    kind: ScopeKind,
+    /// The locals here that need dropping, in declaration order.
+    drops: Vec<Local>,
+}
+
+struct Loop {
+    /// Where `continue` goes.
+    next: BlockId,
+    /// Where `break` goes.
+    exit: BlockId,
+    /// The scopes outside the loop.
+    depth: usize,
+    /// Where `break value` writes.
+    value: Option<Place>,
+}
+
+/// A task body's view of its `owns` and `state` (`_1` and `_2`).
+pub(crate) struct TaskEnv {
+    owns: HashMap<LocalId, u32>,
+    state: HashMap<LocalId, u32>,
+}
+
+pub(crate) struct Fb<'c, 'a> {
+    cx: &'c mut Cx<'a>,
+    file: FileId,
+    name: String,
+    kind: FnKind,
+    locals: Vec<LocalDecl>,
+    params: u32,
+    blocks: Vec<BlockData>,
+    cur: BlockId,
+    /// Source bindings and parameters.
+    vars: HashMap<LocalId, Local>,
+    self_local: Option<Local>,
+    flags: HashMap<Local, Local>,
+    scopes: Vec<Scope>,
+    loops: Vec<Loop>,
+    task: Option<TaskEnv>,
+    /// Moves out of a match's scrutinee that wait for its guard.
+    pending: Vec<(Local, Vec<Proj>)>,
+    unit: Option<Local>,
+    /// Cleanup blocks, by the locals they drop.
+    cleanups: HashMap<Vec<Local>, BlockId>,
+}
+
+impl<'c, 'a> Fb<'c, 'a> {
+    fn new(cx: &'c mut Cx<'a>, file: FileId, name: String, kind: FnKind, ret: Ty) -> Self {
+        let mut fb = Fb {
+            cx,
+            file,
+            name,
+            kind,
+            locals: Vec::new(),
+            params: 0,
+            blocks: Vec::new(),
+            cur: BlockId(0),
+            vars: HashMap::new(),
+            self_local: None,
+            flags: HashMap::new(),
+            scopes: vec![Scope {
+                kind: ScopeKind::Block,
+                drops: Vec::new(),
+            }],
+            loops: Vec::new(),
+            task: None,
+            pending: Vec::new(),
+            unit: None,
+            cleanups: HashMap::new(),
+        };
+        fb.locals.push(LocalDecl {
+            ty: ret,
+            kind: LocalKind::Return,
+        });
+        fb.cur = fb.new_block();
+        fb
+    }
+
+    // ---- locals ----------------------------------------------------------
+
+    fn new_local(&mut self, ty: Ty, kind: LocalKind) -> Local {
+        self.locals.push(LocalDecl { ty, kind });
+        Local(self.locals.len() as u32 - 1)
+    }
+
+    fn local_ty(&self, l: Local) -> &Ty {
+        &self.locals[l.0 as usize].ty
+    }
+
+    /// A parameter, which is initialised on entry.
+    fn param(&mut self, name: &str, t: &aether_types::Ty) -> Local {
+        let ty = self.cx.ty(t);
+        let source = t.display(self.cx.res);
+        let l = self.new_local(
+            ty,
+            LocalKind::Named {
+                name: name.into(),
+                source,
+                mutable: false,
+            },
+        );
+        self.params += 1;
+        if self.track(l) {
+            self.set_flag(l, true);
+        }
+        l
+    }
+
+    /// A source binding, in the innermost block scope.
+    fn binding(&mut self, id: LocalId) -> Local {
+        let local = self.cx.res.local(id);
+        let t = self
+            .cx
+            .types
+            .locals
+            .get(&id)
+            .cloned()
+            .unwrap_or(aether_types::Ty::Error);
+        let ty = self.cx.ty(&t);
+        let mutable = matches!(local.kind, aether_resolve::LocalKind::Binding { mutable: true });
+        let l = self.new_local(
+            ty,
+            LocalKind::Named {
+                name: local.name.clone(),
+                source: t.display(self.cx.res),
+                mutable,
+            },
+        );
+        self.vars.insert(id, l);
+        if self.track(l) {
+            self.set_flag(l, false);
+        }
+        l
+    }
+
+    /// A place for values nobody reads, such as a loop body's `()`: one
+    /// `()` local per function.
+    fn unit(&mut self) -> Place {
+        let l = match self.unit {
+            Some(l) => l,
+            None => {
+                let l = self.new_local(Ty::unit(), LocalKind::Temp);
+                self.unit = Some(l);
+                l
+            }
+        };
+        Place::local(l)
+    }
+
+    /// A temporary in the innermost scope.
+    fn temp(&mut self, ty: Ty) -> Local {
+        let l = self.new_local(ty, LocalKind::Temp);
+        if self.track(l) {
+            self.set_flag(l, false);
+        }
+        l
+    }
+
+    /// Gives `l` a drop flag if its type needs dropping, and registers it
+    /// with the innermost scope of the right kind.
+    fn track(&mut self, l: Local) -> bool {
+        if !self.cx.needs_drop(self.local_ty(l)) {
+            return false;
+        }
+        let flag = self.new_local(Ty::Bool, LocalKind::DropFlag(l));
+        self.flags.insert(l, flag);
+        let temp = matches!(self.locals[l.0 as usize].kind, LocalKind::Temp);
+        let scope = self
+            .scopes
+            .iter_mut()
+            .rev()
+            .find(|s| temp || s.kind == ScopeKind::Block)
+            .expect("the function's scope");
+        scope.drops.push(l);
+        true
+    }
+
+    fn set_flag(&mut self, l: Local, value: bool) {
+        if let Some(&flag) = self.flags.get(&l) {
+            self.push(Stmt::Assign(
+                Place::local(flag),
+                Rvalue::Use(Operand::Const(Const::Bool(value))),
+            ));
+        }
+    }
+
+    // ---- blocks ----------------------------------------------------------
+
+    fn new_block(&mut self) -> BlockId {
+        self.blocks.push(BlockData {
+            stmts: Vec::new(),
+            term: None,
+            cleanup: false,
+        });
+        BlockId(self.blocks.len() as u32 - 1)
+    }
+
+    fn push(&mut self, s: Stmt) {
+        self.blocks[self.cur.0 as usize].stmts.push(s);
+    }
+
+    /// Ends the current block. Code after a terminator goes into a new
+    /// block, which is removed at the end if nothing reaches it.
+    fn terminate(&mut self, t: Terminator) {
+        self.blocks[self.cur.0 as usize].term = Some(t);
+        self.cur = self.new_block();
+    }
+
+    fn goto(&mut self, b: BlockId) {
+        self.terminate(Terminator::Goto(b));
+    }
+
+    fn switch_to(&mut self, b: BlockId) {
+        self.cur = b;
+    }
+
+    /// Assigns to a place; a whole local that needs dropping is marked as
+    /// initialised.
+    fn assign(&mut self, place: Place, rv: Rvalue) {
+        let want = self.place_ty(&place);
+        let rv = self.unsize(rv, &want);
+        let whole = place.proj.is_empty().then_some(place.local);
+        if let (Some(l), Rvalue::Use(Operand::Const(Const::Unit))) = (whole, &rv)
+            && self.local_ty(l).is_unit()
+        {
+            return;
+        }
+        self.push(Stmt::Assign(place, rv));
+        if let Some(l) = whole {
+            self.set_flag(l, true);
+        }
+    }
+
+    /// `&[T; N]` where `&[T]` is wanted becomes `&(*r)[0..N]` (SPEC 5.5).
+    fn unsize(&self, rv: Rvalue, want: &Ty) -> Rvalue {
+        let Ty::Ref { inner, .. } = want else { return rv };
+        if !matches!(**inner, Ty::Slice(_)) {
+            return rv;
+        }
+        let whole = |mutable, place: Place, n| Rvalue::Subslice {
+            mutable,
+            place,
+            lo: Operand::Const(Const::Int(0, IntTy::Size)),
+            hi: Operand::Const(Const::Int(i128::from(n), IntTy::Size)),
+        };
+        match rv {
+            Rvalue::Ref { mutable, place } => match self.place_ty(&place) {
+                Ty::Array(_, n) => whole(mutable, place, n),
+                _ => Rvalue::Ref { mutable, place },
+            },
+            Rvalue::Use(Operand::Copy(p) | Operand::Move(p)) => match self.place_ty(&p) {
+                Ty::Ref { mutable, inner } if matches!(*inner, Ty::Array(..)) => {
+                    let Ty::Array(_, n) = *inner else { unreachable!() };
+                    whole(mutable, p.deref(), n)
+                }
+                _ => Rvalue::Use(Operand::Copy(p)),
+            },
+            other => other,
+        }
+    }
+
+    /// An argument in the parameter's type: a temporary when it needs
+    /// coercing.
+    fn coerce(&mut self, arg: Operand, want: &Ty) -> Operand {
+        let needs = match &arg {
+            Operand::Copy(p) | Operand::Move(p) => {
+                matches!(want, Ty::Ref { inner, .. } if matches!(**inner, Ty::Slice(_)))
+                    && matches!(self.place_ty(p), Ty::Ref { inner, .. } if matches!(*inner, Ty::Array(..)))
+            }
+            Operand::Const(_) => false,
+        };
+        if !needs {
+            return arg;
+        }
+        let t = self.temp(want.clone());
+        self.assign(Place::local(t), Rvalue::Use(arg));
+        Operand::Copy(Place::local(t))
+    }
+
+    // ---- scopes and drops --------------------------------------------------
+
+    fn push_scope(&mut self, kind: ScopeKind) {
+        self.scopes.push(Scope {
+            kind,
+            drops: Vec::new(),
+        });
+    }
+
+    /// Leaves the innermost scope on the normal path, dropping its values.
+    fn pop_scope(&mut self) {
+        let scope = self.scopes.pop().expect("a scope to pop");
+        for &l in scope.drops.iter().rev() {
+            self.drop_local(l);
+        }
+    }
+
+    fn drop_local(&mut self, l: Local) {
+        let flag = self.flags.get(&l).copied();
+        self.push(Stmt::Drop {
+            place: Place::local(l),
+            flag,
+        });
+    }
+
+    /// Drops everything in the scopes from `depth` inwards, for a jump out
+    /// of them (`break`, `continue`, `return`).
+    fn exit_to(&mut self, depth: usize) {
+        let ls: Vec<Local> = self.scopes[depth..]
+            .iter()
+            .rev()
+            .flat_map(|s| s.drops.iter().rev().copied())
+            .collect();
+        for l in ls {
+            self.drop_local(l);
+        }
+    }
+
+    /// Where a raise goes from here: a cleanup block dropping every live
+    /// value, or straight out.
+    fn unwind(&mut self) -> Unwind {
+        let ls: Vec<Local> = self
+            .scopes
+            .iter()
+            .rev()
+            .flat_map(|s| s.drops.iter().rev().copied())
+            .collect();
+        if ls.is_empty() {
+            return Unwind::Continue;
+        }
+        if let Some(b) = self.cleanups.get(&ls) {
+            return Unwind::Cleanup(*b);
+        }
+        let b = self.new_block();
+        let stmts = ls
+            .iter()
+            .map(|&l| Stmt::Drop {
+                place: Place::local(l),
+                flag: self.flags.get(&l).copied(),
+            })
+            .collect();
+        let data = &mut self.blocks[b.0 as usize];
+        data.stmts = stmts;
+        data.term = Some(Terminator::Resume);
+        data.cleanup = true;
+        self.cleanups.insert(ls, b);
+        Unwind::Cleanup(b)
+    }
+
+    /// Records that `paths` (projections of `l`) moved out of it. A whole
+    /// move clears its drop flag; a partial one drops the parts that
+    /// didn't move, then clears it.
+    fn moved(&mut self, l: Local, paths: &[Vec<Proj>]) {
+        let Some(&flag) = self.flags.get(&l) else { return };
+        if !paths.iter().any(|p| p.is_empty()) {
+            let ty = self.local_ty(l).clone();
+            self.drop_rest(Place::local(l), &ty, None, paths, flag);
+        }
+        self.set_flag(l, false);
+    }
+
+    fn drop_rest(&mut self, place: Place, ty: &Ty, variant: Option<u32>, paths: &[Vec<Proj>], flag: Local) {
+        let depth = place.proj.len();
+        let here: Vec<&Vec<Proj>> = paths.iter().filter(|p| p.starts_with(&place.proj)).collect();
+        if here.iter().any(|p| p.len() == depth) {
+            return;
+        }
+        if here.is_empty() {
+            if self.cx.needs_drop(ty) {
+                self.push(Stmt::Drop {
+                    place,
+                    flag: Some(flag),
+                });
+            }
+            return;
+        }
+        match &here[0][depth] {
+            Proj::Variant(v) => {
+                let v = *v;
+                self.drop_rest(place.project(Proj::Variant(v)), ty, Some(v), paths, flag);
+            }
+            Proj::Field(_) => {
+                for (i, t) in self.cx.fields(ty, variant).iter().enumerate() {
+                    self.drop_rest(place.field(i as u32), t, None, paths, flag);
+                }
+            }
+            // Moving out through a reference or an index isn't allowed.
+            Proj::Deref | Proj::Index(_) => {}
+        }
+    }
+
+    /// The type of a place.
+    fn place_ty(&self, place: &Place) -> Ty {
+        self.cx.module.place_ty(&self.locals, place)
+    }
+
+    /// Uses a place as a value: a copy, or a move that the drop flags see.
+    fn use_place(&mut self, place: Place) -> Operand {
+        let ty = self.place_ty(&place);
+        if self.cx.is_copy(&ty) {
+            return Operand::Copy(place);
+        }
+        if !place.proj.contains(&Proj::Deref) {
+            let path = place.proj.clone();
+            self.moved(place.local, &[path]);
+        }
+        Operand::Move(place)
+    }
+
+    // ---- finishing -----------------------------------------------------------
+
+    /// Removes the blocks nothing reaches, numbers the rest in order, and
+    /// builds the function.
+    fn finish(mut self) -> Function {
+        // Falling off the end returns.
+        let cur = self.cur.0 as usize;
+        if self.blocks[cur].term.is_none() {
+            self.exit_to(0);
+            self.blocks[cur].term = Some(Terminator::Return);
+        }
+        // Every drop flag starts clear, so a drop on any path is safe.
+        let mut flags: Vec<Local> = self.flags.values().copied().collect();
+        flags.sort();
+        let init: Vec<Stmt> = flags
+            .into_iter()
+            .map(|f| Stmt::Assign(Place::local(f), Rvalue::Use(Operand::Const(Const::Bool(false)))))
+            .collect();
+        self.blocks[0].stmts.splice(0..0, init);
+        self.thread_jumps();
+        let mut order = Vec::new();
+        let mut seen = vec![false; self.blocks.len()];
+        let mut stack = vec![0usize];
+        while let Some(b) = stack.pop() {
+            if std::mem::replace(&mut seen[b], true) {
+                continue;
+            }
+            order.push(b);
+            if let Some(t) = &self.blocks[b].term {
+                let mut next = successors(t);
+                next.reverse();
+                stack.extend(next.into_iter().map(|b| b.0 as usize));
+            }
+        }
+        // Cleanup blocks go last, the rest in the order they were made.
+        order.sort_by_key(|&b| (self.blocks[b].cleanup, b));
+        let mut renumber = vec![BlockId(u32::MAX); self.blocks.len()];
+        for (i, &b) in order.iter().enumerate() {
+            renumber[b] = BlockId(i as u32);
+        }
+        let blocks = order
+            .iter()
+            .map(|&b| {
+                let data = &mut self.blocks[b];
+                let mut term = data.term.take().unwrap_or(Terminator::Unreachable);
+                for target in successors_mut(&mut term) {
+                    *target = renumber[target.0 as usize];
+                }
+                Block {
+                    stmts: std::mem::take(&mut data.stmts),
+                    term,
+                    cleanup: data.cleanup,
+                }
+            })
+            .collect();
+        Function {
+            name: self.name,
+            kind: self.kind,
+            params: self.params,
+            locals: self.locals,
+            blocks,
+        }
+    }
+}
+
+impl Fb<'_, '_> {
+    /// Sends jumps to an empty block that only goes on to another straight
+    /// to where it goes.
+    fn thread_jumps(&mut self) {
+        let forward: Vec<Option<BlockId>> = self
+            .blocks
+            .iter()
+            .map(|b| match (&b.term, b.stmts.is_empty(), b.cleanup) {
+                (Some(Terminator::Goto(t)), true, false) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        let target = |mut b: BlockId| {
+            // A cycle of empty blocks is a real (empty) loop; stop there.
+            for _ in 0..forward.len() {
+                match forward[b.0 as usize] {
+                    Some(next) if next != b => b = next,
+                    _ => break,
+                }
+            }
+            b
+        };
+        for (i, data) in self.blocks.iter_mut().enumerate() {
+            let Some(term) = data.term.as_mut() else { continue };
+            for t in successors_mut(term) {
+                let to = target(*t);
+                // Don't skip past the block itself in a loop.
+                if to.0 as usize != i {
+                    *t = to;
+                }
+            }
+        }
+    }
+}
+
+/// The blocks a terminator can go to.
+pub fn successors(t: &Terminator) -> Vec<BlockId> {
+    let mut t = t.clone();
+    successors_mut(&mut t).into_iter().map(|b| *b).collect()
+}
+
+fn successors_mut(t: &mut Terminator) -> Vec<&mut BlockId> {
+    fn unwind(u: &mut Unwind) -> Option<&mut BlockId> {
+        match u {
+            Unwind::Cleanup(b) => Some(b),
+            Unwind::Continue => None,
+        }
+    }
+    match t {
+        Terminator::Goto(b) => vec![b],
+        Terminator::If { then, else_, .. } => vec![then, else_],
+        Terminator::Switch { cases, default, .. } => {
+            let mut v: Vec<&mut BlockId> = cases.iter_mut().map(|(_, b)| b).collect();
+            v.extend(default.as_mut());
+            v
+        }
+        Terminator::Call { next, unwind: u, .. } => next.as_mut().into_iter().chain(unwind(u)).collect(),
+        Terminator::Assert { next, unwind: u, .. } => std::iter::once(next).chain(unwind(u)).collect(),
+        Terminator::Raise { unwind: u, .. } => unwind(u).into_iter().collect(),
+        Terminator::Resume | Terminator::Return | Terminator::Unreachable => Vec::new(),
+    }
+}
