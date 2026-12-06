@@ -734,9 +734,10 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check <file.ae>` | Parse, resolve, type-check and run every analysis except stack. Prints diagnostics to stderr |
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
-| `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3) |
+| `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3). For a Shrike-Lite program, times `aether monitor` saved from the board are used instead, when there are any, marked "measured on the board" |
 | `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead |
-| `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
+| `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
+| `aether monitor [--for <duration>] [--from <file>] <file.ae>` | The ground station for a program on the board (Appendix B.2): reads the board's USB serial port (in WSL, through PowerShell), prints its log and fault lines, and decodes the packets it writes to `usb` as `aether sim`'s ground side does (`[t] ground usb: …`). The board's measured times are saved, not printed, in `target/rp2040/timing.txt` (outside a project, `build/<file>.timing.txt`) for `report schedule`. `--for` stops after that much wall time; `--from` reads a saved capture of the port instead |
 | `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
 | `aether new <name>` | Creates a project (section 11.3) |
 | `aether explain <code>` | Prints a longer explanation of a diagnostic code (section 14), with an example for the codes the demo shows. An unknown code is a usage error |
@@ -1060,16 +1061,22 @@ board ShrikeLite {
 }
 ```
 
-The peripheral types and error enums are B.1's. As of sitting 51:
+The peripheral types and error enums are B.1's. As of sitting 57:
 
 - **Pins:** work as on SimSat.
-- **`Adc.read`:** always returns `Err(.Timeout)`.
-- **`usb.write`:** always returns `Err(.Disconnected)`.
-- **Log lines:** go nowhere.
-- **Scheduling:** tasks run to completion, highest rank first, on the chip's 1 MHz timer. There's no preemption, and no `TimingFault`.
-- **A panic or a hard fault in the runtime:** blinks the LED about 8 times a second.
+- **`Adc.read(ch)`:** channels 0 to 3 read GPIO 26 to 29, and 4 the chip's temperature sensor, as 12-bit counts of 3.3 V. Other channels, a conversion error or no result within 100 us return `Err(.Timeout)`.
+- **The USB serial port:** the board shows up on the PC as a serial port (USB ID `2e8a:000a`). Everything it sends is lines of text, buffered in 4 KiB until the PC reads them:
+  - log and fault lines, as `aether sim` prints them;
+  - bytes written to `usb`, as `#<ns> <hex>`: when they were written, and the bytes;
+  - every 10 s, each task's measured time, as `timing <system> <task> <activations> <longest ns>`.
 
-PLAN's board row (sittings 51–57) adds the missing pieces.
+  `usb.write` returns `Err(.Busy)` when the bytes don't fit in the buffer, as a full UART does on SimSat; with no PC reading, the buffer fills. A log line that doesn't fit is dropped. Opening the port at 1200 baud and closing it restarts the board into its USB boot loader.
+- **Scheduling:** releases as in section 7, on the chip's 1 MHz timer. A released task of higher rank preempts the running one straight away, not at a loop iteration as on the simulator. Activations nest on one stack. Runtime operations on shared state (channels, pools, log lines, sequence counts) hold preemption off until they finish.
+- **Deadlines:** as on the simulator, an activation still running at its deadline raises `TimingFault` at its next loop iteration, or when it ends, and then its `on fault` applies.
+- **Measured times:** each activation's time on the processor, less the activations that preempted it. Interrupt handlers (USB, the timer) aren't taken off.
+- **A panic or a hard fault in the runtime:** blinks the LED about 8 times a second. The LED is lit from reset until the program's first task changes it.
+
+Not yet: a guard below the stack (an overflow runs into the runtime's statics), the runtime's own frames in `report memory` (about 290 bytes per preemption level in the debug runtime), and any peripheral beyond the board itself.
 
 ## Appendix C. The M1 demo program
 

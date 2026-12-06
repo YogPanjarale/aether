@@ -1,0 +1,21 @@
+import types.{Reading}
+import boards.ShrikeLite.{Adc, AdcError}
+
+/// The RP2040's temperature sensor is ADC channel 4.
+const SENSOR_CH: UInt8 = 4
+
+/// The sensor's voltage at 27 °C, and how much it falls per kelvin
+/// (RP2040 datasheet, section 4.9.5).
+const SENSOR_AT_27C: Volt = 0.706 V
+const SENSOR_SLOPE: Volt = 0.001721 V
+
+/// Converts the sensor's voltage to a temperature.
+fn to_celsius(v: Volt) -> Celsius {
+    27.0 degC - (v - SENSOR_AT_27C) / SENSOR_SLOPE * 1.0 K
+}
+
+pub fn read(adc: &var Adc) -> Result<Reading, AdcError> uses hw, block(100 us) {
+    let raw = adc.read(SENSOR_CH)?
+    let v = Volt.from_counts(raw, full_scale: 3.3 V, bits: 12)
+    Ok(Reading { temp: to_celsius(v), taken_at: clock.now() })
+}

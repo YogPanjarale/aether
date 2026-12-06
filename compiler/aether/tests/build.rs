@@ -345,3 +345,98 @@ fn shrike_lite_programs_build_for_the_rp2040() {
         String::from_utf8_lossy(&flash.stderr)
     );
 }
+
+/// `aether monitor --from`: the ground side reads what a board sent over
+/// USB serial, prints its log lines and decodes its packets, and keeps the
+/// times the board measured for `aether report schedule`.
+#[test]
+fn monitor_decodes_what_the_board_sent() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-monitor-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A ChipTemperature packet (APID 0x050): reading 1, 27.12 °C, raw 876.
+    let mut packet = vec![
+        0x08, 0x50, 0xC0, 0x01, 0x00, 0x09, 0, 0, 0, 1, 0x0A, 0x98, 0x03, 0x6C,
+    ];
+    let mut crc: u16 = 0xFFFF;
+    for b in &packet {
+        crc ^= u16::from(*b) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
+        }
+    }
+    packet.extend(crc.to_be_bytes());
+    let hex: String = packet.iter().map(|b| format!("{b:02x}")).collect();
+    let capture = dir.join("capture.txt");
+    // As the board sends them: CRLF from Windows, and a packet cut short
+    // when the capture ended.
+    std::fs::write(
+        &capture,
+        format!(
+            "[1 s] info measure: reading 1: 27.12 °C, raw 876\r\n#1000012000 {hex}\r\n\
+             timing Thermometer heartbeat 20 9000\r\ntiming Thermometer measure 10 61000\r\n\
+             timing Thermometer measure 11 64000\r\n#1000013000 0850c0\r\n"
+        ),
+    )
+    .unwrap();
+    let program = format!("{root}/examples/shrike/thermometer/src/main.ae");
+    let aether = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_aether"));
+        cmd.args(args).current_dir(&dir);
+        if let Some(rt) = aether_tests::build_runtime() {
+            cmd.env("AETHER_RT_LIB", rt);
+        }
+        cmd.output().unwrap()
+    };
+    let r = aether(&["monitor", "--from", capture.to_str().unwrap(), &program]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&r.stdout),
+        "[1 s] info measure: reading 1: 27.12 °C, raw 876\n\
+         [1 s] ground usb: ChipTemperature seq=1 reading=1 temp=27.12 °C raw=876\n"
+    );
+    // The latest times of each task, for the schedule report.
+    assert_eq!(
+        std::fs::read_to_string(dir.join("build/main.timing.txt")).unwrap(),
+        "timing Thermometer heartbeat 20 9000\ntiming Thermometer measure 11 64000\n"
+    );
+    let r = aether(&["report", "schedule", &program]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    let report = String::from_utf8_lossy(&r.stdout);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    assert!(
+        report.contains("no @wcet; ~64 us measured on the board, the longest of 11 activations"),
+        "{report}"
+    );
+}
+
+/// Every program in `examples/shrike/` builds for the board.
+#[test]
+fn the_shrike_lite_examples_build() {
+    let Some(rt) = aether_tests::build_rp2040_runtime() else {
+        panic!("the RP2040 runtime didn't build: is the thumbv6m-none-eabi target installed?");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    for example in ["blink", "thermometer", "preemption", "obc"] {
+        let dir = std::env::temp_dir().join(format!("aether-shrike-{example}-{}", std::process::id()));
+        let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+            .args(["build", "--out-dir"])
+            .arg(&dir)
+            .arg(format!("examples/shrike/{example}/src/main.ae"))
+            .env("AETHER_RT_RP2040_LIB", &rt)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        let built = dir.join("main.uf2").is_file();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            r.status.success() && built,
+            "{example}: {}",
+            String::from_utf8_lossy(&r.stderr)
+        );
+    }
+}

@@ -15,7 +15,7 @@ default = ["sim"]
 sim = []
 # The RP2040 platform (the Shrike-Lite board), bare metal. Build it with
 # `--target thumbv6m-none-eabi --no-default-features --features rp2040`.
-rp2040 = ["dep:rp2040-hal", "dep:rp2040-boot2"]
+rp2040 = ["dep:rp2040-hal", "dep:rp2040-boot2", "dep:cortex-m", "dep:usb-device", "dep:usbd-serial"]
 
 [dependencies]
 # Clock set-up and the ROM's float routines. Without `rt`: the runtime has
@@ -23,3 +23,8 @@ rp2040 = ["dep:rp2040-hal", "dep:rp2040-boot2"]
 rp2040-hal = { version = "0.12", optional = true, features = ["critical-section-impl"] }
 # The second-stage boot loader that sets up the flash for execute-in-place.
 rp2040-boot2 = { version = "0.3", optional = true }
+# Interrupt masking and the NVIC.
+cortex-m = { version = "0.7", optional = true }
+# The board's USB serial port, for log lines and packets.
+usb-device = { version = "0.3", optional = true }
+usbd-serial = { version = "0.2", optional = true }

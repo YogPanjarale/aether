@@ -210,6 +210,21 @@ fn fault_name(line: &mut fmt::Line, raised: Option<(u32, u32)>) {
     }
 }
 
+/// Runs a runtime operation on state that tasks share: on the board, a
+/// task of higher rank can't preempt it midway.
+#[inline]
+fn exclusive<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(feature = "rp2040")]
+    {
+        rp2040::lock();
+        let r = f();
+        rp2040::unlock();
+        r
+    }
+    #[cfg(not(feature = "rp2040"))]
+    f()
+}
+
 /// Records a fault raised by the running activation.
 ///
 /// # Safety
@@ -228,10 +243,12 @@ pub unsafe extern "C" fn aether_rt_raise(kind: u32, variant: u32, _value: *const
 /// `slot` came from `aether_rt_pool_take`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_owned_drop(slot: *mut u8) {
-    let s = unsafe { state() };
-    if !unsafe { channel::free_slot(s.program, slot) } {
-        s.stop = Some("internal error: a pool slot that no pool owns was dropped");
-    }
+    exclusive(|| {
+        let s = unsafe { state() };
+        if !unsafe { channel::free_slot(s.program, slot) } {
+            s.stop = Some("internal error: a pool slot that no pool owns was dropped");
+        }
+    })
 }
 
 /// `pool.take`: a free slot, or null.
@@ -241,7 +258,7 @@ pub unsafe extern "C" fn aether_rt_owned_drop(slot: *mut u8) {
 /// `pool` is one of the program's pools.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_pool_take(pool: *mut abi::Pool) -> *mut u8 {
-    unsafe { channel::take_slot(&mut *pool) }
+    exclusive(|| unsafe { channel::take_slot(&mut *pool) })
 }
 
 // ---- channels -----------------------------------------------------------
@@ -254,6 +271,16 @@ pub unsafe extern "C" fn aether_rt_pool_take(pool: *mut abi::Pool) -> *mut u8 {
 /// `ch` is one of the program's channels; `value` points to an item.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_send(ch: *mut abi::Channel, value: *const u8) -> u8 {
+    let r = exclusive(|| unsafe { send(ch, value) });
+    // The message may release a task of higher priority.
+    #[cfg(feature = "sim")]
+    sched::preemption_point();
+    #[cfg(feature = "rp2040")]
+    rp2040::sent();
+    r
+}
+
+unsafe fn send(ch: *mut abi::Channel, value: *const u8) -> u8 {
     let ch = unsafe { &mut *ch };
     if ch.len == ch.capacity {
         match ch.overflow {
@@ -269,9 +296,6 @@ pub unsafe extern "C" fn aether_rt_send(ch: *mut abi::Channel, value: *const u8)
         }
     }
     unsafe { channel::push(ch, value) };
-    // The message may release a task of higher priority.
-    #[cfg(feature = "sim")]
-    sched::preemption_point();
     0
 }
 
@@ -282,14 +306,19 @@ pub unsafe extern "C" fn aether_rt_send(ch: *mut abi::Channel, value: *const u8)
 /// As [`aether_rt_send`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_try_send(ch: *mut abi::Channel, value: *const u8) -> u8 {
-    let ch = unsafe { &mut *ch };
-    if ch.len == ch.capacity {
-        return 1;
-    }
-    unsafe { channel::push(ch, value) };
+    let r = exclusive(|| {
+        let ch = unsafe { &mut *ch };
+        if ch.len == ch.capacity {
+            return 1;
+        }
+        unsafe { channel::push(ch, value) };
+        0
+    });
     #[cfg(feature = "sim")]
     sched::preemption_point();
-    0
+    #[cfg(feature = "rp2040")]
+    rp2040::sent();
+    r
 }
 
 /// `ch.rx.try_recv()`: 1 and the oldest item moved to `out`, or 0.
@@ -299,7 +328,7 @@ pub unsafe extern "C" fn aether_rt_try_send(ch: *mut abi::Channel, value: *const
 /// `ch` is one of the program's channels; `out` has room for an item.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_try_recv(ch: *mut abi::Channel, out: *mut u8) -> u8 {
-    u8::from(unsafe { channel::pop(&mut *ch, out) })
+    u8::from(exclusive(|| unsafe { channel::pop(&mut *ch, out) }))
 }
 
 /// `ch.rx.take()`, in the task the channel released.
@@ -309,7 +338,7 @@ pub unsafe extern "C" fn aether_rt_try_recv(ch: *mut abi::Channel, out: *mut u8)
 /// As [`aether_rt_try_recv`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_take(ch: *mut abi::Channel, out: *mut u8) {
-    if !unsafe { channel::pop(&mut *ch, out) } {
+    if !exclusive(|| unsafe { channel::pop(&mut *ch, out) }) {
         let s = unsafe { state() };
         s.stop = Some("internal error: `take()` on an empty channel");
     }
@@ -348,11 +377,13 @@ pub extern "C" fn aether_rt_fault_count() -> u16 {
 /// The next CCSDS sequence count for an APID (14 bits, wrapping).
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_ccsds_sequence(apid: u16) -> u16 {
-    let s = unsafe { state() };
-    let c = &mut s.sequences[usize::from(apid & 0x7FF)];
-    let now = *c;
-    *c = (now + 1) & 0x3FFF;
-    now
+    exclusive(|| {
+        let s = unsafe { state() };
+        let c = &mut s.sequences[usize::from(apid & 0x7FF)];
+        let now = *c;
+        *c = (now + 1) & 0x3FFF;
+        now
+    })
 }
 
 /// CRC-16/CCITT-FALSE of `len` bytes.

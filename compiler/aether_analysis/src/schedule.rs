@@ -5,10 +5,10 @@
 //! a priority at least as high, iterated in whole nanoseconds until it
 //! settles or passes the period. `R > D` is `E0603`.
 //!
-//! `aether report schedule` can also be given the simulator's measurements
-//! ([`Schedules::with_estimates`]): a task without `@wcet` then uses its
-//! longest measured activation. Estimates appear only in the report, marked
-//! `~`, and never make an error.
+//! `aether report schedule` can also be given measured times, from the
+//! simulator or from the board ([`Schedules::with_estimates`]): a task
+//! without `@wcet` then uses its longest measured activation. Estimates
+//! appear only in the report, marked `~`, and never make an error.
 
 use aether_diag::Diagnostic;
 use aether_resolve::{FileId, Program, Resolution};
@@ -85,6 +85,17 @@ struct System<'a> {
 
 pub(crate) struct Schedules<'a> {
     systems: Vec<System<'a>>,
+    /// Where the estimates came from.
+    measured_on: Measured,
+}
+
+/// Where measured times come from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Measured {
+    /// The simulator, running for [`ESTIMATE_RUN`].
+    Simulator,
+    /// The board, as `aether monitor` recorded them.
+    Board,
 }
 
 pub(crate) fn analyse<'a>(program: &'a Program, res: &Resolution, types: &Types) -> Schedules<'a> {
@@ -140,7 +151,10 @@ pub(crate) fn analyse<'a>(program: &'a Program, res: &Resolution, types: &Types)
             });
         }
     }
-    Schedules { systems }
+    Schedules {
+        systems,
+        measured_on: Measured::Simulator,
+    }
 }
 
 impl System<'_> {
@@ -204,7 +218,8 @@ impl Schedules<'_> {
     /// Gives tasks without `@wcet` the simulator's measurements, as
     /// `(system, task, activations, longest in ns)`, and analyses again.
     /// The system is matched by its unqualified name.
-    pub(crate) fn with_estimates(mut self, measured: &[(String, String, u64, i64)]) -> Self {
+    pub(crate) fn with_estimates(mut self, measured: &[(String, String, u64, i64)], on: Measured) -> Self {
+        self.measured_on = on;
         for sys in &mut self.systems {
             for t in &mut sys.tasks {
                 if t.wcet.is_some() {
@@ -429,11 +444,17 @@ impl Schedules<'_> {
                             }
                             (_, _, Some((c, n))) => vec![
                                 t.decl.name.name.clone(),
-                                format!(
-                                    "no @wcet; ~{} measured, the longest of {n} activations in {}",
-                                    dur(c),
-                                    dur(ESTIMATE_RUN_NS)
-                                ),
+                                match self.measured_on {
+                                    Measured::Simulator => format!(
+                                        "no @wcet; ~{} measured, the longest of {n} activations in {}",
+                                        dur(c),
+                                        dur(ESTIMATE_RUN_NS)
+                                    ),
+                                    Measured::Board => format!(
+                                        "no @wcet; ~{} measured on the board, the longest of {n} activations",
+                                        dur(c)
+                                    ),
+                                },
                                 at(t.decl.name.span),
                             ],
                             _ => vec![t.decl.name.name.clone(), "no @wcet".into(), at(t.decl.name.span)],
@@ -443,9 +464,14 @@ impl Schedules<'_> {
                 out.push_str(&format!("\n  assumptions ({}):\n", assumptions.len()));
                 out.push_str(&table(&assumptions, 4));
                 if estimates > 0 {
-                    out.push_str(
-                        "  (~: from the simulator's cost model, not a bound; add @wcet for a proof)\n",
-                    );
+                    out.push_str(match self.measured_on {
+                        Measured::Simulator => {
+                            "  (~: from the simulator's cost model, not a bound; add @wcet for a proof)\n"
+                        }
+                        Measured::Board => {
+                            "  (~: measured on the board, not a bound; add @wcet for a proof)\n"
+                        }
+                    });
                 }
             }
             reports.push(out);

@@ -170,6 +170,14 @@ AIR stays in every case: every target depends on it.
   - Aether programs for `boards.ShrikeLite` build into `.uf2` files, and `aether flash` puts them on the board.
   - A heartbeat blinked the board's LED as expected, as the owner saw: the first Aether program on real hardware.
   - Tasks run to completion for now; preemption is next.
+- **Sittings 52–57:** the rest of the board row, done in one session, in the order 54, 55, 52–53, 56, 57, so that USB output could check the scheduling. The owner has only the board itself, so everything uses what's on it: the chip's temperature sensor and its USB port.
+  - **USB serial and the ADC (54):** log lines, fault lines and packets go to the PC over the board's USB port, and the ADC reads GPIO 26–29 and the temperature sensor. `aether flash` restarts a running board into its boot loader over USB, so BOOTSEL is needed only once.
+  - **The ground side on the PC (55):** `aether monitor` reads the port (through PowerShell in WSL) and decodes packets with the simulator's ground side.
+  - **Preemption and deadlines (52–53):** a released task of higher rank preempts straight away, through PendSV, and activations nest on one stack rather than a stack per task. `TimingFault` at deadlines works as on the simulator.
+  - **Measured times (56):** the board sends each task's longest activation; `report schedule` uses them, marked "measured on the board". Counting the runtime's frames in `report memory` is still to do, and is noted in SPEC B.2.
+  - **The demo on the board (57):** `examples/shrike/obc`, the demo with the chip's temperature sensor and USB in place of SimSat's thermistor and UART. It has no battery reading, since the board has no battery sensor.
+  - **Not yet checked on hardware.** The first USB build hung at start-up. The cause, taking the ADC out of reset before its clock ran, is fixed, but the fixed build wasn't flashed: the board was unplugged when its flash was due. Everything after sitting 51 is covered by tests on the PC (builds, images, the ground side and the report) but not seen running. **Done-when not met yet:** the next step is one flash and one `aether monitor` run.
+  - **Pace:** the row is written at 57 sittings, as planned, but its done-when waits on that run.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

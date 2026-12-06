@@ -5,6 +5,7 @@
 //! ```text
 //! program [--for <duration>] [--script <file>] [--timing] [--summary]
 //!         [--trace] [--trace-file <path>]
+//! program --ground [--timing-file <path>]
 //! ```
 //!
 //! - `--for`: how much simulated time to run, such as `500ms`, `10 s` or
@@ -15,6 +16,8 @@
 //! - `--summary`: a summary line at the end (see `sched::print_summary`),
 //!   as `aether sim` shows it.
 //! - `--trace` and `--trace-file`: scheduling traces (see `trace`).
+//! - `--ground`: runs nothing; acts as the ground station for the same
+//!   program running on a real board (see [`ground`]).
 //!
 //! Log lines, faults and what the ground receives go to stdout. The exit
 //! code is 0 when the time runs out, 1 when a fault or error stops the
@@ -62,6 +65,13 @@ pub unsafe extern "C" fn aether_rt_main(
     let mut trace_lines = false;
     let mut trace_file: Option<String> = None;
     let mut script = None;
+    if args.first().is_some_and(|a| a == "--ground") {
+        let timing = match (args.get(1).map(String::as_str), args.get(2)) {
+            (Some("--timing-file"), Some(path)) => Some(path.as_str()),
+            _ => None,
+        };
+        return ground(unsafe { &*program }, timing);
+    }
     let mut i = 0;
     while i < args.len() {
         match (args[i].as_str(), args.get(i + 1)) {
@@ -135,6 +145,69 @@ pub unsafe extern "C" fn aether_rt_main(
     }
     let _ = std::io::stdout().flush();
     code
+}
+
+/// The ground station for the program running on a real board.
+///
+/// Reads what the board sends over USB serial, one line at a time, from
+/// stdin: log and fault lines are printed as they are, and `#<ns> <hex>`
+/// lines (bytes the program wrote to `usb`) go to the same ground side the
+/// simulator uses, which reassembles and decodes the packets:
+///
+/// ```text
+/// [1.0014 s] ground usb: Housekeeping seq=1 op_mode=Nominal temp=31.2 °C …
+/// ```
+///
+/// The board's measured times, `timing <system> <task> <activations>
+/// <longest ns>` lines, aren't printed: the latest of each task's are kept
+/// in `timing_file`, for `aether report schedule`.
+///
+/// Ends at the end of input. `aether monitor` runs it with the board's
+/// serial port on stdin.
+pub fn ground(program: &Program, timing_file: Option<&str>) -> i32 {
+    use std::io::BufRead;
+    use std::string::{String, ToString};
+    let mut link = std::boxed::Box::new(crate::link::Link::new());
+    let mut timing: Vec<(String, String)> = Vec::new();
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let line = line.trim_end_matches('\r');
+        if let Some(rest) = line.strip_prefix("timing ") {
+            let key = rest.splitn(3, ' ').take(2).collect::<Vec<_>>().join(" ");
+            match timing.iter_mut().find(|(k, _)| *k == key) {
+                Some(entry) => entry.1 = line.to_string(),
+                None => timing.push((key, line.to_string())),
+            }
+            if let Some(path) = timing_file {
+                let text: String = timing.iter().map(|(_, l)| std::format!("{l}\n")).collect();
+                if let Err(e) = std::fs::write(path, text) {
+                    std::eprintln!("error: can't write the board's times to `{path}`: {e}");
+                }
+            }
+            continue;
+        }
+        let Some(rest) = line.strip_prefix('#') else {
+            emit(line);
+            continue;
+        };
+        let Some((t, hex)) = rest.split_once(' ') else {
+            continue;
+        };
+        let Ok(t) = t.parse::<i64>() else { continue };
+        let bytes = hex.as_bytes();
+        for pair in bytes.chunks(2) {
+            let Some(b) = std::str::from_utf8(pair)
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            else {
+                break;
+            };
+            link.receive(b, t, "usb", program);
+        }
+    }
+    let _ = std::io::stdout().flush();
+    0
 }
 
 #[cfg(test)]

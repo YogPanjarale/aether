@@ -16,7 +16,43 @@ fn measured_report(src: &str, measured: Option<&[(String, String, u64, i64)]>) -
     let res = res.unwrap();
     let (types, errors) = aether_types::analyse(&program, &res);
     assert!(errors.is_empty(), "{errors:#?}");
-    aether_analysis::schedule_report(&program, &res, &types, measured)
+    aether_analysis::schedule_report(
+        &program,
+        &res,
+        &types,
+        measured.map(|m| (m, aether_analysis::Measured::Simulator)),
+    )
+}
+
+/// The report with times measured on the board.
+fn board_report(src: &str, measured: &[(String, String, u64, i64)]) -> String {
+    let (program, res, diags) = check(SourceFile::new("main.ae", src), &MemoryFs::default());
+    assert!(diags.is_empty(), "{diags:#?}");
+    let res = res.unwrap();
+    let (types, errors) = aether_types::analyse(&program, &res);
+    assert!(errors.is_empty(), "{errors:#?}");
+    aether_analysis::schedule_report(
+        &program,
+        &res,
+        &types,
+        Some((measured, aether_analysis::Measured::Board)),
+    )
+}
+
+#[test]
+fn times_measured_on_the_board_say_so() {
+    let r = board_report(
+        &sys("task beat every 10 ms deadline 2 ms priority 2 {}"),
+        &[("X".into(), "beat".into(), 1200, 41_000)],
+    );
+    assert!(
+        r.contains("no @wcet; ~41 us measured on the board, the longest of 1200 activations"),
+        "{r}"
+    );
+    assert!(
+        r.contains("(~: measured on the board, not a bound; add @wcet for a proof)"),
+        "{r}"
+    );
 }
 
 /// A system whose tasks are `tasks`, starting at line 3.

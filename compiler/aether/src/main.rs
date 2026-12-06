@@ -20,6 +20,7 @@ use std::process::ExitCode;
 mod explain;
 mod flash;
 mod project;
+mod serial;
 
 use aether_diag::Diagnostic;
 use aether_resolve::{Program, RealFs, Resolution};
@@ -41,7 +42,10 @@ Commands:
                                for the Shrike-Lite
   sim [file.ae]                Build a program and run it on the simulator
   flash [file.ae]              Build a Shrike-Lite program and copy it to the
-                               board, in USB boot mode (hold BOOTSEL)
+                               board (restarting it into its boot loader, or
+                               waiting for BOOTSEL)
+  monitor [file.ae]            Show what the board sends over USB: log lines,
+                               and its packets decoded by the ground side
   explain <code>               Explain a diagnostic code, such as E0702
 
 Without a file, a command works on the project around the current
@@ -60,6 +64,10 @@ Sim options:
   --trace            Print when each activation starts, is preempted and ends
   --trace-file <f>   Write a timeline for ui.perfetto.dev (Chrome trace format)
   --release          Run the optimised build
+
+Monitor options:
+  --for <duration>   Stop after this long, in wall time (default: until Ctrl-C)
+  --from <file>      Read the board's lines from a file instead of the board
 
 Options:
   --message-format json   With `check`: print diagnostics as JSON lines on stdout
@@ -126,11 +134,15 @@ fn main() -> ExitCode {
         ["build", rest @ ..] => build(rest),
         ["sim", rest @ ..] => sim(rest),
         ["flash", rest @ ..] => flash(rest),
+        ["monitor", rest @ ..] => monitor(rest),
         ["report", kind @ ("memory" | "schedule")] => match target("report", None) {
-            Ok(t) => report(&t.file, kind),
+            Ok(t) => report(&t, kind),
             Err(code) => code,
         },
-        ["report", kind @ ("memory" | "schedule"), file] => report(file, kind),
+        ["report", kind @ ("memory" | "schedule"), file] => match target("report", Some(file)) {
+            Ok(t) => report(&t, kind),
+            Err(code) => code,
+        },
         ["report", kind, _] => usage(&format!(
             "unknown report `{kind}`; reports are `memory` and `schedule`"
         )),
@@ -329,8 +341,8 @@ fn checked(file: &str) -> Result<(Program, Resolution, Types), ExitCode> {
 /// `aether report memory` and `aether report schedule`: check, then print
 /// the report (SPEC 11, 12.3 and 12.4). Nothing goes to stdout if the check
 /// finds errors.
-fn report(file: &str, kind: &str) -> ExitCode {
-    let (program, res, types) = match checked(file) {
+fn report(t: &Target, kind: &str) -> ExitCode {
+    let (program, res, types) = match checked(&t.file) {
         Ok(c) => c,
         Err(code) => return code,
     };
@@ -355,12 +367,56 @@ fn report(file: &str, kind: &str) -> ExitCode {
         }
         _ => {
             let module = aether_air::lower(&program, &res, &types);
-            let measured = measure(&module);
-            aether_analysis::schedule_report(&program, &res, &types, measured.as_deref())
+            let on_board = (module.board.is_some() && module.board.as_deref() != Some("SimSat"))
+                .then(|| board_timing(&timing_file(t)))
+                .flatten();
+            let measured = match on_board {
+                Some(m) => Some((m, aether_analysis::Measured::Board)),
+                None => measure(&module).map(|m| (m, aether_analysis::Measured::Simulator)),
+            };
+            aether_analysis::schedule_report(
+                &program,
+                &res,
+                &types,
+                measured.as_ref().map(|(m, on)| (m.as_slice(), *on)),
+            )
         }
     };
     print!("{out}");
     ExitCode::SUCCESS
+}
+
+/// Where `aether monitor` keeps the times a board measured: in a project,
+/// `target/rp2040/timing.txt`; otherwise `build/<file>.timing.txt`.
+fn timing_file(t: &Target) -> std::path::PathBuf {
+    match &t.project {
+        Some(p) => p.root.join("target").join("rp2040").join("timing.txt"),
+        None => {
+            let stem = std::path::Path::new(&t.file)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "main".into());
+            std::path::Path::new("build").join(format!("{stem}.timing.txt"))
+        }
+    }
+}
+
+/// The times `aether monitor` recorded from the board, if there are any.
+fn board_timing(path: &std::path::Path) -> Option<Vec<(String, String, u64, i64)>> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let measured = timing_lines(&text);
+    (!measured.is_empty()).then_some(measured)
+}
+
+/// `timing <system> <task> <activations> <longest ns>` lines.
+fn timing_lines(text: &str) -> Vec<(String, String, u64, i64)> {
+    text.lines()
+        .filter_map(|line| {
+            let mut w = line.strip_prefix("timing ")?.split(' ');
+            let (system, task) = (w.next()?.to_string(), w.next()?.to_string());
+            Some((system, task, w.next()?.parse().ok()?, w.next()?.parse().ok()?))
+        })
+        .collect()
 }
 
 /// For `report schedule`: if a task has no `@wcet`, builds the program,
@@ -402,14 +458,7 @@ fn measure(module: &aether_air::Module) -> Option<Vec<(String, String, u64, i64)
             return None;
         }
     };
-    let measured = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| {
-            let mut w = line.strip_prefix("timing ")?.split(' ');
-            let (system, task) = (w.next()?.to_string(), w.next()?.to_string());
-            Some((system, task, w.next()?.parse().ok()?, w.next()?.parse().ok()?))
-        })
-        .collect();
+    let measured = timing_lines(&String::from_utf8_lossy(&output.stdout));
     if !output.status.success() {
         eprintln!(
             "warning: the simulator stopped early while measuring tasks without @wcet; the estimates cover the time before that"
@@ -477,7 +526,7 @@ fn build(args: &[&str]) -> ExitCode {
         (None, Some(p)) => p.out_dir(target, release),
         (None, None) => "build".into(),
     };
-    match compile(&t.file, name, opt, &dir_for, link, false) {
+    match compile(&t.file, name, opt, &dir_for, link, Mode::Build) {
         Ok((exe, out_dir)) => {
             if t.project.is_some() {
                 let built = exe.unwrap_or_else(|| out_dir.clone());
@@ -513,7 +562,7 @@ fn flash(args: &[&str]) -> ExitCode {
         Some(p) => p.out_dir(target, release),
         None => "build".into(),
     };
-    let image = match compile(&t.file, name, opt, &dir_for, true, false) {
+    let image = match compile(&t.file, name, opt, &dir_for, true, Mode::Build) {
         Ok((Some(image), _)) if image.extension().is_some_and(|e| e == "uf2") => image,
         Ok(_) => {
             eprint!(
@@ -546,6 +595,144 @@ fn flash(args: &[&str]) -> ExitCode {
     }
 }
 
+/// What `compile` builds for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The program's board.
+    Build,
+    /// The simulator, which a program for a real board can't run on.
+    Sim,
+    /// The host, as the ground station for a program on a real board: it
+    /// only reads the program's packet table.
+    Ground,
+}
+
+/// `aether monitor [--for <duration>] [--from <file>] [file.ae]`: the
+/// ground station for a program on the board. It builds the program for
+/// the host, for its packet table, and runs it with `--ground`, which
+/// reads the board's lines from USB serial or from a file.
+fn monitor(args: &[&str]) -> ExitCode {
+    let mut file = None;
+    let mut run_for = None;
+    let mut from = None;
+    let mut i = 0;
+    while i < args.len() {
+        match (args[i], args.get(i + 1)) {
+            ("--for", Some(d)) => {
+                match wall_duration(d) {
+                    Some(t) => run_for = Some(t),
+                    None => return usage(&format!("`--for` needs a duration such as `10s`, not `{d}`")),
+                }
+                i += 1;
+            }
+            ("--from", Some(f)) => {
+                from = Some(*f);
+                i += 1;
+            }
+            (a, _) if a.starts_with('-') => return usage(&format!("unknown option `{a}` for `monitor`")),
+            (a, _) if file.is_none() => file = Some(a),
+            _ => return usage("`monitor` takes one file"),
+        }
+        i += 1;
+    }
+    let t = match target("monitor", file) {
+        Ok(t) => t,
+        Err(code) => return code,
+    };
+    let dir = std::env::temp_dir().join(format!("aether-monitor-{}", std::process::id()));
+    let fail = |message: String, note: Option<&str>, code: u8| {
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut d = Diagnostic::error(message);
+        if let Some(n) = note {
+            d = d.note(n);
+        }
+        eprint!("{}", d.render(None));
+        ExitCode::from(code)
+    };
+    let ground = match compile(
+        &t.file,
+        None,
+        aether_air::backend::OptLevel::Debug,
+        &|_| dir.clone(),
+        true,
+        Mode::Ground,
+    ) {
+        Ok((Some(exe), _)) => exe,
+        Ok((None, _)) => return ExitCode::from(EXIT_ERRORS),
+        Err(code) => return code,
+    };
+    let mut source = None;
+    let input = match from {
+        Some(f) => match std::fs::File::open(f) {
+            Ok(f) => std::process::Stdio::from(f),
+            Err(e) => return fail(format!("cannot read `{f}`: {e}"), None, EXIT_USAGE),
+        },
+        None => match serial::open() {
+            Ok(mut child) => {
+                let out = child.stdout.take().expect("piped");
+                source = Some(child);
+                std::process::Stdio::from(out)
+            }
+            Err(e) => return fail(e, None, EXIT_ERRORS),
+        },
+    };
+    let timing = timing_file(&t);
+    if let Some(d) = timing.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let mut child = match std::process::Command::new(&ground)
+        .arg("--ground")
+        .arg("--timing-file")
+        .arg(&timing)
+        .stdin(input)
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => return fail(format!("cannot run the ground side: {e}"), None, EXIT_ERRORS),
+    };
+    if let Some(limit) = run_for {
+        let start = std::time::Instant::now();
+        while start.elapsed() < limit && child.try_wait().ok().flatten().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    // The ground side ends when its input does: kill the reader to stop.
+    if run_for.is_some()
+        && let Some(s) = source.as_mut()
+    {
+        let _ = s.kill();
+    }
+    let status = child.wait();
+    if let Some(mut s) = source {
+        let _ = s.kill();
+        if s.wait().is_ok_and(|st| st.code() == Some(3)) {
+            return fail(
+                "no board on USB serial".to_string(),
+                Some("plug the board in, running a program put on it by `aether flash`"),
+                EXIT_ERRORS,
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    match status {
+        Ok(s) if s.success() => ExitCode::SUCCESS,
+        _ => ExitCode::from(EXIT_ERRORS),
+    }
+}
+
+/// A wall-clock duration: `10s`, `500ms`, `2min`.
+fn wall_duration(text: &str) -> Option<std::time::Duration> {
+    let split = text.find(|c: char| !c.is_ascii_digit())?;
+    let (n, unit) = text.split_at(split);
+    let n: u64 = n.parse().ok()?;
+    match unit {
+        "ms" => Some(std::time::Duration::from_millis(n)),
+        "s" => Some(std::time::Duration::from_secs(n)),
+        "min" => Some(std::time::Duration::from_secs(n.checked_mul(60)?)),
+        _ => None,
+    }
+}
+
 /// Checks a program, compiles it for its board's target into
 /// `out_dir(target)`, and links it unless `link` is false. Returns the
 /// program, if one was linked, and the directory. For `sim`, a program
@@ -556,12 +743,15 @@ fn compile(
     opt: aether_air::backend::OptLevel,
     out_dir: &dyn Fn(aether_air::backend::Target) -> std::path::PathBuf,
     link: bool,
-    sim: bool,
+    mode: Mode,
 ) -> Result<(Option<std::path::PathBuf>, std::path::PathBuf), ExitCode> {
     let (program, res, types) = checked(file)?;
     let module = aether_air::lower(&program, &res, &types);
-    let target = aether_air::backend::Target::for_board(module.board.as_deref());
-    if sim && target != aether_air::backend::Target::SimSat {
+    let mut target = aether_air::backend::Target::for_board(module.board.as_deref());
+    if mode == Mode::Ground {
+        target = aether_air::backend::Target::SimSat;
+    }
+    if mode == Mode::Sim && target != aether_air::backend::Target::SimSat {
         let board = module.board.as_deref().unwrap_or_default();
         eprint!(
             "{}",
@@ -652,7 +842,7 @@ fn sim(args: &[&str]) -> ExitCode {
         Err(code) => return code,
     };
     let dir = std::env::temp_dir().join(format!("aether-sim-{}", std::process::id()));
-    let exe = match compile(&t.file, None, opt, &|_| dir.clone(), true, true) {
+    let exe = match compile(&t.file, None, opt, &|_| dir.clone(), true, Mode::Sim) {
         Ok((Some(exe), _)) => exe,
         Ok((None, _)) => return ExitCode::from(EXIT_ERRORS),
         Err(code) => {

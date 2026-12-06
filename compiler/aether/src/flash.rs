@@ -6,6 +6,10 @@
 //! it writes the flash and restarts the board. On Linux the drive is
 //! mounted under `/media` or `/run/media`. In WSL it's a Windows drive,
 //! found and written through PowerShell.
+//!
+//! A board already running an Aether program is first asked over USB
+//! serial to restart into its boot loader (see `serial`), so it needs no
+//! button.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,6 +33,11 @@ enum Drive {
 pub fn flash(image: &Path) -> Result<(), String> {
     let start = Instant::now();
     let mut told = false;
+    // A board running an Aether program restarts into its boot loader
+    // when asked over USB serial; one that isn't needs BOOTSEL.
+    if find().is_none() && crate::serial::touch() {
+        eprintln!("Restarting the board into its boot loader");
+    }
     let drive = loop {
         if let Some(d) = find() {
             break d;
@@ -85,7 +94,7 @@ fn find() -> Option<Drive> {
     if let Some(dir) = mounted.into_iter().find(|d| d.join("INFO_UF2.TXT").is_file()) {
         return Some(Drive::Mounted(dir));
     }
-    if !in_wsl() {
+    if !crate::serial::in_wsl() {
         return None;
     }
     let out = powershell(&format!(
@@ -100,14 +109,9 @@ fn find() -> Option<Drive> {
         .map(Drive::Windows)
 }
 
-fn in_wsl() -> bool {
-    std::fs::read_to_string("/proc/sys/kernel/osrelease")
-        .is_ok_and(|r| r.to_lowercase().contains("microsoft"))
-}
-
 fn powershell(script: &str) -> Result<std::process::Output, String> {
-    Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+    crate::serial::powershell()
+        .arg(script)
         .output()
         .map_err(|e| format!("cannot run `powershell.exe`: {e}"))
 }

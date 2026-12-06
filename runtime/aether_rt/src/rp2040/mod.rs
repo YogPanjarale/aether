@@ -21,19 +21,20 @@
 //! compiler: `adc1` is 1, `usb` 4, and `pins.gpio0` … `gpio29` are 64 … 93.
 //! An `OutputPin` is its pin's handle plus [`OUTPUT`].
 //!
-//! # As of sitting 51
+//! # As of sitting 53
 //!
-//! Time comes from the RP2040's 1 MHz timer. Tasks run one at a time, to
-//! completion, highest rank first ([`sched`]): no preemption or deadlines
-//! yet (sittings 52–53). Pins work; the ADC always times out and `usb`
-//! always reports `Disconnected` until sitting 54, and log lines go nowhere
-//! until then. A panic or a hard fault blinks the LED on GPIO 4 quickly.
+//! Time comes from the RP2040's 1 MHz timer. Tasks are preempted by tasks
+//! of higher rank as soon as those are released, and raise `TimingFault`
+//! at their deadlines as in the simulator ([`sched`]). Pins and the ADC
+//! work. Log lines and packets go to the PC over the USB serial port
+//! ([`usb`]). A panic or a hard fault blinks the LED on GPIO 4 quickly.
 
 use core::arch::global_asm;
 
 use crate::abi::Program;
 
 mod sched;
+mod usb;
 
 // ---- boot ---------------------------------------------------------------
 
@@ -45,35 +46,28 @@ mod sched;
 #[unsafe(no_mangle)]
 pub static AETHER_BOOT2: [u8; 256] = rp2040_boot2::BOOT_LOADER_GENERIC_03H;
 
-type Handler = unsafe extern "C" fn() -> !;
+type Handler = unsafe extern "C" fn();
 
 unsafe extern "C" {
-    fn aether_reset() -> !;
+    fn aether_reset();
 }
 
 /// The Cortex-M exception vectors after the initial stack pointer, which
 /// the linker script puts first: reset, NMI, hard fault, then reserved
-/// entries, SVCall, PendSV and SysTick.
+/// entries, SVCall, PendSV and SysTick; then the RP2040's 32 interrupts,
+/// of which the timer's alarm 0 (0) and the USB controller's (5) are used.
 #[unsafe(link_section = ".vector_table.exceptions")]
 #[used]
 #[unsafe(no_mangle)]
-pub static AETHER_VECTORS: [Handler; 15] = [
-    aether_reset,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-    hard_fault,
-];
+pub static AETHER_VECTORS: [Handler; 15 + 32] = {
+    let mut v: [Handler; 47] = [hard_fault; 47];
+    v[0] = aether_reset;
+    v[10] = sched::aether_svc;
+    v[13] = sched::aether_pendsv;
+    v[15] = sched::ALARM;
+    v[15 + 5] = usb::interrupt;
+    v
+};
 
 // Zeroes `.bss`, copies `.data` and calls `aether_board_start`. In
 // assembly so that no Rust code runs before statics are set up.
@@ -109,9 +103,19 @@ static mut START_US: u64 = 0;
 /// Starts the board and runs the program.
 #[unsafe(no_mangle)]
 extern "C" fn aether_board_start() -> ! {
-    clocks();
     unreset(RESET_IO_BANK0 | RESET_PADS_BANK0 | RESET_TIMER);
+    // The LED stays on until the program's first task changes it: steady
+    // on means start-up got stuck.
+    output(LED);
+    write(GPIO_OUT_SET, 1 << LED);
     unsafe { START_US = micros() };
+    if !peripherals() {
+        halt();
+    }
+    // Only now: the ADC's reset can't finish without its clock, which
+    // `peripherals` starts.
+    unreset(RESET_ADC);
+    start_adc();
     unsafe extern "C" {
         fn main(argc: i32, argv: *const *const u8) -> i32;
     }
@@ -119,15 +123,16 @@ extern "C" fn aether_board_start() -> ! {
     halt()
 }
 
-/// The crystal and PLLs: 125 MHz system clock, and a 1 MHz tick for the
-/// timer.
-fn clocks() {
+/// The crystal and PLLs (125 MHz system clock, 48 MHz for USB and the
+/// ADC, a 1 MHz tick for the timer), then the USB serial port. False if
+/// the clocks didn't start.
+fn peripherals() -> bool {
     use rp2040_hal as hal;
     let Some(mut p) = hal::pac::Peripherals::take() else {
-        return;
+        return false;
     };
     let mut watchdog = hal::Watchdog::new(p.WATCHDOG);
-    let _ = hal::clocks::init_clocks_and_plls(
+    let Ok(clocks) = hal::clocks::init_clocks_and_plls(
         12_000_000,
         p.XOSC,
         p.CLOCKS,
@@ -135,7 +140,17 @@ fn clocks() {
         p.PLL_USB,
         &mut p.RESETS,
         &mut watchdog,
-    );
+    ) else {
+        return false;
+    };
+    usb::start(hal::usb::UsbBus::new(
+        p.USBCTRL_REGS,
+        p.USBCTRL_DPRAM,
+        clocks.usb_clock,
+        true,
+        &mut p.RESETS,
+    ));
+    true
 }
 
 // ---- registers (RP2040 datasheet, chapter 2) -------------------------------
@@ -149,6 +164,7 @@ fn write(addr: usize, value: u32) {
 }
 
 const RESETS: usize = 0x4000_c000;
+const RESET_ADC: u32 = 1 << 0;
 const RESET_IO_BANK0: u32 = 1 << 5;
 const RESET_PADS_BANK0: u32 = 1 << 8;
 const RESET_TIMER: u32 = 1 << 21;
@@ -172,6 +188,11 @@ fn micros() -> u64 {
             return (u64::from(hi) << 32) | u64::from(lo);
         }
     }
+}
+
+/// The timer's count when the program started, in microseconds.
+fn start_us() -> u64 {
+    unsafe { START_US }
 }
 
 /// Nanoseconds since the program started.
@@ -211,7 +232,7 @@ fn halt() -> ! {
     }
 }
 
-unsafe extern "C" fn hard_fault() -> ! {
+unsafe extern "C" fn hard_fault() {
     halt()
 }
 
@@ -222,13 +243,24 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 
 // ---- output -------------------------------------------------------------
 
-/// A line of output. Nowhere to go until USB serial (sitting 54).
-pub fn emit(_line: &str) {}
+/// A line of output, to the USB serial port.
+pub fn emit(line: &str) {
+    usb::line(line);
+}
 
-/// A loop iteration in compiled code. Preemption and deadlines come in
-/// sittings 52–53.
+/// A loop iteration in compiled code: 1, having raised `TimingFault`, if
+/// the activation has reached its deadline. Preemption needs no help from
+/// compiled code on the board.
 pub fn tick() -> u8 {
-    0
+    u8::from(sched::overdue())
+}
+
+/// Holds off preemption while a runtime operation changes shared state.
+pub use sched::{lock, unlock};
+
+/// After a `send`: the message may release a task of higher rank.
+pub fn sent() {
+    sched::pend();
 }
 
 // ---- peripherals --------------------------------------------------------
@@ -273,24 +305,75 @@ pub extern "C" fn aether_rt_pin_set(pin: i64, op: u8) {
     write(reg, 1 << n);
 }
 
-/// `Adc.read`: 1, `Timeout`, until the ADC is supported (sitting 54).
+const ADC: usize = 0x4004_c000;
+const ADC_CS: usize = ADC;
+const ADC_RESULT: usize = ADC + 0x04;
+const ADC_EN: u32 = 1 << 0;
+/// Powers the temperature sensor, channel 4.
+const ADC_TS_EN: u32 = 1 << 1;
+const ADC_START_ONCE: u32 = 1 << 2;
+const ADC_READY: u32 = 1 << 8;
+const ADC_ERR: u32 = 1 << 9;
+const PADS_BANK0: usize = 0x4001_c000;
+
+/// Powers the ADC and the temperature sensor, and makes GPIO 26 to 29
+/// analog inputs: no digital input or output on their pads.
+fn start_adc() {
+    write(ADC_CS, ADC_EN | ADC_TS_EN);
+    for n in 26..30 {
+        // `OD` (bit 7) set, `IE` (bit 6) clear.
+        let pad = PADS_BANK0 + 4 + 4 * n;
+        write(pad, (read(pad) | 1 << 7) & !(1 << 6));
+    }
+    while read(ADC_CS) & ADC_READY == 0 {}
+}
+
+/// `Adc.read`: 0 and the 12-bit result, or 1, `Timeout`, if the conversion
+/// fails or doesn't finish in 100 us (it takes 2 us). Channels 0 to 3 are
+/// GPIO 26 to 29, and 4 is the temperature sensor; others time out.
 ///
 /// # Safety
 ///
 /// `value` points to a `UInt16`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn aether_rt_adc_read(_adc: i64, _ch: u8, _value: *mut u16) -> u8 {
-    1
+pub unsafe extern "C" fn aether_rt_adc_read(_adc: i64, ch: u8, value: *mut u16) -> u8 {
+    if ch > 4 {
+        return 1;
+    }
+    write(ADC_CS, ADC_EN | ADC_TS_EN | u32::from(ch) << 12 | ADC_START_ONCE);
+    let start = micros();
+    loop {
+        let cs = read(ADC_CS);
+        if cs & ADC_READY != 0 {
+            if cs & ADC_ERR != 0 {
+                return 1;
+            }
+            unsafe { *value = (read(ADC_RESULT) & 0xFFF) as u16 };
+            return 0;
+        }
+        if micros() - start > 100 {
+            return 1;
+        }
+    }
 }
 
-/// `Uart.write`: 2, `Disconnected`, until USB serial (sitting 54).
+/// The handle of `usb`, the board's USB serial port.
+const USB: i64 = 4;
+
+/// `Uart.write`: on `usb`, the bytes go to the PC as a `#` line (see
+/// `usb`); 1, `Busy`, if they don't fit in the buffer. Other handles are
+/// 2, `Disconnected`.
 ///
 /// # Safety
 ///
 /// `bytes` points to `len` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn aether_rt_uart_write(_uart: i64, _bytes: *const u8, _len: u64) -> u8 {
-    2
+pub unsafe extern "C" fn aether_rt_uart_write(uart: i64, bytes: *const u8, len: u64) -> u8 {
+    if uart != USB {
+        return 2;
+    }
+    let data = unsafe { core::slice::from_raw_parts(bytes, len as usize) };
+    if usb::packet(now(), data) { 0 } else { 1 }
 }
 
 /// Runs the program on the board; never returns.

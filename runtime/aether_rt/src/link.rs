@@ -110,7 +110,7 @@ impl Link {
     }
 
     /// The ground side takes one byte, which arrived at `t`.
-    fn receive(&mut self, b: u8, t: i64, name: &str, program: &Program) {
+    pub fn receive(&mut self, b: u8, t: i64, name: &str, program: &Program) {
         if self.skip > 0 {
             self.skip -= 1;
             return;

@@ -84,6 +84,9 @@ const LEVELS: [&str; 4] = ["debug", "info", "warn", "error"];
 /// Starts a log line at `level`: 0 debug, 1 info, 2 warn, 3 error.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_begin(level: u8) {
+    // The line is shared: on the board, no preemption until it's emitted.
+    #[cfg(feature = "rp2040")]
+    crate::rp2040::lock();
     let now = crate::now();
     let s = unsafe { state() };
     s.line.clear();
@@ -104,6 +107,8 @@ pub extern "C" fn aether_rt_log_end() {
     crate::emit(s.line.as_str());
     #[cfg(feature = "sim")]
     crate::script::log(crate::now(), s.line.as_str());
+    #[cfg(feature = "rp2040")]
+    crate::rp2040::unlock();
 }
 
 /// Text, UTF-8.
