@@ -53,29 +53,52 @@
 //!
 //! # The runtime
 //!
-//! Compiled code calls the runtime for what it can't do itself:
+//! Compiled code calls the runtime (`runtime/aether_rt`) for what it
+//! can't do itself. [`RUNTIME`] lists every function and its signature.
+//! The main ones:
 //!
-//! - `void aether_rt_raise(i32 kind, ptr value, i64 size)` records a fault.
-//!   For a user fault, `kind` is the fault type's index in the AIR module,
-//!   and `value` points to the fault value. Runtime faults use
-//!   [`FAULT_ARITHMETIC`] and [`FAULT_CONTRACT`], with no value.
+//! - `void aether_rt_raise(i32 kind, i32 variant, ptr value, i64 size)`
+//!   records a fault. For a user fault, `kind` is the fault type's index in
+//!   the AIR module, `variant` the variant's index, and `value` points to
+//!   the fault value. Runtime faults use [`FAULT_ARITHMETIC`] and
+//!   [`FAULT_CONTRACT`], with no value.
 //! - `void aether_rt_owned_drop(ptr slot)` returns a pool slot. Whatever
 //!   the slot held has been dropped already.
+//! - Channels and pools are passed as pointers to their entries in the
+//!   system tables; peripherals are `i64` handles. A status of 0 means
+//!   success, and `k` means the error enum's variant `k - 1`.
+//! - A log line is `aether_rt_log_begin(level)`, one call per piece of
+//!   text or value, then `aether_rt_log_end()`.
 //!
-//! `clamp`, `try_from` and `from_counts` are computed inline. The other
-//! built-in operations (channels, pools, collections, peripherals, `log`
-//! and the rest) aren't compiled yet: they call the runtime from sitting 32.
+//! `Vec`, `Ring`, `clamp`, `try_from`, `from_counts` and packet encoding
+//! are compiled inline (`builtin.rs`, `encode.rs`), and `{x:?}` through a
+//! function per type (`debug.rs`).
+//!
+//! # Systems
+//!
+//! Each system becomes tables laid out as in `runtime/aether_rt/src/abi.rs`
+//! (`system.rs`): channels with their buffers, pools with their slots and
+//! bitmaps, and tasks with static storage for their `owns` and `state`.
+//! `aether_program` points to them and to the fault names, and `main`
+//! passes it to `aether_rt_main`. [`link`] makes the executable.
 
+mod builtin;
+mod debug;
+mod encode;
 mod func;
 mod glue;
+mod link;
+mod system;
 mod ty;
+
+pub use link::{link, runtime_library};
 
 pub use inkwell;
 
 use std::collections::HashMap;
 
 use aether_air::backend::{self, Backend, OptLevel, Output, Request, Target};
-use aether_air::{AdtId, Module, Ty};
+use aether_air::{AdtId, ChannelId, Module, PoolId, Ty};
 use inkwell::OptimizationLevel;
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::builder::BuilderError;
@@ -87,7 +110,7 @@ use inkwell::targets::{
     TargetTriple,
 };
 use inkwell::types::{BasicMetadataTypeEnum, StructType};
-use inkwell::values::{FunctionValue, GlobalValue};
+use inkwell::values::{FunctionValue, GlobalValue, PointerValue};
 
 /// The `kind` of an `ArithmeticFault` given to `aether_rt_raise`.
 pub const FAULT_ARITHMETIC: u32 = 0xFFFF_FF01;
@@ -97,6 +120,40 @@ pub const FAULT_CONTRACT: u32 = 0xFFFF_FF02;
 /// The runtime functions compiled code calls.
 pub const RT_RAISE: &str = "aether_rt_raise";
 pub const RT_OWNED_DROP: &str = "aether_rt_owned_drop";
+
+/// Every runtime function and its signature: the result, then the
+/// parameters. `v` is void, `p` a pointer, `b` `u8`, `h` `u16`, `i` `u32`,
+/// `l` 64 bits, `f` `f32` and `d` `f64`. `runtime/aether_rt` defines them.
+pub const RUNTIME: &[(&str, &str)] = &[
+    (RT_RAISE, "viipl"),
+    (RT_OWNED_DROP, "vp"),
+    ("aether_rt_pool_take", "pp"),
+    ("aether_rt_send", "bpp"),
+    ("aether_rt_try_send", "bpp"),
+    ("aether_rt_try_recv", "bpp"),
+    ("aether_rt_take", "vpp"),
+    ("aether_rt_clock_now", "l"),
+    ("aether_rt_fault_count", "h"),
+    ("aether_rt_ccsds_sequence", "hh"),
+    ("aether_rt_crc16", "hpl"),
+    ("aether_rt_peripheral", "li"),
+    ("aether_rt_adc_read", "blbp"),
+    ("aether_rt_uart_write", "blpl"),
+    ("aether_rt_pin_into_output", "ll"),
+    ("aether_rt_pin_set", "vlb"),
+    ("aether_rt_log_begin", "vb"),
+    ("aether_rt_log_end", "v"),
+    ("aether_rt_log_text", "vpl"),
+    ("aether_rt_log_i64", "vl"),
+    ("aether_rt_log_u64", "vl"),
+    ("aether_rt_log_f32", "vf"),
+    ("aether_rt_log_f64", "vd"),
+    ("aether_rt_log_bool", "vb"),
+    ("aether_rt_log_char", "vi"),
+    ("aether_rt_log_quantity", "vdpl"),
+    ("aether_rt_log_duration", "vl"),
+    ("aether_rt_main", "iipp"),
+];
 
 /// The LLVM backend.
 #[derive(Debug, Default)]
@@ -128,8 +185,20 @@ impl Backend for LlvmBackend {
         machine
             .write_to_file(&module, FileType::Object, &object)
             .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", object.display())))?;
+        let mut executable = None;
+        if request.link {
+            if request.module.systems.is_empty() {
+                return Err(backend::Error::new(
+                    "nothing to run: the program has no `system`; `--no-link` builds just the object file",
+                ));
+            }
+            let exe = request.out_dir.join(request.name);
+            link(std::slice::from_ref(&object), &runtime_library()?, &exe)?;
+            executable = Some(exe);
+        }
         Ok(Output {
             objects: vec![object],
+            executable,
             frames: Vec::new(),
         })
     }
@@ -165,20 +234,7 @@ pub fn codegen<'ctx>(
     machine: &TargetMachine,
     name: &str,
 ) -> Result<LlModule<'ctx>, backend::Error> {
-    codegen_with(context, air, machine, name, false)
-}
-
-/// Like [`codegen`], but each built-in operation the backend can't compile
-/// yet becomes a call to a declared function `aether.stub.N` that nothing
-/// defines. For tests: the rest of a program can be compiled and verified
-/// before the runtime exists. Such a module can't be linked.
-pub fn codegen_stubbed<'ctx>(
-    context: &'ctx Context,
-    air: &Module,
-    machine: &TargetMachine,
-    name: &str,
-) -> Result<LlModule<'ctx>, backend::Error> {
-    codegen_with(context, air, machine, name, true)
+    codegen_with(context, air, machine, name)
 }
 
 fn codegen_with<'ctx>(
@@ -186,7 +242,6 @@ fn codegen_with<'ctx>(
     air: &Module,
     machine: &TargetMachine,
     name: &str,
-    stub_builtins: bool,
 ) -> Result<LlModule<'ctx>, backend::Error> {
     let module = context.create_module(name);
     module.set_triple(&machine.get_triple());
@@ -201,15 +256,21 @@ fn codegen_with<'ctx>(
         eqs: HashMap::new(),
         drops: HashMap::new(),
         strings: HashMap::new(),
-        stub_builtins,
-        stubs: 0,
+        channels: HashMap::new(),
+        pools: HashMap::new(),
+        encoders: HashMap::new(),
+        debugs: HashMap::new(),
     };
     for i in 0..air.adts.len() {
         cg.adt_ty(AdtId(i as u32));
     }
     cg.declare_functions();
+    cg.declare_systems().map_err(|e| backend::Error::new(e.0))?;
     for (i, f) in air.functions.iter().enumerate() {
         func::define(&mut cg, i).map_err(|e| backend::Error::new(format!("in `{}`: {}", f.name, e.0)))?;
+    }
+    if !air.systems.is_empty() {
+        cg.emit_program().map_err(|e| backend::Error::new(e.0))?;
     }
     cg.module
         .verify()
@@ -242,9 +303,12 @@ pub(crate) struct Codegen<'ctx, 'm> {
     pub eqs: HashMap<Ty, FunctionValue<'ctx>>,
     pub drops: HashMap<Ty, FunctionValue<'ctx>>,
     pub strings: HashMap<String, GlobalValue<'ctx>>,
-    /// See [`codegen_stubbed`].
-    pub stub_builtins: bool,
-    pub stubs: u32,
+    /// Each channel's and pool's table entry (see `runtime/aether_rt`).
+    pub channels: HashMap<ChannelId, PointerValue<'ctx>>,
+    pub pools: HashMap<PoolId, PointerValue<'ctx>>,
+    /// `encode` and `{x:?}` functions, per type.
+    pub encoders: HashMap<AdtId, FunctionValue<'ctx>>,
+    pub debugs: HashMap<Ty, FunctionValue<'ctx>>,
 }
 
 impl<'ctx> Codegen<'ctx, '_> {
@@ -279,25 +343,52 @@ impl<'ctx> Codegen<'ctx, '_> {
         }
     }
 
-    /// A runtime function, declared on first use.
+    /// A runtime function, declared on first use (see [`RUNTIME`]).
     pub fn runtime(&self, name: &str) -> FunctionValue<'ctx> {
         if let Some(f) = self.module.get_function(name) {
             return f;
         }
-        let void = self.ctx.void_type();
-        let t = match name {
-            RT_RAISE => void.fn_type(
-                &[
-                    self.ctx.i32_type().into(),
-                    self.ptr().into(),
-                    self.ctx.i64_type().into(),
-                ],
-                false,
-            ),
-            RT_OWNED_DROP => void.fn_type(&[self.ptr().into()], false),
-            _ => unreachable!("no runtime function `{name}`"),
+        let (_, sig) = RUNTIME
+            .iter()
+            .find(|(n, _)| *n == name)
+            .unwrap_or_else(|| unreachable!("no runtime function `{name}`"));
+        let ty = |c: char| -> BasicMetadataTypeEnum<'ctx> {
+            match c {
+                'p' => self.ptr().into(),
+                'b' => self.ctx.i8_type().into(),
+                'h' => self.ctx.i16_type().into(),
+                'i' => self.ctx.i32_type().into(),
+                'l' => self.ctx.i64_type().into(),
+                'f' => self.ctx.f32_type().into(),
+                'd' => self.ctx.f64_type().into(),
+                _ => unreachable!("signature `{sig}`"),
+            }
         };
-        self.module.add_function(name, t, Some(Linkage::External))
+        let mut chars = sig.chars();
+        let ret = chars.next().unwrap();
+        let params: Vec<BasicMetadataTypeEnum> = chars.clone().map(ty).collect();
+        let t = match ret {
+            'v' => self.ctx.void_type().fn_type(&params, false),
+            'p' => self.ptr().fn_type(&params, false),
+            c => match ty(c) {
+                BasicMetadataTypeEnum::IntType(t) => t.fn_type(&params, false),
+                _ => unreachable!("signature `{sig}`"),
+            },
+        };
+        let f = self.module.add_function(name, t, Some(Linkage::External));
+        // Rust expects small integers widened by the caller.
+        let zeroext = self
+            .ctx
+            .create_enum_attribute(Attribute::get_named_enum_kind_id("zeroext"), 0);
+        for (i, c) in chars.enumerate() {
+            if matches!(c, 'b' | 'h') {
+                f.add_attribute(AttributeLoc::Param(i as u32), zeroext);
+            }
+        }
+        if matches!(ret, 'b' | 'h') {
+            f.add_attribute(AttributeLoc::Return, zeroext);
+        }
+        f
     }
 
     /// A string literal's bytes, as a private constant.

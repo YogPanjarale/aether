@@ -1,0 +1,50 @@
+//@ run-pass
+// What each kind of value looks like in a log line (SPEC 9.4).
+
+@derive(Copy, Debug)
+enum Mode {
+    Safe
+    Nominal
+}
+
+@derive(Copy, Debug)
+struct Sample {
+    ch: UInt8
+    ok: Bool
+    state_of: Mode
+}
+
+@derive(Debug)
+enum Event {
+    Started
+    Seen(Sample, Int32)
+}
+
+@profile(realtime)
+system Logs {
+    task show every 1 s {
+        let small: Int8 = -5
+        let big: UInt64 = 18446744073709551615
+        let ratio: Float32 = 0.25
+        let yes = true
+        let letter = 'é'
+        let name: Str = "obc"
+        let v = 3.95 V
+        let t = 21.5 degC
+        let f = 50 Hz
+        let d = 1500 ms
+        let tiny = 250 us
+        let zero = 0 ms
+        log.info("ints {small} {big}, float {ratio}, {yes} {letter} {name}")
+        log.info("quantities {v} {t} {f} {d} {tiny} {zero}")
+        let s = Sample { ch: 3, ok: true, state_of: Mode.Nominal }
+        let e = Event.Seen(s, -1)
+        let none: Int32? = None
+        let some: Int32? = Some(7)
+        let pair = (1, "two")
+        let arr: [UInt8; 3] = [1, 2, 3]
+        log.debug("debug {s:?} {e:?} {none:?} {some:?} {pair:?} {arr:?} {name:?}")
+        log.warn("braces {{ and }}")
+        log.error("levels end here")
+    }
+}

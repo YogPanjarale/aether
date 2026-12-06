@@ -20,7 +20,7 @@ thread_local! {
     static DROPPED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
-extern "C" fn rt_raise(kind: u32, value: *const u8, size: u64) {
+extern "C" fn rt_raise(kind: u32, _variant: u32, value: *const u8, size: u64) {
     let bytes = if value.is_null() {
         Vec::new()
     } else {
@@ -31,6 +31,10 @@ extern "C" fn rt_raise(kind: u32, value: *const u8, size: u64) {
 
 extern "C" fn rt_owned_drop(slot: *mut u8) {
     DROPPED.with(|d| d.borrow_mut().push(slot as usize));
+}
+
+extern "C" fn rt_missing() {
+    panic!("a test called a runtime function the JIT tests don't have");
 }
 
 /// What was raised and dropped since the last call.
@@ -74,6 +78,15 @@ impl Jit {
         }
         if let Some(f) = module.get_function(aether_llvm::RT_OWNED_DROP) {
             ee.add_global_mapping(&f, rt_owned_drop as *const () as usize);
+        }
+        // The rest of the runtime isn't here; no test calls it.
+        for (name, _) in aether_llvm::RUNTIME {
+            if let Some(f) = module.get_function(name)
+                && *name != aether_llvm::RT_RAISE
+                && *name != aether_llvm::RT_OWNED_DROP
+            {
+                ee.add_global_mapping(&f, rt_missing as *const () as usize);
+            }
         }
         Jit { ee, air }
     }
@@ -371,6 +384,7 @@ fn the_backend_writes_object_files() {
             target: Target::SimSat,
             opt,
             out_dir: &dir,
+            link: false,
         };
         let out = backend::build(&mut LlvmBackend, &request).unwrap();
         assert_eq!(out.objects, [dir.join("basics.o")]);
@@ -380,18 +394,36 @@ fn the_backend_writes_object_files() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+const COLLECTIONS: &str = include_str!("programs/collections.ae");
+
 #[test]
-fn built_in_operations_wait_for_the_runtime() {
+fn vec_and_ring_operations_compile_inline() {
+    let j = Jit::new(COLLECTIONS);
+    // Pushes 0..n into a `Vec<U16, 4>`; the result is the length and the
+    // first value that didn't fit, or 99.
+    assert_eq!(call!(j, "fill", fn(u16) -> (u64, u16), 3), Ok((3, 99)));
+    assert_eq!(call!(j, "fill", fn(u16) -> (u64, u16), 6), Ok((4, 4)));
+    // `get` past the end is `None`, given as 0 here.
+    assert_eq!(call!(j, "nth", fn(u64) -> u16, 1), Ok(11));
+    assert_eq!(call!(j, "nth", fn(u64) -> u16, 7), Ok(0));
+    // A `Ring<U16, 3>` keeps the newest three, oldest first.
+    assert_eq!(call!(j, "ring_sum", fn(u16) -> u32, 2), Ok(1));
+    assert_eq!(call!(j, "ring_sum", fn(u16) -> u32, 5), Ok(2 + 3 + 4));
+    assert_eq!(call!(j, "ring_first", fn(u16) -> u16, 5), Ok(2));
+    assert_eq!(raised(), Vec::new());
+}
+
+#[test]
+fn a_program_with_systems_gets_tables_and_a_main() {
     let module = air(
         "@profile(realtime)\nsystem S {\n task t every 10 ms {\n  let n = clock.now()\n  let _ = n\n }\n}",
     );
     let context = Context::create();
     let machine = aether_llvm::machine(Target::SimSat, OptLevel::Debug).unwrap();
-    let err = aether_llvm::codegen(&context, &module, &machine, "main").unwrap_err();
-    assert_eq!(
-        err.message,
-        "in `main.S.t.body`: the LLVM backend can't compile the built-in `clock_now` yet (sitting 32)"
-    );
+    let m = aether_llvm::codegen(&context, &module, &machine, "main").unwrap();
+    assert!(m.get_function("main").is_some());
+    assert!(m.get_global("aether_program").is_some());
+    assert!(m.get_function("aether_rt_clock_now").is_some());
 }
 
 const MORE: &str = include_str!("programs/more.ae");
@@ -523,7 +555,7 @@ fn durations_strings_and_conversions() {
 }
 
 /// Every program the tests, the guide and the demo have that passes
-/// `check` compiles to valid LLVM IR, with built-in operations stubbed.
+/// `check` compiles to valid LLVM IR.
 #[test]
 fn every_checked_program_compiles() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -557,7 +589,7 @@ fn every_checked_program_compiles() {
         let module = aether_air::lower(&program, &res, &types);
         let context = Context::create();
         let machine = aether_llvm::machine(Target::SimSat, OptLevel::Debug).unwrap();
-        if let Err(e) = aether_llvm::codegen_stubbed(&context, &module, &machine, "main") {
+        if let Err(e) = aether_llvm::codegen(&context, &module, &machine, "main") {
             panic!("{path}: {}", e.message);
         }
         compiled += 1;

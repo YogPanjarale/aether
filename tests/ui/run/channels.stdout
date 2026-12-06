@@ -1,0 +1,20 @@
+[0] info produce: limited is full, kept 102
+[0] info consume: got 1
+[0] info empty_out: limited had 100
+[0] info empty_out: limited had 101
+[0] info empty_out: history had 10
+[0] info empty_out: history had 11
+[0] info empty_out: limited is empty
+[100 ms] info produce: limited is full, kept 202
+[100 ms] info consume: got 2
+[200 ms] info produce: limited is full, kept 300
+[200 ms] info produce: limited is full, kept 301
+[200 ms] info produce: limited is full, kept 302
+[200 ms] info consume: got 3
+[200 ms] info empty_out: limited had 200
+[200 ms] info empty_out: limited had 201
+[200 ms] info empty_out: history had 30
+[200 ms] info empty_out: history had 31
+[200 ms] info empty_out: limited is empty
+[300 ms] info produce: limited is full, kept 402
+[300 ms] info consume: got 4

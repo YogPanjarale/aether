@@ -31,11 +31,12 @@ Commands:
   check <file.ae>              Check a program without building it
   report memory <file.ae>      Check, then print the memory report
   report schedule <file.ae>    Check, then print the schedule report
-  build <file.ae>              Check, then compile to an object file
+  build <file.ae>              Check, compile, and link a program for the simulator
 
 Build options:
-  --out-dir <dir>   Where the object file goes (default: `build`)
+  --out-dir <dir>   Where the object file and program go (default: `build`)
   --release         Optimise
+  --no-link         Stop at the object file
 
 Options:
   --message-format json   With `check`: print diagnostics as JSON lines on stdout
@@ -268,17 +269,19 @@ fn debug_air(file: &str) -> ExitCode {
     }
 }
 
-/// `aether build [--release] [--out-dir <dir>] <file>`: checks the
-/// program, then compiles it to `<dir>/<name>.o`, where `name` is the
-/// file's stem. Linking comes with the runtime (sitting 34).
+/// `aether build [--release] [--out-dir <dir>] [--no-link] <file>`:
+/// checks the program, compiles it to `<dir>/<name>.o`, where `name` is
+/// the file's stem, and links it with the runtime into `<dir>/<name>`.
 fn build(args: &[&str]) -> ExitCode {
     let mut file = None;
     let mut out_dir = "build";
     let mut opt = aether_air::backend::OptLevel::Debug;
+    let mut link = true;
     let mut i = 0;
     while i < args.len() {
         match args[i] {
             "--release" => opt = aether_air::backend::OptLevel::Release,
+            "--no-link" => link = false,
             "--out-dir" => match args.get(i + 1) {
                 Some(d) => {
                     out_dir = d;
@@ -310,6 +313,7 @@ fn build(args: &[&str]) -> ExitCode {
         target: aether_air::backend::Target::SimSat,
         opt,
         out_dir: std::path::Path::new(out_dir),
+        link,
     };
     match aether_air::backend::build(&mut aether_llvm::LlvmBackend, &request) {
         Ok(_) => ExitCode::SUCCESS,

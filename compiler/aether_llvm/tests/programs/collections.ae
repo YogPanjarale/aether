@@ -1,0 +1,51 @@
+// `Vec` and `Ring`, compiled inline (tests/run.rs).
+
+fn fill(n: UInt16) -> (Size, UInt16) {
+    var v: Vec<UInt16, 4> = Vec.new()
+    var rejected: UInt16 = 99
+    for i in 0..n {
+        match v.push(i) {
+            Ok(()) => {}
+            Err(Full(x)) => {
+                if rejected == 99 {
+                    rejected = x
+                }
+            }
+        }
+    }
+    let n: Size = v.len()
+    (n, rejected)
+}
+
+fn nth(i: Size) -> UInt16 {
+    var v: Vec<UInt16, 4> = Vec.new()
+    let _ = v.push(10)
+    let _ = v.push(11)
+    match v.get(i) {
+        Some(x) => x,
+        None => 0,
+    }
+}
+
+fn ring_sum(n: UInt16) -> UInt32 {
+    var r: Ring<UInt16, 3> = Ring.new()
+    for i in 0..n {
+        r.push_overwrite(i)
+    }
+    var sum: UInt32 = 0
+    for x in &r {
+        sum = sum + (*x as UInt32)
+    }
+    sum
+}
+
+fn ring_first(n: UInt16) -> UInt16 {
+    var r: Ring<UInt16, 3> = Ring.new()
+    for i in 0..n {
+        r.push_overwrite(i)
+    }
+    for x in &r {
+        return *x
+    }
+    0
+}

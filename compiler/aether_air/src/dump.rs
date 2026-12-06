@@ -96,10 +96,18 @@ fn adt(m: &Module, a: &Adt) -> String {
             let fault = if *fault { "fault " } else { "" };
             format!("{fault}enum {}: {} {{ {vs} }}", a.name, int(*tag))
         }
-        AdtKind::Packet { fields, apid, sizes } => {
+        AdtKind::Packet {
+            fields,
+            apid,
+            telecommand,
+            sizes,
+        } => {
             let mut head = format!("packet {}", a.name);
             if let Some(apid) = apid {
                 let _ = write!(head, " apid {apid:#05x}");
+            }
+            if *telecommand {
+                head.push_str(" telecommand");
             }
             if let Some((data, wire)) = sizes {
                 let _ = write!(head, " data {data} B, wire {wire} B");
@@ -496,7 +504,7 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
             let mut fmt = String::new();
             for p in pieces {
                 match p {
-                    LogPiece::Text(t) => fmt.push_str(&t.replace('{', "{{")),
+                    LogPiece::Text(t) => fmt.push_str(&t.replace('{', "{{").replace('}', "}}")),
                     LogPiece::Arg { path, format } => {
                         let _ = match format {
                             LogFormat::Debug => write!(fmt, "{{{path}:?}}"),

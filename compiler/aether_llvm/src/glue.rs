@@ -308,14 +308,14 @@ fn basic_int(cs: inkwell::values::CallSiteValue) -> IntValue {
 }
 
 /// Building one glue function.
-struct Glue<'ctx> {
-    fv: FunctionValue<'ctx>,
-    b: Builder<'ctx>,
-    entry: Builder<'ctx>,
+pub(crate) struct Glue<'ctx> {
+    pub fv: FunctionValue<'ctx>,
+    pub b: Builder<'ctx>,
+    pub entry: Builder<'ctx>,
 }
 
 impl<'ctx> Glue<'ctx> {
-    fn new(cg: &Codegen<'ctx, '_>, fv: FunctionValue<'ctx>) -> Glue<'ctx> {
+    pub fn new(cg: &Codegen<'ctx, '_>, fv: FunctionValue<'ctx>) -> Glue<'ctx> {
         let start = cg.ctx.append_basic_block(fv, "start");
         let body = cg.ctx.append_basic_block(fv, "body");
         let entry = cg.ctx.create_builder();
@@ -328,7 +328,7 @@ impl<'ctx> Glue<'ctx> {
         Glue { fv, b, entry }
     }
 
-    fn count_to(
+    pub fn count_to(
         &self,
         cg: &Codegen<'ctx, '_>,
         n: IntValue<'ctx>,
@@ -356,7 +356,7 @@ impl<'ctx> Glue<'ctx> {
 
     /// Switches on the variant of the value at `ptr`, running `each` for
     /// every variant, then continues after.
-    fn by_variant<'m>(
+    pub fn by_variant<'m>(
         &self,
         cg: &mut Codegen<'ctx, 'm>,
         ptr: PointerValue<'ctx>,

@@ -1,6 +1,10 @@
 //@ run-pass
-// Ignored until the backend exists (sittings 29-37).
+// The smallest program that runs: one task, released once in the default
+// second of simulated time.
 
-fn main() {
-    print("hello from aether")
+@profile(realtime)
+system Hello {
+    task greet every 1 s {
+        log.info("hello from aether")
+    }
 }

@@ -1,0 +1,38 @@
+//@ run-pass
+//@ run-for: 300ms
+// Pool slots: taken until none are left, returned when an `Owned` value
+// is dropped, including after it travels through a channel.
+
+@derive(Debug)
+struct Frame {
+    id: UInt32
+    bytes: [UInt8; 4]
+}
+
+@profile(realtime)
+system Frames {
+    pool frames: Pool<Frame, 2>
+    channel out: Channel<Owned<Frame>, capacity = 4, overflow = reject>
+
+    task make every 100 ms priority 2
+        state next: UInt32 = 0
+    {
+        for _ in 0..3 {
+            next += 1
+            let Some(var f) = frames.take(Frame { id: next, bytes: [0; 4] }) else {
+                log.info("no slot for frame {next}")
+                continue
+            }
+            f.bytes[0] = 7
+            if let Err(Full(_)) = out.tx.send(f) {
+                log.info("out is full")
+            }
+        }
+    }
+
+    task send every 100 ms priority 1 {
+        for f in out.rx.drain() {
+            log.info("sending {f:?}")
+        }
+    }
+}

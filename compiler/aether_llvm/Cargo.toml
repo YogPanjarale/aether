@@ -8,10 +8,10 @@ publish.workspace = true
 
 [dependencies]
 aether_air.workspace = true
+aether_syntax.workspace = true
 inkwell.workspace = true
 
 [dev-dependencies]
 aether_analysis.workspace = true
 aether_resolve.workspace = true
-aether_syntax.workspace = true
 aether_types.workspace = true

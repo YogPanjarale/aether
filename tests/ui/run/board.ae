@@ -1,0 +1,29 @@
+//@ run-pass
+//@ run-for: 300ms
+// SimSat's peripherals, through the simulator's stand-ins: the ADC reads
+// a fixed level per channel plus a small step every 100 ms, and the UART
+// takes every write.
+
+import boards.SimSat
+
+@profile(realtime)
+system Board {
+    board = SimSat.take()
+
+    task sample every 100 ms
+        owns adc = board.adc1
+        owns uart = board.uart1
+        owns led = board.pins.pa5.into_output()
+        on fault ignore
+    {
+        led.toggle()
+        let raw = adc.read(0)
+        let other = adc.read(7)
+        log.info("adc {raw:?} {other:?}")
+        let bytes: [UInt8; 3] = [1, 2, 3]
+        let sent = uart.write(&bytes)
+        log.info("uart {sent:?}")
+        led.set_high()
+        led.set_low()
+    }
+}

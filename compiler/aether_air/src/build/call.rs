@@ -490,6 +490,10 @@ impl Fb<'_, '_> {
                     text.push('{');
                     i += 2;
                 }
+                b'}' if bytes.get(i + 1) == Some(&b'}') => {
+                    text.push('}');
+                    i += 2;
+                }
                 b'{' => {
                     let Some(len) = raw[i..].find('}') else { break };
                     let inner = &raw[i + 1..i + len];

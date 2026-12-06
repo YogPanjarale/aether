@@ -170,6 +170,7 @@ impl<'a> Cx<'a> {
                         })
                         .collect(),
                     apid: self.types.consts.apids.get(&d).copied(),
+                    telecommand: self.telecommand(d),
                     sizes: self.types.consts.packet_sizes.get(&d).copied(),
                 },
                 _ => continue,
@@ -199,6 +200,18 @@ impl<'a> Cx<'a> {
     fn is_fault(&self, d: DefId) -> bool {
         self.item(d)
             .is_some_and(|(_, item)| item.attrs.iter().any(|a| a.name.name == "fault"))
+    }
+
+    /// Whether a packet has `@ccsds(kind = telecommand)`.
+    fn telecommand(&self, d: DefId) -> bool {
+        self.item(d).is_some_and(|(_, item)| {
+            item.attrs.iter().filter(|a| a.name.name == "ccsds").any(|a| {
+                a.args.iter().any(|x| {
+                    x.name.as_ref().is_some_and(|n| n.name == "kind")
+                        && matches!(&x.value.kind, ast::ExprKind::Name(id) if id.name == "telecommand")
+                })
+            })
+        })
     }
 
     /// The `per q` step of a packet field, in its base unit.

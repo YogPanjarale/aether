@@ -1,0 +1,5 @@
+[0] info show: ints -5 18446744073709551615, float 0.25, true é obc
+[0] info show: quantities 3.95 V 21.5 °C 50 Hz 1.5 s 250 us 0
+[0] debug show: debug Sample { ch: 3, ok: true, state_of: Nominal } Seen(Sample { ch: 3, ok: true, state_of: Nominal }, -1) None Some(7) (1, "two") [1, 2, 3] "obc"
+[0] warn show: braces { and }
+[0] error show: levels end here

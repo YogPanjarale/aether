@@ -232,6 +232,8 @@ pub enum AdtKind {
     Packet {
         fields: Vec<PacketField>,
         apid: Option<u16>,
+        /// `kind = telecommand` in `@ccsds`, rather than `telemetry`.
+        telecommand: bool,
         /// `DATA_SIZE` and `WIRE_SIZE` in bytes.
         sizes: Option<(u64, u64)>,
     },

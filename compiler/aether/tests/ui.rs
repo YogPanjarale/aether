@@ -16,6 +16,7 @@ fn main() -> ExitCode {
         bless: std::env::var_os("BLESS").is_some_and(|v| v != "0"),
         // cargo passes its own flags (e.g. --nocapture); keep only filters.
         filters: std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect(),
+        runtime: aether_tests::build_runtime(),
     };
     if aether_tests::run(&config) {
         ExitCode::SUCCESS

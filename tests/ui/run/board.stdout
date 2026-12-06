@@ -1,0 +1,6 @@
+[0] info sample: adc Ok(2440) Ok(2048)
+[0] info sample: uart Ok(())
+[100 ms] info sample: adc Ok(2441) Ok(2049)
+[100 ms] info sample: uart Ok(())
+[200 ms] info sample: adc Ok(2442) Ok(2050)
+[200 ms] info sample: uart Ok(())

@@ -58,6 +58,8 @@ pub struct Request<'a> {
     pub opt: OptLevel,
     /// The directory object files go into.
     pub out_dir: &'a Path,
+    /// Link an executable, `<out_dir>/<name>`, as well.
+    pub link: bool,
 }
 
 /// What a backend built.
@@ -65,6 +67,8 @@ pub struct Request<'a> {
 pub struct Output {
     /// The object files, for the linker.
     pub objects: Vec<PathBuf>,
+    /// The linked program, when the request asked for one.
+    pub executable: Option<PathBuf>,
     /// Each function's stack frame in bytes, where the backend knows it.
     /// The memory report's stack line comes from these (SPEC 12.4).
     pub frames: Vec<(FnId, u64)>,

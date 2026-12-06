@@ -1,0 +1,45 @@
+//@ run-pass
+//@ run-for: 400ms
+// Messages between tasks: a sporadic task released by each message, a
+// `reject` channel that fills up, and a `drop_oldest` one that overwrites.
+
+@profile(realtime)
+system Pipes {
+    channel counts: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+    channel limited: Channel<UInt32, capacity = 2, overflow = reject>
+    channel history: Channel<UInt32, capacity = 2, overflow = drop_oldest>
+
+    task produce every 100 ms priority 2
+        state n: UInt32 = 0
+    {
+        n += 1
+        counts.tx.send(n)
+        history.tx.send(n * 10)
+        history.tx.send(n * 10 + 1)
+        for i in 0..3 {
+            match limited.tx.send(n * 100 + i) {
+                Ok(()) => {}
+                Err(Full(x)) => log.info("limited is full, kept {x}"),
+            }
+        }
+    }
+
+    // Released by each message, at the same instant it's sent.
+    task consume on counts.rx min_interval 10 ms priority 3 {
+        let n = counts.rx.take()
+        log.info("got {n}")
+    }
+
+    task empty_out every 200 ms priority 1 {
+        for x in limited.rx.drain() {
+            log.info("limited had {x}")
+        }
+        for x in history.rx.drain() {
+            log.info("history had {x}")
+        }
+        match limited.rx.try_recv() {
+            Some(x) => log.info("still {x}"),
+            None => log.info("limited is empty"),
+        }
+    }
+}

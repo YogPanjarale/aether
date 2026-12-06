@@ -730,10 +730,27 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout |
-| `aether build [--release] [--out-dir <dir>] <file.ae>` | Runs `check`, then compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`). Until the runtime exists (sittings 32–34), a program using built-in operations is reported as not compilable yet, with exit code 1 |
+| `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error |
 | `aether sim` | With the runtime, later in M1; specified in its brief |
 
 **Exit codes:** 0 for success (warnings allowed), 1 if the program has errors, 2 if the command was used wrongly. The `report` commands print nothing to stdout if `check` finds errors.
+
+### 11.1 The simulator program
+
+This is provisional: the runtime row (sittings 38–42) adds timing, the simulated link and sensor models, and may change the output.
+
+- **Command line:** `<program> [--for <duration>]`. The duration is a number and one of `ns`, `us`, `ms` or `s` (`500ms`, `1.5s`); the default is `1s`. The program runs from time 0 until that time, exclusive.
+- **Start:** each task's `owns`, then its `state`, in declaration order.
+- **Releases:** a periodic task is released at 0 and every period after. A task released by `on ch.rx` is released when the channel has a message and `min_interval` has passed since its last release, at most once per instant; a message sent at an instant can release it at that instant.
+- **Order:** released tasks run one at a time, highest priority first. In M1's simulator an activation takes no simulated time.
+- **Output,** on stdout, one line each:
+  - a log call: `[time] level task: message`;
+  - a fault: `[time] fault task: Type.Variant, what`, where `what` is `restarting`, `ignored` or `no handler; stopping`. Runtime faults print as `ArithmeticFault` or `ContractFault`;
+  - an error the simulator can't go on from, such as a `block` channel that is full: `[time] error: why`.
+  - `time` is a duration as in section 9.4.
+- **After a fault:** `on fault restart` drops the task's `state` and makes it again; `on fault ignore` keeps it. Either way the fault counts in `fault_log`. A fault without a handler stops the program.
+- **Exit codes:** 0 when the time runs out, 1 when a fault or error stops it, 2 for a bad command line.
+- **The board:** `adc1` reads a fixed level per channel, about 1.97 V on channel 0, 1.62 V on channel 1 and half scale on the others, plus one count every 100 ms, repeating every 1.6 s. The UARTs accept every write, and pins keep their level without showing it.
 
 ## 12. Output formats
 

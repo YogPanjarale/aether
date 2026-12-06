@@ -1,0 +1,4 @@
+[0] info check: check 253
+[100 ms] info check: check 254
+[200 ms] info check: check 255
+[200 ms] fault check: ArithmeticFault, no handler; stopping

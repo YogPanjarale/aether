@@ -35,14 +35,15 @@ export CARGO_TARGET_DIR=$HOME/.cache/aether-target
 ## Everyday commands
 
 ```bash
-cargo build                              # everything
-cargo test                               # unit tests, .ae UI tests, LLVM spike
+cargo build                              # everything, including the runtime library
+cargo test                               # unit tests, .ae UI tests (run-pass too), LLVM spike
 cargo test --test ui                     # only the .ae tests
 cargo test --test ui -- check/           # .ae tests whose path contains "check/"
 BLESS=1 cargo test --test ui             # accept new compiler output as expected
 cargo clippy --workspace --all-targets
 cargo fmt --all
 $CARGO_TARGET_DIR/debug/aether --version
+$CARGO_TARGET_DIR/debug/aether build examples/obc/src/main.ae && build/main --for 10s
 ```
 
 ## Workspace
@@ -55,9 +56,10 @@ $CARGO_TARGET_DIR/debug/aether --version
 | `compiler/aether_types` | Types: the `Ty` representation, lowering written types, item signatures, attributes and derives, the type checker |
 | `compiler/aether_analysis` | The checks after typing: moves, lexical borrows, where borrows may be kept, peripheral ownership, effects, the real-time rules and fault handlers, memory budgets and the schedule (with both reports) |
 | `compiler/aether_air` | AIR, the intermediate representation backends start from: lowering a checked program into one control-flow graph per function, the text dump, the validator, and the backend interface (see below) |
-| `compiler/aether_llvm` | The LLVM backend: AIR to LLVM IR through `inkwell`, then object files. The crate documentation gives the layouts, the calling convention and the runtime functions compiled code calls |
+| `compiler/aether_llvm` | The LLVM backend: AIR to LLVM IR through `inkwell`, object files, and linking with the runtime. The crate documentation gives the layouts, the calling convention and the runtime functions compiled code calls |
 | `compiler/aether_diag` | Diagnostics, rendered as text or JSON |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
+| `runtime/aether_rt` | The runtime, `no_std` with a `sim` feature (on by default) for the simulator: the scheduler on simulated time, channels, pools, faults, log lines, CCSDS counters and CRC, the SimSat stand-ins, and `aether_rt_main`. Built as `libaether_rt.a` |
 | `spikes/llvm_hello` | Proof that inkwell → object → lld → binary works. Deleted once the real backend exists |
 
 ## UI tests
@@ -68,7 +70,7 @@ Each `tests/ui/**/*.ae` file is one test. A `//@` line at the top sets the mode:
 | --- | --- |
 | `//@ check-pass` | `aether check` must exit 0 |
 | `//@ check-fail` | `aether check` must exit 1 (errors in the program) |
-| `//@ run-pass` | Build and run. Ignored until the backend exists |
+| `//@ run-pass` | `aether build` must succeed silently; then the program runs, and its stdout is compared with `name.stdout`. `//@ run-for: 400ms` sets its `--for` (default `1s`), and `//@ run-exit: 1` the exit code it must give (default 0) |
 | `//@ report: memory`, `//@ report: schedule` | `aether report <kind>` must exit 0 |
 
 Two optional modifiers:
@@ -99,9 +101,9 @@ Expected output goes next to the test in `name.stderr` and `name.stdout`. A miss
 
 The demo's AIR is recorded in `compiler/aether_air/tests/obc.air` and compared by `cargo test -p aether_air`. `BLESS=1 cargo test -p aether_air` rewrites it, so review the diff. `tests/ui/air/` has smaller programs, one per area.
 
-**The LLVM backend** (`compiler/aether_llvm`) is the one backend. `aether build <file>` writes `build/<name>.o` (`--release` optimises, `--out-dir` moves it), and `aether debug llvm <file>` prints the unoptimised IR. A raise is a status flag every function returns, not LLVM's exception unwinding. Built-in operations other than `clamp`, `try_from` and `from_counts` wait for the runtime (sitting 32).
+**The LLVM backend** (`compiler/aether_llvm`) is the one backend. `aether build <file>` writes `build/<name>.o` and links the program `build/<name>` (`--release` optimises, `--out-dir` moves them, `--no-link` stops at the object file), and `aether debug llvm <file>` prints the unoptimised IR. A raise is a status flag every function returns, not LLVM's exception unwinding. `Vec`, `Ring`, `clamp`, `try_from`, `from_counts` and packet encoding compile inline; channels, pools, peripherals, `log`, `clock` and `fault_log` call the runtime (the list is `aether_llvm::RUNTIME`). Each system becomes tables the runtime's scheduler reads, and the program gets a `main` that calls `aether_rt_main`.
 
-Its tests (`cargo test -p aether_llvm`) run compiled code in LLVM's JIT. The programs are in `compiler/aether_llvm/tests/programs/`, and the tests stand in for the runtime: they record each raise and each pool slot returned. One test compiles every program in the demo and `tests/ui` that passes `check`, with built-in calls replaced by stand-ins, and has LLVM verify the result.
+Its tests (`cargo test -p aether_llvm`) run compiled code in LLVM's JIT. The programs are in `compiler/aether_llvm/tests/programs/`, and the tests stand in for the runtime: they record each raise and each pool slot returned. One test compiles every program in the demo and `tests/ui` that passes `check`, and has LLVM verify the result. Whole programs, with the real runtime, are tested by `tests/ui/run/` and by `compiler/aether/tests/build.rs`, which builds the demo and runs it for 5 simulated seconds.
 
 **Backends** implement `aether_air::backend::Backend`: a name, the targets they support (`SimSat`, `Wasm32`, `Host`), and `build(request) -> Output`, which writes object files and reports stack frame sizes. The driver goes through `backend::build`, which validates the module and checks the target first.
 
@@ -120,4 +122,8 @@ The guide's site highlights `aether` blocks with the same grammar (`docs/theme/h
 
 ## Linking
 
-The spike links with `cc -fuse-ld=lld`. The hello program uses `puts` from the C library, and `cc` knows where libc and the C start-up files live. For the simulator and embedded targets, the Aether runtime replaces libc, and the backend will call `ld.lld` directly.
+`aether build` links with `cc -fuse-ld=lld`: the program's object file, the runtime library, and what Rust's `std` needs on Linux (`-lpthread -ldl -lm -lc`). The simulator runtime uses `std`, so `cc` supplies libc and the C start-up files. `AETHER_CC` replaces `cc`. For embedded targets, the runtime will be `no_std` without the `sim` feature, and the backend will call `ld.lld` directly.
+
+**Finding the runtime:** `AETHER_RT_LIB` names `libaether_rt.a` if set. Otherwise the compiler looks next to its own binary, where `cargo build` leaves it (`$CARGO_TARGET_DIR/debug/`). A missing library is an error that says how to build it.
+
+**In tests:** the UI runner and `build.rs` build the runtime with a nested `cargo build -p aether_rt` into `$CARGO_TARGET_DIR/ui-runtime`, a separate target directory, because `cargo test` keeps the main one locked. Then they pass it to the compiler as `AETHER_RT_LIB`.

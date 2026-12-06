@@ -1,0 +1,64 @@
+//@ run-pass
+// `encode` (SPEC 3.10): the CCSDS header, big-endian fields, the CRC, a
+// sequence count that only counts packets written, and both errors.
+
+@repr(UInt8)
+@derive(Copy, Debug)
+enum Mode {
+    Nominal = 1
+    Safe = 2
+}
+
+@ccsds(apid = 0x042, kind = telemetry)
+packet Status {
+    op_mode: Mode as UInt8
+    temp: Celsius as Int16 per 0.01 degC
+    battery: Volt as UInt16 per 1 mV
+    count: UInt8
+}
+
+@ccsds(apid = 0x7FF, kind = telecommand)
+packet Command {
+    code: UInt16
+}
+
+// 2.5 steps is an exact tie, which rounds to even: 2.
+@ccsds(apid = 0x001, kind = telemetry)
+packet Tie {
+    v: Volt as UInt8 per 0.5 V
+}
+
+@profile(realtime)
+system Encoder {
+    task encode every 1 s {
+        var buf: [UInt8; 16] = [0; 16]
+        let s = Status { op_mode: Mode.Safe, temp: -12.345 degC, battery: 3.9505 V, count: 200 }
+        match s.encode(&var buf) {
+            Ok(n) => log.info("{n} bytes: {buf:?}"),
+            Err(e) => log.info("error {e:?}"),
+        }
+        let again = s.encode(&var buf)
+        log.info("again {again:?}: {buf:?}")
+
+        var small: [UInt8; 4] = [0; 4]
+        let r = s.encode(&var small)
+        log.info("small buffer: {r:?}")
+        let hot = Status { op_mode: Mode.Nominal, temp: 400.0 degC, battery: 1.0 V, count: 0 }
+        let r = hot.encode(&var buf)
+        log.info("too hot: {r:?}")
+
+        // The count went up only twice, so this is sequence 2.
+        let r = s.encode(&var buf)
+        log.info("third {r:?}: {buf:?}")
+
+        var cmd: [UInt8; 10] = [0; 10]
+        let c = Command { code: 0xBEEF }
+        let r = c.encode(&var cmd)
+        log.info("command {r:?}: {cmd:?}")
+
+        let t = Tie { v: 1.25 V }
+        var tb: [UInt8; 9] = [0; 9]
+        let r = t.encode(&var tb)
+        log.info("tie {r:?}: {tb:?}")
+    }
+}

@@ -1,8 +1,8 @@
 //! One AIR function as one LLVM function.
 
 use aether_air::{
-    Aggregate, BinOp, Block, Builtin, Callee, Const, FloatTy, Function, IntTy, Local, Operand, Place, Proj,
-    Rounding, RuntimeFault, Rvalue, Stmt, Terminator, Ty, UnOp, Unwind,
+    Aggregate, BinOp, Block, Callee, Const, FloatTy, Function, IntTy, Local, Operand, Place, Proj, Rounding,
+    RuntimeFault, Rvalue, Stmt, Terminator, Ty, UnOp, Unwind,
 };
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
@@ -28,7 +28,7 @@ pub(crate) struct Fx<'a, 'ctx, 'm> {
     pub fv: FunctionValue<'ctx>,
     pub b: Builder<'ctx>,
     /// Builds the stack slots, in the entry block.
-    entry: Builder<'ctx>,
+    pub entry: Builder<'ctx>,
     locals: Vec<PointerValue<'ctx>>,
     blocks: Vec<BasicBlock<'ctx>>,
     /// `ret i1 true`: leaving by a raise.
@@ -65,7 +65,7 @@ pub(crate) fn define(cg: &mut Codegen, index: usize) -> R<()> {
     Ok(())
 }
 
-fn basic<'ctx>(v: ValueKind<'ctx>) -> BasicValueEnum<'ctx> {
+pub(crate) fn basic<'ctx>(v: ValueKind<'ctx>) -> BasicValueEnum<'ctx> {
     match v {
         ValueKind::Basic(v) => v,
         ValueKind::Instruction(_) => unreachable!("a void call has no value"),
@@ -281,7 +281,7 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
     }
 
     /// An operand in memory, for operations on aggregates.
-    fn operand_ptr(&mut self, o: &Operand) -> R<PointerValue<'ctx>> {
+    pub fn operand_ptr(&mut self, o: &Operand) -> R<PointerValue<'ctx>> {
         match o {
             Operand::Copy(p) | Operand::Move(p) => Ok(self.place(p)?.ptr),
             Operand::Const(_) => {
@@ -716,12 +716,7 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     let Callee::Builtin(b) = callee else {
                         unreachable!()
                     };
-                    if !self.pure_builtin(b, args, dest)? && !self.stub(args, dest)? {
-                        return Err(CgError(format!(
-                            "the LLVM backend can't compile the built-in `{}` yet (sitting 32)",
-                            aether_air::dump::builtin(self.cg.air, b)
-                        )));
-                    }
+                    self.builtin(b, args, dest)?;
                     let to = match next {
                         Some(bb) => self.blocks[bb.0 as usize],
                         None => self.unreachable_block()?,
@@ -775,7 +770,8 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     RuntimeFault::Contract => FAULT_CONTRACT,
                 };
                 let null = self.cg.ptr().const_null();
-                self.raise(kind, null, 0)?;
+                let zero = ctx.i32_type().const_zero();
+                self.raise(kind, zero, null, 0)?;
                 let to = self.unwind_to(*unwind);
                 self.b.build_unconditional_branch(to)?;
             }
@@ -787,7 +783,8 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let tmp = self.alloca(&t, "fault")?;
                 self.write(tmp, value)?;
                 let size = self.cg.size_of(&t);
-                self.raise(id.0, tmp, size)?;
+                let variant = self.variant_index(tmp, &t)?;
+                self.raise(id.0, variant, tmp, size)?;
                 let to = self.unwind_to(*unwind);
                 self.b.build_unconditional_branch(to)?;
             }
@@ -804,116 +801,15 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         Ok(())
     }
 
-    /// Built-ins that are plain computations, compiled inline: `clamp`,
-    /// `try_from` and `from_counts`. `false` for the others.
-    fn pure_builtin(&mut self, b: &Builtin, args: &[Operand], dest: &Place) -> R<bool> {
-        let i128t = self.cg.ctx.i128_type();
-        let wide = |fx: &mut Self, o: &Operand| -> R<IntValue<'ctx>> {
-            let signed = matches!(fx.operand_ty(o), Ty::Int(i) if i.signed());
-            let v = fx.scalar(o)?.into_int_value();
-            Ok(fx.b.build_int_cast_sign_flag(v, i128t, signed, "")?)
-        };
-        let bound = |v: i128| i128t.const_int_arbitrary_precision(&[v as u64, (v >> 64) as u64]);
-        match b {
-            Builtin::Clamp { lo, hi } => {
-                let x = wide(self, &args[0])?;
-                let below = self.b.build_int_compare(IntPredicate::SLT, x, bound(*lo), "")?;
-                let x = self.b.build_select(below, bound(*lo), x, "")?.into_int_value();
-                let above = self.b.build_int_compare(IntPredicate::SGT, x, bound(*hi), "")?;
-                let x = self.b.build_select(above, bound(*hi), x, "")?.into_int_value();
-                let d = self.place(dest)?;
-                let it = self.cg.llty(&d.ty).into_int_type();
-                let v = self.b.build_int_truncate(x, it, "")?;
-                self.b.build_store(d.ptr, v)?;
-            }
-            Builtin::TryFrom { lo, hi } => {
-                let x = wide(self, &args[0])?;
-                let ge = self.b.build_int_compare(IntPredicate::SGE, x, bound(*lo), "")?;
-                let le = self.b.build_int_compare(IntPredicate::SLE, x, bound(*hi), "")?;
-                let fits = self.b.build_and(ge, le, "")?;
-                let d = self.place(dest)?;
-                let et = self.cg.llty(&d.ty).into_struct_type();
-                // `Ok` is 0 and `Err` 1.
-                let tag = self.b.build_not(fits, "")?;
-                let tag = self.b.build_int_z_extend(tag, self.cg.ctx.i8_type(), "")?;
-                let tp = self.b.build_struct_gep(et, d.ptr, 0, "")?;
-                self.b.build_store(tp, tag)?;
-                let payload = self.b.build_struct_gep(et, d.ptr, 1, "")?;
-                let ok = self.cg.payload_ty(&d.ty, 0);
-                let it = ok.get_field_type_at_index(0).unwrap().into_int_type();
-                let v = self.b.build_int_truncate(x, it, "")?;
-                let zero = it.const_zero();
-                // `Err(RangeError.OutOfRange)` is all zeros.
-                let v = self.b.build_select(fits, v, zero, "")?;
-                let vp = self.b.build_struct_gep(ok, payload, 0, "")?;
-                self.b.build_store(vp, v)?;
-            }
-            Builtin::FromCounts => {
-                // `raw / (2^bits - 1) * full_scale` (SPEC 4.2).
-                let f32t = self.cg.ctx.f32_type();
-                let raw = self.scalar(&args[0])?.into_int_value();
-                let raw = self.b.build_unsigned_int_to_float(raw, f32t, "")?;
-                let fs = self.scalar(&args[1])?.into_float_value();
-                let bits = self.scalar(&args[2])?.into_int_value();
-                let i64t = self.cg.ctx.i64_type();
-                let bits = self.b.build_int_z_extend(bits, i64t, "")?;
-                let top = self.b.build_left_shift(i64t.const_int(1, false), bits, "")?;
-                let top = self.b.build_int_sub(top, i64t.const_int(1, false), "")?;
-                let top = self.b.build_unsigned_int_to_float(top, f32t, "")?;
-                let v = self.b.build_float_div(raw, top, "")?;
-                let v = self.b.build_float_mul(v, fs, "")?;
-                let d = self.place(dest)?;
-                self.b.build_store(d.ptr, v)?;
-            }
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    /// A call to an undefined stand-in, when stubbing built-ins (see
-    /// [`crate::codegen_stubbed`]); `false` otherwise.
-    fn stub(&mut self, args: &[Operand], dest: &Place) -> R<bool> {
-        if !self.cg.stub_builtins {
-            return Ok(false);
-        }
-        let mut values: Vec<BasicMetadataValueEnum> = Vec::new();
-        let d = self.place(dest)?;
-        if !self.cg.is_zst(&d.ty) {
-            values.push(d.ptr.into());
-        }
-        for a in args {
-            let t = self.operand_ty(a);
-            if self.cg.is_scalar(&t) {
-                values.push(self.scalar(a)?.into());
-            } else {
-                values.push(self.operand_ptr(a)?.into());
-            }
-        }
-        let types: Vec<inkwell::types::BasicMetadataTypeEnum> = values
-            .iter()
-            .map(|v| match v {
-                BasicMetadataValueEnum::IntValue(v) => v.get_type().into(),
-                BasicMetadataValueEnum::FloatValue(v) => v.get_type().into(),
-                _ => self.cg.ptr().into(),
-            })
-            .collect();
-        let name = format!("aether.stub.{}", self.cg.stubs);
-        self.cg.stubs += 1;
-        let f = self
-            .cg
-            .module
-            .add_function(&name, self.cg.ctx.void_type().fn_type(&types, false), None);
-        self.b.build_call(f, &values, "")?;
-        Ok(true)
-    }
-
-    fn raise(&self, kind: u32, value: PointerValue<'ctx>, size: u64) -> R<()> {
+    /// Records a fault: its kind, variant and value.
+    fn raise(&self, kind: u32, variant: IntValue<'ctx>, value: PointerValue<'ctx>, size: u64) -> R<()> {
         let f = self.cg.runtime(RT_RAISE);
         let ctx = self.cg.ctx;
         self.b.build_call(
             f,
             &[
                 ctx.i32_type().const_int(u64::from(kind), false).into(),
+                variant.into(),
                 value.into(),
                 ctx.i64_type().const_int(size, false).into(),
             ],

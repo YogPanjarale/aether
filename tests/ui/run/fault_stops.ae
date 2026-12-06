@@ -1,0 +1,13 @@
+//@ run-pass
+//@ run-exit: 1
+// An arithmetic fault in a task without `on fault` stops the simulation.
+
+@profile(realtime)
+system Stops {
+    task check every 100 ms
+        state n: UInt8 = 253
+    {
+        log.info("check {n}")
+        n += 1
+    }
+}

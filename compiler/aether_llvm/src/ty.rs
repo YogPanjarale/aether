@@ -2,9 +2,11 @@
 
 use aether_air::{AdtId, AdtKind, FloatTy, IntTy, Ty};
 use inkwell::AddressSpace;
+use inkwell::builder::Builder;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType, PointerType, StructType};
+use inkwell::values::PointerValue;
 
-use crate::Codegen;
+use crate::{Codegen, R};
 
 impl<'ctx> Codegen<'ctx, '_> {
     pub fn ptr(&self) -> PointerType<'ctx> {
@@ -174,6 +176,36 @@ impl<'ctx> Codegen<'ctx, '_> {
         }
         self.adts.insert(id, named);
         named
+    }
+
+    /// Stores the tag of variant `v` of an enum, `Option` or `Result` at
+    /// `ptr`: the discriminant for enums, the index otherwise.
+    pub fn set_variant(&self, b: &Builder<'ctx>, ptr: PointerValue<'ctx>, t: &Ty, v: u32) -> R<()> {
+        let tag = match t {
+            Ty::Adt(id) => match &self.air.adt(*id).kind {
+                AdtKind::Enum { variants, .. } => variants[v as usize].discriminant,
+                _ => unreachable!("not an enum"),
+            },
+            _ => i128::from(v),
+        };
+        let et = self.llty(t).into_struct_type();
+        let p = b.build_struct_gep(et, ptr, 0, "")?;
+        b.build_store(p, self.tag_ty(t).const_int(tag as u64, true))?;
+        Ok(())
+    }
+
+    /// Field `i` of variant `v`'s payload, in the value at `ptr`.
+    pub fn payload_field(
+        &self,
+        b: &Builder<'ctx>,
+        ptr: PointerValue<'ctx>,
+        t: &Ty,
+        v: u32,
+        i: u32,
+    ) -> R<PointerValue<'ctx>> {
+        let et = self.llty(t).into_struct_type();
+        let payload = b.build_struct_gep(et, ptr, 1, "")?;
+        Ok(b.build_struct_gep(self.payload_ty(t, v), payload, i, "")?)
     }
 
     pub fn size_of(&self, t: &Ty) -> u64 {

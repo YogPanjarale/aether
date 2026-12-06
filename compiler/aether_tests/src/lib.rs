@@ -5,8 +5,10 @@
 //!
 //! - `//@ check-pass`: `aether check` must succeed.
 //! - `//@ check-fail`: `aether check` must fail with errors (exit code 1).
-//! - `//@ run-pass`: build and run the program (needs codegen; reported as
-//!   ignored until the backend exists).
+//! - `//@ run-pass`: `aether build` must succeed; then the program runs on
+//!   the simulator, and its output is compared instead of the compiler's.
+//!   `//@ run-for: <duration>` sets its `--for` (default `1s`), and
+//!   `//@ run-exit: <code>` the exit code it must give (default 0).
 //! - `//@ report: memory` or `//@ report: schedule`: `aether report <kind>`
 //!   must succeed; its report is compared with `name.stdout`.
 //!
@@ -64,6 +66,10 @@ pub struct Directives {
     /// From `//@ debug: <what>`: run `aether debug <what>` instead of
     /// `check`, for testing a compiler stage on its own.
     pub debug: Option<String>,
+    /// From `//@ run-for: <duration>`, with `run-pass`.
+    pub run_for: Option<String>,
+    /// From `//@ run-exit: <code>`, with `run-pass`.
+    pub run_exit: i32,
 }
 
 pub struct Config {
@@ -75,6 +81,9 @@ pub struct Config {
     pub bless: bool,
     /// Run only tests whose path contains one of these strings.
     pub filters: Vec<String>,
+    /// The runtime library `run-pass` programs link with, passed to the
+    /// compiler as `AETHER_RT_LIB`. `None` leaves the compiler to find it.
+    pub runtime: Option<PathBuf>,
 }
 
 pub enum Outcome {
@@ -161,6 +170,8 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
     let mut mode = None;
     let mut known_bug = None;
     let mut debug = None;
+    let mut run_for = None;
+    let mut run_exit = None;
     for line in source.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -195,6 +206,22 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
             }
             continue;
         }
+        if let Some(d) = directive.strip_prefix("run-for:") {
+            if run_for.replace(d.trim().to_string()).is_some() {
+                return Err("more than one `//@ run-for` directive".into());
+            }
+            continue;
+        }
+        if let Some(c) = directive.strip_prefix("run-exit:") {
+            let c: i32 = c
+                .trim()
+                .parse()
+                .map_err(|_| format!("`//@ run-exit:` needs an exit code, not `{}`", c.trim()))?;
+            if run_exit.replace(c).is_some() {
+                return Err("more than one `//@ run-exit` directive".into());
+            }
+            continue;
+        }
         let found = match directive {
             "check-pass" => Mode::CheckPass,
             "check-fail" => Mode::CheckFail,
@@ -213,10 +240,15 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
     if debug.is_some() && !matches!(mode, Mode::CheckPass | Mode::CheckFail) {
         return Err("`//@ debug` works only with `check-pass` and `check-fail`".into());
     }
+    if (run_for.is_some() || run_exit.is_some()) && mode != Mode::RunPass {
+        return Err("`//@ run-for` and `//@ run-exit` work only with `run-pass`".into());
+    }
     Ok(Directives {
         mode,
         known_bug,
         debug,
+        run_for,
+        run_exit: run_exit.unwrap_or(0),
     })
 }
 
@@ -230,20 +262,23 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
         Err(e) => return Outcome::Failed(e),
     };
     let mode = directives.mode;
-    if mode == Mode::RunPass {
-        return Outcome::Ignored("run-pass needs the backend".into());
-    }
-
     let rel = rel_path(&config.root, test);
-    let mut command = Command::new(&config.aether);
-    match (mode, &directives.debug) {
-        (Mode::Report(kind), _) => command.args(["report", kind.as_str()]),
-        (_, Some(what)) => command.args(["debug", what.as_str()]),
-        _ => command.arg("check"),
-    };
-    let output = match command.arg(&rel).current_dir(&config.root).output() {
-        Ok(o) => o,
-        Err(e) => return Outcome::Failed(format!("cannot run {}: {e}", config.aether.display())),
+    let output = if mode == Mode::RunPass {
+        match build_and_run(config, &rel, &directives) {
+            Ok(o) => o,
+            Err(e) => return Outcome::Failed(e),
+        }
+    } else {
+        let mut command = Command::new(&config.aether);
+        match (mode, &directives.debug) {
+            (Mode::Report(kind), _) => command.args(["report", kind.as_str()]),
+            (_, Some(what)) => command.args(["debug", what.as_str()]),
+            _ => command.arg("check"),
+        };
+        match command.arg(&rel).current_dir(&config.root).output() {
+            Ok(o) => o,
+            Err(e) => return Outcome::Failed(format!("cannot run {}: {e}", config.aether.display())),
+        }
     };
 
     let mut problems = String::new();
@@ -269,7 +304,14 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
                 "expected `aether check` to fail with exit code 1, got {code:?}"
             );
         }
-        (Mode::RunPass, _) => unreachable!(),
+        (Mode::RunPass, c) if c == Some(directives.run_exit) => {}
+        (Mode::RunPass, _) => {
+            let _ = writeln!(
+                problems,
+                "expected the program to exit with {}, got {code:?}",
+                directives.run_exit
+            );
+        }
     }
 
     for (stream, actual) in [("stdout", &output.stdout), ("stderr", &output.stderr)] {
@@ -310,6 +352,61 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
             Outcome::Failed("this known-bug test now passes: remove its `//@ known-bug` line".into())
         }
     }
+}
+
+/// Builds the runtime library, for tests that link programs, and returns
+/// its path. It goes in its own target directory, `ui-runtime`, because
+/// `cargo test` holds the lock on the one the tests run from.
+pub fn build_runtime() -> Option<PathBuf> {
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+        .join("ui-runtime");
+    let status = Command::new(env!("CARGO"))
+        .args(["build", "--quiet", "--offline", "-p", "aether_rt", "--target-dir"])
+        .arg(&target)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .status();
+    let lib = target.join("debug").join("libaether_rt.a");
+    match status {
+        Ok(s) if s.success() && lib.is_file() => Some(lib),
+        _ => {
+            eprintln!("warning: couldn't build the runtime; linking will look for it itself");
+            None
+        }
+    }
+}
+
+/// `aether build`s a `run-pass` test into a temporary directory, then runs
+/// it. The build must succeed without output.
+fn build_and_run(config: &Config, rel: &str, d: &Directives) -> Result<std::process::Output, String> {
+    let dir = std::env::temp_dir()
+        .join(format!("aether-ui-{}", std::process::id()))
+        .join(rel.replace('/', "_"));
+    let mut build = Command::new(&config.aether);
+    build.arg("build").arg("--out-dir").arg(&dir).arg(rel);
+    if let Some(rt) = &config.runtime {
+        build.env("AETHER_RT_LIB", rt);
+    }
+    let out = build
+        .current_dir(&config.root)
+        .output()
+        .map_err(|e| format!("cannot run {}: {e}", config.aether.display()))?;
+    if !out.status.success() || !out.stderr.is_empty() {
+        return Err(format!(
+            "`aether build` failed with {:?}:\n{}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    let stem = Path::new(rel).file_stem().unwrap_or_default();
+    let exe = dir.join(stem);
+    let run = Command::new(&exe)
+        .args(["--for", d.run_for.as_deref().unwrap_or("1s")])
+        .output()
+        .map_err(|e| format!("cannot run {}: {e}", exe.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+    run
 }
 
 fn normalize(text: &str) -> String {

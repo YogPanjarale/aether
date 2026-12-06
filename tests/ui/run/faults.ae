@@ -1,0 +1,38 @@
+//@ run-pass
+//@ run-for: 500ms
+// What happens after a fault: `restart` starts the task's state again,
+// `ignore` keeps it, and `fault_log` counts both.
+
+@fault
+enum SensorFault {
+    Stuck
+    Implausible(Int32)
+}
+
+@profile(realtime)
+system Faults {
+    task restarts every 100 ms priority 3
+        state n: UInt8 = 0
+        on fault restart
+    {
+        n += 1
+        log.info("restarts: n = {n}")
+        if n == 2 {
+            raise SensorFault.Implausible(-40)
+        }
+    }
+
+    task ignores every 100 ms priority 2
+        state n: UInt8 = 254
+        on fault ignore
+    {
+        log.info("ignores: n = {n}")
+        // Overflows on the second activation: an arithmetic fault.
+        n += 1
+    }
+
+    task counts every 250 ms priority 1 {
+        let total = fault_log.count()
+        log.info("{total} faults so far")
+    }
+}

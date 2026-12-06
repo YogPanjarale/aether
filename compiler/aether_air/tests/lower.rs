@@ -179,6 +179,7 @@ fn backends_get_valid_modules_for_their_targets() {
         target,
         opt: OptLevel::Debug,
         out_dir: &dir,
+        link: false,
     };
     assert_eq!(
         backend::build(&mut b, &request(Target::SimSat)),
@@ -201,6 +202,7 @@ fn backends_get_valid_modules_for_their_targets() {
             target: Target::SimSat,
             opt: OptLevel::Debug,
             out_dir: &dir,
+            link: false,
         },
     )
     .unwrap_err();

@@ -1,0 +1,18 @@
+[0] info restarts: restarts: n = 1
+[0] info ignores: ignores: n = 254
+[0] info counts: 0 faults so far
+[100 ms] info restarts: restarts: n = 2
+[100 ms] fault restarts: SensorFault.Implausible, restarting
+[100 ms] info ignores: ignores: n = 255
+[100 ms] fault ignores: ArithmeticFault, ignored
+[200 ms] info restarts: restarts: n = 1
+[200 ms] info ignores: ignores: n = 255
+[200 ms] fault ignores: ArithmeticFault, ignored
+[250 ms] info counts: 3 faults so far
+[300 ms] info restarts: restarts: n = 2
+[300 ms] fault restarts: SensorFault.Implausible, restarting
+[300 ms] info ignores: ignores: n = 255
+[300 ms] fault ignores: ArithmeticFault, ignored
+[400 ms] info restarts: restarts: n = 1
+[400 ms] info ignores: ignores: n = 255
+[400 ms] fault ignores: ArithmeticFault, ignored
