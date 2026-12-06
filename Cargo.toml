@@ -11,7 +11,6 @@ members = [
     "compiler/aether_syntax",
     "compiler/aether_tests",
     "runtime/aether_rt",
-    "spikes/llvm_hello",
 ]
 
 [workspace.package]
@@ -32,3 +31,5 @@ aether_tests = { path = "compiler/aether_tests" }
 # LLVM 23.1, matching the system LLVM (see DEVELOPING.md). Only the x86 and
 # WebAssembly targets for now; ARM joins when a real board does.
 inkwell = { version = "0.11", default-features = false, features = ["llvm23-1", "target-x86", "target-webassembly"] }
+# The C API under inkwell, for what inkwell doesn't wrap (diagnostics).
+llvm-sys = "231"

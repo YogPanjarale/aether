@@ -1,0 +1,40 @@
+//@ run-pass
+//@ run-for: 300ms
+// Moving a field out of a value, then putting a new one back: every slot
+// is dropped exactly once, so a pool of 2 never runs dry.
+
+struct Buf {
+    n: UInt32
+}
+
+struct Pair {
+    a: Owned<Buf>
+    b: Owned<Buf>
+}
+
+@profile(realtime)
+system Moves {
+    pool bufs: Pool<Buf, 3>
+
+    task shuffle every 100 ms
+        on fault ignore
+    {
+        let Some(a) = bufs.take(Buf { n: 1 }) else {
+            log.info("no slot for a")
+            return
+        }
+        let Some(b) = bufs.take(Buf { n: 2 }) else {
+            log.info("no slot for b")
+            return
+        }
+        var p = Pair { a, b }
+        let first = p.a
+        log.info("moved out {first.n}")
+        let Some(c) = bufs.take(Buf { n: 3 }) else {
+            log.info("no slot for c")
+            return
+        }
+        p.a = c
+        log.info("pair holds {p.a.n} and {p.b.n}")
+    }
+}

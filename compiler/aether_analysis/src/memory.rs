@@ -3,6 +3,9 @@
 //! Static memory is every channel buffer (N × size(T) + 16 bytes) and every
 //! task's `state`, laid out as a struct. Pool memory is every pool's slots
 //! and its free-slot bitmap (N × size(T) + 8 × ceil(N / 64) bytes).
+//!
+//! Stack sizes come from the backend, after code generation: each task's
+//! deepest call path, summed over the system's tasks (`E0501`).
 
 use aether_diag::Diagnostic;
 use aether_resolve::{FileId, LocalId, Program, Resolution};
@@ -34,12 +37,23 @@ struct StaticRow {
     at: Span,
 }
 
+struct StackRow {
+    task: String,
+    size: u64,
+    at: Span,
+}
+
 /// One system's memory.
 pub(crate) struct Memory {
     pub(crate) system: String,
     file: FileId,
     pools: Vec<PoolRow>,
     statics: Vec<StaticRow>,
+    /// Every task, for the stack table.
+    tasks: Vec<(String, Span)>,
+    /// Each task's stack, once the backend has measured them.
+    stacks: Option<Vec<StackRow>>,
+    stack_budget: Option<u64>,
     pool_budget: Option<u64>,
     static_budget: Option<u64>,
     /// The `@budget` attribute, for the secondary label.
@@ -83,6 +97,13 @@ fn system(
     let ty = |span: Span| local_at(res, file, span).and_then(|l| types.locals.get(&l));
     let mut pools = Vec::new();
     let mut statics = Vec::new();
+    let tasks = members
+        .iter()
+        .filter_map(|m| match m {
+            SystemMember::Task(t) => Some((t.name.name.clone(), t.name.span)),
+            _ => None,
+        })
+        .collect();
     for m in members {
         match m {
             SystemMember::Channel { name, .. } => {
@@ -133,6 +154,9 @@ fn system(
         file,
         pools,
         statics,
+        tasks,
+        stacks: None,
+        stack_budget: budget.and_then(|b| b.stack),
         pool_budget: budget.and_then(|b| b.pool),
         static_budget: budget.and_then(|b| b.static_),
         budget_at: item
@@ -144,6 +168,39 @@ fn system(
 }
 
 impl Memory {
+    /// Fills in the stack table from `(system, task, bytes)` triples.
+    pub(crate) fn with_stacks(mut self, stacks: &[(String, String, u64)]) -> Memory {
+        let rows = self
+            .tasks
+            .iter()
+            .filter_map(|(task, at)| {
+                let (_, _, size) = stacks.iter().find(|(s, t, _)| *s == self.system && t == task)?;
+                Some(StackRow {
+                    task: task.clone(),
+                    size: *size,
+                    at: *at,
+                })
+            })
+            .collect();
+        self.stacks = Some(rows);
+        self
+    }
+
+    fn stack_total(&self) -> u64 {
+        self.stacks.iter().flatten().map(|s| s.size).sum()
+    }
+
+    fn stack_rows(&self, header: bool) -> Vec<Vec<String>> {
+        let mut rows = Vec::new();
+        if header {
+            rows.push(["stack", "size"].map(String::from).to_vec());
+        }
+        for s in self.stacks.iter().flatten() {
+            rows.push(vec![s.task.clone(), bytes(s.size)]);
+        }
+        rows
+    }
+
     fn pool_total(&self) -> u64 {
         self.pools.iter().map(PoolRow::total).sum()
     }
@@ -190,10 +247,20 @@ impl Memory {
             Some(b) => format!("{} of {}", bytes(total), bytes(b)),
             None => bytes(total),
         };
-        let mut out = format!(
-            "Memory report · system {} · profile realtime\n\n  stack: computed by `aether build` from the compiled code\n",
-            self.system
-        );
+        let mut out = format!("Memory report · system {} · profile realtime\n", self.system);
+        match &self.stacks {
+            None => out.push_str("\n  stack: computed by `aether build` from the compiled code\n"),
+            Some(rows) if rows.is_empty() => {}
+            Some(_) => {
+                let mut rows = self.stack_rows(true);
+                rows.push(vec!["total".into(), of(self.stack_total(), self.stack_budget)]);
+                out.push('\n');
+                out.push_str(&table(&rows, 2));
+                out.push_str(
+                    "  (debug build, compiled Aether code only; the runtime's own frames aren't counted)\n",
+                );
+            }
+        }
         if !self.pools.is_empty() {
             let mut rows = self.pool_rows(true);
             rows.push(vec![
@@ -219,7 +286,15 @@ impl Memory {
         out
     }
 
-    /// `E0502` and `E0505`: pool or static memory over its budget.
+    /// `E0501` alone: the stack over its budget.
+    pub(crate) fn check_stack(&self, program: &Program) -> Vec<Diagnostic> {
+        let mut diags = self.check(program);
+        diags.retain(|d| d.code == Some("E0501"));
+        diags
+    }
+
+    /// `E0501`, `E0502` and `E0505`: stack (once measured), pool or static
+    /// memory over its budget.
     pub(crate) fn check(&self, program: &Program) -> Vec<Diagnostic> {
         let source = &program.file(self.file).source;
         let mut diags = Vec::new();
@@ -259,6 +334,20 @@ impl Memory {
                 .help(help),
             );
         };
+        over(
+            "E0501",
+            "stack",
+            self.stack_total(),
+            self.stack_budget,
+            self.stacks
+                .iter()
+                .flatten()
+                .rev()
+                .max_by_key(|s| s.size)
+                .map(|s| (s.at, s.task.clone(), s.size)),
+            self.stack_rows(false),
+            "make the deepest task's locals smaller or its calls shallower, or raise `stack` in `@budget`",
+        );
         over(
             "E0502",
             "pool",

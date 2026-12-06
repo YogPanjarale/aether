@@ -7,8 +7,11 @@
 //! - `//@ check-fail`: `aether check` must fail with errors (exit code 1).
 //! - `//@ run-pass`: `aether build` must succeed; then the program runs on
 //!   the simulator, and its output is compared instead of the compiler's.
+//!   The release build runs too, and must give the same output.
 //!   `//@ run-for: <duration>` sets its `--for` (default `1s`), and
 //!   `//@ run-exit: <code>` the exit code it must give (default 0).
+//! - `//@ build-fail`: `aether build --no-link` must fail with errors (exit
+//!   code 1), for errors found after code generation, such as `E0501`.
 //! - `//@ report: memory` or `//@ report: schedule`: `aether report <kind>`
 //!   must succeed; its report is compared with `name.stdout`.
 //!
@@ -39,6 +42,7 @@ use std::process::Command;
 pub enum Mode {
     CheckPass,
     CheckFail,
+    BuildFail,
     RunPass,
     Report(ReportKind),
 }
@@ -225,6 +229,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
         let found = match directive {
             "check-pass" => Mode::CheckPass,
             "check-fail" => Mode::CheckFail,
+            "build-fail" => Mode::BuildFail,
             "run-pass" => Mode::RunPass,
             "report: memory" => Mode::Report(ReportKind::Memory),
             "report: schedule" => Mode::Report(ReportKind::Schedule),
@@ -235,7 +240,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
         }
     }
     let mode = mode.ok_or(
-        "missing a mode directive: `//@ check-pass`, `//@ check-fail`, `//@ run-pass` or `//@ report: <kind>`",
+        "missing a mode directive: `//@ check-pass`, `//@ check-fail`, `//@ build-fail`, `//@ run-pass` or `//@ report: <kind>`",
     )?;
     if debug.is_some() && !matches!(mode, Mode::CheckPass | Mode::CheckFail) {
         return Err("`//@ debug` works only with `check-pass` and `check-fail`".into());
@@ -268,6 +273,19 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
             Ok(o) => o,
             Err(e) => return Outcome::Failed(e),
         }
+    } else if mode == Mode::BuildFail {
+        let dir = temp_dir(&rel);
+        let out = Command::new(&config.aether)
+            .args(["build", "--no-link", "--out-dir"])
+            .arg(&dir)
+            .arg(&rel)
+            .current_dir(&config.root)
+            .output();
+        let _ = std::fs::remove_dir_all(&dir);
+        match out {
+            Ok(o) => o,
+            Err(e) => return Outcome::Failed(format!("cannot run {}: {e}", config.aether.display())),
+        }
     } else {
         let mut command = Command::new(&config.aether);
         match (mode, &directives.debug) {
@@ -284,7 +302,13 @@ fn run_one(config: &Config, test: &Path) -> Outcome {
     let mut problems = String::new();
     let code = output.status.code();
     match (mode, code) {
-        (Mode::CheckPass | Mode::Report(_), Some(0)) | (Mode::CheckFail, Some(1)) => {}
+        (Mode::CheckPass | Mode::Report(_), Some(0)) | (Mode::CheckFail | Mode::BuildFail, Some(1)) => {}
+        (Mode::BuildFail, _) => {
+            let _ = writeln!(
+                problems,
+                "expected `aether build` to fail with exit code 1, got {code:?}"
+            );
+        }
         (Mode::Report(kind), _) => {
             let _ = writeln!(
                 problems,
@@ -377,14 +401,47 @@ pub fn build_runtime() -> Option<PathBuf> {
     }
 }
 
-/// `aether build`s a `run-pass` test into a temporary directory, then runs
-/// it. The build must succeed without output.
-fn build_and_run(config: &Config, rel: &str, d: &Directives) -> Result<std::process::Output, String> {
-    let dir = std::env::temp_dir()
+/// A directory for one test's build output.
+fn temp_dir(rel: &str) -> PathBuf {
+    std::env::temp_dir()
         .join(format!("aether-ui-{}", std::process::id()))
-        .join(rel.replace('/', "_"));
+        .join(rel.replace('/', "_"))
+}
+
+/// `aether build`s a `run-pass` test into a temporary directory, then runs
+/// it. The build must succeed without output. The release build is made
+/// and run too, and must behave the same.
+fn build_and_run(config: &Config, rel: &str, d: &Directives) -> Result<std::process::Output, String> {
+    let debug = build_and_run_one(config, rel, d, false)?;
+    let release = build_and_run_one(config, rel, d, true)?;
+    if (&release.stdout, &release.stderr, release.status.code())
+        != (&debug.stdout, &debug.stderr, debug.status.code())
+    {
+        return Err(format!(
+            "the release build behaves differently (exit {:?}):\n{}",
+            release.status.code(),
+            diff(
+                &String::from_utf8_lossy(&debug.stdout),
+                &String::from_utf8_lossy(&release.stdout)
+            )
+        ));
+    }
+    Ok(debug)
+}
+
+fn build_and_run_one(
+    config: &Config,
+    rel: &str,
+    d: &Directives,
+    release: bool,
+) -> Result<std::process::Output, String> {
+    let dir = temp_dir(rel).join(if release { "release" } else { "debug" });
     let mut build = Command::new(&config.aether);
-    build.arg("build").arg("--out-dir").arg(&dir).arg(rel);
+    build.arg("build");
+    if release {
+        build.arg("--release");
+    }
+    build.arg("--out-dir").arg(&dir).arg(rel);
     if let Some(rt) = &config.runtime {
         build.env("AETHER_RT_LIB", rt);
     }
@@ -394,7 +451,8 @@ fn build_and_run(config: &Config, rel: &str, d: &Directives) -> Result<std::proc
         .map_err(|e| format!("cannot run {}: {e}", config.aether.display()))?;
     if !out.status.success() || !out.stderr.is_empty() {
         return Err(format!(
-            "`aether build` failed with {:?}:\n{}",
+            "`aether build{}` failed with {:?}:\n{}",
+            if release { " --release" } else { "" },
             out.status.code(),
             String::from_utf8_lossy(&out.stderr)
         ));

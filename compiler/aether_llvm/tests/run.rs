@@ -597,3 +597,110 @@ fn every_checked_program_compiles() {
     // The demo and the programs in tests/ui that pass `check`.
     assert!(compiled >= 10, "only {compiled} programs compiled");
 }
+
+/// Stack use: a frame holds its locals, and a caller's stack includes the
+/// deepest of its callees plus the return address.
+#[test]
+fn stacks_follow_the_deepest_call_path() {
+    let module = air("fn leaf(i: Size) -> UInt8 {
+    var buf: [UInt8; 256] = [0; 256]
+    buf[i] = 1
+    buf[0]
+}
+
+fn small() -> UInt8 { 1 }
+
+fn caller(i: Size) -> UInt8 {
+    let a = small()
+    let b = leaf(i)
+    a + b
+}
+
+fn top(i: Size) -> UInt8 {
+    caller(i)
+}
+");
+    let find = |stacks: &[(aether_air::FnId, u64)], name: &str| {
+        let i = module
+            .functions
+            .iter()
+            .position(|f| f.name == format!("main.{name}"))
+            .unwrap();
+        stacks.iter().find(|(f, _)| f.0 as usize == i).unwrap().1
+    };
+    for opt in [OptLevel::Debug, OptLevel::Release] {
+        let stacks = aether_llvm::stack_sizes(&module, opt).unwrap();
+        let (leaf, small, caller, top) = (
+            find(&stacks, "leaf"),
+            find(&stacks, "small"),
+            find(&stacks, "caller"),
+            find(&stacks, "top"),
+        );
+        assert!(leaf >= 256, "{opt:?}: leaf {leaf}");
+        assert!(small < 64, "{opt:?}: small {small}");
+        if opt == OptLevel::Debug {
+            // Without inlining, each level adds its frame and a return address.
+            assert!(caller >= leaf + 8, "caller {caller}, leaf {leaf}");
+            assert!(top >= caller + 8, "top {top}, caller {caller}");
+        } else {
+            assert!(top >= leaf, "top {top}, leaf {leaf}");
+        }
+        println!("{opt:?}: leaf {leaf}, small {small}, caller {caller}, top {top}");
+    }
+}
+
+#[test]
+fn a_field_moved_out_leaves_the_rest_usable() {
+    let j = Jit::new(MORE);
+    dropped();
+    let mut bufs: Vec<Buf> = (0..5).map(|i| Buf { data: [0; 4], len: i }).collect();
+    let p: Vec<*mut Buf> = bufs.iter_mut().map(|b| b as *mut Buf).collect();
+    let addr = |i: usize| p[i] as usize;
+    // Moved on one path: each slot is dropped once either way, and `b` is
+    // still there to read.
+    for pick in [true, false] {
+        let mut two = [p[0], p[1]];
+        assert_eq!(
+            call!(
+                j,
+                "branch_move",
+                fn(*mut [*mut Buf; 2], bool) -> u64,
+                &mut two,
+                pick
+            ),
+            Ok(1)
+        );
+        assert_eq!(dropped(), [addr(0), addr(1)], "pick {pick}");
+    }
+    // A nested field: the others go at the end.
+    let mut nest = [p[0], p[1], p[2]];
+    assert_eq!(
+        call!(j, "nested", fn(*mut [*mut Buf; 3]) -> *mut Buf, &mut nest),
+        Ok(p[1])
+    );
+    let mut d = dropped();
+    d.sort();
+    assert_eq!(d, [addr(0), addr(2)]);
+    // Replacing the whole value drops what was left of the old one.
+    let (mut t, mut u) = ([p[0], p[1]], [p[2], p[3]]);
+    assert_eq!(
+        call!(
+            j,
+            "reassign",
+            fn(*mut [*mut Buf; 2], *mut [*mut Buf; 2]) -> u64,
+            &mut t,
+            &mut u
+        ),
+        Ok(0)
+    );
+    assert_eq!(dropped(), [addr(1), addr(0), addr(2), addr(3)]);
+    // Out and back in a loop: nothing dropped until the end.
+    for n in [0, 3] {
+        let mut two = [p[4], p[1]];
+        assert_eq!(
+            call!(j, "looped", fn(*mut [*mut Buf; 2], u8) -> u64, &mut two, n),
+            Ok(4)
+        );
+        assert_eq!(dropped(), [addr(4), addr(1)], "n {n}");
+    }
+}

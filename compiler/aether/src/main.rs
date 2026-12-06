@@ -242,7 +242,24 @@ fn report(file: &str, kind: &str) -> ExitCode {
         Err(code) => return code,
     };
     let out = match kind {
-        "memory" => aether_analysis::memory_report(&program, &res, &types),
+        "memory" => {
+            // The stack table: compile the debug build in memory.
+            let module = aether_air::lower(&program, &res, &types);
+            let stacks = match aether_llvm::stack_sizes(&module, aether_air::backend::OptLevel::Debug) {
+                Ok(s) => task_stacks(&module, &s),
+                Err(e) => {
+                    eprint!("{}", Diagnostic::error(e.message).render(None));
+                    return ExitCode::from(EXIT_ERRORS);
+                }
+            };
+            let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks);
+            if !errors.is_empty() {
+                aether_resolve::sort(&program, &mut errors);
+                print_diagnostics(&program, &errors, false);
+                return ExitCode::from(EXIT_ERRORS);
+            }
+            aether_analysis::memory_report(&program, &res, &types, Some(&stacks))
+        }
         _ => aether_analysis::schedule_report(&program, &res, &types),
     };
     print!("{out}");
@@ -316,12 +333,36 @@ fn build(args: &[&str]) -> ExitCode {
         link,
     };
     match aether_air::backend::build(&mut aether_llvm::LlvmBackend, &request) {
-        Ok(_) => ExitCode::SUCCESS,
+        Ok(out) => {
+            // `E0501`, now that the stacks are known.
+            let stacks = task_stacks(&module, &out.stacks);
+            let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks);
+            if errors.is_empty() {
+                return ExitCode::SUCCESS;
+            }
+            if let Some(exe) = &out.executable {
+                let _ = std::fs::remove_file(exe);
+            }
+            aether_resolve::sort(&program, &mut errors);
+            print_diagnostics(&program, &errors, false);
+            ExitCode::from(EXIT_ERRORS)
+        }
         Err(e) => {
             eprint!("{}", Diagnostic::error(e.message).render(None));
             ExitCode::from(EXIT_ERRORS)
         }
     }
+}
+
+/// Each task's stack as `(system, task, bytes)`.
+fn task_stacks(
+    module: &aether_air::Module,
+    stacks: &[(aether_air::FnId, u64)],
+) -> Vec<(String, String, u64)> {
+    aether_air::backend::task_stacks(module, stacks)
+        .into_iter()
+        .map(|t| (t.system, t.task, t.bytes))
+        .collect()
 }
 
 /// `aether debug llvm <file>`: the unoptimised LLVM IR of a program.

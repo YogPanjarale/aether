@@ -1,0 +1,25 @@
+//@ build-fail
+// E0501: the tasks' stacks add up to more than `@budget(stack = …)`. It
+// is found after code generation, so `aether check` accepts this program.
+
+fn fill(i: Size) -> UInt8 {
+    var big: [UInt8; 4096] = [0; 4096]
+    big[i] = 1
+    big[0]
+}
+
+@profile(realtime)
+@budget(stack = 1 KiB)
+system Deep {
+    task small every 100 ms {
+        let n: UInt8 = 1
+        log.info("{n}")
+    }
+
+    task deep every 100 ms
+        on fault ignore
+    {
+        let x = fill(7)
+        log.info("{x}")
+    }
+}

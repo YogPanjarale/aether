@@ -10,7 +10,7 @@ fn report(src: &str) -> String {
     let res = res.unwrap();
     let (types, errors) = aether_types::analyse(&program, &res);
     assert!(errors.is_empty(), "{errors:#?}");
-    aether_analysis::memory_report(&program, &res, &types)
+    aether_analysis::memory_report(&program, &res, &types, None)
 }
 
 /// A system with one channel of `T` (capacity 1), and `decls` before it.
@@ -72,4 +72,55 @@ fn budgets() {
         errors(&sys("pool = 71 B"))[0].split(" (").next().unwrap(),
         "E0502: pool memory of system `X` exceeds its budget @ 5:7"
     );
+}
+
+const TWO_TASKS: &str = "@profile(realtime)
+@budget(stack = 1 KiB)
+system S {
+ task a every 10 ms { }
+ task b every 10 ms { }
+}";
+
+fn with_stacks(stacks: &[(&str, &str, u64)]) -> (String, Vec<String>) {
+    let (program, res, _) = check(SourceFile::new("main.ae", TWO_TASKS), &MemoryFs::default());
+    let res = res.unwrap();
+    let (types, _) = aether_types::analyse(&program, &res);
+    let stacks: Vec<(String, String, u64)> = stacks
+        .iter()
+        .map(|(s, t, b)| (s.to_string(), t.to_string(), *b))
+        .collect();
+    let report = aether_analysis::memory_report(&program, &res, &types, Some(&stacks));
+    let errors = aether_analysis::stack_check(&program, &res, &types, &stacks)
+        .iter()
+        .map(|d| {
+            let l = d.main_label().unwrap();
+            format!("{} {}:{} {}", d.code.unwrap(), l.line, l.column, l.text)
+        })
+        .collect();
+    (report, errors)
+}
+
+#[test]
+fn the_stack_table_lists_each_task() {
+    let (report, errors) = with_stacks(&[("S", "a", 200), ("S", "b", 300)]);
+    assert!(
+        report.contains("  stack  size\n  a      200 B\n  b      300 B\n  total  500 B of 1.0 KiB\n"),
+        "{report}"
+    );
+    assert_eq!(errors, Vec::<String>::new());
+    // Without stacks, the report says where they come from.
+    let (program, res, _) = check(SourceFile::new("main.ae", TWO_TASKS), &MemoryFs::default());
+    let res = res.unwrap();
+    let (types, _) = aether_types::analyse(&program, &res);
+    let report = aether_analysis::memory_report(&program, &res, &types, None);
+    assert!(report.contains("stack: computed by `aether build`"), "{report}");
+}
+
+#[test]
+fn e0501_names_the_largest_task() {
+    let (_, errors) = with_stacks(&[("S", "a", 900), ("S", "b", 300)]);
+    assert_eq!(errors, ["E0501 4:7 `a` is the largest part: 900 B"]);
+    // A system with another name isn't affected.
+    let (_, errors) = with_stacks(&[("T", "a", 9000)]);
+    assert_eq!(errors, Vec::<String>::new());
 }

@@ -84,11 +84,12 @@ impl Fb<'_, '_> {
                 let place = self.place(target);
                 // The old value is dropped first.
                 if self.cx.needs_drop(&self.place_ty(&place)) {
-                    let flag = self.flags.get(&place.local).copied();
-                    self.push(Stmt::Drop {
-                        place: place.clone(),
-                        flag,
-                    });
+                    if place.proj.is_empty() {
+                        self.drop_local(place.local);
+                    } else {
+                        self.assign_field(place, v);
+                        return;
+                    }
                 }
                 self.assign(place, Rvalue::Use(v));
                 return;

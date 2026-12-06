@@ -1,0 +1,147 @@
+//@ run-pass
+// The core language end to end: arithmetic, control flow, structs and
+// methods, enums and `match`, options and results with `?`, quantities,
+// arrays and slices, and range types.
+
+@derive(Copy, Eq, Debug)
+struct Point {
+    x: Int32
+    y: Int32
+}
+
+extend Point {
+    fn origin() -> Point { Point { x: 0, y: 0 } }
+
+    fn manhattan(&self, other: &Point) -> Int32 {
+        let dx = self.x - other.x
+        let dy = self.y - other.y
+        (if dx < 0 { -dx } else { dx }) + (if dy < 0 { -dy } else { dy })
+    }
+
+    fn shift(&var self, by: Int32) {
+        self.x += by
+        self.y += by
+    }
+}
+
+@repr(UInt8)
+@derive(Copy, Eq, Debug)
+enum Level {
+    Low = 1
+    High = 9
+}
+
+@derive(Copy, Debug)
+enum Shape {
+    Circle(Float32)
+    Rect(Float32, Float32)
+    Empty
+}
+
+@derive(Copy, Eq, Debug)
+enum ParseError {
+    Negative
+    TooBig
+}
+
+type Percent = UInt8 range 0..=100
+
+fn area(s: Shape) -> Float32 {
+    match s {
+        Shape.Circle(r) => 3.0 * r * r,
+        Shape.Rect(w, h) if w == h => w * w,
+        Shape.Rect(w, h) => w * h,
+        Shape.Empty => 0.0,
+    }
+}
+
+fn parse(n: Int32) -> Result<Percent, ParseError> {
+    if n < 0 { return Err(ParseError.Negative) }
+    if n > 100 { return Err(ParseError.TooBig) }
+    Ok(Percent.clamp(n))
+}
+
+fn double(n: Int32) -> Result<UInt16, ParseError> {
+    let p = parse(n)?
+    Ok((p as UInt16) * 2)
+}
+
+fn first_even(xs: &[Int32]) -> Int32? {
+    for x in xs {
+        if *x % 2 == 0 { return Some(*x) }
+    }
+    None
+}
+
+fn sum_until(limit: Int32) -> Int32 {
+    var total = 0
+    for i in 1..100 {
+        if i % 3 == 0 { continue }
+        if total + i > limit { break }
+        total += i
+    }
+    total
+}
+
+@profile(realtime)
+system Language {
+    task run every 1 s {
+        // Arithmetic and loops.
+        let a: Int32 = 17
+        let b: Int32 = 5
+        let q = a / b
+        let r = a % b
+        let neg = -a / b
+        let s = sum_until(20)
+        log.info("17 / 5 = {q} rem {r}, -17 / 5 = {neg}, sum_until(20) = {s}")
+
+        // Structs, methods and equality.
+        var p = Point { x: 3, y: -4 }
+        let o = Point.origin()
+        let d = p.manhattan(&o)
+        p.shift(2)
+        let same = p == Point { x: 5, y: -2 }
+        log.info("distance {d}, shifted {p:?}, equal {same}")
+
+        // Enums and match.
+        let shapes = [Shape.Circle(2.0), Shape.Rect(3.0, 3.0), Shape.Rect(2.0, 5.0), Shape.Empty]
+        for sh in shapes {
+            let ar = area(sh)
+            log.info("{sh:?} has area {ar}")
+        }
+        let lv = Level.High
+        let is_high = lv == Level.High
+        log.info("{lv:?} is high: {is_high}")
+
+        // Options and results.
+        let xs: [Int32; 5] = [3, 7, 8, 9, 10]
+        let found = first_even(&xs)
+        let none = first_even(&xs[0..2])
+        let middle = first_even(&xs[3..5])
+        log.info("first even {found:?}, in the first two {none:?}, in the last two {middle:?}")
+        let ok = double(42)
+        let low = double(-1)
+        let high = double(101)
+        log.info("double: {ok:?} {low:?} {high:?}")
+        if let Ok(v) = double(7) {
+            log.info("if let gave {v}")
+        }
+        let Some(e) = found else { return }
+        log.info("let-else gave {e}")
+
+        // Quantities.
+        let v = 3.3 V
+        let i = 0.5 A
+        let power = v * i
+        let t = 20.0 degC + 2.5 K
+        let period = 250 ms
+        let per_second = period.value_in(ms)
+        log.info("{power} at {t}, period {period} is {per_second} ms")
+
+        // Range types.
+        let pct: Percent = Percent.clamp(250)
+        let fits = UInt8.try_from(300)
+        let fine = UInt8.try_from(200)
+        log.info("clamped {pct}, try_from: {fits:?} {fine:?}")
+    }
+}

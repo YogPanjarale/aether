@@ -36,7 +36,7 @@ export CARGO_TARGET_DIR=$HOME/.cache/aether-target
 
 ```bash
 cargo build                              # everything, including the runtime library
-cargo test                               # unit tests, .ae UI tests (run-pass too), LLVM spike
+cargo test                               # unit tests, .ae UI tests (run-pass too)
 cargo test --test ui                     # only the .ae tests
 cargo test --test ui -- check/           # .ae tests whose path contains "check/"
 BLESS=1 cargo test --test ui             # accept new compiler output as expected
@@ -60,7 +60,6 @@ $CARGO_TARGET_DIR/debug/aether build examples/obc/src/main.ae && build/main --fo
 | `compiler/aether_diag` | Diagnostics, rendered as text or JSON |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
 | `runtime/aether_rt` | The runtime, `no_std` with a `sim` feature (on by default) for the simulator: the scheduler on simulated time, channels, pools, faults, log lines, CCSDS counters and CRC, the SimSat stand-ins, and `aether_rt_main`. Built as `libaether_rt.a` |
-| `spikes/llvm_hello` | Proof that inkwell → object → lld → binary works. Deleted once the real backend exists |
 
 ## UI tests
 
@@ -70,7 +69,8 @@ Each `tests/ui/**/*.ae` file is one test. A `//@` line at the top sets the mode:
 | --- | --- |
 | `//@ check-pass` | `aether check` must exit 0 |
 | `//@ check-fail` | `aether check` must exit 1 (errors in the program) |
-| `//@ run-pass` | `aether build` must succeed silently; then the program runs, and its stdout is compared with `name.stdout`. `//@ run-for: 400ms` sets its `--for` (default `1s`), and `//@ run-exit: 1` the exit code it must give (default 0) |
+| `//@ build-fail` | `aether build --no-link` must exit 1: for errors found after code generation, such as `E0501` (stack over budget) |
+| `//@ run-pass` | `aether build` must succeed silently; then the program runs, and its stdout is compared with `name.stdout`. The release build is built and run as well and must give the same output. `//@ run-for: 400ms` sets its `--for` (default `1s`), and `//@ run-exit: 1` the exit code it must give (default 0) |
 | `//@ report: memory`, `//@ report: schedule` | `aether report <kind>` must exit 0 |
 
 Two optional modifiers:
@@ -102,6 +102,8 @@ Expected output goes next to the test in `name.stderr` and `name.stdout`. A miss
 The demo's AIR is recorded in `compiler/aether_air/tests/obc.air` and compared by `cargo test -p aether_air`. `BLESS=1 cargo test -p aether_air` rewrites it, so review the diff. `tests/ui/air/` has smaller programs, one per area.
 
 **The LLVM backend** (`compiler/aether_llvm`) is the one backend. `aether build <file>` writes `build/<name>.o` and links the program `build/<name>` (`--release` optimises, `--out-dir` moves them, `--no-link` stops at the object file), and `aether debug llvm <file>` prints the unoptimised IR. A raise is a status flag every function returns, not LLVM's exception unwinding. `Vec`, `Ring`, `clamp`, `try_from`, `from_counts` and packet encoding compile inline; channels, pools, peripherals, `log`, `clock` and `fault_log` call the runtime (the list is `aether_llvm::RUNTIME`). Each system becomes tables the runtime's scheduler reads, and the program gets a `main` that calls `aether_rt_main`.
+
+**Stack sizes** come from LLVM: the backend gives every function the attribute `"warn-stack-size"="0"`, collects LLVM's "stack frame size" warnings with a diagnostic handler (through `llvm-sys`, which inkwell doesn't wrap), and adds up the deepest call path (`aether_llvm/src/stack.rs`). `aether report memory` compiles the debug build in memory to fill its stack table; `aether build` checks `E0501` for the build it makes.
 
 Its tests (`cargo test -p aether_llvm`) run compiled code in LLVM's JIT. The programs are in `compiler/aether_llvm/tests/programs/`, and the tests stand in for the runtime: they record each raise and each pool slot returned. One test compiles every program in the demo and `tests/ui` that passes `check`, and has LLVM verify the result. Whole programs, with the real runtime, are tested by `tests/ui/run/` and by `compiler/aether/tests/build.rs`, which builds the demo and runs it for 5 simulated seconds.
 

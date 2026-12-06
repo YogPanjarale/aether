@@ -69,9 +69,11 @@ pub struct Output {
     pub objects: Vec<PathBuf>,
     /// The linked program, when the request asked for one.
     pub executable: Option<PathBuf>,
-    /// Each function's stack frame in bytes, where the backend knows it.
-    /// The memory report's stack line comes from these (SPEC 12.4).
-    pub frames: Vec<(FnId, u64)>,
+    /// The stack a call to each function uses, in bytes, where the backend
+    /// knows it: the return address, the function's frame, and its deepest
+    /// call path. [`task_stacks`] turns these into the memory report's
+    /// stack table and `E0501` (SPEC 10.1, 12.4).
+    pub stacks: Vec<(FnId, u64)>,
 }
 
 /// Why a build failed. Programs that pass `aether check` should never
@@ -127,4 +129,35 @@ pub fn build(backend: &mut dyn Backend, request: &Request) -> Result<Output, Err
         )));
     }
     backend.build(request)
+}
+
+/// One task's stack: the most any of its `owns` setup, its `state`
+/// initialisation or its body uses, since they run on the same stack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskStack {
+    /// The system's name, without its module: `Obc`.
+    pub system: String,
+    pub task: String,
+    pub bytes: u64,
+}
+
+/// Each task's stack, from a backend's [`Output::stacks`]. Tasks whose
+/// functions the backend didn't measure are left out.
+pub fn task_stacks(module: &Module, stacks: &[(FnId, u64)]) -> Vec<TaskStack> {
+    let of = |f: FnId| stacks.iter().find(|(g, _)| *g == f).map(|(_, b)| *b);
+    let mut out = Vec::new();
+    for system in &module.systems {
+        let short = system.name.rsplit('.').next().unwrap_or(&system.name);
+        for task in &system.tasks {
+            let parts = [of(task.setup), of(task.init), of(task.body)];
+            if let [Some(a), Some(b), Some(c)] = parts {
+                out.push(TaskStack {
+                    system: short.to_string(),
+                    task: task.name.clone(),
+                    bytes: a.max(b).max(c),
+                });
+            }
+        }
+    }
+    out
 }

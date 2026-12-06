@@ -113,3 +113,45 @@ fn fit(n: Int32) -> UInt8 { UInt8.clamp(n) }
 
 @profile(realtime)
 system S {}
+
+// Moving one field out while the rest stays in use (AIR gives the parts
+// their own drop flags).
+
+struct Nest {
+    inner: Two
+    c: Owned<Buf>
+}
+
+fn consume(o: Owned<Buf>) {}
+
+// Moves `t.a` out on one path only, then reads `t.b` on both.
+fn branch_move(t: Two, pick: Bool) -> Size {
+    if pick {
+        let x = t.a
+        consume(x)
+    }
+    t.b.len
+}
+
+fn nested(n: Nest) -> Owned<Buf> {
+    let x = n.inner.b
+    x
+}
+
+// `a` moves out, then the whole value is replaced.
+fn reassign(t: Two, u: Two) -> Size {
+    var v = t
+    let x = v.a
+    v = u
+    x.len
+}
+
+// Out and back in, each time round.
+fn looped(t: Two, n: UInt8) -> Size {
+    var v = t
+    for _ in 0..n {
+        let x = v.a
+        v.a = x
+    }
+    v.a.len
+}

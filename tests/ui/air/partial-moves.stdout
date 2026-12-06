@@ -1,0 +1,75 @@
+struct partial-moves.Buf { n: u32 }
+struct partial-moves.Pair { a: Owned<Buf>, b: Owned<Buf> }
+
+fn partial-moves.consume(_1: Owned<Buf>) -> () {
+    let _0: ()
+    let _1: Owned<Buf>  // o: Owned<Buf>
+    let _2: bool        // drop flag of _1
+
+  bb0:
+    _2 = false
+    _2 = true
+    drop(_1) if _2
+    return
+}
+
+fn partial-moves.swap_a(_1: Pair, _2: Owned<Buf>) -> u32 {
+    let _0: u32
+    let _1: Pair        // p: Pair
+    let _2: Owned<Buf>  // c: Owned<Buf>
+    let _3: bool        // drop flag of _1
+    let _4: bool        // drop flag of _2
+    let _5: Pair        // var q: Pair
+    let _6: bool        // drop flag of _5
+    let _7: Owned<Buf>  // first: Owned<Buf>
+    let _8: bool        // drop flag of _7
+    let _9: bool        // drop flag of _5
+    let _10: bool       // drop flag of _5
+    let _11: ()
+
+  bb0:
+    _3 = false
+    _4 = false
+    _6 = false
+    _8 = false
+    _9 = false
+    _10 = false
+    _3 = true
+    _4 = true
+    _6 = false
+    _3 = false
+    _5 = move _1
+    _6 = true
+    _8 = false
+    _9 = or(copy _9, copy _6)
+    _6 = false
+    _10 = false
+    _7 = move _5.0
+    _8 = true
+    _8 = false
+    _11 = call partial-moves.consume(move _7) -> [return: bb1, unwind: bb2]
+
+  bb1:
+    _4 = false
+    drop(_5.0) if _10
+    drop(_5.0) if _6
+    _5.0 = move _2
+    _10 = true
+    _0 = copy (*_5.1).0
+    drop(_7) if _8
+    drop(_5) if _6
+    drop(_5.0) if _10
+    drop(_5.1) if _9
+    drop(_2) if _4
+    drop(_1) if _3
+    return
+
+  bb2 (cleanup):
+    drop(_7) if _8
+    drop(_5) if _6
+    drop(_5.0) if _10
+    drop(_5.1) if _9
+    drop(_2) if _4
+    drop(_1) if _3
+    resume
+}

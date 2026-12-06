@@ -37,7 +37,6 @@ Aether is a systems programming language for satellites, robots and flight contr
 | `compiler/` | The Rust workspace: `aether` (the command), `aether_syntax` (spans, tokens, lexer, parser), `aether_resolve` (module loading, name resolution), `aether_types` (types, signatures, the type checker), `aether_analysis` (moves, borrows, peripheral ownership, effects, real-time rules, memory budgets and the schedule, and both reports), `aether_air` (AIR: lowering, dump, validator, the backend interface), `aether_llvm` (the LLVM backend: layouts, calls, faults and drops, built-ins, system tables, linking; tests run in LLVM's JIT), `aether_diag`, `aether_tests` |
 | `runtime/aether_rt/` | The runtime: `no_std` core (scheduler, channels, pools, faults, log lines, CCSDS) and the simulator platform behind the `sim` feature. `aether build` links it as `libaether_rt.a` |
 | `editors/vscode/` | The VS Code extension: TextMate grammar, file icon, inline errors from `aether check`. The guide highlights with the same grammar |
-| `spikes/` | Throwaway experiments (`llvm_hello`: the LLVM spike) |
 | `tests/ui/` | `.ae` test programs with expected output (see `DEVELOPING.md`) |
 
 ## Architecture (decided, see `PLAN.md`)

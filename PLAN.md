@@ -127,6 +127,11 @@ AIR stays in every case: every target depends on it.
   - **Runtime work moved earlier:** `run-pass` needed something to run on, so a first runtime (`runtime/aether_rt`) was written now instead of in the runtime row. It covers the scheduler on simulated time, channels, pools, fault restarts, log lines, CCSDS counters and CRC, and SimSat stand-ins. Activations take no simulated time, and there is no link or sensor model yet. That row (planned 40–44, now 38–42) still has those, and should be lighter for it.
   - **Found and fixed:** `}}` in log formats wasn't unescaped.
   - M1 stays two sittings ahead; sitting 35 (stack sizes into `aether report memory`) is next.
+- **Sittings 35–37:** the end of the LLVM row, done in one session.
+  - **Stack sizes (35):** each function's frame comes from LLVM, and the deepest call path gives each task's stack. `aether report memory` has a stack table, and `E0501` fires from `aether build` and the report. `E0503` (recursion), required by SPEC but never checked, is checked now.
+  - **End-to-end tests (36):** 11 `run-pass` programs, each run in debug and release builds, cover the core language, runtime checks and partial moves.
+  - **Loose ends (37):** a use-after-free and a leak with partial moves, found by the new tests, are fixed with a drop flag per moved part. The LLVM spike is deleted, and the README no longer says there is no compiler.
+  - **Pace:** the LLVM row (planned 31–39) is done as 29–37, so M1 stays two sittings ahead. The runtime row (planned 40–44, now 38–42) is next. Part of it was done early in sitting 33; what's left is timing, `TimingFault`, the simulated link and sensors, and telemetry frames from the demo.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

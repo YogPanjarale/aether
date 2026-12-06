@@ -1,0 +1,24 @@
+//@ check-pass
+//@ debug: air
+// A field moved out of a value that stays in use: the value's flag is
+// split into one flag per part, and assigning the field again sets its
+// flag. At most one of a value's flag and its parts' flags is set.
+
+struct Buf {
+    n: UInt32
+}
+
+struct Pair {
+    a: Owned<Buf>
+    b: Owned<Buf>
+}
+
+fn consume(o: Owned<Buf>) {}
+
+fn swap_a(p: Pair, c: Owned<Buf>) -> UInt32 {
+    var q = p
+    let first = q.a
+    consume(first)
+    q.a = c
+    q.b.n
+}

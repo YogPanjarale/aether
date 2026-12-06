@@ -674,6 +674,7 @@ Taking the same peripheral path twice, or a path and its parent (`board.pins` af
   - `{path}` interpolates a local, a field path or a `state` name. `{path:?}` uses `Debug`. Other placeholder forms are `E0190`; an unclosed `{` is `E0102`, and `{{` is a literal brace.
   - Printable without `:?` are integers (range types included), floats, `Bool`, `Char`, `Str` and quantities. Anything else is `E0201`, with help to use `:?`.
   - **Quantities** print in their base unit with up to 3 decimals, trailing zeros trimmed, and a space before the symbol: `3.95 V`, `21.48 °C`, `100 ms`. Durations use the largest of `ns`, `us`, `ms`, `s` that gives a value of at least 1. A zero duration prints as `0`.
+  - **`{x:?}`** prints like Rust's `{:?}`: `Point { x: 5, y: -2 }`, `Rect(2, 5)`, `Some(8)`, `Err(TooBig)`, `(1, "two")`, `[1, 2, 3]`, `"obc"`, `Ok(())`. Floats inside print as with `{x}` (`2`, not `2.0`). Quantities inside data types print as plain numbers in their base unit, without the symbol, and `Instant` as nanoseconds.
 - `clock.now() -> Instant`.
 - `fault_log.count() -> UInt16` returns the number of faults recorded since start, saturating.
 
@@ -686,8 +687,12 @@ Taking the same peripheral path twice, or a path and its parent (`board.pins` af
   - The message is "static (or pool) memory of system `S` exceeds its budget". The primary label is at the largest contributor's name ("`c` is the largest part: 272 B"), and a secondary label is at `@budget`.
   - The note gives the total and the budget, then the contributors as a table (section 12.2). When the total and the budget print the same after rounding, they're given in exact bytes.
   - A task's `state` counts as one contributor, laid out like a struct of its names.
-- **Stack** (`E0501`) is checked after code generation from LLVM's stack-size section. A task's stack is its deepest call path.
+- **Stack** (`E0501`) is checked after code generation, by `aether build` and `aether report memory`, from the frame sizes LLVM gives each function.
+  - A call uses its return address (8 bytes), the callee's frame, and the deepest call the callee makes. Calls into the runtime count as nothing: the runtime's own frames aren't measured in M1.
+  - A task's stack is the most its `owns` setup, its `state` initialisation or its body uses.
   - The system's stack is the sum over all tasks. M1 runs every task on its own stack in the simulator; there are no interrupts.
+  - Stack use depends on optimisation: `aether build` checks the build it makes, and `aether report memory` reports the debug build.
+  - Over `@budget(stack = …)` is `E0501`, in the same form as `E0502` ("stack memory of system `S` exceeds its budget"), labelled at the task with the largest stack.
 
 ### 10.2 Schedule (response-time analysis)
 
@@ -728,7 +733,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether --version`, `aether --help` | As in sitting 1 |
 | `aether check <file.ae>` | Parse, resolve, type-check and run every analysis except stack. Prints diagnostics to stderr |
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
-| `aether report memory <file.ae>` | Runs `check`, then prints the memory report to stdout |
+| `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout |
 | `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error |
 | `aether sim` | With the runtime, later in M1; specified in its brief |
@@ -836,7 +841,10 @@ Schedule report · system Two · profile realtime
 ```text
 Memory report · system Mem · profile realtime
 
-  stack: computed by `aether build` from the compiled code
+  stack   size
+  sample  48 B
+  total   48 B
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
 
   pools   slots  slot size  bitmap  total
   frames  8      128 B      8 B     1.0 KiB
@@ -851,7 +859,7 @@ Memory report · system Mem · profile realtime
 - Each `total` row ends with `of <budget>` when a budget is declared.
 - The static table lists each channel (with its N × size(T) + 16 bytes) and each task's state. A pool's bitmap is included in its pool row, not here.
 - Sections with nothing in them are left out.
-- After `aether build`, the stack line becomes a table. Its format is set in the backend sittings.
+- The stack table lists each task's stack (section 10.1) in declaration order. A system without tasks has no stack table.
 
 ## 13. Differences from the guide in M1
 

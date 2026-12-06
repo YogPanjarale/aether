@@ -32,12 +32,39 @@ pub fn task_blocking(
 
 /// `aether report memory`: one report per system, separated by blank
 /// lines (SPEC 12.4). Only meaningful when `check` found no errors.
-pub fn memory_report(program: &Program, res: &Resolution, types: &Types) -> String {
+///
+/// `stacks` gives each task's stack as `(system, task, bytes)`, measured by
+/// a backend; without them the report says where they come from.
+pub fn memory_report(
+    program: &Program,
+    res: &Resolution,
+    types: &Types,
+    stacks: Option<&[(String, String, u64)]>,
+) -> String {
     let reports: Vec<String> = memory::systems(program, res, types)
-        .iter()
-        .map(memory::Memory::report)
+        .into_iter()
+        .map(|m| match stacks {
+            Some(s) => m.with_stacks(s),
+            None => m,
+        })
+        .map(|m| m.report())
         .collect();
     reports.join("\n")
+}
+
+/// `E0501`: a system whose tasks' stacks add up to more than its
+/// `@budget(stack = …)`. Runs after code generation, with the stacks a
+/// backend measured.
+pub fn stack_check(
+    program: &Program,
+    res: &Resolution,
+    types: &Types,
+    stacks: &[(String, String, u64)],
+) -> Vec<Diagnostic> {
+    memory::systems(program, res, types)
+        .into_iter()
+        .flat_map(|m| m.with_stacks(stacks).check_stack(program))
+        .collect()
 }
 
 /// `aether report schedule`: one report per system, separated by blank

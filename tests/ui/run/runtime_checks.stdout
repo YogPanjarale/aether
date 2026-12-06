@@ -1,0 +1,11 @@
+[0] info check: dividing by zero
+[0] fault check: ArithmeticFault, ignored
+[100 ms] info check: indexing at 5
+[100 ms] fault check: ContractFault, ignored
+[200 ms] info check: overflowing
+[200 ms] fault check: ArithmeticFault, ignored
+[300 ms] info check: a slice starting at 2, then one past the end
+[300 ms] fault check: ContractFault, ignored
+[400 ms] info check: index 2 of a slice of 2
+[400 ms] fault check: ContractFault, ignored
+[500 ms] info check: all done

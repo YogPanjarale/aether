@@ -1,0 +1,51 @@
+//@ run-pass
+//@ run-for: 600ms
+// Each runtime check raises the fault SPEC 5 gives it, and the task's
+// `on fault ignore` carries on at the next release.
+
+@profile(realtime)
+system Checks {
+    task check every 100 ms
+        state step: UInt8 = 0
+        on fault ignore
+    {
+        step += 1
+        let zero: Int32 = (step as Int32) - (step as Int32)
+        let xs: [UInt8; 4] = [1, 2, 3, 4]
+        let big: UInt8 = 200
+        if step == 1 {
+            log.info("dividing by zero")
+            let n = 10 / zero
+            log.info("not reached {n}")
+        }
+        if step == 2 {
+            let i = (step as Size) + 3
+            log.info("indexing at {i}")
+            let x = xs[i]
+            log.info("not reached {x}")
+        }
+        if step == 3 {
+            log.info("overflowing")
+            let y = big + big
+            log.info("not reached {y}")
+        }
+        if step == 4 {
+            let s = &xs[1..3]
+            let first = s[0]
+            log.info("a slice starting at {first}, then one past the end")
+            let t = &xs[2..(step as Size) + 1]
+            let m = t[0]
+            log.info("not reached {m}")
+        }
+        if step == 5 {
+            let s = &xs[1..3]
+            let i = (step as Size) - 3
+            log.info("index {i} of a slice of 2")
+            let x = s[i]
+            log.info("not reached {x}")
+        }
+        if step == 6 {
+            log.info("all done")
+        }
+    }
+}

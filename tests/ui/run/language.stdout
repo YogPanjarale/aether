@@ -1,0 +1,13 @@
+[0] info run: 17 / 5 = 3 rem 2, -17 / 5 = -3, sum_until(20) = 19
+[0] info run: distance 7, shifted Point { x: 5, y: -2 }, equal true
+[0] info run: Circle(2) has area 12
+[0] info run: Rect(3, 3) has area 9
+[0] info run: Rect(2, 5) has area 10
+[0] info run: Empty has area 0
+[0] info run: High is high: true
+[0] info run: first even Some(8), in the first two None, in the last two Some(10)
+[0] info run: double: Ok(84) Err(Negative) Err(TooBig)
+[0] info run: if let gave 14
+[0] info run: let-else gave 8
+[0] info run: 1.65 W at 22.5 °C, period 250 ms is 250 ms
+[0] info run: clamped 100, try_from: Err(OutOfRange) Ok(200)

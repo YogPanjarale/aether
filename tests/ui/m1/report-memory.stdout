@@ -1,6 +1,9 @@
 Memory report · system Mem · profile realtime
 
-  stack: computed by `aether build` from the compiled code
+  stack   size
+  sample  48 B
+  total   48 B
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
 
   pools   slots  slot size  bitmap  total
   frames  8      128 B      8 B     1.0 KiB

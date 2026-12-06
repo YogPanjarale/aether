@@ -1,0 +1,13 @@
+error[E0501]: stack memory of system `Deep` exceeds its budget
+  --> tests/ui/memory/stack-over-budget.ae:19:10
+   |
+12 | @budget(stack = 1 KiB)
+   | ---------------------- budget: 1.0 KiB stack
+...
+19 |     task deep every 100 ms
+   |          ^^^^ `deep` is the largest part: 4.1 KiB
+   |
+note: stack memory is 4.2 KiB, over the budget of 1.0 KiB:
+        small  48 B
+        deep   4.1 KiB
+help: make the deepest task's locals smaller or its calls shallower, or raise `stack` in `@budget`

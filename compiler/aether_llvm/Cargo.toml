@@ -10,6 +10,7 @@ publish.workspace = true
 aether_air.workspace = true
 aether_syntax.workspace = true
 inkwell.workspace = true
+llvm-sys.workspace = true
 
 [dev-dependencies]
 aether_analysis.workspace = true

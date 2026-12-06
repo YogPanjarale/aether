@@ -155,6 +155,9 @@ struct Fx<'a> {
     types: &'a Types,
     /// `None` while a function's summary is being worked out (recursion).
     memo: HashMap<DefId, Option<Summary>>,
+    /// The functions whose summaries are being worked out, outermost
+    /// first: a call to one of them closes a cycle (`E0503`).
+    active: Vec<DefId>,
     diags: Vec<Diagnostic>,
 }
 
@@ -164,6 +167,7 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
         res,
         types,
         memo: HashMap::new(),
+        active: Vec::new(),
         diags: Vec::new(),
     };
     for id in 0..res.defs.len() {
@@ -202,6 +206,7 @@ pub(crate) fn task_blocking(
         res,
         types,
         memo: HashMap::new(),
+        active: Vec::new(),
         diags: Vec::new(),
     };
     let mut out = HashMap::new();
@@ -344,14 +349,43 @@ impl<'a> Fx<'a> {
             return Summary::default();
         };
         self.memo.insert(d, None);
+        self.active.push(d);
         let s = Body { fx: self, file }.block(&decl.body);
+        self.active.pop();
         self.memo.insert(d, Some(s.clone()));
         s
+    }
+
+    /// `E0503`: a call that closes a cycle in the call graph (SPEC 3.6).
+    fn recursion(&mut self, d: DefId, call: Site) {
+        let Some(start) = self.active.iter().position(|&a| a == d) else {
+            return;
+        };
+        let names: Vec<String> = self.active[start..]
+            .iter()
+            .chain([&d])
+            .map(|&f| format!("`{}`", self.res.def(f).name))
+            .collect();
+        let name = &names[0];
+        let message = if names.len() == 2 {
+            format!("{name} calls itself, so its stack has no bound")
+        } else {
+            format!("{name} calls itself through other functions, so its stack has no bound")
+        };
+        let i = self.error(call, "E0503", message, "this call closes the cycle");
+        let cycle = names.join(" → ");
+        self.add(i, |d| {
+            d.note(format!("the cycle: {cycle}"))
+                .help("M1 has no `@recursion`; use a bounded `for` loop instead")
+        });
     }
 
     /// What a call to `d` does, as its caller sees it: what its body does,
     /// with a declared `block(t)` standing for the body's blocking.
     fn callee(&mut self, d: DefId, call: Site) -> Summary {
+        if matches!(self.memo.get(&d), Some(None)) {
+            self.recursion(d, call);
+        }
         let mut s = self.summary(d);
         if let Some((file, _, decl)) = self.function(d) {
             let name = self.res.def(d).name.clone();

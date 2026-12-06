@@ -88,6 +88,7 @@ mod encode;
 mod func;
 mod glue;
 mod link;
+mod stack;
 mod system;
 mod ty;
 
@@ -172,19 +173,17 @@ impl Backend for LlvmBackend {
     fn build(&mut self, request: &Request) -> Result<Output, backend::Error> {
         let context = Context::create();
         let machine = machine(request.target, request.opt)?;
-        let module = codegen(&context, request.module, &machine, request.name)?;
-        if request.opt == OptLevel::Release {
-            module
-                .run_passes("default<O2>", &machine, PassBuilderOptions::create())
-                .map_err(|e| backend::Error::new(format!("LLVM optimisation failed: {e}")))?;
-        }
+        let module = optimised(&context, request.module, &machine, request.name, request.opt)?;
         std::fs::create_dir_all(request.out_dir).map_err(|e| {
             backend::Error::new(format!("cannot create `{}`: {e}", request.out_dir.display()))
         })?;
         let object = request.out_dir.join(format!("{}.o", request.name));
-        machine
-            .write_to_file(&module, FileType::Object, &object)
-            .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", object.display())))?;
+        let deepest = stack::measure(&context, &module, || {
+            machine
+                .write_to_file(&module, FileType::Object, &object)
+                .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", object.display())))
+        })?;
+        let stacks = by_function(request.module, &deepest);
         let mut executable = None;
         if request.link {
             if request.module.systems.is_empty() {
@@ -199,9 +198,50 @@ impl Backend for LlvmBackend {
         Ok(Output {
             objects: vec![object],
             executable,
-            frames: Vec::new(),
+            stacks,
         })
     }
+}
+
+/// The module, compiled and, for release builds, optimised.
+fn optimised<'ctx>(
+    context: &'ctx Context,
+    air: &Module,
+    machine: &TargetMachine,
+    name: &str,
+    opt: OptLevel,
+) -> Result<LlModule<'ctx>, backend::Error> {
+    let module = codegen(context, air, machine, name)?;
+    if opt == OptLevel::Release {
+        module
+            .run_passes("default<O2>", machine, PassBuilderOptions::create())
+            .map_err(|e| backend::Error::new(format!("LLVM optimisation failed: {e}")))?;
+    }
+    Ok(module)
+}
+
+/// The deepest stack below each AIR function that was compiled.
+fn by_function(air: &Module, deepest: &HashMap<String, u64>) -> Vec<(aether_air::FnId, u64)> {
+    air.functions
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| Some((aether_air::FnId(i as u32), *deepest.get(&f.name)?)))
+        .collect()
+}
+
+/// The deepest stack below each function, as `aether build` would give
+/// it for `opt`, without writing any files: for `aether report memory`.
+pub fn stack_sizes(air: &Module, opt: OptLevel) -> Result<Vec<(aether_air::FnId, u64)>, backend::Error> {
+    let context = Context::create();
+    let machine = machine(Target::SimSat, opt)?;
+    let module = optimised(&context, air, &machine, "main", opt)?;
+    let deepest = stack::measure(&context, &module, || {
+        machine
+            .write_to_memory_buffer(&module, FileType::Object)
+            .map(drop)
+            .map_err(|e| backend::Error::new(format!("LLVM couldn't compile the program: {e}")))
+    })?;
+    Ok(by_function(air, &deepest))
 }
 
 /// The LLVM target machine for a target.
@@ -229,15 +269,6 @@ pub fn machine(target: Target, opt: OptLevel) -> Result<TargetMachine, backend::
 
 /// Compiles a valid AIR module into a verified LLVM module for `machine`.
 pub fn codegen<'ctx>(
-    context: &'ctx Context,
-    air: &Module,
-    machine: &TargetMachine,
-    name: &str,
-) -> Result<LlModule<'ctx>, backend::Error> {
-    codegen_with(context, air, machine, name)
-}
-
-fn codegen_with<'ctx>(
     context: &'ctx Context,
     air: &Module,
     machine: &TargetMachine,

@@ -1,0 +1,31 @@
+//@ check-fail
+// E0503: any cycle in the call graph, direct or through other functions.
+
+fn countdown(n: UInt8) -> UInt8 {
+    if n == 0 { return 0 }
+    countdown(n - 1)
+}
+
+fn ping(n: UInt8) -> UInt8 {
+    if n == 0 { return 0 }
+    pong(n - 1)
+}
+
+fn pong(n: UInt8) -> UInt8 {
+    ping(n)
+}
+
+struct Walker {
+    steps: UInt8
+}
+
+extend Walker {
+    fn walk(&self) -> UInt8 {
+        self.walk()
+    }
+}
+
+// Not recursion: the same function called twice.
+fn twice(n: UInt8) -> UInt8 {
+    countdown(n) + countdown(n)
+}

@@ -50,6 +50,7 @@ dependencies = [
  "aether_syntax",
  "aether_types",
  "inkwell",
+ "llvm-sys",
 ]
 
 [[package]]
@@ -160,13 +161,6 @@ dependencies = [
  "libc",
  "regex-lite",
  "semver",
-]
-
-[[package]]
-name = "llvm_hello"
-version = "0.0.1"
-dependencies = [
- "inkwell",
 ]
 
 [[package]]

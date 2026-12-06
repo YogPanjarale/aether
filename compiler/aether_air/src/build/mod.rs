@@ -488,14 +488,19 @@ pub(crate) struct Fb<'c, 'a> {
     vars: HashMap<LocalId, Local>,
     self_local: Option<Local>,
     flags: HashMap<Local, Local>,
+    /// Drop flags for parts of a local, made when a field moves out of it
+    /// while the rest stays usable (see [`Fb::moved_field`]): each part's
+    /// path and flag, in the order made.
+    parts: HashMap<Local, Vec<(Vec<Proj>, Local)>>,
     scopes: Vec<Scope>,
     loops: Vec<Loop>,
     task: Option<TaskEnv>,
     /// Moves out of a match's scrutinee that wait for its guard.
     pending: Vec<(Local, Vec<Proj>)>,
     unit: Option<Local>,
-    /// Cleanup blocks, by the locals they drop.
-    cleanups: HashMap<Vec<Local>, BlockId>,
+    /// Cleanup blocks, by the locals they drop and how many parts each
+    /// had then.
+    cleanups: HashMap<Vec<(Local, usize)>, BlockId>,
 }
 
 impl<'c, 'a> Fb<'c, 'a> {
@@ -512,6 +517,7 @@ impl<'c, 'a> Fb<'c, 'a> {
             vars: HashMap::new(),
             self_local: None,
             flags: HashMap::new(),
+            parts: HashMap::new(),
             scopes: vec![Scope {
                 kind: ScopeKind::Block,
                 drops: Vec::new(),
@@ -690,6 +696,9 @@ impl<'c, 'a> Fb<'c, 'a> {
         self.push(Stmt::Assign(place, rv));
         if let Some(l) = whole {
             self.set_flag(l, true);
+            if self.parts.contains_key(&l) {
+                self.clear_parts(l, &[]);
+            }
         }
     }
 
@@ -757,11 +766,40 @@ impl<'c, 'a> Fb<'c, 'a> {
     }
 
     fn drop_local(&mut self, l: Local) {
-        let flag = self.flags.get(&l).copied();
-        self.push(Stmt::Drop {
+        for s in self.drops_of(l) {
+            self.push(s);
+        }
+    }
+
+    /// The drops that end `l`: the whole local if its flag is set, then
+    /// each of its parts if theirs is. At most one of them holds any value
+    /// at run time.
+    fn drops_of(&self, l: Local) -> Vec<Stmt> {
+        let mut out = vec![Stmt::Drop {
             place: Place::local(l),
-            flag,
-        });
+            flag: self.flags.get(&l).copied(),
+        }];
+        // In field order, as the whole value's fields would be.
+        let key = |p: &Vec<Proj>| -> Vec<u32> {
+            p.iter()
+                .map(|x| match x {
+                    Proj::Field(i) => *i,
+                    _ => u32::MAX,
+                })
+                .collect()
+        };
+        let mut parts: Vec<&(Vec<Proj>, Local)> = self.parts.get(&l).into_iter().flatten().collect();
+        parts.sort_by_key(|(p, _)| key(p));
+        for (path, flag) in parts {
+            out.push(Stmt::Drop {
+                place: Place {
+                    local: l,
+                    proj: path.clone(),
+                },
+                flag: Some(*flag),
+            });
+        }
+        out
     }
 
     /// Drops everything in the scopes from `depth` inwards, for a jump out
@@ -780,11 +818,12 @@ impl<'c, 'a> Fb<'c, 'a> {
     /// Where a raise goes from here: a cleanup block dropping every live
     /// value, or straight out.
     fn unwind(&mut self) -> Unwind {
-        let ls: Vec<Local> = self
+        let ls: Vec<(Local, usize)> = self
             .scopes
             .iter()
             .rev()
             .flat_map(|s| s.drops.iter().rev().copied())
+            .map(|l| (l, self.parts.get(&l).map_or(0, Vec::len)))
             .collect();
         if ls.is_empty() {
             return Unwind::Continue;
@@ -793,13 +832,7 @@ impl<'c, 'a> Fb<'c, 'a> {
             return Unwind::Cleanup(*b);
         }
         let b = self.new_block();
-        let stmts = ls
-            .iter()
-            .map(|&l| Stmt::Drop {
-                place: Place::local(l),
-                flag: self.flags.get(&l).copied(),
-            })
-            .collect();
+        let stmts = ls.iter().flat_map(|&(l, _)| self.drops_of(l)).collect();
         let data = &mut self.blocks[b.0 as usize];
         data.stmts = stmts;
         data.term = Some(Terminator::Resume);
@@ -816,8 +849,180 @@ impl<'c, 'a> Fb<'c, 'a> {
         if !paths.iter().any(|p| p.is_empty()) {
             let ty = self.local_ty(l).clone();
             self.drop_rest(Place::local(l), &ty, None, paths, flag);
+            let parts = self.parts.get(&l).cloned().unwrap_or_default();
+            for (path, f) in parts {
+                let place = Place { local: l, proj: path };
+                let t = self.place_ty(&place);
+                self.drop_rest(place, &t, None, paths, f);
+            }
         }
         self.set_flag(l, false);
+        self.clear_parts(l, &[]);
+    }
+
+    /// Clears the flags of `l`'s parts at or under `path`.
+    fn clear_parts(&mut self, l: Local, path: &[Proj]) {
+        let flags: Vec<Local> = self
+            .parts
+            .get(&l)
+            .into_iter()
+            .flatten()
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(_, f)| *f)
+            .collect();
+        for f in flags {
+            self.set_bool(f, Operand::Const(Const::Bool(false)));
+        }
+    }
+
+    fn set_bool(&mut self, flag: Local, v: Operand) {
+        self.push(Stmt::Assign(Place::local(flag), Rvalue::Use(v)));
+    }
+
+    /// Whether `path` goes only through fields of structs and tuples, so
+    /// the rest of the value stays usable once it moves out.
+    fn field_path(&self, l: Local, path: &[Proj]) -> bool {
+        !path.is_empty()
+            && path.iter().enumerate().all(|(i, p)| {
+                matches!(p, Proj::Field(_))
+                    && matches!(
+                        self.place_ty(&Place {
+                            local: l,
+                            proj: path[..i].to_vec()
+                        }),
+                        Ty::Tuple(_) | Ty::Adt(_)
+                    )
+                    && !self.is_enum(&self.place_ty(&Place {
+                        local: l,
+                        proj: path[..i].to_vec(),
+                    }))
+            })
+    }
+
+    fn is_enum(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Adt(id) if matches!(self.cx.module.adt(*id).kind, AdtKind::Enum { .. }))
+    }
+
+    /// The flag that covers `path` of `l`: the deepest part above it, or
+    /// the local's own flag.
+    fn cover(&self, l: Local, path: &[Proj]) -> (Vec<Proj>, Local) {
+        self.parts
+            .get(&l)
+            .into_iter()
+            .flatten()
+            .filter(|(p, _)| p.len() < path.len() && path.starts_with(p))
+            .max_by_key(|(p, _)| p.len())
+            .cloned()
+            .unwrap_or_else(|| (Vec::new(), self.flags[&l]))
+    }
+
+    fn new_part(&mut self, l: Local, path: Vec<Proj>) -> Local {
+        let f = self.new_local(Ty::Bool, LocalKind::DropFlag(l));
+        self.parts.entry(l).or_default().push((path, f));
+        f
+    }
+
+    /// A field moves out of `l`, which stays usable apart from it. The
+    /// part covering the field is split along its path: each sibling's
+    /// flag takes on the cover's value, the field gets a clear one (for
+    /// when it's assigned again), and the cover's flag is cleared. At run
+    /// time at most one of a cover and its parts is set, so this is exact.
+    fn moved_field(&mut self, l: Local, path: &[Proj]) {
+        let exists = self.parts.get(&l).into_iter().flatten().any(|(p, _)| p == path);
+        if !exists {
+            let (cover, flag) = self.cover(l, path);
+            for depth in cover.len()..path.len() {
+                let above = Place {
+                    local: l,
+                    proj: path[..depth].to_vec(),
+                };
+                let ty = self.place_ty(&above);
+                for (i, t) in self.cx.fields(&ty, None).iter().enumerate() {
+                    let mut child = path[..depth].to_vec();
+                    child.push(Proj::Field(i as u32));
+                    if child == path[..=depth] || !self.cx.needs_drop(t) {
+                        continue;
+                    }
+                    // Or, not copy: in a loop the split runs again, with
+                    // the cover already clear and the sibling holding.
+                    let f = self.new_part(l, child);
+                    self.push(Stmt::Assign(
+                        Place::local(f),
+                        Rvalue::Binary(
+                            BinOp::BitOr,
+                            Operand::Copy(Place::local(f)),
+                            Operand::Copy(Place::local(flag)),
+                        ),
+                    ));
+                }
+            }
+            self.new_part(l, path.to_vec());
+            self.set_bool(flag, Operand::Const(Const::Bool(false)));
+        }
+        self.clear_parts(l, path);
+    }
+
+    /// Assigning to a field of `l`: drops the old value, assigns, and
+    /// marks the field as holding a value if a flag of its own tracks it.
+    fn assign_field(&mut self, place: Place, v: Operand) {
+        let l = place.local;
+        let path = place.proj.clone();
+        let tracked = place.proj.iter().all(|p| matches!(p, Proj::Field(_)))
+            && self.parts.get(&l).is_some_and(|ps| !ps.is_empty());
+        if !tracked {
+            let flag = self.flags.get(&l).copied();
+            self.push(Stmt::Drop {
+                place: place.clone(),
+                flag,
+            });
+            self.assign(place, Rvalue::Use(v));
+            return;
+        }
+        // The old value: the parts at or under the field, and the field's
+        // share of the part covering it.
+        let under: Vec<(Vec<Proj>, Local)> = self.parts[&l]
+            .iter()
+            .filter(|(p, _)| p.starts_with(&path))
+            .cloned()
+            .collect();
+        for (p, f) in &under {
+            self.push(Stmt::Drop {
+                place: Place {
+                    local: l,
+                    proj: p.clone(),
+                },
+                flag: Some(*f),
+            });
+        }
+        let (_, cover) = self.cover(l, &path);
+        self.push(Stmt::Drop {
+            place: place.clone(),
+            flag: Some(cover),
+        });
+        self.assign(place, Rvalue::Use(v));
+        match under.iter().find(|(p, _)| *p == path) {
+            // A flag of its own.
+            Some(&(_, f)) => {
+                for (p, g) in &under {
+                    if p.len() > path.len() {
+                        self.set_bool(*g, Operand::Const(Const::Bool(false)));
+                    }
+                }
+                self.set_bool(f, Operand::Const(Const::Bool(true)));
+            }
+            // Split below the field: it gets a flag, set unless the cover
+            // still holds the whole.
+            None if !under.is_empty() => {
+                self.clear_parts(l, &path);
+                let f = self.new_part(l, path);
+                self.push(Stmt::Assign(
+                    Place::local(f),
+                    Rvalue::Unary(UnOp::Not, Operand::Copy(Place::local(cover))),
+                ));
+            }
+            // The cover holds it.
+            None => {}
+        }
     }
 
     fn drop_rest(&mut self, place: Place, ty: &Ty, variant: Option<u32>, paths: &[Vec<Proj>], flag: Local) {
@@ -863,7 +1068,11 @@ impl<'c, 'a> Fb<'c, 'a> {
         }
         if !place.proj.contains(&Proj::Deref) {
             let path = place.proj.clone();
-            self.moved(place.local, &[path]);
+            if self.flags.contains_key(&place.local) && self.field_path(place.local, &path) {
+                self.moved_field(place.local, &path);
+            } else {
+                self.moved(place.local, &[path]);
+            }
         }
         Operand::Move(place)
     }
@@ -881,6 +1090,7 @@ impl<'c, 'a> Fb<'c, 'a> {
         }
         // Every drop flag starts clear, so a drop on any path is safe.
         let mut flags: Vec<Local> = self.flags.values().copied().collect();
+        flags.extend(self.parts.values().flatten().map(|(_, f)| *f));
         flags.sort();
         let init: Vec<Stmt> = flags
             .into_iter()
