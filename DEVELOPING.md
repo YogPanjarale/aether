@@ -59,7 +59,7 @@ $CARGO_TARGET_DIR/debug/aether build examples/obc/src/main.ae && build/main --fo
 | `compiler/aether_llvm` | The LLVM backend: AIR to LLVM IR through `inkwell`, object files, and linking with the runtime. The crate documentation gives the layouts, the calling convention and the runtime functions compiled code calls |
 | `compiler/aether_diag` | Diagnostics, rendered as text or JSON |
 | `compiler/aether_tests` | The `.ae` UI test runner, run by `compiler/aether/tests/ui.rs` |
-| `runtime/aether_rt` | The runtime, `no_std` with a `sim` feature (on by default) for the simulator: the scheduler on simulated time (each task on its own thread, one running at a time; deadlines raise `TimingFault`; `--timing` prints measured times), channels, pools, faults, log lines, CCSDS counters and CRC, the SimSat stand-ins, and `aether_rt_main`. Built as `libaether_rt.a` |
+| `runtime/aether_rt` | The runtime, `no_std` with a `sim` feature (on by default) for the simulator: the scheduler on simulated time (each task on its own thread, one running at a time; deadlines raise `TimingFault`; `--timing` prints measured times), the UART links and the ground side that decodes packets, simulation scripts, channels, pools, faults, log lines, CCSDS counters and CRC, the SimSat stand-ins, and `aether_rt_main`. Built as `libaether_rt.a` |
 
 ## UI tests
 
@@ -70,7 +70,7 @@ Each `tests/ui/**/*.ae` file is one test. A `//@` line at the top sets the mode:
 | `//@ check-pass` | `aether check` must exit 0 |
 | `//@ check-fail` | `aether check` must exit 1 (errors in the program) |
 | `//@ build-fail` | `aether build --no-link` must exit 1: for errors found after code generation, such as `E0501` (stack over budget) |
-| `//@ run-pass` | `aether build` must succeed silently; then the program runs, and its stdout is compared with `name.stdout`. The release build is built and run as well and must give the same output. `//@ run-for: 400ms` sets its `--for` (default `1s`), and `//@ run-exit: 1` the exit code it must give (default 0) |
+| `//@ run-pass` | `aether build` must succeed silently; then the program runs, and its stdout is compared with `name.stdout`. The release build is built and run as well and must give the same output. `//@ run-for: 400ms` sets its `--for` (default `1s`), `//@ run-exit: 1` the exit code it must give (default 0), and `//@ script: name.sim` a simulation script next to the test (`--script`) |
 | `//@ report: memory`, `//@ report: schedule` | `aether report <kind>` must exit 0. It gets the runtime too, since `report schedule` runs programs with tasks that lack `@wcet` |
 
 Two optional modifiers:

@@ -1,0 +1,19 @@
+# An eclipse, shortened to fit 10 simulated seconds: the battery sags, the
+# ground link drops for a second, and the ADC times out briefly.
+#
+# Voltages are at the ADC pin (0 to 3.3 V). The battery is behind a 1:2
+# divider, so 1.975 V at the pin is 3.95 V of battery, and the demo's
+# 3.3 V low-battery limit is 1.65 V at the pin.
+
+at 0 s       adc1.ch0 = 1.975 V           # battery 3.95 V
+at 0 s       adc1.ch1 = 1.62 V            # thermistor, about 22 °C
+at 2 s       adc1.ch0 ramp to 1.6 V over 4 s
+at 5 s       uart1 disconnect
+at 6 s       uart1 reconnect
+at 7 s       adc1 fail for 250 ms         # `sample` raises SensorFault.ReadFailed
+
+expect by 2 s   frames 2
+expect by 6 s   fault PowerFault.LowBattery
+expect by 8 s   fault SensorFault.ReadFailed
+expect never    fault SensorFault.Implausible
+expect never    deadline_miss

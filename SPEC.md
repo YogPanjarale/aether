@@ -12,7 +12,7 @@ Decisions made with the owner before drafting (sitting 2):
 
 ## 1. Programs and files
 
-- A **program** is one entry file plus the files it imports. `aether check <file.ae>` and `aether report <kind> <file.ae>` take the entry file directly. Project mode (`aether.toml`, `src/main.ae`) is added with `aether build` and `aether sim` in sittings 45–49 and uses the same rules.
+- A **program** is one entry file plus the files it imports. `aether check <file.ae>` and `aether report <kind> <file.ae>` take the entry file directly. Project mode (`aether.toml`, `src/main.ae`) is planned for the demo row (sittings 43–47) and uses the same rules.
 - Each file is a **module**. `import sensors` in `obc/main.ae` loads `obc/sensors.ae`, and `import drivers.adc` loads `obc/drivers/adc.ae`. Paths are relative to the entry file's directory.
 - The standard modules `core.*` and `boards.*` ship with the compiler (Appendix B). A user file with the same name as a standard module is an error (`E0112`).
 - An executable program contains **exactly one** `system`, in any of its files. `aether check` also accepts a program with no system, which is a library check.
@@ -736,15 +736,17 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3) |
 | `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error |
-| `aether sim` | With the runtime, later in M1; specified in its brief |
+| `aether sim [--for <duration>] [--script <file>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2). `--for` defaults to `10s`. Its output and exit code are the simulator's |
 
 **Exit codes:** 0 for success (warnings allowed), 1 if the program has errors, 2 if the command was used wrongly. The `report` commands print nothing to stdout if `check` finds errors.
 
 ### 11.1 The simulator program
 
-This is provisional: the runtime row (sittings 38–42) adds the simulated link and sensor models, and may change the output.
+The output may still change in the demo row (sittings 43–47).
 
-- **Command line:** `<program> [--for <duration>] [--timing]`. The duration is a number and one of `ns`, `us`, `ms` or `s` (`500ms`, `1.5s`); the default is `1s`. The program runs from time 0 until that time, exclusive.
+- **Command line:** `<program> [--for <duration>] [--script <file>] [--timing] [--summary]`. A duration is one or more number-unit pairs, added up, with units `ns`, `us`, `ms`, `s`, `min` and `h`, spaces optional (`500ms`, `1.5 s`, `2 min 30 s`); `--for` defaults to `1s`. The program runs from time 0 until that time, exclusive.
+- **`--script`:** runs a simulation script (section 11.2).
+- **`--summary`:** ends the output with `[time] finished|stopped early · N deadline misses · N faults · N packets received · N writes refused as busy`, where `time` is when the run ended and `stopped early` means a fault or error stopped it. A count of 1 is singular (`1 fault`). Script results come after it.
 - **`--timing`:** at the end, whether the time ran out or the program stopped, one line per task in declaration order: `timing <system> <task> <activations> <longest>`. `system` is qualified (`main.Obc`), and `longest` is the most processor time a finished activation took, in nanoseconds: only the time it ran, including a restart after a fault, not time spent waiting or preempted. This is the interface `report schedule` reads; it isn't meant for people.
 - **Start:** each task's `owns`, then its `state`, in declaration order.
 - **Releases:** a periodic task is released at 0 and every period after. A task released by `on ch.rx` is released when the channel has a message and `min_interval` has passed since its last release, at most once per instant; a message sent at an instant can release it at that instant.
@@ -758,8 +760,51 @@ This is provisional: the runtime row (sittings 38–42) adds the simulated link 
   - an error the simulator can't go on from, such as a `block` channel that is full: `[time] error: why`.
   - `time` is a duration as in section 9.4.
 - **After a fault:** `on fault restart` drops the task's `state` and makes it again; `on fault ignore` keeps it. Either way the fault counts in `fault_log`. A fault without a handler stops the program.
-- **Exit codes:** 0 when the time runs out, 1 when a fault or error stops it, 2 for a bad command line.
-- **The board:** `adc1` reads a fixed level per channel, about 1.97 V on channel 0, 1.62 V on channel 1 and half scale on the others, plus one count every 100 ms, repeating every 1.6 s. The UARTs accept every write, and pins keep their level without showing it.
+- **Exit codes:** 0 when the time runs out, 1 when a fault or error stops it, 2 for a bad command line or script, 3 when the time runs out but a script's expectation wasn't met.
+- **The ADC:** `adc1` reads each channel's level at the pin as `round(v / 3.3 V × 4095)`, clamped to 0…4095, plus a step of one count every 100 ms that repeats every 1.6 s. Without a script, channel 0 is about 1.97 V, channel 1 about 1.62 V and the others half scale. Pins keep their level without showing it.
+- **The UART link:** each UART has a 1 KiB transmit buffer that drains at 115 200 baud, 8N1: one byte every 86 805 ns. A write queues all its bytes, or returns `Busy` if they don't fit; while the link is down it returns `Disconnected`. Each byte reaches the ground side when it has been sent; a byte that arrives while the link is down is lost, along with the packet it belonged to.
+- **The ground side** reads each UART's bytes as CCSDS packets (section 3.10), using the length in the primary header, and prints a line at each packet's last byte:
+  - a packet the program declares: `[time] ground uart1: Name seq=N field=value …`, fields in order. A quantity prints as in section 9.4 (`temp=21.48 °C`), an enum as its variant's name, and an integer as is;
+  - a packet with a bad CRC: `[time] ground uart1: a packet for APID 0x042 with a bad CRC`;
+  - an APID and kind no packet has: `[time] ground uart1: N bytes for APID 0x123, not a packet this program declares`;
+  - a packet longer than 1024 bytes is skipped, with a line that says so.
+
+### 11.2 Simulation scripts and `aether sim`
+
+A script is a text file of events and expectations, one per line; `#` starts a comment. Times are durations as in section 11.1, from the start of the run.
+
+```text
+at 0 s       adc1.ch0 = 1.975 V           # the voltage at the pin
+at 2 s       adc1.ch0 ramp to 1.6 V over 4 s
+at 5 s       uart1 disconnect
+at 6 s       uart1 reconnect
+at 7 s       adc1 stuck for 300 ms
+at 8 s       adc1 fail for 250 ms
+expect by 2 s   frames 2
+expect by 6 s   fault PowerFault.LowBattery
+expect by 9 s   log "downlink failed"
+expect never    deadline_miss
+expect never    fault SensorFault.Implausible
+```
+
+**Events,** `at <time> <event>`; at the same time, later lines win:
+
+- `adc1.chN = V`: channel `N` (0 to 18) holds `V` at the pin, in `V` or `mV`.
+- `adc1.chN ramp to V over T`: from its level then, linearly.
+- `adc1 stuck for T`: reads repeat what they would have read at the start.
+- `adc1 fail for T`: reads return `Err(.Timeout)`.
+- `uartN disconnect`, `uartN reconnect`, for `uart1` and `uart2`.
+
+**Expectations,** `expect by <time> <what>` (seen by then) or `expect never <what>`:
+
+- `deadline_miss`: a `TimingFault`.
+- `fault [Name]`: a fault whose printed name starts with `Name`, or any fault.
+- `log "text"`: a log line containing the text.
+- `frames N`: at least `N` packets received by the ground side.
+
+After the run, and after the summary line, each expectation prints `expect line L: met`, `expect line L: met at T`, or `expect line L: failed: why`. A script that can't be parsed is an error on stderr naming the line, with exit code 2.
+
+**`aether sim`** prints what the simulator prints. `examples/obc/test/eclipse.sim` is the demo's script.
 
 ## 12. Output formats
 
@@ -962,7 +1007,7 @@ board SimSat {
 | --- | --- |
 | `Adc` | `read(&var self, ch: UInt8 range 0..19) -> Result<UInt16, AdcError> uses hw, block(50 us)` |
 | `AdcError` | `Timeout`, with `@derive(Copy, Eq, Debug)` |
-| `Uart` | `write(&var self, bytes: &[UInt8]) -> Result<(), UartError> uses hw`. Never blocks: it queues bytes on the simulated link and returns `Err(.Busy)` if the 1 KiB transmit buffer is full |
+| `Uart` | `write(&var self, bytes: &[UInt8]) -> Result<(), UartError> uses hw`. Never blocks: it queues bytes on the simulated link (115 200 baud) and returns `Err(.Busy)` if they don't fit in the 1 KiB transmit buffer |
 | `UartError` | `Busy`, `Disconnected`, with `@derive(Copy, Eq, Debug)` |
 | `Gpio` | Fields `pa0` … `pa15` and `pb0` … `pb15` of type `Pin` |
 | `Pin` | `into_output(self) -> OutputPin uses hw` |

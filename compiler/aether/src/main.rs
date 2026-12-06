@@ -32,11 +32,17 @@ Commands:
   report memory <file.ae>      Check, then print the memory report
   report schedule <file.ae>    Check, then print the schedule report
   build <file.ae>              Check, compile, and link a program for the simulator
+  sim <file.ae>                Build a program and run it on the simulator
 
 Build options:
   --out-dir <dir>   Where the object file and program go (default: `build`)
   --release         Optimise
   --no-link         Stop at the object file
+
+Sim options:
+  --for <duration>   How much simulated time to run (default: `10s`)
+  --script <file>    A simulation script: events and expectations
+  --release          Run the optimised build
 
 Options:
   --message-format json   With `check`: print diagnostics as JSON lines on stdout
@@ -87,6 +93,7 @@ fn main() -> ExitCode {
         ["debug", "air", file] => debug_air(file),
         ["debug", "llvm", file] => debug_llvm(file),
         ["build", rest @ ..] => build(rest),
+        ["sim", rest @ ..] => sim(rest),
         ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
         ["report", kind @ ("memory" | "schedule"), file] => report(file, kind),
         ["report", kind, _] => usage(&format!(
@@ -374,10 +381,22 @@ fn build(args: &[&str]) -> ExitCode {
     let Some(file) = file else {
         return usage("`build` needs a file, e.g. `aether build main.ae`");
     };
-    let (program, res, types) = match checked(file) {
-        Ok(c) => c,
-        Err(code) => return code,
-    };
+    match compile(file, opt, std::path::Path::new(out_dir), link) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// Checks a program, compiles it into `out_dir`, and links it unless
+/// `link` is false. Returns the program, if one was linked. Errors have
+/// been printed when it fails.
+fn compile(
+    file: &str,
+    opt: aether_air::backend::OptLevel,
+    out_dir: &std::path::Path,
+    link: bool,
+) -> Result<Option<std::path::PathBuf>, ExitCode> {
+    let (program, res, types) = checked(file)?;
     let module = aether_air::lower(&program, &res, &types);
     let name = std::path::Path::new(file)
         .file_stem()
@@ -388,7 +407,7 @@ fn build(args: &[&str]) -> ExitCode {
         name,
         target: aether_air::backend::Target::SimSat,
         opt,
-        out_dir: std::path::Path::new(out_dir),
+        out_dir,
         link,
     };
     match aether_air::backend::build(&mut aether_llvm::LlvmBackend, &request) {
@@ -397,17 +416,77 @@ fn build(args: &[&str]) -> ExitCode {
             let stacks = task_stacks(&module, &out.stacks);
             let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks);
             if errors.is_empty() {
-                return ExitCode::SUCCESS;
+                return Ok(out.executable);
             }
             if let Some(exe) = &out.executable {
                 let _ = std::fs::remove_file(exe);
             }
             aether_resolve::sort(&program, &mut errors);
             print_diagnostics(&program, &errors, false);
-            ExitCode::from(EXIT_ERRORS)
+            Err(ExitCode::from(EXIT_ERRORS))
         }
         Err(e) => {
             eprint!("{}", Diagnostic::error(e.message).render(None));
+            Err(ExitCode::from(EXIT_ERRORS))
+        }
+    }
+}
+
+/// `aether sim [--for <duration>] [--script <file>] [--release] <file>`:
+/// builds the program in a temporary directory and runs it on the
+/// simulator with `--summary`, passing its output and exit code through
+/// (SPEC 11.2).
+fn sim(args: &[&str]) -> ExitCode {
+    let mut file = None;
+    let mut run_for = "10s".to_string();
+    let mut script = None;
+    let mut opt = aether_air::backend::OptLevel::Debug;
+    let mut i = 0;
+    while i < args.len() {
+        match (args[i], args.get(i + 1)) {
+            ("--release", _) => opt = aether_air::backend::OptLevel::Release,
+            ("--for", Some(d)) => {
+                run_for = d.to_string();
+                i += 1;
+            }
+            ("--script", Some(s)) => {
+                script = Some(*s);
+                i += 1;
+            }
+            ("--for", None) => return usage("`--for` needs a duration, e.g. `--for 10s`"),
+            ("--script", None) => return usage("`--script` needs a file"),
+            (a, _) if a.starts_with('-') => return usage(&format!("unknown option `{a}` for `sim`")),
+            (a, _) if file.is_none() => file = Some(a),
+            _ => return usage("`sim` takes one file"),
+        }
+        i += 1;
+    }
+    let Some(file) = file else {
+        return usage("`sim` needs a file, e.g. `aether sim main.ae`");
+    };
+    let dir = std::env::temp_dir().join(format!("aether-sim-{}", std::process::id()));
+    let exe = match compile(file, opt, &dir, true) {
+        Ok(Some(exe)) => exe,
+        Ok(None) => return ExitCode::from(EXIT_ERRORS),
+        Err(code) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            return code;
+        }
+    };
+    let mut command = std::process::Command::new(&exe);
+    command.args(["--for", &run_for, "--summary"]);
+    if let Some(s) = script {
+        command.args(["--script", s]);
+    }
+    let status = command.status();
+    let _ = std::fs::remove_dir_all(&dir);
+    match status {
+        Ok(s) => ExitCode::from(s.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(EXIT_ERRORS)),
+        Err(e) => {
+            eprint!(
+                "{}",
+                Diagnostic::error(format!("couldn't run the simulator: {e}")).render(None)
+            );
             ExitCode::from(EXIT_ERRORS)
         }
     }

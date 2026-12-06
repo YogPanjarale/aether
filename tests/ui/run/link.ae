@@ -1,0 +1,57 @@
+//@ run-pass
+//@ run-for: 300ms
+// The simulated UART link (SPEC 11.1): writes queue in a 1 KiB buffer that
+// drains at 115 200 baud, so a byte takes 86.8 us, and a write that
+// doesn't fit returns `Busy`. The ground side decodes each CCSDS packet it
+// receives and prints its fields, at the time its last byte arrives.
+
+import boards.SimSat
+
+@repr(UInt8)
+@derive(Copy, Debug)
+enum Mode {
+    Nominal = 1
+    Safe = 2
+}
+
+@ccsds(apid = 0x042, kind = telemetry)
+packet Status {
+    op_mode: Mode as UInt8
+    temp: Celsius as Int16 per 0.01 degC
+    battery: Volt as UInt16 per 1 mV
+    level: Int8
+    count: UInt32
+}
+
+@profile(realtime)
+system Link {
+    board = SimSat.take()
+
+    task send every 100 ms
+        owns uart = board.uart1
+        state n: UInt32 = 0
+    {
+        n += 1
+        var buf: [UInt8; 32] = [0; 32]
+        let s = Status { op_mode: Mode.Safe, temp: -12.34 degC, battery: 3.95 V, level: -3, count: n }
+        let Ok(len) = s.encode(&var buf) else { return }
+        let sent = uart.write(&buf[0..len])
+        log.info("sent {len} bytes: {sent:?}")
+        if n == 2 {
+            // APID 0x123 with a good CRC: not a packet this program
+            // declares.
+            let other: [UInt8; 10] = [1, 35, 192, 0, 0, 3, 171, 205, 238, 156]
+            let r = uart.write(&other)
+            log.info("unknown APID: {r:?}")
+            // 990 bytes whose header says so, with a bad CRC. That leaves
+            // 6 bytes of the buffer free, so the next write doesn't fit.
+            var big: [UInt8; 990] = [0; 990]
+            big[4] = 3
+            big[5] = 215
+            let r = uart.write(&big)
+            log.info("big: {r:?}")
+            let r = uart.write(&buf[0..len])
+            log.info("after big: {r:?}")
+        }
+    }
+}

@@ -218,6 +218,7 @@ pub fn preemption_point() {
     }
     let Some(i) = sched().running else { return };
     let t = now();
+    crate::board::deliver(t);
     if !should_yield(t) {
         return;
     }
@@ -249,6 +250,35 @@ pub fn overdue() -> bool {
         unsafe { state() }.raised = Some((FAULT_TIMING, 0));
     }
     late
+}
+
+/// The summary line `aether sim` ends with:
+/// `[t] stopped|finished · N deadline misses · N faults · N packets received · N writes refused`.
+pub fn print_summary(stopped: bool) {
+    let t = now();
+    let s = unsafe { state() };
+    let received: u64 = s.board.links.iter().map(|l| l.received).sum();
+    let refused: u64 = s.board.links.iter().map(|l| l.busy).sum();
+    let plural = |n: u64, one: &str, many: &str| {
+        if n == 1 {
+            std::format!("1 {one}")
+        } else {
+            std::format!("{n} {many}")
+        }
+    };
+    let mut line = Line::new();
+    let _ = line.write_str("[");
+    duration(&mut line, t);
+    let _ = write!(
+        line,
+        "] {} · {} · {} · {} · {}",
+        if stopped { "stopped early" } else { "finished" },
+        plural(u64::from(s.deadline_misses), "deadline miss", "deadline misses"),
+        plural(u64::from(s.faults), "fault", "faults"),
+        plural(received, "packet received", "packets received"),
+        plural(refused, "write refused as busy", "writes refused as busy"),
+    );
+    emit(line.as_str());
 }
 
 /// Prints each task's measured time, one line each:
@@ -337,8 +367,11 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
     loop {
         let t = now();
         if t >= until_ns {
+            // What arrived before the end.
+            crate::board::deliver(until_ns - 1);
             return Ok(());
         }
+        crate::board::deliver(t);
         let sc = sched();
         // Mark what's released by now.
         for slot in sc.slots.iter_mut() {
@@ -371,8 +404,9 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
             }
         }
         let Some(i) = best else {
-            // Idle until the next release.
-            let mut next = until_ns;
+            // Idle until the next release, or until a link's queue has
+            // been sent.
+            let mut next = until_ns.min(crate::board::next_arrival().unwrap_or(until_ns));
             for slot in &sc.slots {
                 let task = unsafe { &*slot.task };
                 if task.release == abi::RELEASE_EVERY {
@@ -494,6 +528,7 @@ fn report(task: &Task, what: &str) {
     let _ = line.write_str("[");
     duration(&mut line, t);
     let _ = write!(line, "] fault {}: ", task.name.as_str());
+    let name_at = line.as_str().len();
     match s.raised {
         Some((FAULT_ARITHMETIC, _)) => {
             let _ = line.write_str("ArithmeticFault");
@@ -521,6 +556,11 @@ fn report(task: &Task, what: &str) {
             let _ = line.write_str("a fault");
         }
     }
+    let name_end = line.as_str().len();
+    if matches!(s.raised, Some((FAULT_TIMING, _))) {
+        s.deadline_misses = s.deadline_misses.saturating_add(1);
+    }
+    crate::script::fault(t, &line.as_str()[name_at..name_end]);
     let _ = write!(line, ", {what}");
     emit(line.as_str());
 }

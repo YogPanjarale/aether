@@ -102,6 +102,8 @@ pub extern "C" fn aether_rt_log_begin(level: u8) {
 pub extern "C" fn aether_rt_log_end() {
     let s = unsafe { state() };
     crate::emit(s.line.as_str());
+    #[cfg(feature = "sim")]
+    crate::script::log(crate::now(), s.line.as_str());
 }
 
 /// Text, UTF-8.

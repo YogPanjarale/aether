@@ -1,0 +1,14 @@
+# Each kind of event, and each kind of expectation.
+at 0 s        adc1.ch0 = 1.65 V          # half scale: 2048 counts
+at 200 ms     adc1.ch0 ramp to 0 V over 400 ms
+at 300 ms     uart1 disconnect
+at 450 ms     uart1 reconnect
+at 650 ms     adc1 stuck for 150 ms     # repeats the reading at 650 ms
+at 850 ms     adc1 fail for 100 ms
+
+expect by 600 ms fault Low.Battery
+expect by 500 ms frames 3
+expect by 1 s    log "adc Timeout"
+expect never     deadline_miss
+expect never     fault ArithmeticFault
+expect by 100 ms log "ch0 0"                # not met: the ramp ends at 600 ms

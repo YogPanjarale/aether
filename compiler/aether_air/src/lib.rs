@@ -260,6 +260,9 @@ pub struct PacketField {
     pub wire: Option<IntTy>,
     /// `per q`: the wire's step, in the field's base unit.
     pub per: Option<f64>,
+    /// The field's quantity, for decoding: AIR represents quantities as
+    /// floats.
+    pub unit: Option<aether_syntax::units::QuantityKind>,
 }
 
 // ---- functions -------------------------------------------------------------

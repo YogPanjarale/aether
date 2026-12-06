@@ -3,14 +3,21 @@
 //! The program's `main` calls [`aether_rt_main`]. Its command line:
 //!
 //! ```text
-//! program [--for <duration>] [--timing]
+//! program [--for <duration>] [--script <file>] [--timing] [--summary]
 //! ```
 //!
-//! `--for` is how much simulated time to run, such as `500ms` or `10s`
-//! (default `1s`). `--timing` prints each task's measured time at the end
-//! (see `sched::print_timing`). Log lines and faults go to stdout. The exit code is 0
-//! when the time runs out, and 1 when a fault or error stops the
-//! simulation.
+//! - `--for`: how much simulated time to run, such as `500ms`, `10 s` or
+//!   `2 min` (default `1s`).
+//! - `--script`: a simulation script (see `script`).
+//! - `--timing`: each task's measured time at the end (see
+//!   `sched::print_timing`).
+//! - `--summary`: a summary line at the end (see `sched::print_summary`),
+//!   as `aether sim` shows it.
+//!
+//! Log lines, faults and what the ground receives go to stdout. The exit
+//! code is 0 when the time runs out, 1 when a fault or error stops the
+//! simulation, 2 for a bad command line or script, and 3 when the run
+//! finished but a script's expectation wasn't met.
 
 use std::io::Write;
 use std::string::String;
@@ -24,20 +31,9 @@ pub fn emit(line: &str) {
     let _ = writeln!(out, "{line}");
 }
 
-/// Parses `10s`, `500ms`, `250us` or `1000ns`.
+/// Parses `10s`, `500ms`, `1.5 s` or `2 min 30 s`.
 pub fn parse_duration(s: &str) -> Option<i64> {
-    let s = s.trim();
-    let split = s.find(|c: char| !(c.is_ascii_digit() || c == '.'))?;
-    let (num, unit) = s.split_at(split);
-    let v: f64 = num.parse().ok()?;
-    let scale = match unit.trim() {
-        "ns" => 1.0,
-        "us" => 1e3,
-        "ms" => 1e6,
-        "s" => 1e9,
-        _ => return None,
-    };
-    Some((v * scale).round() as i64)
+    crate::script::parse_duration(s)
 }
 
 /// The simulator's entry point.
@@ -60,6 +56,8 @@ pub unsafe extern "C" fn aether_rt_main(
         .collect();
     let mut until = 1_000_000_000;
     let mut timing = false;
+    let mut summary = false;
+    let mut script = None;
     let mut i = 0;
     while i < args.len() {
         match (args[i].as_str(), args.get(i + 1)) {
@@ -74,17 +72,46 @@ pub unsafe extern "C" fn aether_rt_main(
                 }
             },
             ("--timing", _) => timing = true,
+            ("--summary", _) => summary = true,
+            ("--script", Some(path)) => {
+                let text = match std::fs::read_to_string(path) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        eprintln!("error: can't read the script `{path}`: {e}");
+                        return 2;
+                    }
+                };
+                match crate::script::Script::parse(&text) {
+                    Ok(s) => script = Some(s),
+                    Err(why) => {
+                        eprintln!("error: {path}: {why}");
+                        return 2;
+                    }
+                }
+                i += 1;
+            }
             (a, _) => {
-                eprintln!("error: unknown argument `{a}`; usage: program [--for <duration>] [--timing]");
+                eprintln!(
+                    "error: unknown argument `{a}`; usage: program [--for <duration>] [--script <file>] [--timing] [--summary]"
+                );
                 return 2;
             }
         }
         i += 1;
     }
-    let code = match unsafe { crate::run(program, until) } {
+    if let Some(s) = script {
+        crate::script::install(s);
+    }
+    let mut code = match unsafe { crate::run(program, until) } {
         Ok(()) => 0,
         Err(_) => 1,
     };
+    if summary {
+        crate::sched::print_summary(code != 0);
+    }
+    if !crate::script::finish() && code == 0 {
+        code = 3;
+    }
     if timing {
         crate::sched::print_timing();
     }

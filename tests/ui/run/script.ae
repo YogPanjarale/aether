@@ -1,0 +1,47 @@
+//@ run-pass
+//@ run-for: 1s
+//@ run-exit: 3
+//@ script: script.sim
+// A simulation script (SPEC 11.2) drives the ADC and the link, and checks
+// what the run shows. One expectation in `script.sim` isn't met, so the
+// exit code is 3.
+
+import boards.SimSat
+
+@ccsds(apid = 0x010, kind = telemetry)
+packet Level {
+    counts: UInt16
+}
+
+@fault
+enum Low {
+    Battery
+}
+
+@profile(realtime)
+system Scripted {
+    board = SimSat.take()
+
+    task watch every 100 ms
+        owns adc = board.adc1
+        owns uart = board.uart1
+        on fault ignore
+    {
+        match adc.read(0) {
+            Ok(c) => {
+                log.info("ch0 {c}")
+                var buf: [UInt8; 16] = [0; 16]
+                let level = Level { counts: c }
+                if let Ok(n) = level.encode(&var buf) {
+                    if let Err(e) = uart.write(&buf[0..n]) {
+                        log.warn("uart {e:?}")
+                    }
+                }
+                if c < 1000 {
+                    raise Low.Battery
+                }
+            }
+            Err(e) => log.warn("adc {e:?}"),
+        }
+    }
+}

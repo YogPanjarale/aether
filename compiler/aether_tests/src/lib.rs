@@ -10,6 +10,8 @@
 //!   The release build runs too, and must give the same output.
 //!   `//@ run-for: <duration>` sets its `--for` (default `1s`), and
 //!   `//@ run-exit: <code>` the exit code it must give (default 0).
+//!   `//@ script: <file>` runs it with `--script`, the file being next to
+//!   the test.
 //! - `//@ build-fail`: `aether build --no-link` must fail with errors (exit
 //!   code 1), for errors found after code generation, such as `E0501`.
 //! - `//@ report: memory` or `//@ report: schedule`: `aether report <kind>`
@@ -74,6 +76,9 @@ pub struct Directives {
     pub run_for: Option<String>,
     /// From `//@ run-exit: <code>`, with `run-pass`.
     pub run_exit: i32,
+    /// From `//@ script: <file>`, with `run-pass`: a simulation script next
+    /// to the test.
+    pub script: Option<String>,
 }
 
 pub struct Config {
@@ -177,6 +182,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
     let mut debug = None;
     let mut run_for = None;
     let mut run_exit = None;
+    let mut script = None;
     for line in source.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -217,6 +223,12 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
             }
             continue;
         }
+        if let Some(f) = directive.strip_prefix("script:") {
+            if script.replace(f.trim().to_string()).is_some() {
+                return Err("more than one `//@ script` directive".into());
+            }
+            continue;
+        }
         if let Some(c) = directive.strip_prefix("run-exit:") {
             let c: i32 = c
                 .trim()
@@ -246,8 +258,8 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
     if debug.is_some() && !matches!(mode, Mode::CheckPass | Mode::CheckFail) {
         return Err("`//@ debug` works only with `check-pass` and `check-fail`".into());
     }
-    if (run_for.is_some() || run_exit.is_some()) && mode != Mode::RunPass {
-        return Err("`//@ run-for` and `//@ run-exit` work only with `run-pass`".into());
+    if (run_for.is_some() || run_exit.is_some() || script.is_some()) && mode != Mode::RunPass {
+        return Err("`//@ run-for`, `//@ run-exit` and `//@ script` work only with `run-pass`".into());
     }
     Ok(Directives {
         mode,
@@ -255,6 +267,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
         debug,
         run_for,
         run_exit: run_exit.unwrap_or(0),
+        script,
     })
 }
 
@@ -465,8 +478,18 @@ fn build_and_run_one(
     }
     let stem = Path::new(rel).file_stem().unwrap_or_default();
     let exe = dir.join(stem);
-    let run = Command::new(&exe)
-        .args(["--for", d.run_for.as_deref().unwrap_or("1s")])
+    let mut run = Command::new(&exe);
+    run.args(["--for", d.run_for.as_deref().unwrap_or("1s")]);
+    if let Some(s) = &d.script {
+        let at = config
+            .root
+            .join(rel)
+            .parent()
+            .map(|p| p.join(s))
+            .unwrap_or_default();
+        run.arg("--script").arg(at);
+    }
+    let run = run
         .output()
         .map_err(|e| format!("cannot run {}: {e}", exe.display()));
     let _ = std::fs::remove_dir_all(&dir);

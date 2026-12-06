@@ -167,6 +167,10 @@ impl<'a> Cx<'a> {
                                 _ => None,
                             },
                             per: self.packet_per(d, i),
+                            unit: match &f.ty {
+                                aether_types::Ty::Quantity(k) => Some(*k),
+                                _ => None,
+                            },
                         })
                         .collect(),
                     apid: self.types.consts.apids.get(&d).copied(),

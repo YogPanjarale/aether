@@ -1,6 +1,13 @@
 # The M1 demo: a satellite onboard computer
 
-This is the program from the guide's "A satellite onboard computer" chapter, cut to the M1 subset (`SPEC.md`, Appendix C). Sittings 4–27 make `aether check src/main.ae` accept it; sittings 31–49 make it run in the simulator.
+This is the program from the guide's "A satellite onboard computer" chapter, cut to the M1 subset (`SPEC.md`, Appendix C). `aether check src/main.ae` accepts it, and it runs on the simulator:
+
+```sh
+aether sim src/main.ae                               # 10 simulated seconds
+aether sim --script test/eclipse.sim src/main.ae     # a sagging battery, a lost link and a failing ADC
+```
+
+The ground side prints each housekeeping packet it receives, and the run ends with a summary line. The script's voltages are at the ADC pin, so the battery's 1:2 divider halves them; the guide's version of the script gives battery voltages instead.
 
 | Task | Timing | Owns | Job |
 | --- | --- | --- | --- |

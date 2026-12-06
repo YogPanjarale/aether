@@ -1,0 +1,29 @@
+[50.07 us] info watch: ch0 2048
+[918.27 us] ground uart1: Level seq=0 counts=2048
+[100.05 ms] info watch: ch0 2049
+[100.918 ms] ground uart1: Level seq=1 counts=2049
+[200.05 ms] info watch: ch0 2049
+[200.918 ms] ground uart1: Level seq=2 counts=2049
+[300.05 ms] info watch: ch0 1538
+[300.05 ms] warn watch: uart Disconnected
+[400.05 ms] info watch: ch0 1027
+[400.05 ms] warn watch: uart Disconnected
+[500.05 ms] info watch: ch0 517
+[500.05 ms] fault watch: Low.Battery, ignored
+[500.918 ms] ground uart1: Level seq=5 counts=517
+[600.05 ms] info watch: ch0 6
+[600.05 ms] fault watch: Low.Battery, ignored
+[600.918 ms] ground uart1: Level seq=6 counts=6
+[700.05 ms] info watch: ch0 6
+[700.05 ms] fault watch: Low.Battery, ignored
+[700.918 ms] ground uart1: Level seq=7 counts=6
+[800.05 ms] info watch: ch0 8
+[800.05 ms] fault watch: Low.Battery, ignored
+[800.918 ms] ground uart1: Level seq=8 counts=8
+[900.05 ms] warn watch: adc Timeout
+expect line 9: met at 500.05 ms
+expect line 10: met at 200.918 ms
+expect line 11: met at 900.05 ms
+expect line 12: met
+expect line 13: met
+expect line 14: failed: not seen by 100 ms

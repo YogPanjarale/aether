@@ -5,7 +5,7 @@
 //! static storage for its `owns` and `state` tuples. `aether_program`
 //! points to it all, and `main` hands it to `aether_rt_main`.
 
-use aether_air::{AdtKind, ChannelId, FaultPolicy, Overflow, PoolId, Release};
+use aether_air::{AdtKind, ChannelId, FaultPolicy, IntTy, Overflow, PoolId, Release, Ty};
 use inkwell::AddressSpace;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicType, BasicTypeEnum, StructType};
@@ -24,6 +24,138 @@ impl<'ctx> Codegen<'ctx, '_> {
 
     fn i64(&self, v: u64) -> BasicValueEnum<'ctx> {
         self.ctx.i64_type().const_int(v, true).into()
+    }
+
+    fn f64(&self, v: f64) -> BasicValueEnum<'ctx> {
+        self.ctx.f64_type().const_float(v).into()
+    }
+
+    /// A constant internal array of `ty`, or null when empty.
+    fn const_table(
+        &mut self,
+        ty: BasicTypeEnum<'ctx>,
+        items: Vec<BasicValueEnum<'ctx>>,
+        name: &str,
+    ) -> BasicValueEnum<'ctx> {
+        if items.is_empty() {
+            return self.null();
+        }
+        let n = items.len() as u32;
+        let g = self.module.add_global(ty.array_type(n), None, name);
+        let init = match ty {
+            BasicTypeEnum::StructType(t) => {
+                let v: Vec<StructValue> = items.into_iter().map(|i| i.into_struct_value()).collect();
+                t.const_array(&v)
+            }
+            BasicTypeEnum::IntType(t) => {
+                let v: Vec<_> = items.into_iter().map(|i| i.into_int_value()).collect();
+                t.const_array(&v)
+            }
+            _ => unreachable!("tables hold structs and integers"),
+        };
+        g.set_initializer(&init);
+        g.set_constant(true);
+        g.set_linkage(Linkage::Internal);
+        g.as_pointer_value().into()
+    }
+
+    /// Each `@ccsds` packet, for the simulator's ground side to decode
+    /// (`abi::PacketType`): name, APID, kind and fields. A field has its
+    /// wire type, its `per` (0 for none) and unit, and an enum's variant
+    /// names by discriminant.
+    fn packet_table(&mut self, air: &aether_air::Module) -> (BasicValueEnum<'ctx>, u64) {
+        let (p, i8t, i32t) = (
+            self.ptr().into(),
+            self.ctx.i8_type().into(),
+            self.ctx.i32_type().into(),
+        );
+        let fat: BasicTypeEnum = self.fat().into();
+        let field_ty = self.table_ty(&[fat, i8t, i8t, self.ctx.f64_type().into(), fat, p, p, i32t]);
+        let packet_ty = self.table_ty(&[fat, i32t, i8t, p, i32t]);
+        let mut packets = Vec::new();
+        for (ai, adt) in air.adts.iter().enumerate() {
+            let AdtKind::Packet {
+                fields,
+                apid: Some(apid),
+                telecommand,
+                ..
+            } = &adt.kind
+            else {
+                continue;
+            };
+            let mut entries = Vec::new();
+            for (fi, f) in fields.iter().enumerate() {
+                let (unit, names): (&str, Vec<(String, i128)>) = match &f.ty {
+                    _ if f.unit.is_some() => (crate::builtin::base_unit(f.unit.unwrap()), Vec::new()),
+                    Ty::Adt(id) => match &air.adt(*id).kind {
+                        AdtKind::Enum { variants, .. } => (
+                            "",
+                            variants
+                                .iter()
+                                .map(|v| (v.name.clone(), v.discriminant))
+                                .collect(),
+                        ),
+                        _ => ("", Vec::new()),
+                    },
+                    _ => ("", Vec::new()),
+                };
+                let wire = f.wire.or(match &f.ty {
+                    Ty::Int(t) => Some(*t),
+                    _ => None,
+                });
+                let (bits, signed) = match wire {
+                    Some(IntTy::I8) => (8, 1),
+                    Some(IntTy::I16) => (16, 1),
+                    Some(IntTy::I32) => (32, 1),
+                    Some(IntTy::I64) => (64, 1),
+                    Some(IntTy::U8) => (8, 0),
+                    Some(IntTy::U16) => (16, 0),
+                    Some(IntTy::U32) => (32, 0),
+                    Some(IntTy::U64 | IntTy::Size) | None => (64, 0),
+                };
+                let name_strs: Vec<BasicValueEnum> = names.iter().map(|(n, _)| self.str_const(n)).collect();
+                let values: Vec<BasicValueEnum> = names.iter().map(|(_, d)| self.i64(*d as u64)).collect();
+                let names_g = self.const_table(fat, name_strs, &format!("aether.packet.{ai}.{fi}.names"));
+                let values_g = self.const_table(
+                    self.ctx.i64_type().into(),
+                    values,
+                    &format!("aether.packet.{ai}.{fi}.values"),
+                );
+                let fname = self.str_const(&f.name);
+                let unit = self.str_const(unit);
+                entries.push(
+                    field_ty
+                        .const_named_struct(&[
+                            fname,
+                            self.i8(bits),
+                            self.i8(signed),
+                            self.f64(f.per.unwrap_or(0.0)),
+                            unit,
+                            names_g,
+                            values_g,
+                            self.i32(names.len() as u64),
+                        ])
+                        .into(),
+                );
+            }
+            let n = entries.len() as u64;
+            let fields_g = self.const_table(field_ty.into(), entries, &format!("aether.packet.{ai}.fields"));
+            let short = adt.name.rsplit('.').next().unwrap_or(&adt.name).to_string();
+            let name = self.str_const(&short);
+            packets.push(
+                packet_ty
+                    .const_named_struct(&[
+                        name,
+                        self.i32(u64::from(*apid)),
+                        self.i8(u64::from(*telecommand)),
+                        fields_g,
+                        self.i32(n),
+                    ])
+                    .into(),
+            );
+        }
+        let n = packets.len() as u64;
+        (self.const_table(packet_ty.into(), packets, "aether.packets"), n)
     }
 
     fn null(&self) -> BasicValueEnum<'ctx> {
@@ -348,13 +480,17 @@ impl<'ctx> Codegen<'ctx, '_> {
         faults_g.set_constant(true);
         faults_g.set_linkage(Linkage::Internal);
 
-        let pt = self.table_ty(&[p, i32t, p, i32t]);
+        let (packets_g, packet_count) = self.packet_table(air);
+
+        let pt = self.table_ty(&[p, i32t, p, i32t, p, i32t]);
         let program = self.module.add_global(pt, None, "aether_program");
         program.set_initializer(&pt.const_named_struct(&[
             systems_g.as_pointer_value().into(),
             self.i32(air.systems.len() as u64),
             faults_g.as_pointer_value().into(),
             self.i32(faults.len() as u64),
+            packets_g,
+            self.i32(packet_count),
         ]));
         program.set_constant(true);
 

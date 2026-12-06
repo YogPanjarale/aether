@@ -53,7 +53,8 @@ fn a_program_without_a_system_has_nothing_to_link() {
 
 /// The demo builds, links and runs for 5 simulated seconds. Its battery
 /// and temperature stay in range on the simulated board, and the
-/// downlink never fails, so it prints nothing.
+/// downlink never fails, so all it prints is the telemetry the ground side
+/// receives.
 #[test]
 fn the_demo_builds_and_runs() {
     let dir = std::env::temp_dir().join(format!("aether-build-demo-{}", std::process::id()));
@@ -75,7 +76,20 @@ fn the_demo_builds_and_runs() {
         .output()
         .unwrap();
     assert_eq!(run.status.code(), Some(0));
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "");
+    // One housekeeping packet a second reaches the ground, and nothing
+    // else is printed.
+    let out = String::from_utf8_lossy(&run.stdout);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 5, "{out}");
+    for (seq, line) in lines.iter().enumerate() {
+        assert!(
+            line.contains(&format!(
+                "] ground uart1: Housekeeping seq={seq} op_mode=Nominal temp="
+            )),
+            "{out}"
+        );
+        assert!(line.ends_with(" faults=0"), "{out}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -85,4 +99,55 @@ fn build_needs_a_file() {
     assert_eq!(r.status.code(), Some(2));
     let r = aether(&["build", "--fast", "x.ae"]);
     assert_eq!(r.status.code(), Some(2));
+}
+
+/// `aether sim` builds the demo and runs it with its eclipse script: every
+/// expectation is met, and the run ends with the summary line.
+#[test]
+fn aether_sim_runs_the_demo_with_its_script() {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_aether"));
+    cmd.args([
+        "sim",
+        "--script",
+        "examples/obc/test/eclipse.sim",
+        "examples/obc/src/main.ae",
+    ])
+    .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    if let Some(rt) = aether_tests::build_runtime() {
+        cmd.env("AETHER_RT_LIB", rt);
+    }
+    let r = cmd.output().unwrap();
+    let out = String::from_utf8_lossy(&r.stdout);
+    assert_eq!(
+        r.status.code(),
+        Some(0),
+        "{out}{}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    let summary = lines
+        .iter()
+        .position(|l| l.contains("finished ·"))
+        .expect("a summary line");
+    assert_eq!(
+        lines[summary],
+        "[10 s] finished · 0 deadline misses · 44 faults · 9 packets received · 0 writes refused as busy"
+    );
+    assert_eq!(lines.len() - summary - 1, 5, "{out}");
+    assert!(lines[summary + 1..].iter().all(|l| l.contains(": met")), "{out}");
+    assert!(
+        out.contains("] warn downlink: downlink failed: Disconnected"),
+        "{out}"
+    );
+}
+
+/// A bad option for `sim` is a usage error.
+#[test]
+fn aether_sim_rejects_unknown_options() {
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["sim", "--fast", "main.ae"])
+        .output()
+        .unwrap();
+    assert_eq!(r.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&r.stderr).contains("unknown option `--fast` for `sim`"));
 }

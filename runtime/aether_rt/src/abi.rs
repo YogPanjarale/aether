@@ -30,6 +30,36 @@ pub struct Program {
     /// Each fault type, by the index `aether_rt_raise` gets as its kind.
     pub faults: *const FaultType,
     pub fault_count: u32,
+    /// Each `@ccsds` packet, for the ground side to decode.
+    pub packets: *const PacketType,
+    pub packet_count: u32,
+}
+
+#[repr(C)]
+pub struct PacketType {
+    /// `Housekeeping`.
+    pub name: Str,
+    pub apid: u32,
+    /// 1 for `kind = telecommand`.
+    pub telecommand: u8,
+    pub fields: *const PacketField,
+    pub field_count: u32,
+}
+
+#[repr(C)]
+pub struct PacketField {
+    pub name: Str,
+    /// The wire type: 8 to 64 bits, signed or not.
+    pub bits: u8,
+    pub signed: u8,
+    /// `per`, in the unit below; 0 for an integer field.
+    pub per: f64,
+    /// The unit a quantity prints in; empty otherwise.
+    pub unit: Str,
+    /// An enum field's variant names and their discriminants.
+    pub names: *const Str,
+    pub values: *const i64,
+    pub name_count: u32,
 }
 
 #[repr(C)]

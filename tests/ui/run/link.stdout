@@ -1,0 +1,11 @@
+[260 ns] info send: sent 18 bytes: Ok(())
+[1.563 ms] ground uart1: Status seq=0 op_mode=Safe temp=-12.34 °C battery=3.95 V level=-3 count=1
+[100 ms] info send: sent 18 bytes: Ok(())
+[100 ms] info send: unknown APID: Ok(())
+[100 ms] info send: big: Ok(())
+[100.001 ms] info send: after big: Err(Busy)
+[101.563 ms] ground uart1: Status seq=1 op_mode=Safe temp=-12.34 °C battery=3.95 V level=-3 count=2
+[102.431 ms] ground uart1: 10 bytes for APID 0x123, not a packet this program declares
+[188.368 ms] ground uart1: a packet for APID 0x000 with a bad CRC
+[200 ms] info send: sent 18 bytes: Ok(())
+[201.563 ms] ground uart1: Status seq=2 op_mode=Safe temp=-12.34 °C battery=3.95 V level=-3 count=3

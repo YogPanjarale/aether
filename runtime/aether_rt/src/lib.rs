@@ -36,8 +36,11 @@ mod board;
 mod ccsds;
 mod channel;
 mod fmt;
+mod link;
 #[cfg(feature = "sim")]
 mod sched;
+#[cfg(feature = "sim")]
+mod script;
 #[cfg(feature = "sim")]
 pub mod sim;
 
@@ -55,8 +58,9 @@ struct State {
     base_cycles: u64,
     /// The running task, for log lines.
     task: *const Task,
-    /// Faults recorded since start.
+    /// Faults recorded since start, and how many were `TimingFault`.
     faults: u32,
+    deadline_misses: u32,
     /// The fault the running activation raised: kind and variant.
     raised: Option<(u32, u32)>,
     /// Set when something compiled code did must stop the simulation.
@@ -77,6 +81,7 @@ static STATE: Global = Global(UnsafeCell::new(State {
     base_cycles: 0,
     task: core::ptr::null(),
     faults: 0,
+    deadline_misses: 0,
     raised: None,
     stop: None,
     line: fmt::Line::new(),
