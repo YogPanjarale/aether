@@ -1,0 +1,38 @@
+error[E0401]: public function `average` performs effects not declared in its signature
+  --> tests/ui/effects/effects.ae:14:8
+   |
+14 | pub fn average(adc: &var Adc) -> UInt16 uses hw, block(100 us) {
+   |        ^^^^^^^ inferred: `uses hw, block(200 us), raise(SensorFault)`
+   |
+note: the body can block for up to 200 us, but the signature declares `block(100 us)`
+help: change the clause to `uses hw, block(200 us), raise(SensorFault)`
+
+error[E0901]: fault `SensorFault.ReadFailed` raised by `sample` has no handler
+  --> tests/ui/effects/effects.ae:37:10
+   |
+37 |     task sample every 100 ms deadline 20 ms
+   |          ^^^^^^ may raise SensorFault.ReadFailed (tests/ui/effects/effects.ae:25)
+   |
+note: `sample` has no `on fault` clause, and M1 has no `supervise`
+help: add `on fault restart` or `on fault ignore` to the task header
+
+error[E0504]: unbounded loop in real-time task `sample`
+  --> tests/ui/effects/effects.ae:40:9
+   |
+40 |         settle(&var adc)
+   |         ^^^^^^^^^^^^^^^^ `settle` has a loop with no bound
+   |
+note: the loop is the `loop` at tests/ui/effects/effects.ae:24, reached through `settle`
+note: real-time task bodies must finish before their deadline (20 ms)
+help: give the loop a bound: `while cond bound N { ... }`
+
+error[E0402]: real-time task `sample` calls a function that may block
+  --> tests/ui/effects/effects.ae:41:9
+   |
+41 |         commands.tx.send(1)
+   |         ^^^^^^^^^^^^^^^^^^^ `send` on channel `commands` uses `block`
+   |
+note: `commands` is declared with `overflow = block`, so `send` waits while it is full
+note: blocking inside a real-time task can make it miss its deadline (20 ms)
+help: use `commands.tx.try_send(...)`, which returns immediately,
+      or declare the channel with `overflow = reject` or `overflow = drop_oldest`

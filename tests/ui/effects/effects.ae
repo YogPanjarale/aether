@@ -1,0 +1,43 @@
+//@ check-fail
+// Effects (SPEC 8.1), the real-time rules (8.2) and fault handlers (8.3).
+
+import boards.SimSat
+import boards.SimSat.{Adc}
+
+@fault
+enum SensorFault {
+    ReadFailed
+    Stuck(UInt16)
+}
+
+/// Public, so its effects must be written down.
+pub fn average(adc: &var Adc) -> UInt16 uses hw, block(100 us) {
+    var total: UInt16 = 0
+    for i in 0..4 {
+        total += adc.read(0).or_raise(SensorFault.ReadFailed) / 4
+    }
+    total
+}
+
+fn settle(adc: &var Adc) {
+    var last: UInt16 = 0
+    loop {
+        let now = adc.read(0).or_raise(SensorFault.ReadFailed)
+        if now == last { break }
+        last = now
+    }
+}
+
+@profile(realtime)
+system Sensors {
+    board = SimSat.take()
+
+    channel commands: Channel<UInt8, capacity = 4, overflow = block>
+
+    task sample every 100 ms deadline 20 ms
+        owns adc = board.adc1
+    {
+        settle(&var adc)
+        commands.tx.send(1)
+    }
+}

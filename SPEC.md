@@ -522,7 +522,7 @@ The clauses after the release may come in any order. `deadline`, `priority` and 
 
 ### 7.1 Board and tasks
 
-- **`board = SimSat.take()`** must be the first system item, and `take()` is only valid there (`E0190` elsewhere). `board` has the fields `adc1: Adc`, `uart1: Uart`, `uart2: Uart` and `pins: Gpio`.
+- **`board = SimSat.take()`** must be the first system item, given once, and `take()` is only valid there (`E0190` elsewhere). A `board` that isn't first, a second `board`, or `owns` using `board` in a system without one is `E0704`. `board` has the fields `adc1: Adc`, `uart1: Uart`, `uart2: Uart` and `pins: Gpio`.
 - **Constants in headers:** `every`, `deadline`, `min_interval` and `@wcet` take `Duration` constants. `priority` takes a constant `UInt8`; a higher number means a higher priority.
 - **Default deadline:** the period, or the `min_interval` for sporadic tasks. A deadline longer than the period is `E0605`.
 - **Default priorities:** if any task omits `priority`, the compiler assigns deadline-monotonic priorities to the tasks without one, below every explicit priority. Shorter deadlines get higher priorities, and ties go by declaration order.
@@ -570,6 +570,17 @@ The clauses after the release may come in any order. `deadline`, `priority` and 
 - **Inference for private functions:** effects are computed from their bodies. A private function may still declare `uses`, and a declaration is checked the same way as on a public one.
 - **Bounded blocking adds up.** Sequential `block(a)` and `block(b)` give `block(a + b)`. A `block(t)` inside a loop with a known bound `N` gives `block(N × t)`. Known bounds come from `for` over constant ranges, arrays and collections (their capacity), `drain()` (the channel capacity), and `while … bound N`. Inside a loop without a known bound, `block(t)` becomes unbounded `block`.
 - **Public functions** must declare their effects with `uses`. An undeclared effect is `E0401`. Declaring `block(t)` when the inferred bound is larger is also `E0401`, with both bounds in the note.
+  - The label at the function's name gives the whole inferred clause ("inferred: `uses hw, block(100 us), raise(SensorFault)`").
+  - The help gives the signature with the clause added, or "change the clause to `uses …`" when there is one.
+  - Declaring more than the body does is allowed.
+- **Through calls:** a call to a function with a declared `block(t)` counts as `block(t)`. One with a declared `block` and no bound counts as unbounded `block`. Otherwise the callee's inferred effects count. A recursive cycle adds nothing more in M1.
+- **Branches:** blocking in branches (`if`, `match`, `let … else`) counts the longest branch.
+- **The `uses` clause:**
+  - an unknown effect is `E0111`;
+  - `hw` with arguments, or `block` with more than one, is `E0202`;
+  - `raise(T)` where `T` isn't a `@fault` enum is `E0201`;
+  - `block(t)` needs a `Duration` constant;
+  - `alloc`, `io`, `net` and `await` are `E0190` in M1.
 - `log`, `clock` and `fault_log` have no effects in M1.
 
 ### 8.2 Context rules (profile `realtime`)
@@ -580,6 +591,10 @@ Every M1 task is a real-time task.
 | --- | --- |
 | A task body, or any function it calls, has an unbounded `block` | `E0402`, pointing at the call in the task body, with a note naming the blocking operation |
 | A task body, or any function it calls, contains `loop` or `while` without `bound` | `E0504`, pointing at the loop if it's in the body, or at the call with the path to the loop |
+
+- **`E0402` through a call:** the label is "`f` may block without a bound", and a note names the blocking operation and the path to it.
+- **`E0402` and `E0504` together:** blocking that's unbounded only because it sits inside a loop without a bound is reported once, as `E0504`.
+- **Functions no task calls** aren't checked against these rules.
 
 Each task's total blocking bound is used by the schedule analysis (section 10).
 
@@ -597,6 +612,9 @@ Each task's total blocking bound is used by the schedule analysis (section 10).
 
   Either way the fault is recorded in the fault log.
 - **Handlers are required:** a task that can raise any user fault type (through its body or anything it calls) needs an `on fault` clause, otherwise `E0901`, which lists the fault types and where each is raised.
+  - With one fault: "fault `F.X` raised by `t` has no handler", labelled at the task's name "may raise F.X (file:line)".
+  - With several: "faults raised by `t` have no handler", with a note for each.
+  - The help suggests `on fault restart` or `on fault ignore`.
 - **Runtime faults:** the runtime raises `ContractFault` (a failed index or slice check), `ArithmeticFault` (integer overflow or division by zero; always checked in M1) and `TimingFault` (an activation still running at its deadline, in the simulator).
   - A task with `on fault` handles these too.
   - A task without one **stops the simulation** with a message naming the fault and the task. M1 has no `supervise` yet.
@@ -638,6 +656,13 @@ Some valid programs are rejected because borrows are lexical. Flow-sensitive bor
 `board` is a struct of peripherals. `board.adc1` moves the ADC out of it, and `board.pins.pa5` moves one pin out of `pins`.
 
 Taking the same peripheral path twice, or a path and its parent (`board.pins` after `board.pins.pa5`), is **`E0702`**. The error has a secondary label on the first `owns` that took it.
+
+- **What counts:** paths are compared across every `owns` of a system, in task declaration order, within one task as well as between tasks. A path is taken when an `owns` initializer moves it: by itself, as an argument, or as the receiver of a method taking `self` (`into_output()`). A receiver borrowed for a call isn't taken.
+- **Messages:**
+  - "peripheral `P` is already owned" when the same path is taken again;
+  - "… already owned, as part of `Q`" when a parent was taken first;
+  - "… already partly owned" when a part was taken first (the primary label then says "taken whole by task `t`").
+  - The help names the peripheral by its type (the pin, the ADC, the UART, the pins): "give the pin to one task, and send that task commands through a channel".
 
 ### 9.4 Ambient services
 
@@ -852,6 +877,7 @@ New codes this spec proposes. They'll be added to `docs/src/appendix/diagnostics
 | `E0604` | `rx.take()` outside a task released by that channel |
 | `E0605` | Deadline longer than the period |
 | `E0703` | Malformed device declaration |
+| `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
 
 ## 15. Open questions
 

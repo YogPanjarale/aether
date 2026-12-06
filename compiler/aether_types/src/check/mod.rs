@@ -77,6 +77,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
     let mut locals = HashMap::new();
     let mut consumes = std::collections::HashSet::new();
     let mut mutates = std::collections::HashSet::new();
+    let mut calls = HashMap::new();
     for i in 0..res.defs.len() {
         let id = DefId(i as u32);
         let def = res.def(id);
@@ -110,6 +111,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
         locals.extend(cx.locals);
         consumes.extend(cx.consumes);
         mutates.extend(cx.mutates);
+        calls.extend(cx.calls);
     }
     for (f, file) in program.files.iter().enumerate() {
         for item in &file.ast.items {
@@ -120,12 +122,14 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
                 locals.extend(found.locals);
                 consumes.extend(found.consumes);
                 mutates.extend(found.mutates);
+                calls.extend(found.calls);
             }
         }
     }
     types.exprs = exprs;
     types.consumes = consumes;
     types.mutates = mutates;
+    types.calls = calls;
     types.locals.extend(locals);
     diags
 }
@@ -187,6 +191,8 @@ struct Cx<'a> {
     consumes: Vec<Key>,
     /// Method calls that take their receiver as `&var self`.
     mutates: Vec<Key>,
+    /// User functions that method-style calls resolved to.
+    calls: Vec<(Key, DefId)>,
 }
 
 impl<'a> Cx<'a> {
@@ -223,6 +229,7 @@ impl<'a> Cx<'a> {
             endpoints: Vec::new(),
             consumes: Vec::new(),
             mutates: Vec::new(),
+            calls: Vec::new(),
         }
     }
 }

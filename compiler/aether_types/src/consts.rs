@@ -117,6 +117,9 @@ pub struct Values {
     /// Constants inside types and bodies (lengths, capacities, bounds,
     /// `[x; N]`, `while … bound N`), by file and span.
     pub exprs: HashMap<(FileId, u32, u32), i128>,
+    /// `block(t)` in `uses` clauses, in nanoseconds, by file and the span
+    /// of `t`.
+    pub blocks: HashMap<(FileId, u32, u32), i64>,
 }
 
 /// The full range of an integer type.
@@ -275,6 +278,14 @@ impl Eval<'_> {
                     ItemKind::Packet { name, .. } => {
                         if let Some(id) = def(name.span) {
                             self.ccsds(fid, id, &item.attrs);
+                        }
+                    }
+                    ItemKind::Fn(decl) => self.effects(fid, decl),
+                    ItemKind::Extend { items, .. } => {
+                        for i in items {
+                            if let ItemKind::Fn(decl) = &i.kind {
+                                self.effects(fid, decl);
+                            }
                         }
                     }
                     _ => {}
@@ -488,6 +499,17 @@ impl Eval<'_> {
         let v = self.eval(file, e, Some(&t))?;
         let (v, _) = self.coerce(file, e.span, v, &t)?;
         v.as_ns()
+    }
+
+    /// The durations in `uses ... block(t)` (SPEC 8.1).
+    fn effects(&mut self, file: FileId, decl: &aether_syntax::ast::FnDecl) {
+        for e in &decl.effects {
+            if let ("block", Some([t])) = (e.name.name.as_str(), e.args.as_deref())
+                && let Some(ns) = self.duration(file, t)
+            {
+                self.values.blocks.insert((file, t.span.lo, t.span.hi), ns);
+            }
+        }
     }
 
     fn task(&mut self, file: FileId, task: &aether_syntax::ast::TaskDecl) {

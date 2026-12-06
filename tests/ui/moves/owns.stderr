@@ -1,0 +1,20 @@
+error[E0702]: peripheral `board.pins` is already partly owned
+  --> tests/ui/moves/owns.ae:17:21
+   |
+11 |         owns led = board.pins.pa5.into_output()
+   |                    -------------- `board.pins.pa5` taken by task `blink`
+...
+17 |         owns pins = board.pins
+   |                     ^^^^^^^^^^ taken whole by task `scan`
+   |
+help: give the pins to one task, and send that task commands through a channel
+
+error[E0702]: peripheral `board.adc1` is already owned
+  --> tests/ui/moves/owns.ae:19:22
+   |
+18 |         owns adc = board.adc1
+   |                    ---------- first taken by task `scan`
+19 |         owns again = board.adc1
+   |                      ^^^^^^^^^^ taken again by task `scan`
+   |
+help: give the ADC to one task, and send that task commands through a channel

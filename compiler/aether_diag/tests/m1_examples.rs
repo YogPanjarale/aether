@@ -60,14 +60,14 @@ impl Case {
 #[test]
 fn e0702_peripheral_owned_twice() {
     let c = Case::load("e0702-peripheral-owned-twice");
-    let (c1, w) = c.find(12, "board.pins.pa5", 0);
-    let (c2, _) = c.find(21, "board.pins.pa5", 0);
+    let (c1, w) = c.find(11, "board.pins.pa5", 0);
+    let (c2, _) = c.find(20, "board.pins.pa5", 0);
     c.check(
         Diagnostic::error("peripheral `board.pins.pa5` is already owned")
             .with_code("E0702")
             .in_file(c.file())
-            .secondary(12, c1, w, "first taken by task `heartbeat`")
-            .primary(21, c2, w, "taken again by task `blink_fast`")
+            .secondary(11, c1, w, "first taken by task `heartbeat`")
+            .primary(20, c2, w, "taken again by task `blink_fast`")
             .help("give the pin to one task, and send that task commands through a channel"),
     );
 }
@@ -75,12 +75,12 @@ fn e0702_peripheral_owned_twice() {
 #[test]
 fn e0504_unbounded_loop() {
     let c = Case::load("e0504-unbounded-loop");
-    let (col, w) = c.find(14, "loop", 0);
+    let (col, w) = c.find(13, "loop", 0);
     c.check(
         Diagnostic::error("unbounded loop in real-time task `sample`")
             .with_code("E0504")
             .in_file(c.file())
-            .primary(14, col, w, "this loop has no bound")
+            .primary(13, col, w, "this loop has no bound")
             .note("real-time task bodies must finish before their deadline (20 ms)")
             .help("a periodic task already repeats; move the body out of the loop,\nor write `while cond bound N { ... }`"),
     );
@@ -89,12 +89,12 @@ fn e0504_unbounded_loop() {
 #[test]
 fn e0402_blocking_call() {
     let c = Case::load("e0402-blocking-call");
-    let (col, w) = c.find(14, "commands.tx.send(1)", 0);
+    let (col, w) = c.find(13, "commands.tx.send(1)", 0);
     c.check(
         Diagnostic::error("real-time task `sample` calls a function that may block")
             .with_code("E0402")
             .in_file(c.file())
-            .primary(14, col, w, "`send` on channel `commands` uses `block`")
+            .primary(13, col, w, "`send` on channel `commands` uses `block`")
             .note("`commands` is declared with `overflow = block`, so `send` waits while it is full")
             .note("blocking inside a real-time task can make it miss its deadline (20 ms)")
             .help(

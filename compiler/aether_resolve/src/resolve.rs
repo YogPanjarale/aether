@@ -597,6 +597,8 @@ struct Walker<'c, 'p> {
     self_value: bool,
     self_type: Option<DefId>,
     board: BoardUse,
+    /// The system has no `board` item, and whether that was reported.
+    no_board: Option<bool>,
 }
 
 impl<'c, 'p> Walker<'c, 'p> {
@@ -609,6 +611,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             self_value: false,
             self_type: None,
             board: BoardUse::Outside,
+            no_board: None,
         }
     }
 
@@ -735,7 +738,23 @@ impl<'c, 'p> Walker<'c, 'p> {
         }
         let res = match ident.name.as_str() {
             "board" => match self.board {
-                BoardUse::Allowed => Res::Board,
+                BoardUse::Allowed => {
+                    if self.no_board == Some(false) {
+                        self.no_board = Some(true);
+                        let i = self.error(
+                            ident.span,
+                            "E0704",
+                            "this system has no `board`".into(),
+                            "no `board` to take peripherals from",
+                        );
+                        self.add_help(
+                            i,
+                            "add `board = SimSat.take()` as the first item of the system".into(),
+                        );
+                        return None;
+                    }
+                    Res::Board
+                }
                 BoardUse::TaskBody => {
                     let i = self.error(
                         ident.span,
@@ -992,6 +1011,37 @@ impl<'c, 'p> Walker<'c, 'p> {
             .map(|(n, id)| (n.clone(), (*id, self.cx.res.local(*id).kind)))
             .collect();
 
+        // `board = SimSat.take()` comes first, once (SPEC 7.1).
+        let boards: Vec<Span> = members
+            .iter()
+            .filter_map(|m| match m {
+                SystemMember::Board { span, .. } => Some(*span),
+                _ => None,
+            })
+            .collect();
+        self.no_board = boards.is_empty().then_some(false);
+        if let Some(&first) = boards.first() {
+            if !matches!(members.first(), Some(SystemMember::Board { .. })) {
+                let i = self.error(
+                    first,
+                    "E0704",
+                    "`board` must be the first item of a system".into(),
+                    "not the first item",
+                );
+                self.add_help(i, "move this line to the top of the system".into());
+            }
+            for &again in &boards[1..] {
+                let i = self.error(
+                    again,
+                    "E0704",
+                    "a system has one `board`".into(),
+                    "given again here",
+                );
+                let file = self.file;
+                self.cx.secondary(i, file, first, "first given here");
+            }
+        }
+
         let mut tasks: HashMap<&str, Span> = HashMap::new();
         for m in members {
             match m {
@@ -1021,6 +1071,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             }
         }
         self.pop();
+        self.no_board = None;
     }
 
     fn task(&mut self, task: &TaskDecl, channels: &HashMap<String, (LocalId, LocalKind)>) {

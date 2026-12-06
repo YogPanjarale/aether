@@ -1,2 +1,2 @@
 error[E0001]: type checking is not implemented yet
-note: the program passed every type check, the move check and the borrow check; peripheral ownership, effects and the system analyses are checked from sitting 21
+note: the program passed every type check, the move, borrow and peripheral checks, effects and the real-time rules; memory budgets and the schedule are checked from sitting 24

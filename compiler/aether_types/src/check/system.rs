@@ -22,6 +22,7 @@ pub(super) struct Found {
     pub locals: HashMap<LocalId, Ty>,
     pub consumes: Vec<Key>,
     pub mutates: Vec<Key>,
+    pub calls: Vec<(Key, aether_resolve::DefId)>,
 }
 
 impl Found {
@@ -31,6 +32,7 @@ impl Found {
         self.locals.extend(cx.locals);
         self.consumes.extend(cx.consumes);
         self.mutates.extend(cx.mutates);
+        self.calls.extend(cx.calls);
     }
 }
 

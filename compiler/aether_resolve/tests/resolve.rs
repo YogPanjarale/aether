@@ -408,6 +408,27 @@ fn system_errors() {
         with("let x = data.rx.take()", "adc.read(1)"),
         ["E0111: cannot find `adc` in this scope @ main.ae:14:44 (not found)"]
     );
+    // `board` comes first, once, and is there when `owns` needs it.
+    assert_eq!(
+        errors(&SYSTEM.replacen("    board = SimSat.take()\n", "", 1).replacen(
+            "    pool slots",
+            "    board = SimSat.take()\n    pool slots",
+            1
+        )),
+        [
+            "E0704: `board` must be the first item of a system @ main.ae:4:5 (not the first item) help: move this line to the top of the system"
+        ]
+    );
+    assert_eq!(
+        with("    channel data", "    board = SimSat.take()\n    channel data"),
+        ["E0704: a system has one `board` @ main.ae:4:5 (given again here)"]
+    );
+    assert_eq!(
+        with("    board = SimSat.take()\n", ""),
+        [
+            "E0704: this system has no `board` @ main.ae:6:20 (no `board` to take peripherals from) help: add `board = SimSat.take()` as the first item of the system"
+        ]
+    );
     assert_eq!(
         errors("fn f() { let b = board }"),
         ["E0111: `board` is only available inside a `system` @ main.ae:1:18 (not in a system)"]

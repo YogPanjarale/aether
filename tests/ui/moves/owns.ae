@@ -1,0 +1,22 @@
+//@ check-fail
+// Each peripheral path is taken by one `owns` (SPEC 9.3).
+
+import boards.SimSat
+
+@profile(realtime)
+system Owners {
+    board = SimSat.take()
+
+    task blink every 1 s deadline 10 ms priority 2
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+    }
+
+    task scan every 1 s deadline 100 ms priority 1
+        owns pins = board.pins
+        owns adc = board.adc1
+        owns again = board.adc1
+    {
+    }
+}

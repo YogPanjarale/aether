@@ -1,7 +1,7 @@
 error[E0504]: unbounded loop in real-time task `sample`
-  --> tests/ui/m1/e0504-unbounded-loop.ae:14:9
+  --> tests/ui/m1/e0504-unbounded-loop.ae:13:9
    |
-14 |         loop {
+13 |         loop {
    |         ^^^^ this loop has no bound
    |
 note: real-time task bodies must finish before their deadline (20 ms)

@@ -1,7 +1,7 @@
 error[E0402]: real-time task `sample` calls a function that may block
-  --> tests/ui/m1/e0402-blocking-call.ae:14:9
+  --> tests/ui/m1/e0402-blocking-call.ae:13:9
    |
-14 |         commands.tx.send(1)
+13 |         commands.tx.send(1)
    |         ^^^^^^^^^^^^^^^^^^^ `send` on channel `commands` uses `block`
    |
 note: `commands` is declared with `overflow = block`, so `send` waits while it is full

@@ -151,6 +151,7 @@ impl Cx<'_> {
                     self.skip_args(args);
                     return Ty::Error;
                 };
+                self.calls.push((super::key(self.file, span), d));
                 let (params, ret) = (sig.params.clone(), sig.ret.clone());
                 self.arguments(span, &name.name, &params, args);
                 ret
@@ -313,6 +314,7 @@ impl Cx<'_> {
                 return Ty::Error;
             };
             let (params, ret, recv) = (sig.params.clone(), sig.ret.clone(), sig.self_param);
+            self.calls.push((super::key(self.file, span), d));
             self.private(name, d);
             if recv.is_some() {
                 let shown = self.show(t);
@@ -575,6 +577,7 @@ impl Cx<'_> {
                     return Ty::Error;
                 };
                 let sig = sig.clone();
+                self.calls.push((super::key(self.file, span), d));
                 self.private(name, d);
                 let Some(p) = sig.self_param else {
                     let shown = self.show(&t);

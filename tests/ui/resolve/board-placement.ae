@@ -1,0 +1,21 @@
+//@ check-fail
+// `board = SimSat.take()` is the first item of a system, given once, and
+// there when `owns` takes a peripheral (SPEC 7.1).
+
+import boards.SimSat
+
+@profile(realtime)
+system Late {
+    channel ticks: Channel<UInt8, capacity = 4, overflow = drop_oldest>
+    board = SimSat.take()
+    board = SimSat.take()
+}
+
+@profile(realtime)
+system Missing {
+    task blink every 1 s
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+    }
+}

@@ -184,7 +184,7 @@ fn check(file: &str, json: bool) -> ExitCode {
     let diag = Diagnostic::error("type checking is not implemented yet")
         .with_code("E0001")
         .in_file(entry.source.name.clone())
-        .note("the program passed every type check, the move check and the borrow check; peripheral ownership, effects and the system analyses are checked from sitting 21");
+        .note("the program passed every type check, the move, borrow and peripheral checks, effects and the real-time rules; memory budgets and the schedule are checked from sitting 24");
     if json {
         println!("{}", diag.to_json());
     } else {

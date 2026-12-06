@@ -1,0 +1,23 @@
+error[E0704]: `board` must be the first item of a system
+  --> tests/ui/resolve/board-placement.ae:10:5
+   |
+10 |     board = SimSat.take()
+   |     ^^^^^^^^^^^^^^^^^^^^^ not the first item
+   |
+help: move this line to the top of the system
+
+error[E0704]: a system has one `board`
+  --> tests/ui/resolve/board-placement.ae:11:5
+   |
+10 |     board = SimSat.take()
+   |     --------------------- first given here
+11 |     board = SimSat.take()
+   |     ^^^^^^^^^^^^^^^^^^^^^ given again here
+
+error[E0704]: this system has no `board`
+  --> tests/ui/resolve/board-placement.ae:17:20
+   |
+17 |         owns led = board.pins.pa5.into_output()
+   |                    ^^^^^ no `board` to take peripherals from
+   |
+help: add `board = SimSat.take()` as the first item of the system
