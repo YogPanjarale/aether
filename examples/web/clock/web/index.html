@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Aether clock</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; }
+    pre { background: #f4f4f4; padding: 1rem; min-height: 12rem; }
+  </style>
+</head>
+<body>
+  <h1>Aether clock</h1>
+  <p>Log lines from <code>src/main.ae</code>, compiled to WebAssembly:</p>
+  <pre id="log"></pre>
+  <script type="module">
+    import { start } from "../target/wasm32/debug/clock.js";
+    const log = document.getElementById("log");
+    await start({ output: (line) => { log.textContent += line + "\n"; } });
+  </script>
+</body>
+</html>

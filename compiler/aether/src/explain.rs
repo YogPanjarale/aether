@@ -24,6 +24,16 @@ APID out of range (APIDs have 11 bits, 0 to 0x7FF).",
 the line.",
     ),
     (
+        "E0110",
+        "Module not available in this profile",
+        "Some modules only make sense on some targets. A web page
+(`@profile(wasm_browser)`) has no hardware, so it can't import a board
+module such as `boards.SimSat`.
+
+Put what both programs need (types, packets, unit conversions) in a module
+that neither imports a board from, and import it from both.",
+    ),
+    (
         "E0111",
         "Unresolved name",
         "Nothing with this name is in scope. Check the spelling, or import it
@@ -196,6 +206,32 @@ Example:
 
 Use `try_send`, which returns at once, or declare the channel with
 `overflow = drop_oldest` or `overflow = reject`.",
+    ),
+    (
+        "E0403",
+        "Effect not allowed in this profile",
+        "A task in a web page (`@profile(wasm_browser)`) runs on the browser's
+main thread, which must never wait: while it waits, the page can't paint or
+respond. So `block` isn't allowed there, bounded or not, and neither is
+`hw`, since a web page has no hardware. The error points at the operation,
+or at the call in the task that leads to it.
+
+Example:
+
+    channel jobs: Channel<UInt32, capacity = 4, overflow = block>
+    ...
+    jobs.tx.send(1)                    // error, in a wasm_browser task
+
+Use `try_send`, or declare the channel with `overflow = drop_oldest` or
+`overflow = reject`.",
+    ),
+    (
+        "E0406",
+        "Real-time clause in a profile without real-time tasks",
+        "`priority`, `deadline` and `@wcet` describe real-time tasks. In a web
+page (`@profile(wasm_browser)`) tasks run one at a time on the browser's
+event loop, as soon as it gets to them, so nothing can promise a deadline
+and priorities have no meaning. Remove the clause.",
     ),
     (
         "E0501",

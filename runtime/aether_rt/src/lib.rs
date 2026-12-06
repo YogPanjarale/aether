@@ -32,12 +32,14 @@
 extern crate std;
 
 pub mod abi;
-#[cfg(not(feature = "rp2040"))]
+#[cfg(not(any(feature = "rp2040", feature = "browser")))]
 mod board;
+#[cfg(feature = "browser")]
+mod browser;
 mod ccsds;
 mod channel;
 mod fmt;
-#[cfg(not(feature = "rp2040"))]
+#[cfg(not(any(feature = "rp2040", feature = "browser")))]
 mod link;
 #[cfg(feature = "rp2040")]
 mod rp2040;
@@ -57,7 +59,7 @@ use abi::{Program, Task};
 /// The runtime's state. In the simulator each task has a thread, but only
 /// one thread runs at a time (see `sched`), handing over through a mutex.
 // The simulated clock's fields are unused on the board.
-#[cfg_attr(feature = "rp2040", allow(dead_code))]
+#[cfg_attr(any(feature = "rp2040", feature = "browser"), allow(dead_code))]
 struct State {
     program: *const Program,
     /// The simulated time when the cycle count was last read into it.
@@ -74,7 +76,7 @@ struct State {
     /// Set when something compiled code did must stop the simulation.
     stop: Option<&'static str>,
     line: fmt::Line,
-    #[cfg(not(feature = "rp2040"))]
+    #[cfg(not(any(feature = "rp2040", feature = "browser")))]
     board: board::Board,
     sequences: [u16; 2048],
 }
@@ -94,7 +96,7 @@ static STATE: Global = Global(UnsafeCell::new(State {
     raised: None,
     stop: None,
     line: fmt::Line::new(),
-    #[cfg(not(feature = "rp2040"))]
+    #[cfg(not(any(feature = "rp2040", feature = "browser")))]
     board: board::Board::new(),
     sequences: [0; 2048],
 }));
@@ -120,14 +122,14 @@ pub static mut aether_rt_cycles: u64 = 0;
 /// The simulated processor: 100 MHz, one AIR statement per cycle.
 pub const NS_PER_CYCLE: i64 = 10;
 
-#[cfg(not(feature = "rp2040"))]
+#[cfg(not(any(feature = "rp2040", feature = "browser")))]
 fn cycles() -> u64 {
     unsafe { core::ptr::read_volatile(&raw const aether_rt_cycles) }
 }
 
 /// Charges `ns` of simulated time to the running task, for runtime
 /// operations that take time on the board (an ADC conversion).
-#[cfg(not(feature = "rp2040"))]
+#[cfg(not(any(feature = "rp2040", feature = "browser")))]
 fn charge(ns: i64) {
     let c = (ns / NS_PER_CYCLE) as u64;
     unsafe { core::ptr::write_volatile(&raw mut aether_rt_cycles, cycles() + c) };
@@ -140,15 +142,21 @@ fn now() -> i64 {
     rp2040::now()
 }
 
+/// The time now in a web page: from `performance.now()`.
+#[cfg(feature = "browser")]
+fn now() -> i64 {
+    browser::now()
+}
+
 /// The simulated time now, in nanoseconds since start.
-#[cfg(not(feature = "rp2040"))]
+#[cfg(not(any(feature = "rp2040", feature = "browser")))]
 fn now() -> i64 {
     let s = unsafe { state() };
     s.base_time + (cycles() - s.base_cycles) as i64 * NS_PER_CYCLE
 }
 
 /// Sets the simulated time, with the cycle count as it is now.
-#[cfg(not(feature = "rp2040"))]
+#[cfg(not(any(feature = "rp2040", feature = "browser")))]
 fn set_now(t: i64) {
     let s = unsafe { state() };
     s.base_time = t;
@@ -166,7 +174,9 @@ fn emit(line: &str) {
     sim::emit(line);
     #[cfg(feature = "rp2040")]
     rp2040::emit(line);
-    #[cfg(not(any(feature = "sim", feature = "rp2040")))]
+    #[cfg(feature = "browser")]
+    browser::emit(line);
+    #[cfg(not(any(feature = "sim", feature = "rp2040", feature = "browser")))]
     {
         unsafe extern "C" {
             fn aether_platform_write(ptr: *const u8, len: usize);
@@ -221,6 +231,7 @@ fn exclusive<R>(f: impl FnOnce() -> R) -> R {
         rp2040::unlock();
         r
     }
+    // Elsewhere one task runs at a time.
     #[cfg(not(feature = "rp2040"))]
     f()
 }
@@ -364,6 +375,7 @@ pub extern "C" fn aether_rt_tick() -> u8 {
     }
     #[cfg(feature = "rp2040")]
     return rp2040::tick();
+    // A web page has no deadlines.
     #[cfg(not(any(feature = "sim", feature = "rp2040")))]
     0
 }
@@ -396,7 +408,7 @@ pub unsafe extern "C" fn aether_rt_crc16(ptr: *const u8, len: u64) -> u16 {
     ccsds::crc16(unsafe { core::slice::from_raw_parts(ptr, len as usize) })
 }
 
-#[cfg(not(feature = "rp2040"))]
+#[cfg(not(any(feature = "rp2040", feature = "browser")))]
 pub use board::{
     aether_rt_adc_read, aether_rt_peripheral, aether_rt_pin_into_output, aether_rt_pin_set,
     aether_rt_uart_write,

@@ -69,6 +69,12 @@ struct Raise {
 struct Summary {
     hw: Option<Site>,
     block: Blocking,
+    /// The first operation that blocks, bounded or not.
+    block_at: Option<Site>,
+    /// The call in the current body that leads to `hw` or `block_at`, and
+    /// the function it calls (for `E0403`).
+    hw_call: Option<(Site, String)>,
+    block_call: Option<(Site, String)>,
     raises: Vec<Raise>,
     endless: Option<Box<Origin>>,
 }
@@ -83,7 +89,14 @@ impl Summary {
     }
 
     fn merge(&mut self, other: Summary, bounds: impl Fn(i64, i64) -> i64) {
+        if self.hw.is_none() {
+            self.hw_call = other.hw_call.clone();
+        }
         self.hw = self.hw.or(other.hw);
+        if self.block_at.is_none() {
+            self.block_call = other.block_call.clone();
+        }
+        self.block_at = self.block_at.or(other.block_at);
         self.block = match (std::mem::take(&mut self.block), other.block) {
             // Blocking that's unbounded only inside an endless loop is
             // reported as the loop (`E0504`); a real one is worth more.
@@ -116,6 +129,12 @@ impl Summary {
         }
         if let Some(o) = &mut self.endless {
             mark(o);
+        }
+        if self.hw.is_some() {
+            self.hw_call = Some((call, name.to_string()));
+        }
+        if self.block_at.is_some() {
+            self.block_call = Some((call, name.to_string()));
         }
         self
     }
@@ -181,9 +200,10 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
     for (f, file) in program.files.iter().enumerate() {
         for item in &file.ast.items {
             if let ItemKind::System { members, .. } = &item.kind {
+                let profile = aether_types::attrs::Profile::of(&item.attrs);
                 for m in members {
                     if let SystemMember::Task(task) = m {
-                        fx.task(FileId(f as u32), task);
+                        fx.task(FileId(f as u32), task, profile);
                     }
                 }
             }
@@ -389,7 +409,14 @@ impl<'a> Fx<'a> {
         let mut s = self.summary(d);
         if let Some((file, _, decl)) = self.function(d) {
             let name = self.res.def(d).name.clone();
-            match self.declared(file, decl).block {
+            let declared_block = self.declared(file, decl).block;
+            if declared_block.is_some() && s.block_at.is_none() {
+                s.block_at = Some(Site {
+                    file,
+                    span: decl.name.span,
+                });
+            }
+            match declared_block {
                 Some(Some(ns)) if !matches!(s.block, Blocking::Unbounded(_)) => {
                     s.block = Blocking::Bounded(ns)
                 }
@@ -582,9 +609,14 @@ impl<'a> Fx<'a> {
 
     // ---- tasks (E0402, E0504, E0901) ----------------------------------------------
 
-    fn task(&mut self, file: FileId, task: &TaskDecl) {
+    fn task(&mut self, file: FileId, task: &TaskDecl, profile: aether_types::attrs::Profile) {
         let s = Body { fx: self, file }.block(&task.body);
         let name = &task.name.name;
+        if profile == aether_types::attrs::Profile::WasmBrowser {
+            self.browser_task(name, &s);
+            self.handlers(file, task, &s);
+            return;
+        }
         let deadline = self.deadline(file, task);
         let within = deadline.as_ref().map(|d| format!(" ({d})")).unwrap_or_default();
 
@@ -668,6 +700,63 @@ impl<'a> Fx<'a> {
             }
         }
 
+        self.handlers(file, task, &s);
+    }
+
+    /// `E0403`: a task in profile `wasm-browser` uses hardware or blocks.
+    /// The browser's main thread must never wait, and a web page has no
+    /// hardware. The real-time rules (`E0402`, `E0504`) don't apply there.
+    fn browser_task(&mut self, name: &str, s: &Summary) {
+        let effects = [
+            (s.hw, &s.hw_call, "hw", "uses hardware"),
+            (s.block_at, &s.block_call, "block", "may wait"),
+        ];
+        for (at, call, effect, does) in effects {
+            let Some(at) = at else { continue };
+            let (site, label) = match call {
+                Some((c, f)) => (*c, format!("`{f}` {does}")),
+                None => (at, format!("this {does}")),
+            };
+            let i = self.error(
+                site,
+                "E0403",
+                format!("effect `{effect}` is not allowed in profile `wasm-browser`"),
+                &label,
+            );
+            if call.is_some() {
+                let where_ = self.at(at);
+                let what = if effect == "hw" {
+                    "the hardware access"
+                } else {
+                    "the wait"
+                };
+                self.add(i, |d| d.note(format!("{what} is at {where_}")));
+            }
+            let note = match effect {
+                "hw" => format!("task `{name}` runs in a web page, which has no hardware"),
+                _ => format!(
+                    "task `{name}` runs on the browser's main thread, which must never wait; waiting freezes the page"
+                ),
+            };
+            self.add(i, |d| d.note(note));
+            if effect == "block"
+                && call.is_none()
+                && let Blocking::Unbounded(o) = &s.block
+            {
+                let (n, h) = (o.note.clone(), o.help.clone());
+                if let Some(n) = n {
+                    self.add(i, |d| d.note(n));
+                }
+                if let Some(h) = h {
+                    self.add(i, |d| d.help(h));
+                }
+            }
+        }
+    }
+
+    /// `E0901`: a task that can raise a fault needs `on fault`.
+    fn handlers(&mut self, file: FileId, task: &TaskDecl, s: &Summary) {
+        let name = &task.name.name;
         if task.on_fault.is_none() && !s.raises.is_empty() {
             let site = Site {
                 file,
@@ -1032,6 +1121,7 @@ impl Body<'_, '_> {
                     ("Adc", "read") => {
                         s.hw = Some(site);
                         s.block = Blocking::Bounded(50_000);
+                        s.block_at = Some(site);
                     }
                     ("Uart", "write")
                     | ("Pin", "into_output")
@@ -1049,6 +1139,7 @@ impl Body<'_, '_> {
                         ExprKind::Field { base, .. } => self.text(base.span),
                         _ => self.text(receiver.span),
                     };
+                    s.block_at = Some(site);
                     s.block = Blocking::Unbounded(Box::new(Origin {
                         what: format!("`send` on channel `{ch}`"),
                         at: site,

@@ -564,13 +564,15 @@ fn flash(args: &[&str]) -> ExitCode {
     };
     let image = match compile(&t.file, name, opt, &dir_for, true, Mode::Build) {
         Ok((Some(image), _)) if image.extension().is_some_and(|e| e == "uf2") => image,
-        Ok(_) => {
-            eprint!(
-                "{}",
+        Ok((built, _)) => {
+            let d = if built.is_some_and(|b| b.extension().is_some_and(|e| e == "wasm")) {
+                Diagnostic::error("`aether flash` is for real boards; this program is for a web page")
+                    .note("`aether build` built it; load the `.js` file it wrote from a page")
+            } else {
                 Diagnostic::error("`aether flash` is for real boards; this program is for SimSat")
                     .note("run it with `aether sim`")
-                    .render(None)
-            );
+            };
+            eprint!("{}", d.render(None));
             return ExitCode::from(EXIT_USAGE);
         }
         Err(code) => return code,
@@ -747,20 +749,22 @@ fn compile(
 ) -> Result<(Option<std::path::PathBuf>, std::path::PathBuf), ExitCode> {
     let (program, res, types) = checked(file)?;
     let module = aether_air::lower(&program, &res, &types);
-    let mut target = aether_air::backend::Target::for_board(module.board.as_deref());
+    let mut target = aether_air::backend::Target::for_module(&module);
     if mode == Mode::Ground {
         target = aether_air::backend::Target::SimSat;
     }
     if mode == Mode::Sim && target != aether_air::backend::Target::SimSat {
-        let board = module.board.as_deref().unwrap_or_default();
-        eprint!(
-            "{}",
+        let d = if target == aether_air::backend::Target::Wasm32 {
+            Diagnostic::error("`aether sim` runs SimSat programs; this one is for a web page")
+                .note("build it with `aether build`, and load the `.js` file it writes from a page")
+        } else {
+            let board = module.board.as_deref().unwrap_or_default();
             Diagnostic::error(format!(
                 "`aether sim` runs SimSat programs; this one is for the {board} board"
             ))
             .note("build it with `aether build` and copy the `.uf2` file to the board")
-            .render(None)
-        );
+        };
+        eprint!("{}", d.render(None));
         return Err(ExitCode::from(EXIT_USAGE));
     }
     let out_dir = out_dir(target);

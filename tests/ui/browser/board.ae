@@ -1,0 +1,14 @@
+//@ check-fail
+// A web page has no board.
+import boards.SimSat
+
+@profile(wasm_browser)
+system Page {
+    board = SimSat.take()
+
+    task blink every 1 s
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+    }
+}

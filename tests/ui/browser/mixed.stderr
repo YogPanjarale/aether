@@ -1,0 +1,7 @@
+error[E0115]: the system `Page` has profile `wasm-browser`, but `Flight` has `realtime`
+  --> tests/ui/browser/mixed.ae:12:8
+   |
+12 | system Page {
+   |        ^^^^ a different profile
+   |
+note: a program is built for one target, so its systems share a profile

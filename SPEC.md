@@ -302,7 +302,7 @@ Other packet formats (`@can`, `@frame`, `@spacewire`) and `@endian` are not in M
 
 | Attribute | On | Meaning in M1 |
 | --- | --- | --- |
-| `@profile(realtime)` | system | Required on a system. Other profiles are `E0190` |
+| `@profile(realtime)` | system | Required on a system. `@profile(wasm_browser)` is a web page (Appendix D, from M2). Other profiles are `E0190`. All systems in a program have the same profile (`E0115`) |
 | `@budget(stack = , pool = , static = )` | system | Each part is optional; values are `Bytes` constants |
 | `@wcet(t)` | task | Declared worst-case execution time, a `Duration` constant |
 | `@derive(Copy, Eq, Debug)` | struct, enum | Section 5.6 |
@@ -735,7 +735,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3). For a Shrike-Lite program, times `aether monitor` saved from the board are used instead, when there are any, marked "measured on the board" |
-| `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead |
+| `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js` |
 | `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
 | `aether monitor [--for <duration>] [--from <file>] <file.ae>` | The ground station for a program on the board (Appendix B.2): reads the board's USB serial port (in WSL, through PowerShell), prints its log and fault lines, and decodes the packets it writes to `usb` as `aether sim`'s ground side does (`[t] ground usb: …`). The board's measured times are saved, not printed, in `target/rp2040/timing.txt` (outside a project, `build/<file>.timing.txt`) for `report schedule`. `--for` stops after that much wall time; `--from` reads a saved capture of the port instead |
 | `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
@@ -831,7 +831,7 @@ board = "SimSat"
 
 - `[package] name` is required; `version` and `edition` are optional strings.
 - `[target]` keys are optional, but if given must be the values above, or `arch = "rp2040"` and `board = "ShrikeLite"` for the Shrike-Lite (Appendix B.2). The program's `import boards.X` decides what it's built for; the manifest only describes it.
-- **Build output:** a Shrike-Lite program goes in `target/rp2040/debug/` (`release`), as `<name>.elf` and `<name>.uf2`.
+- **Build output:** a Shrike-Lite program goes in `target/rp2040/debug/` (`release`), as `<name>.elf` and `<name>.uf2`; a web page in `target/wasm32/debug/`, as `<name>.wasm` and `<name>.js`. A web page's manifest says `profile = "wasm-browser"` and `arch = "wasm32"`.
 - Other keys in these sections, and other sections (the guide's `[budget]`, `[dependencies]`, `[report]` and so on), get a warning on stderr and are ignored. Comments start with `#`. Values are strings in double quotes.
 - **`build` in a project** names the program after the package and writes it to `target/host/debug/` (`target/host/release/` with `--release`) unless `--out-dir` is given. It then prints `Built <path>` on stderr.
 - **`aether new <name>`** creates `<name>/aether.toml`, `<name>/src/main.ae` (the heartbeat from the guide's "Hello, Satellite", in a system named after the project: `hello_sat` gives `HelloSat`), and `<name>/.gitignore`. It prints `Created project ...` on stderr. An invalid name, or a directory that already exists, is an error.
@@ -974,7 +974,7 @@ Memory report · system Mem · profile realtime
 
 `aether explain <code>` explains every code the compiler emits; a test checks none is missing.
 
-Codes the guide already defines: `E0110` (not used in M1), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`.
+Codes the guide already defines: `E0110` (from M2: a board module imported in a web page, Appendix D), `E0403` (from M2), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`.
 
 New codes this spec adds. Except the internal `E0001`, they are listed in the guide's diagnostics index (`docs/src/appendix/diagnostics.md`) too.
 
@@ -1001,6 +1001,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0304` | A derive on a type with a field that doesn't support it |
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow, an array element, or a task's `owns` or `state` |
+| `E0406` | `priority`, `deadline` or `@wcet` in a profile without real-time tasks (`wasm-browser`, from M2) |
 | `E0505` | Static memory exceeds the budget |
 | `E0604` | `rx.take()` outside a task released by that channel |
 | `E0605` | Deadline longer than the period |
@@ -1091,3 +1092,32 @@ This is the satellite onboard computer from the guide, cut to M1. The source liv
 The `summarise` loop averages temperatures as differences from 0 °C, because absolute temperatures can't be added (section 5.3). It's a small, honest demonstration of affine units.
 
 See `examples/obc/src/*.ae` for the full text, which `aether check` must accept by the end of sitting 27.
+
+## Appendix D. Web pages (M2)
+
+From sitting 58. A program whose systems have `@profile(wasm_browser)` is built as WebAssembly for a web page. The design is the guide's ("WebAssembly and the browser"); this appendix says what the compiler does so far.
+
+### D.1 Rules
+
+Tasks in a web page run on the browser's event loop. Until async tasks arrive (PLAN's M2 row), they are the tasks of section 7: periodic (`every`) and released by a channel (`on ch.rx min_interval T`).
+
+| Rule | Error |
+| --- | --- |
+| `priority`, `deadline` or `@wcet` on a task: there are no real-time tasks in a web page | `E0406`, at the clause |
+| A task body, or anything it calls, has the effect `block`, bounded or not | `E0403` "effect `block` is not allowed in profile `wasm-browser`", at the operation in the body or at the call that leads to it |
+| The same for `hw` | `E0403` |
+| `import boards.X` in a program for a web page | `E0110` "module `boards.X` is not available in profile `wasm-browser`" |
+
+- The real-time rules (`E0402`, `E0504`) and the schedule analysis (`E0603`) don't apply. A loop without a bound isn't an error, though it freezes the page while it runs.
+- `report schedule` prints "not applicable" under the header. `report memory` works as in M1, with the profile in its header.
+
+### D.2 Building and running
+
+- `aether build` compiles for `wasm32-unknown-unknown`, links with `wasm-ld` against the browser runtime (`cargo build-browser`), and writes `<name>.wasm` and the loader `<name>.js`. A release build strips names and debug information and prefers the runtime's release build.
+- The loader is an ES module. `start(options)` instantiates the module, calls its `main`, and then calls its export `aether_step` from `setTimeout`. `aether_step` runs every released task and returns the milliseconds until the next release. `start` resolves to `{ stop() }`.
+  - `options.output(line)` receives log and fault lines (default `console.log`).
+  - `options.wasm` gives the module's bytes instead of fetching `<name>.wasm` beside the loader, as in Node.
+- **The module's interface,** which the loader provides and uses: it imports `aether.now()` (milliseconds, `performance.now()`) and `aether.write(ptr, len)` (a line, UTF-8). It exports `memory`, `main` and `aether_step`.
+- **Scheduling:** released tasks run one at a time to completion, the earliest release first, then in declaration order. A periodic release the page was too busy for is skipped, as on the simulator. `clock.now()` is nanoseconds since `main`, from `performance.now()`.
+- **Faults** are handled by `on fault` as on the simulator. A fault with no handler stops the program: no more tasks run.
+- `aether sim` and `aether flash` refuse a web page program (exit 2).

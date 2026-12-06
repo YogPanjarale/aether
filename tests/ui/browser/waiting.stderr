@@ -1,0 +1,19 @@
+error[E0403]: effect `block` is not allowed in profile `wasm-browser`
+  --> tests/ui/browser/waiting.ae:13:9
+   |
+13 |         jobs.tx.send(1)
+   |         ^^^^^^^^^^^^^^^ this may wait
+   |
+note: task `poll` runs on the browser's main thread, which must never wait; waiting freezes the page
+note: `jobs` is declared with `overflow = block`, so `send` waits while it is full
+help: use `jobs.tx.try_send(...)`, which returns immediately,
+      or declare the channel with `overflow = reject` or `overflow = drop_oldest`
+
+error[E0403]: effect `block` is not allowed in profile `wasm-browser`
+  --> tests/ui/browser/waiting.ae:17:9
+   |
+17 |         wait_a_bit()
+   |         ^^^^^^^^^^^^ `wait_a_bit` may wait
+   |
+note: the wait is at tests/ui/browser/waiting.ae:5
+note: task `idle` runs on the browser's main thread, which must never wait; waiting freezes the page

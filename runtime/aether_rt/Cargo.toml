@@ -1,6 +1,6 @@
 [package]
 name = "aether_rt"
-description = "The Aether runtime: a no_std core (scheduler, channels, pools, faults), the simulator platform and the RP2040 platform"
+description = "The Aether runtime: a no_std core (scheduler, channels, pools, faults), the simulator platform, the RP2040 platform and the browser platform"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,9 @@ default = ["sim"]
 sim = []
 # The RP2040 platform (the Shrike-Lite board), bare metal. Build it with
 # `--target thumbv6m-none-eabi --no-default-features --features rp2040`.
+# Web pages: WebAssembly on the browser's event loop. Build it with
+# `--target wasm32-unknown-unknown --no-default-features --features browser`.
+browser = []
 rp2040 = ["dep:rp2040-hal", "dep:rp2040-boot2", "dep:cortex-m", "dep:usb-device", "dep:usbd-serial"]
 
 [dependencies]

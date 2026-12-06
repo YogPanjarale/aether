@@ -1,0 +1,29 @@
+// The first Aether program for a web page: a clock that counts seconds,
+// and a task that reports every fifth one, through a channel. Tasks run on
+// the browser's event loop. See README.md for how to open it.
+
+@derive(Copy, Debug)
+struct Tick {
+    seconds: UInt32
+}
+
+@profile(wasm_browser)
+system Clock {
+    channel ticks: Channel<Tick, capacity = 4, overflow = drop_oldest>
+
+    task count every 1 s
+        state seconds: UInt32 = 0
+    {
+        seconds += 1
+        log.info("{seconds} s")
+        if seconds % 5 == 0 {
+            ticks.tx.send(Tick { seconds })
+        }
+    }
+
+    task report on ticks.rx min_interval 1 s {
+        let t = ticks.rx.take()
+        let uptime = clock.now()
+        log.info("{t.seconds} ticks so far; the page's clock says {uptime:?} ns")
+    }
+}

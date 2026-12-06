@@ -77,6 +77,8 @@ enum Response {
 
 struct System<'a> {
     name: String,
+    /// `wasm-browser` systems have no schedule to analyse: no tasks here.
+    profile: aether_types::attrs::Profile,
     file: FileId,
     /// In declaration order.
     tasks: Vec<Task<'a>>,
@@ -107,6 +109,17 @@ pub(crate) fn analyse<'a>(program: &'a Program, res: &Resolution, types: &Types)
             let ItemKind::System { name, members } = &item.kind else {
                 continue;
             };
+            let profile = aether_types::attrs::Profile::of(&item.attrs);
+            if profile != aether_types::attrs::Profile::Realtime {
+                systems.push(System {
+                    name: name.name.clone(),
+                    profile,
+                    file: fid,
+                    tasks: Vec::new(),
+                    responses: Vec::new(),
+                });
+                continue;
+            }
             let mut tasks = Vec::new();
             for m in members {
                 let SystemMember::Task(t) = m else { continue };
@@ -145,6 +158,7 @@ pub(crate) fn analyse<'a>(program: &'a Program, res: &Resolution, types: &Types)
             let responses = respond(&tasks);
             systems.push(System {
                 name: name.name.clone(),
+                profile,
                 file: fid,
                 tasks,
                 responses,
@@ -329,8 +343,16 @@ impl Schedules<'_> {
         for sys in &self.systems {
             let source = &program.file(sys.file).source;
             let at = |span: Span| format!("{}:{}", source.name, source.line_col(span.lo).0);
-            let mut out = format!("Schedule report · system {} · profile realtime\n", sys.name);
-            if !sys.tasks.is_empty() {
+            let mut out = format!(
+                "Schedule report · system {} · profile {}\n",
+                sys.name,
+                sys.profile.name()
+            );
+            if sys.profile == aether_types::attrs::Profile::WasmBrowser {
+                out.push_str(
+                    "\n  not applicable: tasks run on the browser's event loop, with no priorities or deadlines\n",
+                );
+            } else if !sys.tasks.is_empty() {
                 let mut order: Vec<usize> = (0..sys.tasks.len()).collect();
                 order.sort_by_key(|&i| (std::cmp::Reverse(sys.tasks[i].prio), i));
                 let mut rows = vec![

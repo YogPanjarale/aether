@@ -56,6 +56,7 @@ Every compiler error has a code. Run `aether explain <code>` for a longer explan
 | `E0403` | Effect is not allowed in the active profile | [WebAssembly and the browser](../networking/webassembly.md) |
 | `E0404` | Replacement runtime service exceeds the trait's effect bound | [Layers and runtimes](../extending/runtimes.md) |
 | `E0405` | Real-time code allocates from an allocator without a time bound | [Allocators and growable data](../performance/allocators.md#allocation-in-real-time-code) |
+| `E0406` | Real-time clause (`priority`, `deadline`, `@wcet`) in a profile without real-time tasks | [WebAssembly and the browser](../networking/webassembly.md) |
 | `E0501` | Stack budget may be exceeded | [Memory budgets](../memory/budgets.md) |
 | `E0502` | Pool memory exceeds the budget | [Memory budgets](../memory/budgets.md) |
 | `E0503` | Unbounded recursion | [Functions](../basics/functions.md) |

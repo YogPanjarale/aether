@@ -440,3 +440,75 @@ fn the_shrike_lite_examples_build() {
         );
     }
 }
+
+/// A program for a web page builds into a `.wasm` module and its loader,
+/// and runs in Node: tasks on the event loop, log lines through the
+/// loader's `output`.
+#[test]
+fn web_programs_build_for_wasm32_and_run_in_node() {
+    let Some(rt) = aether_tests::build_browser_runtime() else {
+        panic!("the browser runtime didn't build: is the wasm32-unknown-unknown target installed?");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-web-{}", std::process::id()));
+    let aether = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_aether"))
+            .args(args)
+            .env("AETHER_RT_WASM_LIB", &rt)
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    let r = aether(&[
+        "build",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "examples/web/clock/src/main.ae",
+    ]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let wasm = std::fs::read(dir.join("main.wasm")).unwrap();
+    assert_eq!(&wasm[..8], b"\0asm\x01\0\0\0", "a WebAssembly module, version 1");
+    assert!(dir.join("main.js").is_file());
+
+    // Five and a half seconds of the page: five counts and one report.
+    let script = dir.join("run.mjs");
+    std::fs::write(
+        &script,
+        "import { readFileSync } from \"node:fs\";\n\
+         import { start } from \"./main.js\";\n\
+         const lines = [];\n\
+         const p = await start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)), output: (l) => lines.push(l) });\n\
+         setTimeout(() => { p.stop(); console.log(lines.join(\"\\n\")); }, 5500);\n",
+    )
+    .unwrap();
+    let node = Command::new("node").arg(&script).output();
+    let Ok(node) = node else {
+        std::fs::remove_dir_all(&dir).unwrap();
+        panic!("`node` is needed to run WebAssembly in the tests");
+    };
+    let out = String::from_utf8_lossy(&node.stdout).into_owned();
+    // The times vary; the messages don't.
+    let messages: Vec<&str> = out
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
+    assert_eq!(
+        &messages[..5],
+        [
+            "info count: 1 s",
+            "info count: 2 s",
+            "info count: 3 s",
+            "info count: 4 s",
+            "info count: 5 s"
+        ],
+        "{out}"
+    );
+    assert!(messages[5].starts_with("info report: 5 ticks so far"), "{out}");
+
+    // Not for the simulator, and not for a board.
+    let sim = aether(&["sim", "examples/web/clock/src/main.ae"]);
+    assert_eq!(sim.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&sim.stderr).contains("this one is for a web page"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

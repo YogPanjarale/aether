@@ -1,0 +1,16 @@
+//@ check-fail
+// One program, one target: its systems share a profile.
+
+@profile(realtime)
+system Flight {
+    task beat every 1 s priority 1 {
+        log.info("beat")
+    }
+}
+
+@profile(wasm_browser)
+system Page {
+    task show every 1 s {
+        log.info("show")
+    }
+}

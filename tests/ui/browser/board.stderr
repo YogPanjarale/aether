@@ -1,0 +1,8 @@
+error[E0110]: module `boards.SimSat` is not available in profile `wasm-browser`
+ --> tests/ui/browser/board.ae:3:8
+  |
+3 | import boards.SimSat
+  |        ^^^^^^^^^^^^^ requires profile `realtime`
+  |
+note: a web page has no hardware
+help: share the portable code (types, packets, unit conversions) in a module both programs import

@@ -37,6 +37,7 @@ export CARGO_TARGET_DIR=$HOME/.cache/aether-target
 ```bash
 cargo build                              # everything, including the runtime library
 cargo build-rp2040                       # the runtime for the Shrike-Lite board (RP2040)
+cargo build-browser                      # the runtime for web pages (wasm32)
 cargo test                               # unit tests, .ae UI tests (run-pass too)
 cargo test --test ui                     # only the .ae tests
 cargo test --test ui -- check/           # .ae tests whose path contains "check/"
@@ -128,6 +129,8 @@ The guide's site highlights `aether` blocks with the same grammar (`docs/theme/h
 ## Linking
 
 `aether build` links with `cc -fuse-ld=lld`: the program's object file, the runtime library, and what Rust's `std` needs on Linux (`-lpthread -ldl -lm -lc`). The simulator runtime uses `std`, so `cc` supplies libc and the C start-up files. `AETHER_CC` replaces `cc`. For embedded targets, the runtime will be `no_std` without the `sim` feature, and the backend will call `ld.lld` directly.
+
+**Web pages (wasm32, M2).** A program whose systems have `@profile(wasm_browser)` is compiled for `wasm32-unknown-unknown` and linked by `wasm-ld` (from the same LLVM install as `ld.lld`; `AETHER_WASM_LD` overrides) with the browser runtime: `aether_rt` with the `browser` feature, built by `cargo build-browser` into `$CARGO_TARGET_DIR/wasm32-unknown-unknown/debug/` (`AETHER_RT_WASM_LIB` overrides). The Rust target comes with the pinned toolchain. `aether build` also writes the loader `<name>.js` (`compiler/aether_llvm/src/link.rs`, `loader`). The tests run WebAssembly with **Node** (22 or later), which the guide's build already needs; without `node` on the `PATH` the web test fails and says so.
 
 **The Shrike-Lite (RP2040).** A program that imports `boards.ShrikeLite` is compiled for `thumbv6m-none-eabi` (Cortex-M0+). It's linked with `ld.lld` directly, using the runtime's linker script (`runtime/aether_rt/rp2040.ld`) and the RP2040 runtime library. That library is `aether_rt` built with the `rp2040` feature, without `sim`. `cargo build-rp2040`, an alias in `.cargo/config.toml`, builds it into `$CARGO_TARGET_DIR/thumbv6m-none-eabi/debug/`, where the compiler looks; `AETHER_RT_RP2040_LIB` overrides. The Rust target comes with the pinned toolchain (`rust-toolchain.toml`). `aether build` writes `<name>.elf` and `<name>.uf2`. `aether flash` copies the `.uf2` file to the board in USB boot mode. A board running an Aether program is restarted into boot mode over its USB serial port; otherwise hold BOOTSEL while plugging it in. In WSL it finds the `RPI-RP2` drive through PowerShell. `aether monitor` reads the board's serial port: in WSL, a PowerShell script opens the `COM` port and passes lines on (`compiler/aether/src/serial.rs`); on Linux it reads `/dev/serial/by-id/usb-Aether_…`. It runs the program's host build with `--ground`, the simulator's ground side reading stdin. `--from <file>` replays a capture, which is how the tests check it without a board. The board's scheduler (`runtime/aether_rt/src/rp2040/sched.rs`) preempts through PendSV and an injected exception frame; its comments explain the mechanism. The board's original MicroPython files are backed up in `hardware/shrike-backup/`, which git ignores; restoring MicroPython means flashing Vicharak's MicroPython `.uf2`.
 

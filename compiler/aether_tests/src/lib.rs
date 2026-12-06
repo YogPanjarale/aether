@@ -420,11 +420,16 @@ pub fn build_runtime() -> Option<PathBuf> {
     }
 }
 
-/// Builds the RP2040 runtime library (`cargo build-rp2040`), for tests that
-/// build programs for the Shrike-Lite, in the same target directory as
+/// Builds the browser runtime library (`cargo build-browser`), for tests
+/// that build programs for a web page, in the same target directory as
 /// [`build_runtime`]. `None` if it can't, such as without the
-/// `thumbv6m-none-eabi` Rust target.
-pub fn build_rp2040_runtime() -> Option<PathBuf> {
+/// `wasm32-unknown-unknown` Rust target.
+pub fn build_browser_runtime() -> Option<PathBuf> {
+    cross_runtime("wasm32-unknown-unknown", "browser")
+}
+
+/// Builds the runtime for another Rust target with one platform feature.
+fn cross_runtime(rust_target: &str, feature: &str) -> Option<PathBuf> {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
@@ -437,20 +442,28 @@ pub fn build_rp2040_runtime() -> Option<PathBuf> {
             "-p",
             "aether_rt",
             "--target",
-            "thumbv6m-none-eabi",
+            rust_target,
         ])
-        .args(["--no-default-features", "--features", "rp2040", "--target-dir"])
+        .args(["--no-default-features", "--features", feature, "--target-dir"])
         .arg(&target)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status();
-    let lib = target.join("thumbv6m-none-eabi/debug/libaether_rt.a");
+    let lib = target.join(rust_target).join("debug/libaether_rt.a");
     match status {
         Ok(s) if s.success() && lib.is_file() => Some(lib),
         _ => {
-            eprintln!("warning: couldn't build the RP2040 runtime");
+            eprintln!("warning: couldn't build the runtime for {rust_target}");
             None
         }
     }
+}
+
+/// Builds the RP2040 runtime library (`cargo build-rp2040`), for tests that
+/// build programs for the Shrike-Lite, in the same target directory as
+/// [`build_runtime`]. `None` if it can't, such as without the
+/// `thumbv6m-none-eabi` Rust target.
+pub fn build_rp2040_runtime() -> Option<PathBuf> {
+    cross_runtime("thumbv6m-none-eabi", "rp2040")
 }
 
 /// A directory for one test's build output.

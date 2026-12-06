@@ -50,6 +50,16 @@ impl Target {
             _ => Target::SimSat,
         }
     }
+
+    /// What a module is built for: WebAssembly for a web page, otherwise
+    /// its board's machine.
+    pub fn for_module(module: &crate::Module) -> Target {
+        if module.browser {
+            Target::Wasm32
+        } else {
+            Target::for_board(module.board.as_deref())
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

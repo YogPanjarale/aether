@@ -1,0 +1,25 @@
+//@ check-pass
+// A system for a web page: tasks run on the browser's event loop, with no
+// priorities or deadlines, and may not block or touch hardware.
+
+@derive(Copy, Debug)
+struct Tick {
+    n: UInt32
+}
+
+@profile(wasm_browser)
+system Page {
+    channel ticks: Channel<Tick, capacity = 4, overflow = drop_oldest>
+
+    task clock_tick every 1 s
+        state n: UInt32 = 0
+    {
+        n += 1
+        ticks.tx.send(Tick { n })
+    }
+
+    task show on ticks.rx min_interval 100 ms {
+        let t = ticks.rx.take()
+        log.info("tick {t.n}")
+    }
+}

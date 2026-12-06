@@ -61,6 +61,9 @@ pub struct Module {
     /// The board module the program imports: `SimSat` for
     /// `boards.SimSat`. It decides what the program is built for.
     pub board: Option<String>,
+    /// The program's systems are for a web page (`@profile(wasm_browser)`):
+    /// it's built as WebAssembly.
+    pub browser: bool,
 }
 
 impl Module {

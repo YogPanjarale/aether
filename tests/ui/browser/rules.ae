@@ -1,0 +1,10 @@
+//@ check-fail
+// Real-time clauses mean nothing on the browser's event loop.
+
+@profile(wasm_browser)
+system Page {
+    @wcet(1 ms)
+    task poll every 100 ms deadline 10 ms priority 2 {
+        log.info("poll")
+    }
+}

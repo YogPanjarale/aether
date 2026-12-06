@@ -11,6 +11,69 @@ use aether_syntax::ast::*;
 use crate::lower::{ItemSig, Types};
 use crate::ty::Ty;
 
+/// A system's execution profile (`@profile`, SPEC 7.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    /// Real-time tasks with priorities and deadlines, on a board.
+    Realtime,
+    /// A web page: tasks run on the browser's event loop.
+    WasmBrowser,
+}
+
+impl Profile {
+    /// As `@profile(...)` writes it.
+    pub fn attr_name(self) -> &'static str {
+        match self {
+            Profile::Realtime => "realtime",
+            Profile::WasmBrowser => "wasm_browser",
+        }
+    }
+
+    /// As messages, reports and `aether.toml` write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Profile::Realtime => "realtime",
+            Profile::WasmBrowser => "wasm-browser",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Profile> {
+        match name {
+            "realtime" => Some(Profile::Realtime),
+            "wasm_browser" => Some(Profile::WasmBrowser),
+            _ => None,
+        }
+    }
+
+    /// The profile a system's attributes give it: `realtime` when it has
+    /// none or a malformed one, which `check_attributes` reports.
+    pub fn of(attrs: &[Attribute]) -> Profile {
+        attrs
+            .iter()
+            .filter(|a| a.name.name == "profile")
+            .find_map(|a| match &a.args[..] {
+                [Arg { name: None, value }] => match &value.kind {
+                    ExprKind::Name(id) => Profile::parse(&id.name),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or(Profile::Realtime)
+    }
+}
+
+/// The profile of a program: its first system's (all of them share it).
+pub fn program_profile(program: &Program) -> Option<Profile> {
+    program
+        .files
+        .iter()
+        .flat_map(|f| &f.ast.items)
+        .find_map(|item| match item.kind {
+            ItemKind::System { .. } => Some(Profile::of(&item.attrs)),
+            _ => None,
+        })
+}
+
 /// What `@derive` can give a type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trait {
@@ -153,15 +216,15 @@ impl Attrs<'_> {
             _ => None,
         };
         match value {
-            Some(id) if id.name == "realtime" => {}
+            Some(id) if Profile::parse(&id.name).is_some() => {}
             Some(id) => {
                 let i = self.error(
                     id.span,
                     "E0190",
                     format!("the profile `{}` is not supported yet", id.name),
-                    "not in M1",
+                    "not supported",
                 );
-                self.add(i, |d| d.note("M1 has only `@profile(realtime)`"));
+                self.add(i, |d| d.note("the profiles are `realtime` and `wasm_browser`"));
             }
             None => {
                 self.error(
@@ -171,6 +234,33 @@ impl Attrs<'_> {
                     "malformed",
                 );
             }
+        }
+    }
+
+    /// `E0406`: real-time clauses on a task in profile `wasm-browser`,
+    /// whose tasks run on the browser's event loop.
+    fn browser_task(&mut self, t: &TaskDecl) {
+        let wcet = t
+            .attrs
+            .iter()
+            .find(|a| a.name.name == "wcet")
+            .map(|a| (a.span, "@wcet"));
+        let clauses = [
+            t.priority.as_ref().map(|e| (e.span, "priority")),
+            t.deadline.as_ref().map(|e| (e.span, "deadline")),
+            wcet,
+        ];
+        for (span, what) in clauses.into_iter().flatten() {
+            let i = self.error(
+                span,
+                "E0406",
+                format!("`{what}` is for real-time tasks, which profile `wasm-browser` doesn't have"),
+                "not in a web page",
+            );
+            self.add(i, |d| {
+                d.note("in a web page, tasks run one at a time on the browser's event loop, as soon as it gets to them; nothing can promise a deadline")
+                    .help(format!("remove `{what}`"))
+            });
         }
     }
 
@@ -212,6 +302,7 @@ impl Attrs<'_> {
 /// `@profile(realtime)`.
 pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
+    let mut first_profile: Option<(Profile, String)> = None;
     for (f, file) in program.files.iter().enumerate() {
         let mut cx = Attrs {
             program,
@@ -227,6 +318,36 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                     }
                 }
                 ItemKind::System { name, members } => {
+                    let profile = Profile::of(&item.attrs);
+                    match first_profile {
+                        None => first_profile = Some((profile, name.name.clone())),
+                        Some((p, ref other))
+                            if p != profile && item.attrs.iter().any(|a| a.name.name == "profile") =>
+                        {
+                            let i = cx.error(
+                                name.span,
+                                "E0115",
+                                format!(
+                                    "the system `{}` has profile `{}`, but `{other}` has `{}`",
+                                    name.name,
+                                    profile.name(),
+                                    p.name()
+                                ),
+                                "a different profile",
+                            );
+                            cx.add(i, |d| {
+                                d.note("a program is built for one target, so its systems share a profile")
+                            });
+                        }
+                        Some(_) => {}
+                    }
+                    if profile == Profile::WasmBrowser {
+                        for m in members {
+                            if let SystemMember::Task(t) = m {
+                                cx.browser_task(t);
+                            }
+                        }
+                    }
                     if !item.attrs.iter().any(|a| a.name.name == "profile") {
                         let i = cx.error(
                             name.span,
@@ -245,6 +366,31 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                     }
                 }
                 _ => {}
+            }
+        }
+        // `E0110`: a web page has no board.
+        if program_profile(program) == Some(Profile::WasmBrowser) {
+            for import in &file.ast.imports {
+                if import.path.first().is_some_and(|p| p.name == "boards") {
+                    let module: Vec<&str> = import.path.iter().take(2).map(|p| p.name.as_str()).collect();
+                    let span = Span {
+                        lo: import.path[0].span.lo,
+                        hi: import.path[module.len() - 1].span.hi,
+                    };
+                    let i = cx.error(
+                        span,
+                        "E0110",
+                        format!(
+                            "module `{}` is not available in profile `wasm-browser`",
+                            module.join(".")
+                        ),
+                        "requires profile `realtime`",
+                    );
+                    cx.add(i, |d| {
+                        d.note("a web page has no hardware")
+                            .help("share the portable code (types, packets, unit conversions) in a module both programs import")
+                    });
+                }
             }
         }
         diags.extend(cx.diags);

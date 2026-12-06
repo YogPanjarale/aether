@@ -55,18 +55,20 @@ The board row uses the 6 buffer sittings left after sitting 50, plus one more, s
 
 The four rejections: two tasks owning one peripheral; an unbounded loop or blocking call in a real-time task; adding Celsius to Volts; a task set that misses its deadlines.
 
-## M2: Browser (~25 sittings)
+## M2: Browser (~25 sittings, 58–82)
+
+M1 ended at sitting 57, so M2's sittings are numbered from 58.
 
 | Sittings | Work |
 | --- | --- |
-| 2 | `wasm-browser` profile rules (no blocking calls); LLVM `wasm32` output linked with `wasm-ld`; runtime built for `wasm32-unknown-unknown` |
-| 5 | Async tasks: state-machine lowering in AIR; executor on the browser event loop |
-| 4 | `extern "js"`, `@export(js)`, generated JavaScript glue |
-| 2 | Minimal DOM layer: create elements, set text, handle events |
-| 2 | WebSocket client |
-| 3 | Dashboard: a WebSocket bridge from the simulator; the page decodes telemetry with the same `packet` definition as the satellite |
-| 1 | Download-size report |
-| 6 | Buffer |
+| 58–59 (2) | `wasm-browser` profile rules (no blocking calls); LLVM `wasm32` output linked with `wasm-ld`; runtime built for `wasm32-unknown-unknown` |
+| 60–64 (5) | Async tasks: state-machine lowering in AIR; executor on the browser event loop |
+| 65–68 (4) | `extern "js"`, `@export(js)`, generated JavaScript glue |
+| 69–70 (2) | Minimal DOM layer: create elements, set text, handle events |
+| 71–72 (2) | WebSocket client |
+| 73–75 (3) | Dashboard: a WebSocket bridge from the simulator; the page decodes telemetry with the same `packet` definition as the satellite |
+| 76 (1) | Download-size report |
+| 77–82 (6) | Buffer |
 
 **Done when** the dashboard shows live housekeeping from the simulated satellite and the build reports the page's download size.
 
@@ -178,6 +180,23 @@ AIR stays in every case: every target depends on it.
   - **The demo on the board (57):** `examples/shrike/obc`, the demo with the chip's temperature sensor and USB in place of SimSat's thermistor and UART. It has no battery reading, since the board has no battery sensor.
   - **Not yet checked on hardware.** The first USB build hung at start-up. The cause, taking the ADC out of reset before its clock ran, is fixed, but the fixed build wasn't flashed: the board was unplugged when its flash was due. Everything after sitting 51 is covered by tests on the PC (builds, images, the ground side and the report) but not seen running. **Done-when not met yet:** the next step is one flash and one `aether monitor` run.
   - **Pace:** the row is written at 57 sittings, as planned, but its done-when waits on that run.
+- **Start of M2:** the owner moved on to M2 and will come back to the board later. The board's done-when stays open in the meantime.
+- **Sittings 58–59:** M2's first row, on plan.
+  - **The profile (58):**
+    - `@profile(wasm_browser)` works.
+    - Its tasks are the M1 kinds, run on the event loop until async tasks come.
+    - New errors: `E0406` for real-time clauses, `E0403` for `block` and `hw`, and `E0110` for board imports.
+    - A program's systems share one profile.
+  - **WebAssembly (59):**
+    - `aether build` writes `<name>.wasm` and an ES-module loader `<name>.js`.
+    - The browser runtime (`cargo build-browser`) takes time and output from the loader, and is driven by `setTimeout`.
+    - A test runs `examples/web/clock` in Node and checks its log lines.
+    - **Not yet opened in a real browser:** the loader uses only standard APIs, but nobody has looked at the page.
+  - **Size, measured once on the clock example:**
+    - a debug build is 900 KB, nearly all the runtime's debug information;
+    - a release build (stripped, release runtime) is 41 KB, 16 KB gzipped.
+
+    The download-size report (76) will make this a number the build checks.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

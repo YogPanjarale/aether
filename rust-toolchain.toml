@@ -1,5 +1,6 @@
 [toolchain]
 channel = "1.100.1"
 components = ["clippy", "rustfmt"]
-# The RP2040 (Cortex-M0+) on the Shrike-Lite board.
-targets = ["thumbv6m-none-eabi"]
+# The RP2040 (Cortex-M0+) on the Shrike-Lite board, and WebAssembly for
+# the browser.
+targets = ["thumbv6m-none-eabi", "wasm32-unknown-unknown"]

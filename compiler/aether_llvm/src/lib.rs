@@ -93,7 +93,9 @@ mod system;
 mod ty;
 pub mod uf2;
 
-pub use link::{link, link_rp2040, rp2040_runtime_library, runtime_library};
+pub use link::{
+    link, link_rp2040, link_wasm, loader, rp2040_runtime_library, runtime_library, wasm_runtime_library,
+};
 
 pub use inkwell;
 
@@ -171,9 +173,8 @@ impl Backend for LlvmBackend {
         "llvm"
     }
 
-    /// `wasm32` waits for M2: SPEC 4's sizes are the host's.
     fn targets(&self) -> &[Target] {
-        &[Target::SimSat, Target::Host, Target::Rp2040]
+        &[Target::SimSat, Target::Host, Target::Rp2040, Target::Wasm32]
     }
 
     fn build(&mut self, request: &Request) -> Result<Output, backend::Error> {
@@ -199,6 +200,13 @@ impl Backend for LlvmBackend {
             }
             executable = Some(if request.target == Target::Rp2040 {
                 flash_image(&object, request.out_dir, request.name)?
+            } else if request.target == Target::Wasm32 {
+                web_module(
+                    &object,
+                    request.out_dir,
+                    request.name,
+                    request.opt == OptLevel::Release,
+                )?
             } else {
                 let exe = request.out_dir.join(request.name);
                 link(std::slice::from_ref(&object), &runtime_library()?, &exe)?;
@@ -232,6 +240,27 @@ fn flash_image(
     Ok(image)
 }
 
+/// Links a browser program into `<name>.wasm` and writes its loader,
+/// `<name>.js`; returns the `.wasm` file's path.
+fn web_module(
+    object: &std::path::Path,
+    dir: &std::path::Path,
+    name: &str,
+    release: bool,
+) -> Result<std::path::PathBuf, backend::Error> {
+    let wasm = dir.join(format!("{name}.wasm"));
+    link_wasm(
+        &[object.to_path_buf()],
+        &wasm_runtime_library(release)?,
+        &wasm,
+        release,
+    )?;
+    let js = dir.join(format!("{name}.js"));
+    std::fs::write(&js, loader(name))
+        .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", js.display())))?;
+    Ok(wasm)
+}
+
 /// The module, compiled and, for release builds, optimised.
 fn optimised<'ctx>(
     context: &'ctx Context,
@@ -262,7 +291,7 @@ fn by_function(air: &Module, deepest: &HashMap<String, u64>) -> Vec<(aether_air:
 /// it for `opt`, without writing any files: for `aether report memory`.
 pub fn stack_sizes(air: &Module, opt: OptLevel) -> Result<Vec<(aether_air::FnId, u64)>, backend::Error> {
     let context = Context::create();
-    let machine = machine(Target::for_board(air.board.as_deref()), opt)?;
+    let machine = machine(Target::for_module(air), opt)?;
     let module = optimised(&context, air, &machine, "main", opt)?;
     let deepest = stack::measure(&context, &module, || {
         machine
@@ -293,6 +322,8 @@ pub fn machine(target: Target, opt: OptLevel) -> Result<TargetMachine, backend::
     // The RP2040's Cortex-M0+ runs code from fixed addresses in flash.
     let (cpu, reloc) = match target {
         Target::Rp2040 => ("cortex-m0plus", RelocMode::Static),
+        // One module, linked statically.
+        Target::Wasm32 => ("generic", RelocMode::Static),
         _ => ("generic", RelocMode::PIC),
     };
     let llvm_target = LlTarget::from_triple(&triple).map_err(|e| backend::Error::new(e.to_string()))?;

@@ -46,6 +46,7 @@ struct StackRow {
 /// One system's memory.
 pub(crate) struct Memory {
     pub(crate) system: String,
+    profile: aether_types::attrs::Profile,
     file: FileId,
     pools: Vec<PoolRow>,
     statics: Vec<StaticRow>,
@@ -151,6 +152,7 @@ fn system(
         .and_then(|d| types.consts.budgets.get(&d));
     Memory {
         system: name.to_string(),
+        profile: aether_types::attrs::Profile::of(&item.attrs),
         file,
         pools,
         statics,
@@ -247,7 +249,11 @@ impl Memory {
             Some(b) => format!("{} of {}", bytes(total), bytes(b)),
             None => bytes(total),
         };
-        let mut out = format!("Memory report · system {} · profile realtime\n", self.system);
+        let mut out = format!(
+            "Memory report · system {} · profile {}\n",
+            self.system,
+            self.profile.name()
+        );
         match &self.stacks {
             None => out.push_str("\n  stack: computed by `aether build` from the compiled code\n"),
             Some(rows) if rows.is_empty() => {}

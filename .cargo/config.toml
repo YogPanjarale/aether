@@ -3,3 +3,6 @@
 # links programs for that board with. `cargo build` builds the compiler and
 # the simulator's runtime; this builds the board's.
 build-rp2040 = "build -p aether_rt --target thumbv6m-none-eabi --no-default-features --features rp2040"
+# The runtime for web pages (`@profile(wasm_browser)`), which `aether build`
+# links WebAssembly programs with.
+build-browser = "build -p aether_rt --target wasm32-unknown-unknown --no-default-features --features browser"

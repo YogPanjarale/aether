@@ -1,0 +1,26 @@
+error[E0406]: `@wcet` is for real-time tasks, which profile `wasm-browser` doesn't have
+ --> tests/ui/browser/rules.ae:6:5
+  |
+6 |     @wcet(1 ms)
+  |     ^^^^^^^^^^^ not in a web page
+  |
+note: in a web page, tasks run one at a time on the browser's event loop, as soon as it gets to them; nothing can promise a deadline
+help: remove `@wcet`
+
+error[E0406]: `deadline` is for real-time tasks, which profile `wasm-browser` doesn't have
+ --> tests/ui/browser/rules.ae:7:37
+  |
+7 |     task poll every 100 ms deadline 10 ms priority 2 {
+  |                                     ^^^^^ not in a web page
+  |
+note: in a web page, tasks run one at a time on the browser's event loop, as soon as it gets to them; nothing can promise a deadline
+help: remove `deadline`
+
+error[E0406]: `priority` is for real-time tasks, which profile `wasm-browser` doesn't have
+ --> tests/ui/browser/rules.ae:7:52
+  |
+7 |     task poll every 100 ms deadline 10 ms priority 2 {
+  |                                                    ^ not in a web page
+  |
+note: in a web page, tasks run one at a time on the browser's event loop, as soon as it gets to them; nothing can promise a deadline
+help: remove `priority`

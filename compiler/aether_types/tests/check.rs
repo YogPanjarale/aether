@@ -1051,7 +1051,7 @@ fn attributes() {
     assert_eq!(
         errors("@profile(browser)\nsystem S { }"),
         [
-            "E0190: the profile `browser` is not supported yet @ 1:10 (not in M1) note: M1 has only `@profile(realtime)`"
+            "E0190: the profile `browser` is not supported yet @ 1:10 (not supported) note: the profiles are `realtime` and `wasm_browser`"
         ]
     );
     assert_eq!(

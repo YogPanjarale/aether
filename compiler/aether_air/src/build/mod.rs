@@ -43,6 +43,8 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         .iter()
         .find_map(|m| m.name.strip_prefix("boards."))
         .map(str::to_string);
+    cx.module.browser =
+        aether_types::attrs::program_profile(program) == Some(aether_types::attrs::Profile::WasmBrowser);
     cx.declare_adts();
     // Functions get their ids first, so calls can refer to any of them.
     let mut bodies = Vec::new();

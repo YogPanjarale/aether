@@ -27,9 +27,9 @@ pub struct Project {
 }
 
 impl Project {
-    /// Where `build` puts the program: `target/host/<debug|release>/`.
     /// Where `build` puts the program: `target/host/debug` for SimSat,
-    /// `target/rp2040/debug` for the Shrike-Lite.
+    /// `target/rp2040/debug` for the Shrike-Lite, `target/wasm32/debug` for
+    /// a web page (`release` for release builds).
     pub fn out_dir(&self, target: aether_air::backend::Target, release: bool) -> PathBuf {
         let arch = match target {
             aether_air::backend::Target::SimSat | aether_air::backend::Target::Host => "host",
@@ -133,8 +133,8 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>)
                 // The source's `import boards.X` decides the target; these
                 // only have to name one this compiler has.
                 let wants: &[&str] = match key {
-                    "profile" => &["realtime"],
-                    "arch" => &["host", "rp2040"],
+                    "profile" => &["realtime", "wasm-browser"],
+                    "arch" => &["host", "rp2040", "wasm32"],
                     _ => &["SimSat", "ShrikeLite"],
                 };
                 if !string.is_some_and(|v| wants.contains(&v)) {
@@ -142,7 +142,11 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>)
                     return Err(Diagnostic::error(format!(
                         "{}: this version of the compiler supports only {}",
                         at(),
-                        listed.join(" or ")
+                        match listed.split_last() {
+                            Some((last, rest)) if !rest.is_empty() =>
+                                format!("{} or {last}", rest.join(", ")),
+                            _ => listed.join(""),
+                        }
                     )));
                 }
             }
@@ -254,7 +258,7 @@ mod tests {
         let e = read_manifest("[target]\narch = \"thumbv7em\"\n", "m.toml").unwrap_err();
         assert_eq!(
             e.message,
-            "m.toml:2: this version of the compiler supports only `arch = \"host\"` or `arch = \"rp2040\"`"
+            "m.toml:2: this version of the compiler supports only `arch = \"host\"`, `arch = \"rp2040\"` or `arch = \"wasm32\"`"
         );
         assert_eq!(
             read_manifest("[package]\n", "m.toml").unwrap_err().message,

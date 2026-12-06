@@ -1,0 +1,19 @@
+//@ check-fail
+// The browser's main thread must never wait: `block` is not allowed in a
+// web page, bounded or not, directly or through a call.
+
+fn wait_a_bit() uses block(1 ms) {
+}
+
+@profile(wasm_browser)
+system Page {
+    channel jobs: Channel<UInt32, capacity = 4, overflow = block>
+
+    task poll every 100 ms {
+        jobs.tx.send(1)
+    }
+
+    task idle every 1 s {
+        wait_a_bit()
+    }
+}
