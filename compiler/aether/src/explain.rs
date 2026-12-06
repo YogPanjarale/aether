@@ -1,0 +1,406 @@
+//! `aether explain <code>`: a longer explanation of each diagnostic code the
+//! compiler emits (SPEC 14). The codes the demo shows have an example.
+
+/// `(code, title, explanation)`. The explanation is plain text, wrapped at
+/// 76 columns, and may end with an example.
+pub const CODES: &[(&str, &str, &str)] = &[
+    (
+        "E0101",
+        "Syntax error",
+        "The parser expected something else here: a missing or unexpected token.
+The message names what it expected and what it found.",
+    ),
+    (
+        "E0102",
+        "Invalid literal",
+        "A literal can't be used as written: an integer too large for any type, a
+bad escape in a string, an unknown unit, or an enum discriminant or packet
+APID out of range (APIDs have 11 bits, 0 to 0x7FF).",
+    ),
+    (
+        "E0103",
+        "Unterminated literal",
+        "A string or character literal has no closing quote before the end of
+the line.",
+    ),
+    (
+        "E0111",
+        "Unresolved name",
+        "Nothing with this name is in scope. Check the spelling, or import it
+from the module that declares it.",
+    ),
+    (
+        "E0112",
+        "Unresolved import or module",
+        "An `import` names a module or item that doesn't exist. A module is a
+file: `import sensors` looks for `sensors.ae` next to the importing file.",
+    ),
+    (
+        "E0113",
+        "Duplicate definition",
+        "Two items, fields, variants or parameters in the same scope have the
+same name. Rename one of them.",
+    ),
+    (
+        "E0114",
+        "Private item",
+        "The item, field or function is declared in another module without
+`pub`. Add `pub` to its declaration if other modules should use it.",
+    ),
+    (
+        "E0115",
+        "Attribute not allowed here",
+        "An attribute is on the wrong kind of item, is given twice, or is
+required and missing: `@repr` goes on enums, `@ccsds` on packets, and
+`@profile` on systems.",
+    ),
+    (
+        "E0116",
+        "A type alias or constant refers to itself",
+        "Its value depends on itself, directly or through others, so it has no
+value. Give one of them an explicit value.",
+    ),
+    (
+        "E0130",
+        "`comptime assert` failed",
+        "The condition of a `comptime assert` is false. It's checked when the
+program is compiled, so the program is rejected until it holds.",
+    ),
+    (
+        "E0131",
+        "Not a constant expression",
+        "A constant, an array length, a header clause or a `comptime assert`
+needs a value the compiler can work out: literals, other constants,
+arithmetic, comparisons, `as` between numbers, and `WIRE_SIZE` and
+`DATA_SIZE`.",
+    ),
+    (
+        "E0190",
+        "Not supported yet",
+        "The language has this feature, but this version of the compiler doesn't.
+The message names the feature and the milestone that adds it.",
+    ),
+    (
+        "E0201",
+        "Mismatched types",
+        "A value has a different type from the one expected. There are no
+implicit conversions: convert numbers with `as`, or with `try_from` when
+the value might not fit.",
+    ),
+    (
+        "E0202",
+        "Wrong arguments or fields",
+        "A call has the wrong number of arguments, or a struct literal names an
+unknown field, names one twice, or misses one.",
+    ),
+    (
+        "E0203",
+        "Incompatible units in arithmetic",
+        "Quantities carry their unit in their type, and arithmetic must make
+physical sense: volts can't be added to degrees, and two absolute
+temperatures can't be added at all, since a `Celsius` value is a point on
+a scale. Differences of temperatures (`K`) can be added.
+
+Example:
+
+    if r.battery + r.temp < 3.3 V {    // error: `Volt` + `Celsius`
+
+Compare like with like: `if r.battery < 3.3 V`.",
+    ),
+    (
+        "E0204",
+        "No such member",
+        "The type has no field, variant, method or associated function of this
+name; or a method was called through its type, or an associated function on
+a value.",
+    ),
+    (
+        "E0205",
+        "Invalid `as` conversion",
+        "`as` converts only where nothing can be lost or the meaning is clear.
+For a conversion that might not fit, use `T.try_from(x)`, which returns a
+`Result`, or `T.clamp(x)`.",
+    ),
+    (
+        "E0206",
+        "Unused value",
+        "An expression's value is dropped without being used. A `Result` can hold
+an error, so handle it with `match`, `?` or `or_raise`, or discard it with
+`let _ = ...` to say so.",
+    ),
+    (
+        "E0207",
+        "`match` does not cover every value",
+        "A `match` must handle every value of its subject. Add an arm for what's
+missing, or a `_ => ...` arm.",
+    ),
+    (
+        "E0301",
+        "Use of a moved value",
+        "A value that isn't `Copy` has one owner. Passing it to a function or
+sending it on a channel moves it, and the old name can't be used after.
+
+Example:
+
+    if let Err(Full(_)) = frames.tx.send(frame) { dropped += 1 }
+    frame.len = 0                      // error: `frame` was sent
+
+Finish with the value before sending it. A small plain-data type can derive
+`Copy` instead, so that it's copied rather than moved.",
+    ),
+    (
+        "E0302",
+        "Conflicting borrows",
+        "A value can have many shared borrows (`&x`) or one exclusive borrow
+(`&var x`) at a time, not both. In M1, a borrow bound with `let` lasts until
+the end of its block.",
+    ),
+    (
+        "E0304",
+        "A derive the fields don't support",
+        "A type can derive `Copy`, `Eq` or `Debug` only if every field supports
+it too. A `Vec` or a pool slot is never `Copy`.",
+    ),
+    (
+        "E0305",
+        "Assigning through an immutable binding",
+        "A `let` binding can't be changed, or borrowed with `&var`. Declare it with
+`var` if it should change.",
+    ),
+    (
+        "E0306",
+        "Cannot move out",
+        "A value can't be moved out of a borrow, out of an array element, or out
+of a task's `owns` or `state`, since that would leave a hole. Borrow it
+instead, or make its type `Copy` if it's small plain data.",
+    ),
+    (
+        "E0401",
+        "Undeclared effects",
+        "A public function's `uses` clause must cover what its body does: `hw`,
+blocking (`block(t)` with a bound), and the faults it can raise. The
+message says what the body does and the help gives the clause.",
+    ),
+    (
+        "E0402",
+        "Real-time task calls a function that may block",
+        "A real-time task must finish before its deadline, so it can't wait on
+something without a bound, such as `send` on a channel declared with
+`overflow = block`, which waits while the channel is full.
+
+Example:
+
+    channel readings: Channel<Reading, capacity = 16, overflow = block>
+    ...
+    readings.tx.send(r)                // error, in task `sample`
+
+Use `try_send`, which returns at once, or declare the channel with
+`overflow = drop_oldest` or `overflow = reject`.",
+    ),
+    (
+        "E0501",
+        "Stack budget may be exceeded",
+        "The stack each task needs, measured from the compiled code's deepest call
+path, adds up to more than the system's `@budget(stack = ...)`. Make the
+largest task's locals smaller or its calls shallower, or raise the budget.
+`aether report memory` shows each task's stack.",
+    ),
+    (
+        "E0502",
+        "Pool memory exceeds the budget",
+        "The system's pools (slots times slot size) add up to more than
+`@budget(pool = ...)`.
+
+Example:
+
+    @budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)
+    ...
+    pool frame_pool: Pool<TelemetryFrame, 64>    // error: 16.5 KiB
+
+Use fewer or smaller slots, or raise `pool` in `@budget`. `aether report
+memory` shows each pool.",
+    ),
+    (
+        "E0503",
+        "Unbounded recursion",
+        "A function calls itself, directly or through others, so its stack has no
+bound. M1 has no `@recursion`; write it as a bounded `for` loop.",
+    ),
+    (
+        "E0504",
+        "Unbounded loop in a real-time task",
+        "A real-time task must finish before its deadline, so every loop in it
+needs a bound: `for` over a range or collection, or `while cond bound N`.
+A periodic task already repeats, so a `loop` around its body isn't needed.
+
+Example:
+
+    task sample every 100 ms deadline 20 ms {
+        loop { ... }                   // error: no bound
+    }",
+    ),
+    (
+        "E0505",
+        "Static memory exceeds the budget",
+        "Channels' buffers and tasks' `owns` and `state` add up to more than
+`@budget(static = ...)`. Reduce a channel's capacity or a task's state, or
+raise the budget.",
+    ),
+    (
+        "E0601",
+        "Channel endpoint used by more than one task",
+        "Each end of a channel belongs to one task. If two tasks need to send,
+give them a channel each.",
+    ),
+    (
+        "E0602",
+        "Message type does not match the channel",
+        "A channel carries one type, written in its declaration, and every `send`
+must give that type.
+
+Example:
+
+    channel to_health: Channel<Reading, capacity = 4, ...>
+    ...
+    to_health.tx.send(r.temp)          // error: `Celsius`, not `Reading`",
+    ),
+    (
+        "E0603",
+        "A task can miss its deadline",
+        "Response-time analysis adds up a task's own execution time (`@wcet`),
+its blocking, and the interference from tasks of higher priority. If that
+can pass the deadline, the program is rejected. The note shows each part.
+
+Example:
+
+    @wcet(1 ms)
+    task sample every 100 ms deadline 1 ms priority 3   // error: 1.3 ms
+
+Relax the deadline, or make the task or the tasks above it faster.
+`aether report schedule` shows every task's response time.",
+    ),
+    (
+        "E0604",
+        "`take()` outside the task the channel releases",
+        "`rx.take()` is only allowed in a task released by that channel (`on
+ch.rx`), where a message is sure to be waiting. Elsewhere, use
+`try_recv()`, which returns an option.",
+    ),
+    (
+        "E0605",
+        "Deadline longer than the period",
+        "A task's deadline must be no longer than its period (or `min_interval`),
+or one activation could still be running when the next is due.",
+    ),
+    (
+        "E0702",
+        "Peripheral already owned",
+        "Each peripheral belongs to one task, so that no two tasks can drive the
+same hardware at once.
+
+Example:
+
+    task sample ...
+        owns adc = board.adc1
+    task health_check ...
+        owns adc = board.adc1          // error: `sample` has it
+
+Give the peripheral to one task, and send that task requests, or its
+readings, through a channel.",
+    ),
+    (
+        "E0703",
+        "Malformed device declaration",
+        "A `device` declaration isn't well formed; the message says which part.
+SPEC 3.8 describes device declarations.",
+    ),
+    (
+        "E0704",
+        "Misplaced or missing `board`",
+        "A system's `board = SimSat.take()` must be its first item and appear
+once, and it's needed before `owns` can take a peripheral.",
+    ),
+    (
+        "E0802",
+        "Value might be outside a range type",
+        "A range type such as `UInt8 range 0..19` accepts only values the
+compiler can show are inside it. Convert with a runtime check, using
+`try_from` or `clamp` on the range type.",
+    ),
+    (
+        "E0901",
+        "Fault has no handler",
+        "A task can raise a fault, and it has no `on fault` policy to handle it.
+Give the task `on fault restart` (drop its state and make it again) or
+`on fault ignore` (keep its state), or don't raise the fault.",
+    ),
+];
+
+/// The text `aether explain <code>` prints.
+pub fn explain(code: &str) -> Option<String> {
+    let code = code.to_ascii_uppercase();
+    CODES
+        .iter()
+        .find(|(c, _, _)| *c == code)
+        .map(|(c, title, text)| format!("{c}: {title}\n\n{text}\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every code the compiler emits is explained: each `"E0…"` string in
+    /// the compiler's sources.
+    #[test]
+    fn every_emitted_code_is_explained() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let mut missing = Vec::new();
+        for crate_dir in std::fs::read_dir(root).unwrap().flatten() {
+            let src = crate_dir.path().join("src");
+            if !src.is_dir() {
+                continue;
+            }
+            let mut stack = vec![src];
+            while let Some(dir) = stack.pop() {
+                for e in std::fs::read_dir(dir).unwrap().flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("explain.rs") {
+                        let text = std::fs::read_to_string(&p).unwrap();
+                        for (i, _) in text.match_indices("\"E0") {
+                            let code = &text[i + 1..i + 6];
+                            if code.chars().skip(1).all(|c| c.is_ascii_digit())
+                                && code != "E0001"
+                                && explain(code).is_none()
+                                && !missing.contains(&code.to_string())
+                            {
+                                missing.push(code.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "codes without an explanation: {missing:?}");
+    }
+
+    #[test]
+    fn explanations_are_sorted_and_wrapped() {
+        let codes: Vec<&str> = CODES.iter().map(|c| c.0).collect();
+        let mut sorted = codes.clone();
+        sorted.sort();
+        assert_eq!(codes, sorted);
+        for (code, _, text) in CODES {
+            for line in text.lines() {
+                assert!(line.chars().count() <= 76, "{code}: {line}");
+            }
+        }
+        assert!(
+            explain("e0702")
+                .unwrap()
+                .starts_with("E0702: Peripheral already owned\n\n")
+        );
+        assert_eq!(explain("E9999"), None);
+    }
+}

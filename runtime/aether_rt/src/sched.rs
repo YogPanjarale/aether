@@ -336,6 +336,7 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
         }
     }
     let tasks: Vec<&'static Task> = slots.iter().map(|s| unsafe { &*s.task }).collect();
+    crate::trace::tasks(tasks.iter().map(|t| t.name.as_str().into()).collect());
     unsafe {
         *SCHED.0.get() = Some(Sched {
             slots,
@@ -432,13 +433,25 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
             }
             Command::Activate
         };
+        let released = slot.released_at;
         sc.running = Some(i);
         set_now(t);
+        match command {
+            Command::Resume => crate::trace::resumed(i, t),
+            _ => crate::trace::start(i, t, released),
+        }
         let report = hand_to(i, command);
         let sc = sched();
         sc.running = None;
         let slot = &mut sc.slots[i];
-        slot.used += now() - t;
+        let end = now();
+        slot.used += end - t;
+        let how = match report {
+            Report::Done(_) => crate::trace::Stop::Ended(released),
+            Report::Preempted if end >= sc.until => crate::trace::Stop::TimeUp,
+            Report::Preempted => crate::trace::Stop::Preempted,
+        };
+        crate::trace::ran(i, t, end, how);
         match report {
             Report::Preempted => slot.preempted = true,
             Report::Done(done) => {
@@ -561,6 +574,7 @@ fn report(task: &Task, what: &str) {
         s.deadline_misses = s.deadline_misses.saturating_add(1);
     }
     crate::script::fault(t, &line.as_str()[name_at..name_end]);
+    crate::trace::fault(task.name.as_str(), t, &line.as_str()[name_at..name_end]);
     let _ = write!(line, ", {what}");
     emit(line.as_str());
 }

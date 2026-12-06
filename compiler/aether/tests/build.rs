@@ -151,3 +151,125 @@ fn aether_sim_rejects_unknown_options() {
     assert_eq!(r.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&r.stderr).contains("unknown option `--fast` for `sim`"));
 }
+
+/// Project mode: `aether new` makes a project, and `check`, `build` and
+/// `sim` work on it without a file.
+#[test]
+fn projects_work_without_a_file() {
+    let base = std::env::temp_dir().join(format!("aether-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let aether = |dir: &std::path::Path, args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_aether"));
+        cmd.args(args).current_dir(dir);
+        if let Some(rt) = aether_tests::build_runtime() {
+            cmd.env("AETHER_RT_LIB", rt);
+        }
+        cmd.output().unwrap()
+    };
+    let r = aether(&base, &["new", "hello_sat"]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let project = base.join("hello_sat");
+    assert!(project.join("aether.toml").is_file());
+
+    let r = aether(&project, &["check"]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    // From a directory inside the project too.
+    let r = aether(&project.join("src"), &["check"]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+
+    let r = aether(&project, &["build"]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&r.stderr),
+        "Built target/host/debug/hello_sat\n"
+    );
+    assert!(project.join("target/host/debug/hello_sat").is_file());
+
+    let r = aether(&project, &["sim", "--for", "2s"]);
+    assert_eq!(
+        String::from_utf8_lossy(&r.stdout),
+        "[70 ns] info heartbeat: heartbeat 1\n[1 s] info heartbeat: heartbeat 2\n[2 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy\n"
+    );
+
+    // A second project of the same name is refused, and outside a project
+    // a file is needed.
+    assert_eq!(aether(&base, &["new", "hello_sat"]).status.code(), Some(1));
+    let r = aether(&base, &["check"]);
+    assert_eq!(r.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&r.stderr).contains("there's no `aether.toml` here"));
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+/// `aether sim --trace` prints scheduling events among the output, and
+/// `--trace-file` writes a timeline in the Chrome trace format.
+#[test]
+fn aether_sim_traces() {
+    let json = std::env::temp_dir().join(format!("aether-trace-{}.json", std::process::id()));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_aether"));
+    cmd.args(["sim", "--for", "2ms", "--trace", "--trace-file"])
+        .arg(&json)
+        .arg("tests/ui/run/preemption.ae")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    if let Some(rt) = aether_tests::build_runtime() {
+        cmd.env("AETHER_RT_LIB", rt);
+    }
+    let r = cmd.output().unwrap();
+    assert_eq!(r.status.code(), Some(0), "{}", String::from_utf8_lossy(&r.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&r.stdout),
+        "[0] trace beat: start
+[10 ns] info beat: beat
+[20 ns] trace beat: end, response 20 ns
+[20 ns] trace crunch: start, 20 ns after its release
+[40 ns] info crunch: crunch starts
+[1 ms] trace crunch: preempted
+[1 ms] trace beat: start, 10 ns after its release
+[1 ms] info beat: beat
+[1 ms] trace beat: end, response 30 ns
+[1 ms] trace crunch: resumed
+[2 ms] trace crunch: still running when the run ends
+[2 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+"
+    );
+    let text = std::fs::read_to_string(&json).unwrap();
+    std::fs::remove_file(&json).unwrap();
+    assert!(text.starts_with("{\"traceEvents\":[\n"), "{text}");
+    assert!(text.ends_with("\n]}\n"), "{text}");
+    // A name row and a sort row for each task and the ground, and a bar for
+    // each stretch run: beat twice, crunch twice.
+    assert_eq!(text.matches("\"thread_name\"").count(), 3, "{text}");
+    assert_eq!(text.matches("\"ph\":\"X\"").count(), 4, "{text}");
+    assert!(
+        text.contains("{\"ph\":\"X\",\"name\":\"crunch\",\"pid\":1,\"tid\":0,\"ts\":0.020,\"dur\":999.990}"),
+        "{text}"
+    );
+}
+
+/// The demo script (`examples/obc/demo.sh`, which DEMO.md follows) runs
+/// straight through and prints what `examples/obc/demo.expected` records.
+/// `BLESS=1` rewrites the record.
+#[test]
+fn the_demo_script_runs_as_recorded() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let mut cmd = Command::new("bash");
+    cmd.args(["examples/obc/demo.sh", "--no-pause"])
+        .env("AETHER", env!("CARGO_BIN_EXE_aether"))
+        .current_dir(root);
+    if let Some(rt) = aether_tests::build_runtime() {
+        cmd.env("AETHER_RT_LIB", rt);
+    }
+    let r = cmd.output().unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let out = String::from_utf8_lossy(&r.stdout);
+    let expected = std::path::Path::new(root).join("examples/obc/demo.expected");
+    if std::env::var_os("BLESS").is_some() {
+        std::fs::write(&expected, out.as_bytes()).unwrap();
+        return;
+    }
+    let want = std::fs::read_to_string(&expected).unwrap_or_default();
+    assert!(
+        out == want,
+        "the demo's output changed; check it, then run with BLESS=1:\n{out}"
+    );
+}

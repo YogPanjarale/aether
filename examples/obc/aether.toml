@@ -1,0 +1,8 @@
+[package]
+name = "obc"
+version = "0.1.0"
+
+[target]
+profile = "realtime"
+arch = "host"
+board = "SimSat"

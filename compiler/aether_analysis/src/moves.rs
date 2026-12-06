@@ -298,7 +298,17 @@ impl<'a> Mv<'a> {
                     "`{shown}` is not `Copy`; add `@derive(Copy)` to its declaration"
                 ))
             }),
-            _ => self.add(i, |d| d.note(format!("`{shown}` is not `Copy`, so it moves"))),
+            _ => {
+                self.add(i, |d| d.note(format!("`{shown}` is not `Copy`, so it moves")));
+                // Into a channel: the value can't be copied, so say who has
+                // it and what to do instead.
+                if let Some(c) = &m.into {
+                    let help = format!(
+                        "the task that receives from `{c}` owns it now; finish with `{name}` before sending it"
+                    );
+                    self.add(i, |d| d.help(help));
+                }
+            }
         }
     }
 

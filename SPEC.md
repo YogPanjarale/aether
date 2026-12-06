@@ -12,7 +12,7 @@ Decisions made with the owner before drafting (sitting 2):
 
 ## 1. Programs and files
 
-- A **program** is one entry file plus the files it imports. `aether check <file.ae>` and `aether report <kind> <file.ae>` take the entry file directly. Project mode (`aether.toml`, `src/main.ae`) is planned for the demo row (sittings 43–47) and uses the same rules.
+- A **program** is one entry file plus the files it imports. `aether check <file.ae>` and `aether report <kind> <file.ae>` take the entry file directly. Project mode (`aether.toml`, `src/main.ae`, section 11.3) uses the same rules.
 - Each file is a **module**. `import sensors` in `obc/main.ae` loads `obc/sensors.ae`, and `import drivers.adc` loads `obc/drivers/adc.ae`. Paths are relative to the entry file's directory.
 - The standard modules `core.*` and `boards.*` ship with the compiler (Appendix B). A user file with the same name as a standard module is an error (`E0112`).
 - An executable program contains **exactly one** `system`, in any of its files. `aether check` also accepts a program with no system, which is a library check.
@@ -736,16 +736,22 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3) |
 | `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error |
-| `aether sim [--for <duration>] [--script <file>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2). `--for` defaults to `10s`. Its output and exit code are the simulator's |
+| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
+| `aether new <name>` | Creates a project (section 11.3) |
+| `aether explain <code>` | Prints a longer explanation of a diagnostic code (section 14), with an example for the codes the demo shows. An unknown code is a usage error |
+
+**Project mode:** `check`, `report`, `build` and `sim` may leave out the file inside a project (section 11.3).
 
 **Exit codes:** 0 for success (warnings allowed), 1 if the program has errors, 2 if the command was used wrongly. The `report` commands print nothing to stdout if `check` finds errors.
 
 ### 11.1 The simulator program
 
-The output may still change in the demo row (sittings 43–47).
+This is the simulator as of the end of M1's runtime and demo rows.
 
 - **Command line:** `<program> [--for <duration>] [--script <file>] [--timing] [--summary]`. A duration is one or more number-unit pairs, added up, with units `ns`, `us`, `ms`, `s`, `min` and `h`, spaces optional (`500ms`, `1.5 s`, `2 min 30 s`); `--for` defaults to `1s`. The program runs from time 0 until that time, exclusive.
 - **`--script`:** runs a simulation script (section 11.2).
+- **`--trace`:** prints scheduling events among the output, one line each: `[t] trace task: start`, or `start, D after its release` when it started late; `preempted`; `resumed`; `end, response R` (from its release); and `still running when the run ends`.
+- **`--trace-file <path>`:** writes the run to `path` in the Chrome trace event format (JSON), which ui.perfetto.dev and chrome://tracing show as a timeline. Each task is a row, in the scheduler's order, with a bar for each stretch it ran; a last row, `ground`, has a mark for each packet received, and faults are marks on their task's row. Times are in microseconds.
 - **`--summary`:** ends the output with `[time] finished|stopped early · N deadline misses · N faults · N packets received · N writes refused as busy`, where `time` is when the run ended and `stopped early` means a fault or error stopped it. A count of 1 is singular (`1 fault`). Script results come after it.
 - **`--timing`:** at the end, whether the time ran out or the program stopped, one line per task in declaration order: `timing <system> <task> <activations> <longest>`. `system` is qualified (`main.Obc`), and `longest` is the most processor time a finished activation took, in nanoseconds: only the time it ran, including a restart after a fault, not time spent waiting or preempted. This is the interface `report schedule` reads; it isn't meant for people.
 - **Start:** each task's `owns`, then its `state`, in declaration order.
@@ -805,6 +811,27 @@ expect never    fault SensorFault.Implausible
 After the run, and after the summary line, each expectation prints `expect line L: met`, `expect line L: met at T`, or `expect line L: failed: why`. A script that can't be parsed is an error on stderr naming the line, with exit code 2.
 
 **`aether sim`** prints what the simulator prints. `examples/obc/test/eclipse.sim` is the demo's script.
+
+### 11.3 Projects
+
+A project is a directory with a manifest, `aether.toml`, and an entry file, `src/main.ae`. Without a file, `check`, `report`, `build` and `sim` look for `aether.toml` in the current directory and then each directory above it, and use the nearest one's `src/main.ae`. Paths in diagnostics are relative to the current directory when the project is inside it. With neither a file nor a project, the command is a usage error.
+
+```toml
+[package]
+name = "obc"            # letters, digits and `_`, starting with a letter
+version = "0.1.0"
+
+[target]
+profile = "realtime"
+arch = "host"
+board = "SimSat"
+```
+
+- `[package] name` is required; `version` and `edition` are optional strings.
+- `[target]` keys are optional, but if given must be the values above, the only ones M1 supports.
+- Other keys in these sections, and other sections (the guide's `[budget]`, `[dependencies]`, `[report]` and so on), get a warning on stderr and are ignored. Comments start with `#`. Values are strings in double quotes.
+- **`build` in a project** names the program after the package and writes it to `target/host/debug/` (`target/host/release/` with `--release`) unless `--out-dir` is given. It then prints `Built <path>` on stderr.
+- **`aether new <name>`** creates `<name>/aether.toml`, `<name>/src/main.ae` (the heartbeat from the guide's "Hello, Satellite", in a system named after the project: `hello_sat` gives `HelloSat`), and `<name>/.gitignore`. It prints `Created project ...` on stderr. An invalid name, or a directory that already exists, is an error.
 
 ## 12. Output formats
 
@@ -941,6 +968,8 @@ Memory report · system Mem · profile realtime
 | Notes and help | `= note:` style in places | Always `note:`/`help:` at column 0 |
 
 ## 14. Diagnostic codes in M1
+
+`aether explain <code>` explains every code the compiler emits; a test checks none is missing.
 
 Codes the guide already defines: `E0110` (not used in M1), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`.
 

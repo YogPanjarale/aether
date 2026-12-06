@@ -17,6 +17,9 @@
 
 use std::process::ExitCode;
 
+mod explain;
+mod project;
+
 use aether_diag::Diagnostic;
 use aether_resolve::{Program, RealFs, Resolution};
 use aether_syntax::SourceFile;
@@ -28,20 +31,28 @@ const HELP: &str = "\
 Usage: aether <command> [options]
 
 Commands:
-  check <file.ae>              Check a program without building it
-  report memory <file.ae>      Check, then print the memory report
-  report schedule <file.ae>    Check, then print the schedule report
-  build <file.ae>              Check, compile, and link a program for the simulator
-  sim <file.ae>                Build a program and run it on the simulator
+  new <name>                   Create a project: aether.toml and src/main.ae
+  check [file.ae]              Check a program without building it
+  report memory [file.ae]      Check, then print the memory report
+  report schedule [file.ae]    Check, then print the schedule report
+  build [file.ae]              Check, compile, and link a program for the simulator
+  sim [file.ae]                Build a program and run it on the simulator
+  explain <code>               Explain a diagnostic code, such as E0702
+
+Without a file, a command works on the project around the current
+directory: the nearest aether.toml, and its src/main.ae.
 
 Build options:
-  --out-dir <dir>   Where the object file and program go (default: `build`)
+  --out-dir <dir>   Where the object file and program go (default: `build`,
+                    or `target/host/debug` in a project)
   --release         Optimise
   --no-link         Stop at the object file
 
 Sim options:
   --for <duration>   How much simulated time to run (default: `10s`)
   --script <file>    A simulation script: events and expectations
+  --trace            Print when each activation starts, is preempted and ends
+  --trace-file <f>   Write a timeline for ui.perfetto.dev (Chrome trace format)
   --release          Run the optimised build
 
 Options:
@@ -85,6 +96,20 @@ fn main() -> ExitCode {
             print!("{HELP}");
             ExitCode::SUCCESS
         }
+        ["explain", code] => match explain::explain(code) {
+            Some(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            None => usage(&format!("there's no diagnostic code `{code}`")),
+        },
+        ["explain", ..] => usage("`explain` needs a code, e.g. `aether explain E0702`"),
+        ["new", name] => new_project(name),
+        ["new", ..] => usage("`new` needs a name, e.g. `aether new hello_sat`"),
+        ["check"] => match target("check", None) {
+            Ok(t) => check(&t.file, json),
+            Err(code) => code,
+        },
         ["check", file] => check(file, json),
         ["debug", "parse-stmts", file] => debug_parse(file, true),
         ["debug", "parse", file] => debug_parse(file, false),
@@ -94,13 +119,67 @@ fn main() -> ExitCode {
         ["debug", "llvm", file] => debug_llvm(file),
         ["build", rest @ ..] => build(rest),
         ["sim", rest @ ..] => sim(rest),
-        ["check"] => usage("`check` needs a file, e.g. `aether check main.ae`"),
+        ["report", kind @ ("memory" | "schedule")] => match target("report", None) {
+            Ok(t) => report(&t.file, kind),
+            Err(code) => code,
+        },
         ["report", kind @ ("memory" | "schedule"), file] => report(file, kind),
         ["report", kind, _] => usage(&format!(
             "unknown report `{kind}`; reports are `memory` and `schedule`"
         )),
         ["report", ..] => usage("`report` needs a kind and a file, e.g. `aether report schedule main.ae`"),
         [other, ..] => usage(&format!("unknown command `{other}`")),
+    }
+}
+
+/// What a command works on: the file given, or the project's
+/// `src/main.ae`.
+struct Target {
+    file: String,
+    project: Option<project::Project>,
+}
+
+/// The file given, or else the project around the current directory, whose
+/// manifest warnings are printed. `command` names the command in errors.
+fn target(command: &str, file: Option<&str>) -> Result<Target, ExitCode> {
+    if let Some(f) = file {
+        return Ok(Target {
+            file: f.to_string(),
+            project: None,
+        });
+    }
+    let cwd = std::env::current_dir().unwrap_or_default();
+    match project::find(&cwd) {
+        Ok(Some((p, warnings))) => {
+            for w in warnings {
+                eprint!("{}", w.render(None));
+            }
+            Ok(Target {
+                file: p.entry.clone(),
+                project: Some(p),
+            })
+        }
+        Ok(None) => Err(usage(&format!(
+            "`{command}` needs a file, or a project: there's no `aether.toml` here or in a directory above"
+        ))),
+        Err(d) => {
+            eprint!("{}", d.render(None));
+            Err(ExitCode::from(EXIT_ERRORS))
+        }
+    }
+}
+
+/// `aether new <name>`.
+fn new_project(name: &str) -> ExitCode {
+    match project::create(std::path::Path::new(name), name) {
+        Ok(()) => {
+            eprintln!("Created project `{name}`: {name}/aether.toml and {name}/src/main.ae");
+            ExitCode::SUCCESS
+        }
+        Err(d) => {
+            eprint!("{}", d.render(None));
+            ExitCode::from(EXIT_ERRORS)
+        }
     }
 }
 
@@ -357,7 +436,7 @@ fn debug_air(file: &str) -> ExitCode {
 /// the file's stem, and links it with the runtime into `<dir>/<name>`.
 fn build(args: &[&str]) -> ExitCode {
     let mut file = None;
-    let mut out_dir = "build";
+    let mut out_dir = None;
     let mut opt = aether_air::backend::OptLevel::Debug;
     let mut link = true;
     let mut i = 0;
@@ -367,7 +446,7 @@ fn build(args: &[&str]) -> ExitCode {
             "--no-link" => link = false,
             "--out-dir" => match args.get(i + 1) {
                 Some(d) => {
-                    out_dir = d;
+                    out_dir = Some(std::path::PathBuf::from(d));
                     i += 1;
                 }
                 None => return usage("`--out-dir` needs a directory"),
@@ -378,11 +457,28 @@ fn build(args: &[&str]) -> ExitCode {
         }
         i += 1;
     }
-    let Some(file) = file else {
-        return usage("`build` needs a file, e.g. `aether build main.ae`");
+    let t = match target("build", file) {
+        Ok(t) => t,
+        Err(code) => return code,
     };
-    match compile(file, opt, std::path::Path::new(out_dir), link) {
-        Ok(_) => ExitCode::SUCCESS,
+    let release = opt == aether_air::backend::OptLevel::Release;
+    // In a project, the program is named after it and goes in `target/`.
+    let (out_dir, name) = match &t.project {
+        Some(p) => (
+            out_dir.unwrap_or_else(|| p.out_dir(release)),
+            Some(p.name.as_str()),
+        ),
+        None => (out_dir.unwrap_or_else(|| "build".into()), None),
+    };
+    match compile(&t.file, name, opt, &out_dir, link) {
+        Ok(exe) => {
+            if t.project.is_some() {
+                let built = exe.unwrap_or_else(|| out_dir.clone());
+                let cwd = std::env::current_dir().unwrap_or_default();
+                eprintln!("Built {}", built.strip_prefix(&cwd).unwrap_or(&built).display());
+            }
+            ExitCode::SUCCESS
+        }
         Err(code) => code,
     }
 }
@@ -392,16 +488,19 @@ fn build(args: &[&str]) -> ExitCode {
 /// been printed when it fails.
 fn compile(
     file: &str,
+    name: Option<&str>,
     opt: aether_air::backend::OptLevel,
     out_dir: &std::path::Path,
     link: bool,
 ) -> Result<Option<std::path::PathBuf>, ExitCode> {
     let (program, res, types) = checked(file)?;
     let module = aether_air::lower(&program, &res, &types);
-    let name = std::path::Path::new(file)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("main");
+    let name = name.unwrap_or_else(|| {
+        std::path::Path::new(file)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("main")
+    });
     let request = aether_air::backend::Request {
         module: &module,
         name,
@@ -440,6 +539,8 @@ fn sim(args: &[&str]) -> ExitCode {
     let mut file = None;
     let mut run_for = "10s".to_string();
     let mut script = None;
+    let mut trace = false;
+    let mut trace_file = None;
     let mut opt = aether_air::backend::OptLevel::Debug;
     let mut i = 0;
     while i < args.len() {
@@ -453,6 +554,12 @@ fn sim(args: &[&str]) -> ExitCode {
                 script = Some(*s);
                 i += 1;
             }
+            ("--trace", _) => trace = true,
+            ("--trace-file", Some(f)) => {
+                trace_file = Some(*f);
+                i += 1;
+            }
+            ("--trace-file", None) => return usage("`--trace-file` needs a path"),
             ("--for", None) => return usage("`--for` needs a duration, e.g. `--for 10s`"),
             ("--script", None) => return usage("`--script` needs a file"),
             (a, _) if a.starts_with('-') => return usage(&format!("unknown option `{a}` for `sim`")),
@@ -461,11 +568,12 @@ fn sim(args: &[&str]) -> ExitCode {
         }
         i += 1;
     }
-    let Some(file) = file else {
-        return usage("`sim` needs a file, e.g. `aether sim main.ae`");
+    let t = match target("sim", file) {
+        Ok(t) => t,
+        Err(code) => return code,
     };
     let dir = std::env::temp_dir().join(format!("aether-sim-{}", std::process::id()));
-    let exe = match compile(file, opt, &dir, true) {
+    let exe = match compile(&t.file, None, opt, &dir, true) {
         Ok(Some(exe)) => exe,
         Ok(None) => return ExitCode::from(EXIT_ERRORS),
         Err(code) => {
@@ -477,6 +585,12 @@ fn sim(args: &[&str]) -> ExitCode {
     command.args(["--for", &run_for, "--summary"]);
     if let Some(s) = script {
         command.args(["--script", s]);
+    }
+    if trace {
+        command.arg("--trace");
+    }
+    if let Some(f) = trace_file {
+        command.args(["--trace-file", f]);
     }
     let status = command.status();
     let _ = std::fs::remove_dir_all(&dir);

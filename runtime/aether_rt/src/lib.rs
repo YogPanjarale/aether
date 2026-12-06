@@ -43,6 +43,8 @@ mod sched;
 mod script;
 #[cfg(feature = "sim")]
 pub mod sim;
+#[cfg(feature = "sim")]
+mod trace;
 
 use core::cell::UnsafeCell;
 

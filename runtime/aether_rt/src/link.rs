@@ -200,6 +200,8 @@ fn decode(p: &[u8], t: i64, name: &str, program: &Program) -> bool {
         return false;
     }
     let _ = write!(line, "{} seq={seq}", ty.name.as_str());
+    #[cfg(feature = "sim")]
+    crate::trace::packet(t, line.as_str().split("] ground ").nth(1).unwrap_or(""));
     let mut at = 6;
     for f in fields {
         let size = usize::from(f.bits / 8);

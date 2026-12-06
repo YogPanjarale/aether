@@ -1,0 +1,214 @@
+
+== 1. The program passes every check, and the compiler reports its memory and timing
+
+$ aether check
+(no errors)
+
+$ aether report memory
+Memory report · system Obc · profile realtime
+
+  stack            size
+  sample           288 B
+  health_check     112 B
+  build_telemetry  944 B
+  downlink         192 B
+  total            1.5 KiB of 8.0 KiB
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
+
+  pools       slots  slot size  bitmap  total
+  frame_pool  32     264 B      8 B     8.3 KiB
+  total                                 8.3 KiB of 16.0 KiB
+
+  static      item             size
+  channel     readings         272 B
+  channel     to_health        80 B
+  channel     frames           80 B
+  task state  build_telemetry  176 B
+  total                        608 B of 8.0 KiB
+
+$ aether report schedule
+Schedule report · system Obc · profile realtime
+
+  task             prio  period    deadline  wcet    blocking  response  slack
+  health_check     4     ≥ 100 ms  50 ms     200 us  0         200 us    49.8 ms
+  sample           3     100 ms    20 ms     1 ms    100 us    1.3 ms    18.7 ms
+  build_telemetry  2     1 s       200 ms    5 ms    0         6.3 ms    193.7 ms
+  downlink         1     100 ms    100 ms    2 ms    0         8.3 ms    91.7 ms
+
+  utilisation 3.8 % · all deadlines met
+
+  assumptions (4):
+    sample           @wcet(1 ms)    src/main.ae:16
+    health_check     @wcet(200 us)  src/main.ae:26
+    build_telemetry  @wcet(5 ms)    src/main.ae:39
+    downlink         @wcet(2 ms)    src/main.ae:58
+
+== 2. Ten simulated seconds on SimSat: telemetry reaches the ground station
+
+$ aether sim
+[1.49 ms] ground uart1: Housekeeping seq=0 op_mode=Nominal temp=21.58 °C battery=3.933 V samples=1 faults=0
+[1.001 s] ground uart1: Housekeeping seq=1 op_mode=Nominal temp=22.02 °C battery=3.934 V samples=10 faults=0
+[2.001 s] ground uart1: Housekeeping seq=2 op_mode=Nominal temp=22.18 °C battery=3.933 V samples=10 faults=0
+[3.001 s] ground uart1: Housekeeping seq=3 op_mode=Nominal temp=22.34 °C battery=3.941 V samples=10 faults=0
+[4.001 s] ground uart1: Housekeeping seq=4 op_mode=Nominal temp=21.99 °C battery=3.933 V samples=10 faults=0
+[5.001 s] ground uart1: Housekeeping seq=5 op_mode=Nominal temp=22.28 °C battery=3.933 V samples=10 faults=0
+[6.001 s] ground uart1: Housekeeping seq=6 op_mode=Nominal temp=22.18 °C battery=3.937 V samples=10 faults=0
+[7.001 s] ground uart1: Housekeeping seq=7 op_mode=Nominal temp=22.08 °C battery=3.933 V samples=10 faults=0
+[8.001 s] ground uart1: Housekeeping seq=8 op_mode=Nominal temp=22.37 °C battery=3.933 V samples=10 faults=0
+[9.001 s] ground uart1: Housekeeping seq=9 op_mode=Nominal temp=22.02 °C battery=3.934 V samples=10 faults=0
+[10 s] finished · 0 deadline misses · 0 faults · 10 packets received · 0 writes refused as busy
+
+== 3. An eclipse: the battery sags, the link drops for a second, the ADC fails
+
+$ aether sim --script test/eclipse.sim | grep -v 'LowBattery, ignored'
+(health_check raises PowerFault.LowBattery every 100 ms from 5.6 s; those lines are left out)
+[1.49 ms] ground uart1: Housekeeping seq=0 op_mode=Nominal temp=21.98 °C battery=3.95 V samples=1 faults=0
+[1.001 s] ground uart1: Housekeeping seq=1 op_mode=Nominal temp=22.42 °C battery=3.952 V samples=10 faults=0
+[2.001 s] ground uart1: Housekeeping seq=2 op_mode=Nominal temp=22.58 °C battery=3.95 V samples=10 faults=0
+[3.001 s] ground uart1: Housekeeping seq=3 op_mode=Nominal temp=22.74 °C battery=3.784 V samples=10 faults=0
+[4.001 s] ground uart1: Housekeeping seq=4 op_mode=Nominal temp=22.39 °C battery=3.588 V samples=10 faults=0
+[5 s] warn downlink: downlink failed: Disconnected
+[6.001 s] ground uart1: Housekeeping seq=6 op_mode=Nominal temp=22.58 °C battery=3.219 V samples=10 faults=5
+[7 s] fault sample: SensorFault.ReadFailed, restarting
+[7.001 s] ground uart1: Housekeeping seq=7 op_mode=Nominal temp=22.53 °C battery=3.199 V samples=10 faults=15
+[7.1 s] fault sample: SensorFault.ReadFailed, restarting
+[7.2 s] fault sample: SensorFault.ReadFailed, restarting
+[8.001 s] ground uart1: Housekeeping seq=8 op_mode=Nominal temp=22.73 °C battery=3.199 V samples=10 faults=25
+[9.001 s] ground uart1: Housekeeping seq=9 op_mode=Nominal temp=22.42 °C battery=3.201 V samples=10 faults=35
+[10 s] finished · 0 deadline misses · 44 faults · 9 packets received · 0 writes refused as busy
+expect line 15: met at 1.001 s
+expect line 16: met at 5.6 s
+expect line 17: met at 7 s
+expect line 18: met
+expect line 19: met
+
+== 4. Four one-line mistakes the compiler rejects before the program runs
+
+-- Two tasks own the ADC
+
++        owns adc = board.adc1
+
+$ aether check
+error[E0702]: peripheral `board.adc1` is already owned
+  --> src/main.ae:28:20
+   |
+18 |         owns adc = board.adc1
+   |                    ---------- first taken by task `sample`
+...
+28 |         owns adc = board.adc1
+   |                    ^^^^^^^^^^ taken again by task `health_check`
+   |
+help: give the ADC to one task, and send that task commands through a channel
+(exit code 1)
+
+-- A real-time task can block: the readings channel waits when full
+
+-    channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>
++    channel readings: Channel<Reading, capacity = 16, overflow = block>
+
+$ aether check
+error[E0402]: real-time task `sample` calls a function that may block
+  --> src/main.ae:22:9
+   |
+22 |         readings.tx.send(r)
+   |         ^^^^^^^^^^^^^^^^^^^ `send` on channel `readings` uses `block`
+   |
+note: `readings` is declared with `overflow = block`, so `send` waits while it is full
+note: blocking inside a real-time task can make it miss its deadline (20 ms)
+help: use `readings.tx.try_send(...)`, which returns immediately,
+      or declare the channel with `overflow = reject` or `overflow = drop_oldest`
+(exit code 1)
+
+-- Volts added to degrees
+
+-        if r.battery < 3.3 V {
++        if r.battery + r.temp < 3.3 V {
+
+$ aether check
+error[E0203]: cannot add `Volt` and `Celsius`
+  --> src/main.ae:34:22
+   |
+34 |         if r.battery + r.temp < 3.3 V {
+   |            --------- `Volt`
+   |                      ^
+   |                        ------ `Celsius`
+   |
+note: `Volt` is a voltage and `Celsius` is a temperature; adding needs the same kind of quantity
+(exit code 1)
+
+-- A deadline the schedule can't meet
+
+-    task sample every 100 ms deadline 20 ms priority 3
++    task sample every 100 ms deadline 1 ms priority 3
+
+$ aether check
+error[E0603]: task `sample` can miss its deadline
+  --> src/main.ae:17:30
+   |
+17 |     task sample every 100 ms deadline 1 ms priority 3
+   |                              ^^^^^^^^^^^^^ deadline 1 ms
+   |
+note: worst-case response time is 1.3 ms:
+        own execution              1 ms    (@wcet, src/main.ae:16)
+        own blocking               100 us  (uses block(100 us))
+        interference health_check  200 us  (higher priority, 1 release)
+help: relax the deadline to at least 1.3 ms, or reduce the execution time of `sample` or of higher-priority tasks
+(exit code 1)
+
+
+== 5. Three more: a frame used after it was sent, the wrong message type, a pool over budget
+
+-- Use after send
+
++        frame.len = 0
+
+$ aether check
+error[E0301]: use of moved value `frame`
+  --> src/main.ae:56:9
+   |
+53 |         if let Err(Full(_)) = frames.tx.send(frame) {
+   |                                              ----- value moved into channel `frames` here
+...
+56 |         frame.len = 0
+   |         ^^^^^ value used after move
+   |
+note: `Owned<TelemetryFrame>` is not `Copy`, so it moves
+help: the task that receives from `frames` owns it now; finish with `frame` before sending it
+(exit code 1)
+
+-- The wrong message type
+
+-        to_health.tx.send(r)
++        to_health.tx.send(r.temp)
+
+$ aether check
+error[E0602]: message type does not match channel `to_health`
+  --> src/main.ae:23:27
+   |
+23 |         to_health.tx.send(r.temp)
+   |                           ^^^^^^ expected `Reading`, found `Celsius`
+   |
+note: `to_health` is declared as `Channel<Reading, capacity = 4, overflow = drop_oldest>` at src/main.ae:12
+(exit code 1)
+
+-- A pool over the memory budget
+
+-    pool frame_pool: Pool<TelemetryFrame, 32>
++    pool frame_pool: Pool<TelemetryFrame, 64>
+
+$ aether check
+error[E0502]: pool memory of system `Obc` exceeds its budget
+  --> src/main.ae:14:10
+   |
+ 7 | @budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)
+   | ----------------------------------------------------- budget: 16.0 KiB pool
+...
+14 |     pool frame_pool: Pool<TelemetryFrame, 64>
+   |          ^^^^^^^^^^ `frame_pool` is the largest part: 16.5 KiB
+   |
+note: pool memory is 16.5 KiB, over the budget of 16.0 KiB:
+        frame_pool  16.5 KiB
+help: use fewer or smaller slots, or raise `pool` in `@budget`
+(exit code 1)
+
+== Done

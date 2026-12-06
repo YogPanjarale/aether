@@ -140,6 +140,14 @@ AIR stays in every case: every target depends on it.
   - **`aether sim` (42):** builds and runs a program, ending with a summary line. The demo's `examples/obc/test/eclipse.sim` passes every expectation.
   - **Done-when met:** `aether sim examples/obc/src/main.ae` runs the demo for 10 simulated seconds, and the ground receives ten housekeeping packets.
   - **Pace:** the runtime row (planned 40–44) is done as 38–42, so M1 stays two sittings ahead. The demo row (planned 45–49, now 43–47) is next.
+- **Sittings 43–47:** the demo row, done in one session.
+  - **Project mode (43):** `aether.toml` and `src/main.ae`, found from the current directory; `aether new`; the demo is a project.
+  - **Rejections (44):** the four demo rejections, and three from the pitch deck, read well as one-line edits to the real demo. E0301 now says who owns a value sent on a channel. `aether explain` covers every code the compiler emits.
+  - **Traces (45):** `aether sim --trace` prints when activations start, are preempted and end. `--trace-file` writes a timeline for ui.perfetto.dev.
+  - **README and quickstart (46):** `QUICKSTART.md`, and a "Try it" section in the README.
+  - **Demo script (47):** `examples/obc/demo.sh` runs the demo; `DEMO.md` is the talk track. A test runs the script and compares its output with `examples/obc/demo.expected`.
+  - **Done-when met, as far as a test can tell:** the demo is scripted and runs the same each time. Whether it fits in five minutes needs a rehearsal by a person.
+  - **Pace:** the demo row (planned 45–49) is done as 43–47. M1's planned work is finished two sittings early. The buffer (planned 50–58) is untouched.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

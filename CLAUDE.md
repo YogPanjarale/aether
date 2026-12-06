@@ -30,6 +30,7 @@ Aether is a systems programming language for satellites, robots and flight contr
 | --- | --- |
 | `PLAN.md` | Milestones M1 (satellite demo), M2 (browser), M3 (native), sitting by sitting |
 | `SPEC.md` | The M1 language: what the compiler accepts, rejects and prints. Wins over the guide for M1 |
+| `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the 5-minute demo, driven by `examples/obc/demo.sh` |
 | `examples/obc/` | The M1 demo program |
 | `sessions/` | One brief per sitting, plus what was done |
 | `docs/` | The language guide (the design reference for the compiler) |

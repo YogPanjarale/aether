@@ -99,6 +99,8 @@ Expected output goes next to the test in `name.stderr` and `name.stdout`. A miss
 
 `aether debug air <file>` prints AIR. `validate::module` checks that every place fits its type, that assignments and calls match, and that the control flow is sound. `aether debug air` and the backend interface both run it.
 
+**The demo script.** `examples/obc/demo.sh` (followed by `DEMO.md`) is run by `the_demo_script_runs_as_recorded` in `compiler/aether/tests/build.rs`, and its output compared with `examples/obc/demo.expected`. A change to diagnostics, reports or the simulator usually changes it: `BLESS=1 cargo test -p aether --test build` rewrites it, so review the diff. The script needs bash, GNU sed and diff.
+
 The demo's AIR is recorded in `compiler/aether_air/tests/obc.air` and compared by `cargo test -p aether_air`. `BLESS=1 cargo test -p aether_air` rewrites it, so review the diff. `tests/ui/air/` has smaller programs, one per area.
 
 **The LLVM backend** (`compiler/aether_llvm`) is the one backend. `aether build <file>` writes `build/<name>.o` and links the program `build/<name>` (`--release` optimises, `--out-dir` moves them, `--no-link` stops at the object file), and `aether debug llvm <file>` prints the unoptimised IR. A raise is a status flag every function returns, not LLVM's exception unwinding. `Vec`, `Ring`, `clamp`, `try_from`, `from_counts` and packet encoding compile inline; channels, pools, peripherals, `log`, `clock` and `fault_log` call the runtime (the list is `aether_llvm::RUNTIME`). Each system becomes tables the runtime's scheduler reads, and the program gets a `main` that calls `aether_rt_main`.

@@ -4,6 +4,7 @@
 //!
 //! ```text
 //! program [--for <duration>] [--script <file>] [--timing] [--summary]
+//!         [--trace] [--trace-file <path>]
 //! ```
 //!
 //! - `--for`: how much simulated time to run, such as `500ms`, `10 s` or
@@ -13,6 +14,7 @@
 //!   `sched::print_timing`).
 //! - `--summary`: a summary line at the end (see `sched::print_summary`),
 //!   as `aether sim` shows it.
+//! - `--trace` and `--trace-file`: scheduling traces (see `trace`).
 //!
 //! Log lines, faults and what the ground receives go to stdout. The exit
 //! code is 0 when the time runs out, 1 when a fault or error stops the
@@ -57,6 +59,8 @@ pub unsafe extern "C" fn aether_rt_main(
     let mut until = 1_000_000_000;
     let mut timing = false;
     let mut summary = false;
+    let mut trace_lines = false;
+    let mut trace_file: Option<String> = None;
     let mut script = None;
     let mut i = 0;
     while i < args.len() {
@@ -73,6 +77,11 @@ pub unsafe extern "C" fn aether_rt_main(
             },
             ("--timing", _) => timing = true,
             ("--summary", _) => summary = true,
+            ("--trace", _) => trace_lines = true,
+            ("--trace-file", Some(path)) => {
+                trace_file = Some(path.clone());
+                i += 1;
+            }
             ("--script", Some(path)) => {
                 let text = match std::fs::read_to_string(path) {
                     Ok(t) => t,
@@ -92,7 +101,7 @@ pub unsafe extern "C" fn aether_rt_main(
             }
             (a, _) => {
                 eprintln!(
-                    "error: unknown argument `{a}`; usage: program [--for <duration>] [--script <file>] [--timing] [--summary]"
+                    "error: unknown argument `{a}`; usage: program [--for <duration>] [--script <file>] [--timing] [--summary] [--trace] [--trace-file <path>]"
                 );
                 return 2;
             }
@@ -102,10 +111,19 @@ pub unsafe extern "C" fn aether_rt_main(
     if let Some(s) = script {
         crate::script::install(s);
     }
+    crate::trace::enable(trace_lines, trace_file.is_some());
     let mut code = match unsafe { crate::run(program, until) } {
         Ok(()) => 0,
         Err(_) => 1,
     };
+    if let (Some(path), Some(text)) = (&trace_file, crate::trace::file_contents())
+        && let Err(e) = std::fs::write(path, text)
+    {
+        eprintln!("error: can't write the trace to `{path}`: {e}");
+        if code == 0 {
+            code = 1;
+        }
+    }
     if summary {
         crate::sched::print_summary(code != 0);
     }
