@@ -88,6 +88,7 @@ Every compiler error has a code. Run `aether explain <code>` for a longer explan
 | `E1105` | Network has fewer sockets than its tasks need | [Networking overview](../networking/overview.md#declaring-a-network) |
 | `E1106` | Subscription to a topic nothing publishes | [Publish/subscribe and MQTT](../networking/pubsub.md) |
 | `E1201` | Type cannot cross the JavaScript boundary | [WebAssembly and the browser](../networking/webassembly.md#calling-javascript) |
+| `E1202` | JavaScript functions in a program that isn't for a web page | [WebAssembly and the browser](../networking/webassembly.md#calling-javascript) |
 | `E1301` | Tagged literal rejected at compile time | [Operators, literals and derives](../extending/operators-literals-derives.md#tagged-literals) |
 | `E1302` | Macro reported an error in its input | [Macros](../extending/macros.md) |
 | `E1401` | Schema field number reused or reserved | [Schemas](../contracts/schemas.md#evolving-a-schema-safely) |

@@ -400,7 +400,12 @@ pub fn item(it: &Item) -> String {
             s + ")"
         }
         ItemKind::Fn(f) => {
-            let mut s = format!("({}fn {}", if f.is_async { "async " } else { "" }, f.name.name);
+            let kind = match (f.is_async, f.extern_js) {
+                (true, _) => "async fn",
+                (_, true) => "extern-js fn",
+                _ => "fn",
+            };
+            let mut s = format!("({kind} {}", f.name.name);
             match f.self_param {
                 Some(SelfParam::Value) => s.push_str(" self"),
                 Some(SelfParam::Ref) => s.push_str(" &self"),

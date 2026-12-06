@@ -1,0 +1,13 @@
+error[E0101]: a JavaScript function has no `self`
+ --> tests/ui/js/extern_self.ae:5:8
+  |
+5 |     fn draw(self)
+  |        ^^^^ declared with `self`
+
+error[E0101]: a function in an `extern "js"` block has no body
+ --> tests/ui/js/extern_self.ae:6:16
+  |
+6 |     fn clear() {}
+  |                ^ a body
+  |
+help: its body is the JavaScript function; declare it here and write it in the module

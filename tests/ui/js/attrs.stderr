@@ -1,0 +1,37 @@
+error[E0115]: `@js` takes the JavaScript module, as in `@js(module = "./chart.js")`
+ --> tests/ui/js/attrs.ae:4:1
+  |
+4 | @js(module = "chart")
+  | ^^^^^^^^^^^^^^^^^^^^^ malformed
+  |
+note: the module is a `.js` or `.mjs` file, relative to this source file
+
+error[E0115]: `@export` takes where to export to: `@export(js)`
+ --> tests/ui/js/attrs.ae:9:1
+  |
+9 | @export(json)
+  | ^^^^^^^^^^^^^ malformed
+  |
+note: JavaScript is the only place functions can be exported to so far
+
+error[E0115]: `@js` is not allowed on a function
+  --> tests/ui/js/attrs.ae:12:1
+   |
+12 | @js(module = "./x.js")
+   | ^^^^^^^^^^^^^^^^^^^^^^ not allowed here
+   |
+note: `@js` goes on an `extern "js"` block
+
+error[E0190]: exporting an async function to JavaScript is not supported yet
+  --> tests/ui/js/attrs.ae:16:14
+   |
+16 | pub async fn later() {}
+   |              ^^^^^ async
+
+error[E0115]: `@export(js)` goes on a function, not a method in `extend`
+  --> tests/ui/js/attrs.ae:23:5
+   |
+23 |     @export(js)
+   |     ^^^^^^^^^^^ on a method
+   |
+help: write a top-level function that calls the method, and export that

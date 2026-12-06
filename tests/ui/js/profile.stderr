@@ -1,0 +1,7 @@
+error[E1202]: `plot` is an `extern "js"` function, but the program is for profile `realtime`
+ --> tests/ui/js/profile.ae:5:8
+  |
+5 |     fn plot(x: Float64)
+  |        ^^^^ JavaScript runs only in a web page
+  |
+help: use `@profile(wasm_browser)` on the system, or move this to a program for a web page

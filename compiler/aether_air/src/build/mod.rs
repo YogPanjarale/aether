@@ -73,6 +73,16 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         let ItemKind::Fn(decl) = &item.kind else { continue };
         let f = cx.function(d, path.file, decl);
         cx.module.functions[id.0 as usize] = f;
+        if decl.extern_js {
+            cx.module.js_imports.push(JsImport {
+                function: id,
+                name: decl.name.name.clone(),
+                module: js_module(&program.file(path.file).source.name, &item.attrs),
+            });
+        }
+        if item.attrs.iter().any(|a| a.name.name == "export") {
+            cx.module.js_exports.push(id);
+        }
     }
     cx.systems();
     cx.module
@@ -445,9 +455,29 @@ impl<'a> Cx<'a> {
             }
         }
         fb.track_params();
+        if decl.extern_js {
+            let mut f = fb.finish();
+            f.kind = FnKind::ExternJs;
+            f.blocks.clear();
+            return f;
+        }
         fb.body(&decl.body);
         fb.finish()
     }
+}
+
+/// `@js(module = "./chart.js")` on an item of `file`: the module's path,
+/// relative to where the compiler runs.
+fn js_module(file: &str, attrs: &[ast::Attribute]) -> Option<String> {
+    let a = attrs.iter().find(|a| a.name.name == "js")?;
+    let ast::ExprKind::Str(m) = &a.args.first()?.value.kind else {
+        return None;
+    };
+    let dir = std::path::Path::new(file)
+        .parent()
+        .unwrap_or(std::path::Path::new(""));
+    let joined = dir.join(m.trim_start_matches("./"));
+    Some(joined.to_string_lossy().replace('\\', "/"))
 }
 
 fn number(n: &aether_syntax::token::Number) -> f64 {

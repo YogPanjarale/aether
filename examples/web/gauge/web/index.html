@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Aether gauge</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; }
+    #reading { font-size: 2rem; }
+    #warning { color: #a33; min-height: 1.5em; }
+  </style>
+</head>
+<body>
+  <h1>Aether gauge</h1>
+  <p id="reading">…</p>
+  <p id="warning"></p>
+  <p>
+    <label>Readings, °C: <input id="readings" value="19 21 22 20"></label>
+    <button id="convert">Mean in °F</button>
+    <output id="result"></output>
+  </p>
+  <script type="module">
+    import { start, mean, fahrenheit } from "../target/wasm32/debug/gauge.js";
+    await start();
+    document.getElementById("convert").onclick = () => {
+      const readings = document.getElementById("readings").value.split(/\s+/).filter(Boolean).map(Number);
+      const result = document.getElementById("result");
+      try {
+        const c = mean(readings, readings.length);
+        result.textContent = `${c} °C is ${fahrenheit(c)} °F`;
+      } catch (e) {
+        result.textContent = `${e.name}: ${e.message}`;
+      }
+    };
+  </script>
+</body>
+</html>

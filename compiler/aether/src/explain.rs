@@ -410,6 +410,37 @@ compiler can show are inside it. Convert with a runtime check, using
 Give the task `on fault restart` (drop its state and make it again) or
 `on fault ignore` (keep its state), or don't raise the fault.",
     ),
+    (
+        "E1201",
+        "Type can't cross to JavaScript",
+        "Values given to or returned from JavaScript (`extern \"js\"` and
+`@export(js)` functions) are copied or lent only for the call. A type that
+would let JavaScript keep something of the program's after the call can't
+cross: `&var T`, `Owned<T>`, or a slice returned to JavaScript. A quantity
+can't cross either, because JavaScript would get a number without its
+unit, and `Size` is the size of things in memory.
+
+Example:
+
+    extern \"js\" {
+        fn show(v: Volt)            // error: which unit is the number in?
+    }
+
+Fix: pass a number in a unit you name, as `show(v.value_in(mV))` with a
+`Float64` parameter; pass values rather than `&var`; return a copy rather
+than a slice.",
+    ),
+    (
+        "E1202",
+        "JavaScript outside a web page",
+        "`extern \"js\"` and `@export(js)` functions talk to JavaScript, which
+runs only in a web page. The program's system is for another profile,
+such as `realtime`.
+
+Fix: use `@profile(wasm_browser)` on the system, or move the JavaScript
+functions to a program for a web page. A program with no system and
+JavaScript functions is a module for a web page.",
+    ),
 ];
 
 /// The text `aether explain <code>` prints.

@@ -1,0 +1,216 @@
+//! The JavaScript boundary (SPEC D.5): `extern "js"` functions and
+//! `@export(js)` functions.
+//!
+//! - `E1201`: a type that can't cross, because JavaScript could keep it
+//!   after the call (`&var`, `Owned<T>`, a returned borrow) or because its
+//!   meaning would be lost (a quantity, whose unit must be written).
+//! - `E1202`: JavaScript in a program that isn't for a web page.
+//! - `E0190`: types that will cross later (structs, enums, `Option`, ...).
+
+use std::collections::HashMap;
+
+use aether_diag::Diagnostic;
+use aether_resolve::{DefId, DefKind, FileId, Program, Resolution};
+use aether_syntax::Span;
+use aether_syntax::ast::*;
+
+use crate::attrs::{Profile, program_profile};
+use crate::lower::{ItemSig, Types};
+use crate::ty::{IntTy, Ty};
+
+/// Which side of the boundary a function is on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    /// Implemented in JavaScript, called from Aether.
+    Import,
+    /// Implemented in Aether, called from JavaScript.
+    Export,
+}
+
+pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
+    let mut diags = Vec::new();
+    let profile = program_profile(program);
+    let mut exported: HashMap<String, (FileId, Span)> = HashMap::new();
+    let mut wrong_profile = false;
+    for i in 0..res.defs.len() {
+        let id = DefId(i as u32);
+        let def = res.def(id);
+        if !matches!(def.kind, DefKind::Fn | DefKind::Method { .. }) {
+            continue;
+        }
+        let Some(path) = def.item else { continue };
+        let file = path.file;
+        let item = &program.file(file).ast.items[path.index];
+        let item = match (&item.kind, path.member) {
+            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            _ => item,
+        };
+        let ItemKind::Fn(decl) = &item.kind else { continue };
+        let export = item.attrs.iter().find(|a| a.name.name == "export");
+        let side = match (decl.extern_js, export) {
+            (true, _) => Side::Import,
+            (false, Some(_)) => Side::Export,
+            _ => continue,
+        };
+        let source = &program.file(file).source;
+        let mut error =
+            |span: Span, code: &'static str, message: String, label: &str, help: Option<String>| {
+                let d = source.primary(Diagnostic::error(message).with_code(code), span, label);
+                diags.push(match help {
+                    Some(h) => d.help(h),
+                    None => d,
+                });
+            };
+        let what = match side {
+            Side::Import => "an `extern \"js\"` function",
+            Side::Export => "an `@export(js)` function",
+        };
+        if let Some(p) = profile
+            && p != Profile::WasmBrowser
+        {
+            // Once: the rest would say the same.
+            if wrong_profile {
+                continue;
+            }
+            wrong_profile = true;
+            error(
+                decl.name.span,
+                "E1202",
+                format!(
+                    "`{}` is {what}, but the program is for profile `{}`",
+                    decl.name.name,
+                    p.name()
+                ),
+                "JavaScript runs only in a web page",
+                Some(
+                    "use `@profile(wasm_browser)` on the system, or move this to a program for a web page"
+                        .into(),
+                ),
+            );
+            continue;
+        }
+        if side == Side::Export {
+            if let DefKind::Method { .. } = def.kind {
+                error(
+                    export.map_or(decl.name.span, |a| a.span),
+                    "E0115",
+                    "`@export(js)` goes on a function, not a method in `extend`".into(),
+                    "on a method",
+                    Some("write a top-level function that calls the method, and export that".into()),
+                );
+                continue;
+            }
+            if decl.is_async {
+                error(
+                    decl.name.span,
+                    "E0190",
+                    "exporting an async function to JavaScript is not supported yet".into(),
+                    "async",
+                    None,
+                );
+                continue;
+            }
+            if let Some((f, at)) = exported.get(&decl.name.name) {
+                let other = &program.file(*f).source;
+                let (line, col) = other.line_col(at.lo);
+                let help = format!("the other is at {}:{line}:{col}; rename one of them", other.name);
+                error(
+                    decl.name.span,
+                    "E0113",
+                    format!("two functions are exported to JavaScript as `{}`", decl.name.name),
+                    "exported again",
+                    Some(help),
+                );
+            } else {
+                exported.insert(decl.name.name.clone(), (file, decl.name.span));
+            }
+        }
+        let Some(ItemSig::Fn(sig)) = types.items.get(&id) else {
+            continue;
+        };
+        for (p, (_, t)) in decl.params.iter().zip(&sig.params) {
+            if let Some((code, message, help)) = crossing(res, t, side, false) {
+                error(p.ty.span, code, message, "can't cross to JavaScript", help);
+            }
+        }
+        if let Some((code, message, help)) = crossing(res, &sig.ret, side, true) {
+            let at = decl.ret.as_ref().map_or(decl.name.span, |r| r.span);
+            error(at, code, message, "can't cross to JavaScript", help);
+        }
+    }
+    diags
+}
+
+/// Why a parameter (or, with `ret`, the result) of type `t` can't cross
+/// the boundary: its code, message and help. `None` if it can.
+fn crossing(
+    res: &Resolution,
+    t: &Ty,
+    side: Side,
+    ret: bool,
+) -> Option<(&'static str, String, Option<String>)> {
+    let shown = t.display(res);
+    let later = |what: &str| {
+        let help = if ret && side == Side::Import {
+            "a JavaScript function can return a number, `Bool` or nothing so far"
+        } else {
+            "numbers, `Bool` and `Str` cross, and so do slices of numbers as parameters"
+        };
+        Some((
+            "E0190",
+            format!("{what} `{shown}` to JavaScript is not supported yet"),
+            Some(help.into()),
+        ))
+    };
+    match t {
+        Ty::Int(IntTy::Size)
+        | Ty::Range {
+            base: IntTy::Size, ..
+        } => Some((
+            "E1201",
+            format!("`{shown}` is the size of things in memory, so it doesn't cross to JavaScript"),
+            Some("use a sized integer such as `UInt32`".into()),
+        )),
+        Ty::Int(_) | Ty::Range { .. } | Ty::Float(_) | Ty::Bool => None,
+        Ty::Tuple(ts) if ts.is_empty() && ret => None,
+        Ty::Str if !(ret && side == Side::Import) => None,
+        Ty::Str => later("returning"),
+        Ty::Quantity(_) => Some((
+            "E1201",
+            format!("the quantity `{shown}` can't cross to JavaScript without its unit"),
+            Some(
+                "pass a number in a unit you name, such as `x.value_in(mV)` with a `Float64` parameter"
+                    .into(),
+            ),
+        )),
+        Ty::Ref { mutable: true, .. } => Some((
+            "E1201",
+            format!(
+                "`{shown}` can't cross to JavaScript: it could keep the reference and change the value later"
+            ),
+            Some("pass the value, or return what changed".into()),
+        )),
+        Ty::Owned(_) => Some((
+            "E1201",
+            format!("`{shown}` can't cross to JavaScript: it holds a pool slot that Aether must give back"),
+            None,
+        )),
+        Ty::Ref { inner, .. } => match &**inner {
+            Ty::Slice(e) if matches!(**e, Ty::Int(i) if i != IntTy::Size) || matches!(**e, Ty::Float(_)) => {
+                if ret {
+                    Some((
+                        "E1201",
+                        format!(
+                            "returning `{shown}` to JavaScript would let it keep a borrow after the call"
+                        ),
+                        None,
+                    ))
+                } else {
+                    None
+                }
+            }
+            _ => later("passing"),
+        },
+        _ => later(if ret { "returning" } else { "passing" }),
+    }
+}

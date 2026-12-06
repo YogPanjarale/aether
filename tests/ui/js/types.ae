@@ -1,0 +1,23 @@
+//@ check-fail
+// Types that can't cross to JavaScript (E1201), and ones that will later
+// (E0190).
+
+extern "js" {
+    fn take(v: Volt)
+    fn keep(x: &var UInt32)
+    fn give() -> Str
+    fn pair(p: (UInt8, UInt8))
+    fn count(n: Size)
+}
+
+@export(js)
+pub fn view(b: &[UInt8]) -> &[UInt8] {
+    b
+}
+
+@profile(wasm_browser)
+system Page {
+    task t every 1 s {
+        take(1.0 V)
+    }
+}

@@ -29,6 +29,7 @@ pub fn parse_file(file: &SourceFile, tokens: &[Token]) -> (File, Vec<Diagnostic>
             p.expect_item_end(false);
         } else {
             items.push(p.parse_item(false));
+            items.append(&mut p.extra_items);
         }
         p.ensure_progress(before);
     }
@@ -43,7 +44,7 @@ fn not_in_m1(kw: K) -> Option<&'static str> {
         K::Static => "`static` items are not in M1; use `const`, or `state` inside a task",
         K::Unit | K::Quantity => "user-defined units and quantities are not in M1",
         K::Protocol | K::Schema | K::Service | K::Message => "this item is planned for a later milestone",
-        K::Extern | K::Unsafe => "foreign code is not in M1",
+        K::Unsafe => "`unsafe` is not supported yet",
         K::Interrupt | K::Bus | K::Link => "this hardware item is planned for after M1",
         K::Test => "`test` items are not in M1",
         _ => return None,
@@ -340,6 +341,10 @@ impl<'a> Parser<'a> {
                 }
             }
             T::Keyword(K::Extend) => self.parse_extend(),
+            T::Keyword(K::Extern) if !nested => match self.parse_extern(&attrs, is_pub, start) {
+                Some(kind) => kind,
+                None => ItemKind::Error,
+            },
             T::Keyword(K::Device) => self.parse_device(),
             T::Keyword(K::Board) => self.parse_board(),
             T::Keyword(K::Packet) => self.parse_packet(),
@@ -599,31 +604,133 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// `extern "js" { fn f(...) -> T uses ... }`: each function becomes an
+    /// item of its own, with the block's attributes. The first is returned;
+    /// the rest wait in `extra_items`.
+    fn parse_extern(&mut self, attrs: &[Attribute], is_pub: bool, start: Span) -> Option<ItemKind> {
+        self.bump();
+        let abi_span = self.peek_span();
+        match self.peek() {
+            T::Str(s) if s == "js" => {
+                self.bump();
+            }
+            T::Str(s) => {
+                let s = s.clone();
+                self.error(
+                    "E0190",
+                    format!("`extern \"{s}\"` is not supported yet"),
+                    abi_span,
+                    "not supported",
+                    Some("only `extern \"js\"` is supported, for web pages"),
+                );
+                self.skip_item();
+                return None;
+            }
+            _ => {
+                self.error_expected("the foreign language, as in `extern \"js\"`");
+                return None;
+            }
+        }
+        let mut fns = Vec::new();
+        self.member_list(|p| {
+            let fstart = p.peek_span();
+            if !p.at_kw(K::Fn) {
+                p.error_expected("a function declaration: `fn name(...) -> T`");
+                return false;
+            }
+            p.bump();
+            let (name, self_param, params, ret, effects) = p.parse_sig();
+            let Some(name) = name else { return false };
+            if self_param.is_some() {
+                p.error(
+                    "E0101",
+                    "a JavaScript function has no `self`",
+                    name.span,
+                    "declared with `self`",
+                    None,
+                );
+            }
+            let span = fstart.to(p.prev_span);
+            if p.at(&T::LBrace) {
+                let at = p.peek_span();
+                p.error(
+                    "E0101",
+                    "a function in an `extern \"js\"` block has no body",
+                    at,
+                    "a body",
+                    Some("its body is the JavaScript function; declare it here and write it in the module"),
+                );
+                return false;
+            }
+            fns.push(Item {
+                attrs: attrs.to_vec(),
+                is_pub,
+                kind: ItemKind::Fn(FnDecl {
+                    is_async: false,
+                    extern_js: true,
+                    name,
+                    self_param: None,
+                    params,
+                    ret,
+                    effects,
+                    body: Block {
+                        stmts: Vec::new(),
+                        span: Span::new(span.hi as usize, span.hi as usize),
+                    },
+                }),
+                span: start.to(span),
+            });
+            true
+        });
+        if fns.is_empty() {
+            return None;
+        }
+        let first = fns.remove(0);
+        self.extra_items = fns;
+        Some(first.kind)
+    }
+
+    /// A function's signature after `fn`: name, `self`, parameters, result
+    /// and effects.
+    #[allow(clippy::type_complexity)]
+    fn parse_sig(
+        &mut self,
+    ) -> (
+        Option<Ident>,
+        Option<SelfParam>,
+        Vec<Param>,
+        Option<Type>,
+        Vec<Effect>,
+    ) {
+        let name = self.ident("a function name");
+        self.reject_generics("functions");
+        let (self_param, params) = self.parse_params();
+        let ret = if self.eat(&T::Arrow) {
+            Some(self.parse_type())
+        } else {
+            None
+        };
+        let mut effects = Vec::new();
+        if self.eat_kw(K::Uses) {
+            loop {
+                let before = self.pos;
+                match self.parse_effect() {
+                    Some(e) => effects.push(e),
+                    None => break,
+                }
+                if !self.eat(&T::Comma) {
+                    break;
+                }
+                self.ensure_progress(before);
+            }
+        }
+        (name, self_param, params, ret, effects)
+    }
+
     fn parse_fn(&mut self) -> Option<FnDecl> {
         let header = self.header(|p| {
             p.bump();
-            let name = p.ident("a function name");
-            p.reject_generics("functions");
-            let (self_param, params) = p.parse_params();
-            let ret = if p.eat(&T::Arrow) {
-                Some(p.parse_type())
-            } else {
-                None
-            };
-            let mut effects = Vec::new();
-            if p.eat_kw(K::Uses) {
-                loop {
-                    let before = p.pos;
-                    match p.parse_effect() {
-                        Some(e) => effects.push(e),
-                        None => break,
-                    }
-                    if !p.eat(&T::Comma) {
-                        break;
-                    }
-                    p.ensure_progress(before);
-                }
-            }
+            let (name, self_param, params, ret, effects) = p.parse_sig();
             if let T::Keyword(kw @ (K::Requires | K::Ensures)) = p.peek() {
                 let kw = *kw;
                 let span = p.peek_span();
@@ -644,6 +751,7 @@ impl<'a> Parser<'a> {
         let body = self.parse_block();
         Some(FnDecl {
             is_async: false,
+            extern_js: false,
             name: name?,
             self_param,
             params,

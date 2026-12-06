@@ -1,0 +1,6 @@
+//@ check-fail
+// Only `extern "js"` blocks so far.
+
+extern "C" {
+    fn puts(s: Str)
+}

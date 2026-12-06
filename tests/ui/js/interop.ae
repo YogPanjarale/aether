@@ -1,0 +1,47 @@
+//@ check-pass
+// What crosses to and from JavaScript: numbers, `Bool`, `Str`, and slices
+// of numbers as parameters. `@js(module)` names the file the functions are
+// in; without it the page provides them.
+
+@js(module = "./chart.js")
+extern "js" {
+    fn plot(series: Str, t: Float64, value: Float32) uses io
+    fn now_ms() -> Float64
+    fn sum(bytes: &[UInt8]) -> UInt32
+    fn ready() -> Bool
+}
+
+extern "js" {
+    fn beep(big: Int64)
+}
+
+@export(js)
+pub fn double(x: Int32) -> Int32 {
+    x * 2
+}
+
+@export(js)
+pub fn name(first: Bool) -> Str {
+    if first { "first" } else { "second" }
+}
+
+@export(js)
+pub fn mean(xs: &[Float64], n: Float64) -> Float64 {
+    var t: Float64 = 0.0
+    for x in xs {
+        t += *x
+    }
+    t / n
+}
+
+@profile(wasm_browser)
+system Page {
+    task tick every 1 s {
+        if ready() {
+            plot("temp", now_ms(), 21.5)
+            beep(1)
+        }
+        let s = sum(&[1, 2, 3])
+        log.info("{s}")
+    }
+}

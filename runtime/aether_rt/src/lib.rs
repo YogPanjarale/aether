@@ -220,8 +220,11 @@ fn fault_name(line: &mut fmt::Line, raised: Option<(u32, u32)>) {
             let _ = line.write_str("TimingFault");
         }
         Some((kind, variant)) => {
-            let program = unsafe { &*state().program };
-            if kind < program.fault_count {
+            let program = unsafe { state().program.as_ref() };
+            // A module without systems has no fault table.
+            if let Some(program) = program
+                && kind < program.fault_count
+            {
                 let f = unsafe { &*program.faults.add(kind as usize) };
                 let _ = line.write_str(f.name.as_str());
                 if variant < f.variant_count {

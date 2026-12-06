@@ -573,3 +573,113 @@ fn async_tasks_wait_on_the_page_without_blocking_it() {
     assert_eq!(listener.len(), 4, "{out}");
     assert!(listener[3].starts_with("done; settled for 5"), "{out}");
 }
+
+/// Builds `file` (relative to the repository) for the browser into a fresh
+/// directory, writes `script` there as `run.mjs`, runs it in Node, and
+/// returns its output, then the `.d.ts` file. In `script`, `./main.` stands
+/// for the built files, which are named after `file`.
+fn run_in_node(tag: &str, file: &str, script: &str) -> String {
+    let Some(rt) = aether_tests::build_browser_runtime() else {
+        panic!("the browser runtime didn't build: is the wasm32-unknown-unknown target installed?");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-{tag}-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir", dir.to_str().unwrap(), file])
+        .env("AETHER_RT_WASM_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let stem = std::path::Path::new(file).file_stem().unwrap().to_str().unwrap();
+    let script_path = dir.join("run.mjs");
+    std::fs::write(&script_path, script.replace("./main.", &format!("./{stem}."))).unwrap();
+    let Ok(node) = Command::new("node").arg(&script_path).output() else {
+        std::fs::remove_dir_all(&dir).unwrap();
+        panic!("`node` is needed to run WebAssembly in the tests");
+    };
+    let types = std::fs::read_to_string(dir.join(format!("{stem}.d.ts"))).unwrap_or_default();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
+    format!("{}\n--- d.ts\n{types}", String::from_utf8_lossy(&node.stdout))
+}
+
+#[test]
+fn javascript_and_aether_call_each_other() {
+    // The task calls `draw` and `warn` in `gauge.js`; the script calls the
+    // exports, including one that raises.
+    let out = run_in_node(
+        "gauge",
+        "examples/web/gauge/src/main.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import * as m from \"./main.js\";\n\
+         const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)) });\n\
+         console.log(`f ${m.fahrenheit(20)} mean ${m.mean([19, 21, 22, 20], 4)} ${m.mean(new Int32Array([7]), 1)}`);\n\
+         try { m.mean([], 0); } catch (e) { console.log(`threw ${e.name} ${e.message}`); }\n\
+         setTimeout(() => p.stop(), 2600);\n",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines.contains(&"f 68 mean 20 7"), "{out}");
+    assert!(lines.contains(&"threw AetherFault ArithmeticFault"), "{out}");
+    let drawn: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| l.starts_with("room: "))
+        .collect();
+    assert_eq!(
+        &drawn[..5],
+        [
+            "room: 20.5 °C",
+            "room: 21.0 °C",
+            "room: 21.5 °C",
+            "room: 22.0 °C",
+            "room: 21.5 °C"
+        ],
+        "{out}"
+    );
+    assert!(lines.contains(&"warning: the room is warm"), "{out}");
+    assert!(
+        out.contains(
+            "export function mean(readings: Int32Array | ArrayLike<number>, count: number): number;"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_web_module_without_systems_is_called_from_javascript() {
+    // Strings both ways, `bigint`, `Bool`, a call back into an export from
+    // JavaScript, log lines from `js`, and a fault by name.
+    let out = run_in_node(
+        "jsmodule",
+        "tests/ui/js/called.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import * as m from \"./main.js\";\n\
+         const log = [];\n\
+         await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)), output: (l) => log.push(l.replace(/^\\[[^\\]]*\\] /, \"\")),\n\
+           js: { twice: (x) => m.add(x, x), seen: (s, n) => log.push(`seen ${s} ${n}`) } });\n\
+         console.log(`${m.greet(\"Ada\", true)} ${m.greet(\"Ada\", false)} ${m.add(2n ** 62n, 2n ** 62n)} ${m.uses_js(4n)}`);\n\
+         for (const f of [() => m.add(2n ** 64n - 1n, 1n), () => m.check(0)]) {\n\
+           try { f(); } catch (e) { console.log(`threw ${e.message}`); }\n\
+         }\n\
+         console.log(log.join(\"\\n\"));\n",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        &lines[..7],
+        [
+            "hello goodbye 9223372036854775808 16",
+            "threw ArithmeticFault",
+            "threw Check.Zero",
+            "info js: greeting Ada",
+            "seen Ada 3",
+            "info js: greeting Ada",
+            "seen Ada 3",
+        ],
+        "{out}"
+    );
+    assert!(
+        out.contains("export function add(a: bigint, b: bigint): bigint;"),
+        "{out}"
+    );
+}

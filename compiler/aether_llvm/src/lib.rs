@@ -87,15 +87,14 @@ mod debug;
 mod encode;
 mod func;
 mod glue;
+pub mod js;
 mod link;
 mod stack;
 mod system;
 mod ty;
 pub mod uf2;
 
-pub use link::{
-    link, link_rp2040, link_wasm, loader, rp2040_runtime_library, runtime_library, wasm_runtime_library,
-};
+pub use link::{link, link_rp2040, link_wasm, rp2040_runtime_library, runtime_library, wasm_runtime_library};
 
 pub use inkwell;
 
@@ -141,6 +140,7 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_try_recv", "bpp"),
     ("aether_rt_recv", "bpp"),
     ("aether_rt_wait_until", "bl"),
+    ("aether_rt_js_raised", "vb"),
     ("aether_rt_take", "vpp"),
     ("aether_rt_clock_now", "l"),
     ("aether_rt_fault_count", "h"),
@@ -196,7 +196,9 @@ impl Backend for LlvmBackend {
         let frames = frame_sizes(request.module, &module, &machine);
         let mut executable = None;
         if request.link {
-            if request.module.systems.is_empty() {
+            if request.module.systems.is_empty()
+                && !(request.module.browser && !request.module.js_exports.is_empty())
+            {
                 return Err(backend::Error::new(
                     "nothing to run: the program has no `system`; `--no-link` builds just the object file",
                 ));
@@ -205,6 +207,7 @@ impl Backend for LlvmBackend {
                 flash_image(&object, request.out_dir, request.name)?
             } else if request.target == Target::Wasm32 {
                 web_module(
+                    request.module,
                     &object,
                     request.out_dir,
                     request.name,
@@ -247,6 +250,7 @@ fn flash_image(
 /// Links a browser program into `<name>.wasm` and writes its loader,
 /// `<name>.js`; returns the `.wasm` file's path.
 fn web_module(
+    air: &Module,
     object: &std::path::Path,
     dir: &std::path::Path,
     name: &str,
@@ -258,11 +262,56 @@ fn web_module(
         &wasm_runtime_library(release)?,
         &wasm,
         release,
+        &wasm_exports(air),
     )?;
-    let js = dir.join(format!("{name}.js"));
-    std::fs::write(&js, loader(name))
-        .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", js.display())))?;
+    let write = |path: std::path::PathBuf, text: String| {
+        std::fs::write(&path, text)
+            .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", path.display())))
+    };
+    write(dir.join(format!("{name}.js")), js::loader(name, air))?;
+    write(dir.join(format!("{name}.d.ts")), js::types(air))?;
+    // The JavaScript modules `extern "js"` blocks name go in `js/` beside
+    // the loader, which imports them.
+    let mut copied: Vec<(&str, String)> = Vec::new();
+    for i in &air.js_imports {
+        let Some(m) = &i.module else { continue };
+        if copied.iter().any(|(from, _)| from == m) {
+            continue;
+        }
+        let file = js::module_file(m);
+        if let Some((other, _)) = copied.iter().find(|(_, f)| *f == file) {
+            return Err(backend::Error::new(format!(
+                "the JavaScript modules `{other}` and `{m}` have the same file name; rename one of them"
+            )));
+        }
+        let to = dir.join(&file);
+        let copy = std::fs::create_dir_all(dir.join("js")).and_then(|()| std::fs::copy(m, &to));
+        copy.map_err(|e| {
+            backend::Error::new(format!(
+                "cannot copy the JavaScript module `{m}` to `{}`: {e}",
+                to.display()
+            ))
+        })?;
+        copied.push((m, file));
+    }
     Ok(wasm)
+}
+
+/// What a web module exports besides its `@export(js)` functions: the
+/// entry point and the scheduler, and the scratch area and fault report if
+/// JavaScript calls it.
+fn wasm_exports(air: &Module) -> Vec<&'static str> {
+    let mut e = vec!["main", "aether_step"];
+    if !air.js_exports.is_empty() {
+        e.extend([
+            "aether_js_alloc",
+            "aether_js_enter",
+            "aether_js_leave",
+            "aether_js_fault",
+            "aether_js_fault_text",
+        ]);
+    }
+    e
 }
 
 /// The module, compiled and, for release builds, optimised.
@@ -392,9 +441,17 @@ pub fn codegen<'ctx>(
     cg.declare_functions();
     cg.declare_systems().map_err(|e| backend::Error::new(e.0))?;
     for (i, f) in air.functions.iter().enumerate() {
-        func::define(&mut cg, i).map_err(|e| backend::Error::new(format!("in `{}`: {}", f.name, e.0)))?;
+        let done = if f.kind == aether_air::FnKind::ExternJs {
+            cg.define_import(i)
+        } else {
+            func::define(&mut cg, i)
+        };
+        done.map_err(|e| backend::Error::new(format!("in `{}`: {}", f.name, e.0)))?;
     }
-    if !air.systems.is_empty() {
+    cg.define_exports().map_err(|e| backend::Error::new(e.0))?;
+    // A web module without systems still has a program table: its faults'
+    // names (SPEC D.5).
+    if !air.systems.is_empty() || air.browser {
         cg.emit_program().map_err(|e| backend::Error::new(e.0))?;
     }
     cg.module

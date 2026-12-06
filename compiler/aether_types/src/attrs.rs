@@ -64,14 +64,30 @@ impl Profile {
 
 /// The profile of a program: its first system's (all of them share it).
 pub fn program_profile(program: &Program) -> Option<Profile> {
-    program
+    let system = program
         .files
         .iter()
         .flat_map(|f| &f.ast.items)
         .find_map(|item| match item.kind {
             ItemKind::System { .. } => Some(Profile::of(&item.attrs)),
             _ => None,
-        })
+        });
+    // A program without systems that talks to JavaScript is a module for a
+    // web page (SPEC D.5).
+    system.or_else(|| uses_js(program).then_some(Profile::WasmBrowser))
+}
+
+/// Whether a program declares `extern "js"` functions or `@export(js)`.
+pub fn uses_js(program: &Program) -> bool {
+    program.files.iter().flat_map(|f| &f.ast.items).any(js_item)
+}
+
+/// An `extern "js"` function or an `@export(js)` function.
+pub fn js_item(item: &Item) -> bool {
+    match &item.kind {
+        ItemKind::Fn(f) => f.extern_js || item.attrs.iter().any(|a| a.name.name == "export"),
+        _ => false,
+    }
 }
 
 /// What `@derive` can give a type.
@@ -113,6 +129,8 @@ const PLACES: &[(&str, &[&str])] = &[
     ("repr", &["enum"]),
     ("fault", &["enum"]),
     ("ccsds", &["packet"]),
+    ("js", &["`extern \"js\"` block"]),
+    ("export", &["function"]),
 ];
 
 fn kind_name(kind: &ItemKind) -> &'static str {
@@ -122,6 +140,7 @@ fn kind_name(kind: &ItemKind) -> &'static str {
         ItemKind::TypeAlias { .. } => "type alias",
         ItemKind::Struct { .. } => "struct",
         ItemKind::Enum { .. } => "enum",
+        ItemKind::Fn(f) if f.extern_js => "`extern \"js\"` block",
         ItemKind::Fn(_) => "function",
         ItemKind::System { .. } => "system",
         ItemKind::Device { .. } => "device",
@@ -133,7 +152,10 @@ fn kind_name(kind: &ItemKind) -> &'static str {
 }
 
 fn article(what: &str) -> &'static str {
-    if what.starts_with(['a', 'e', 'i', 'o', 'u']) {
+    if what
+        .trim_start_matches('`')
+        .starts_with(['a', 'e', 'i', 'o', 'u'])
+    {
         "an"
     } else {
         "a"
@@ -169,10 +191,10 @@ impl Attrs<'_> {
                     a.name.span,
                     "E0190",
                     format!("the attribute `@{name}` is not supported yet"),
-                    "not an M1 attribute",
+                    "not an attribute yet",
                 );
                 self.add(i, |d| {
-                    d.note("M1 has `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault` and `@ccsds`")
+                    d.note("the attributes are `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@js` and `@export`")
                 });
                 continue;
             };
@@ -202,6 +224,8 @@ impl Attrs<'_> {
             match name {
                 "profile" => self.profile(a),
                 "derive" => self.derive_names(a),
+                "js" => self.js_module(a),
+                "export" => self.export(a),
                 _ => {}
             }
         }
@@ -234,6 +258,41 @@ impl Attrs<'_> {
                     "malformed",
                 );
             }
+        }
+    }
+
+    /// `@js(module = "./file.js")`: where an `extern "js"` block's functions
+    /// are, relative to the source file.
+    fn js_module(&mut self, a: &Attribute) {
+        let ok = matches!(&a.args[..], [Arg { name: Some(n), value }]
+            if n.name == "module" && matches!(&value.kind, ExprKind::Str(s) if s.ends_with(".js") || s.ends_with(".mjs")));
+        if !ok {
+            let i = self.error(
+                a.span,
+                "E0115",
+                "`@js` takes the JavaScript module, as in `@js(module = \"./chart.js\")`".into(),
+                "malformed",
+            );
+            self.add(i, |d| {
+                d.note("the module is a `.js` or `.mjs` file, relative to this source file")
+            });
+        }
+    }
+
+    /// `@export(js)`.
+    fn export(&mut self, a: &Attribute) {
+        let ok = matches!(&a.args[..], [Arg { name: None, value }]
+            if matches!(&value.kind, ExprKind::Name(id) if id.name == "js"));
+        if !ok {
+            let i = self.error(
+                a.span,
+                "E0115",
+                "`@export` takes where to export to: `@export(js)`".into(),
+                "malformed",
+            );
+            self.add(i, |d| {
+                d.note("JavaScript is the only place functions can be exported to so far")
+            });
         }
     }
 

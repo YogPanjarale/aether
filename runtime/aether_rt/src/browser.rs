@@ -321,6 +321,119 @@ fn after_fault(task: &Task) -> bool {
     }
 }
 
+// ---- calls from JavaScript (SPEC D.5) ----------------------------------------
+
+/// Where the loader copies strings and arrays given to `@export(js)`
+/// functions. A call's arguments are freed when it returns.
+const SCRATCH: usize = 64 * 1024;
+
+/// How deep calls from JavaScript can nest: an export that calls JavaScript
+/// that calls an export, and so on.
+const DEPTH: usize = 16;
+
+struct Scratch {
+    bytes: [u8; SCRATCH],
+    used: usize,
+    /// For each call in progress: the scratch area's use and the running
+    /// task when it began.
+    saved: [(usize, *const Task); DEPTH],
+    depth: usize,
+    /// The fault the last call raised, as text; empty if it didn't.
+    fault: Line,
+}
+
+struct ScratchCell(UnsafeCell<Scratch>);
+
+// The page has one thread.
+unsafe impl Sync for ScratchCell {}
+
+static JS: ScratchCell = ScratchCell(UnsafeCell::new(Scratch {
+    bytes: [0; SCRATCH],
+    used: 0,
+    saved: [(0, core::ptr::null()); DEPTH],
+    depth: 0,
+    fault: Line::new(),
+}));
+
+#[allow(clippy::mut_from_ref)]
+fn js() -> &'static mut Scratch {
+    unsafe { &mut *JS.0.get() }
+}
+
+/// Begins a call from JavaScript: returns its depth, for
+/// [`aether_js_leave`], or -1 if calls nest too deep. Log lines in the
+/// call come from `js`.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_js_enter() -> i32 {
+    let j = js();
+    if j.depth == DEPTH {
+        return -1;
+    }
+    let s = unsafe { state() };
+    j.saved[j.depth] = (j.used, s.task);
+    j.depth += 1;
+    j.fault.clear();
+    s.task = core::ptr::null();
+    s.raised = None;
+    (j.depth - 1) as i32
+}
+
+/// Ends the call that [`aether_js_enter`] began at `depth`, and any inside
+/// it that JavaScript abandoned: frees their arguments and goes back to
+/// the task that was running.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_js_leave(depth: i32) {
+    let j = js();
+    let Ok(d) = usize::try_from(depth) else { return };
+    if d >= j.depth {
+        return;
+    }
+    let (used, task) = j.saved[d];
+    j.used = used;
+    j.depth = d;
+    unsafe { state() }.task = task;
+}
+
+/// `bytes` bytes of the scratch area, aligned to `align` (a power of two);
+/// null if they don't fit.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_js_alloc(bytes: u32, align: u32) -> *mut u8 {
+    let j = js();
+    let base = j.bytes.as_mut_ptr() as usize;
+    let align = (align.max(1)) as usize;
+    let start = (base + j.used).next_multiple_of(align) - base;
+    let Some(end) = start.checked_add(bytes as usize).filter(|&e| e <= SCRATCH) else {
+        return core::ptr::null_mut();
+    };
+    j.used = end;
+    unsafe { j.bytes.as_mut_ptr().add(start) }
+}
+
+/// Called by an export's entry after the function returns: `raised` is 1
+/// if it raised, and the fault's name is kept for the loader to throw.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_js_raised(raised: u8) {
+    let j = js();
+    j.fault.clear();
+    if raised != 0 {
+        let s = unsafe { state() };
+        crate::fault_name(&mut j.fault, s.raised);
+        s.raised = None;
+    }
+}
+
+/// The length of the last call's fault text; 0 if it didn't raise.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_js_fault() -> u32 {
+    js().fault.as_str().len() as u32
+}
+
+/// The last call's fault text.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_js_fault_text() -> *const u8 {
+    js().fault.as_str().as_ptr()
+}
+
 /// Records the raised fault and emits `[time] fault task: Name, what`.
 fn report(task: &Task, what: &str) {
     let t = now();

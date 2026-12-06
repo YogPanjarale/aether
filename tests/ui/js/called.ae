@@ -1,0 +1,40 @@
+//@ check-pass
+// A web module without systems, called from JavaScript by
+// `a_web_module_without_systems_is_called_from_javascript` in
+// `compiler/aether/tests/build.rs`.
+
+@fault
+pub enum Check {
+    Zero
+}
+
+extern "js" {
+    fn twice(x: Int64) -> Int64
+    fn seen(name: Str, n: UInt8)
+}
+
+@export(js)
+pub fn greet(name: Str, first: Bool) -> Str {
+    log.info("greeting {name}")
+    seen(name, 3)
+    if first { "hello" } else { "goodbye" }
+}
+
+@export(js)
+pub fn add(a: UInt64, b: UInt64) -> UInt64 {
+    a + b
+}
+
+// Calls JavaScript, which calls `add`.
+@export(js)
+pub fn uses_js(x: Int64) -> Int64 {
+    twice(x) * 2
+}
+
+@export(js)
+pub fn check(x: Int32) -> Int32 uses raise(Check) {
+    if x == 0 {
+        raise Check.Zero
+    }
+    x
+}

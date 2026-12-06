@@ -974,7 +974,7 @@ Memory report · system Mem · profile realtime
 
 `aether explain <code>` explains every code the compiler emits; a test checks none is missing.
 
-Codes the guide already defines: `E0110` (from M2: a board module imported in a web page, Appendix D), `E0403` (from M2), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`.
+Codes the guide already defines: `E0110` (from M2: a board module imported in a web page, Appendix D), `E0403` (from M2), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`, `E1201` (from M2, Appendix D.5).
 
 New codes this spec adds. Except the internal `E0001`, they are listed in the guide's diagnostics index (`docs/src/appendix/diagnostics.md`) too.
 
@@ -1010,6 +1010,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0605` | Deadline longer than the period |
 | `E0703` | Malformed device declaration |
 | `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
+| `E1202` | `extern "js"` or `@export(js)` in a program whose system isn't for a web page (M2, Appendix D.5) |
 
 ## 15. Open questions
 
@@ -1122,14 +1123,14 @@ Tasks in a web page run on the browser's event loop. They are the tasks of secti
 - The loader is an ES module. `start(options)` instantiates the module, calls its `main`, and then calls its export `aether_step` from `setTimeout`. `aether_step` runs every released task and returns the milliseconds until the next release. `start` resolves to `{ stop() }`.
   - `options.output(line)` receives log and fault lines (default `console.log`).
   - `options.wasm` gives the module's bytes instead of fetching `<name>.wasm` beside the loader, as in Node.
-- **The module's interface,** which the loader provides and uses: it imports `aether.now()` (milliseconds, `performance.now()`) and `aether.write(ptr, len)` (a line, UTF-8). It exports `memory`, `main` and `aether_step`.
+- **The module's interface,** which the loader provides and uses: it imports `aether.now()` (milliseconds, `performance.now()`) and `aether.write(ptr, len)` (a line, UTF-8). It exports `memory`, `main` and `aether_step`. JavaScript functions add the imports and exports in D.5.
 - **Scheduling:** released tasks run one at a time to completion, the earliest release first, then in declaration order. A periodic release the page was too busy for is skipped, as on the simulator. `clock.now()` is nanoseconds since `main`, from `performance.now()`.
 - **Faults** are handled by `on fault` as on the simulator. A fault with no handler stops the program: no more tasks run.
 - `aether sim` and `aether flash` refuse a web page program (exit 2).
 
 ### D.3 Not yet
 
-`extern "js"`, `@export(js)`, the DOM layer and WebSockets are PLAN's next M2 rows. `select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`.
+The DOM layer and WebSockets are PLAN's next M2 rows. `select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`. D.5 lists what JavaScript functions don't do yet.
 
 ### D.4 Async functions and tasks
 
@@ -1171,3 +1172,44 @@ The browser runtime polls an async task:
 
 These wake-ups join the other releases in `aether_step`, earliest first, so a message a periodic task sends wakes a waiting task in the same step. A poll that returns ends the task; a raise is handled by `on fault`. With `restart`, the state is made again and the body starts again from the top; with `ignore`, the body starts again with the state as it was.
 
+### D.5 JavaScript functions
+
+From sitting 65. Written as in the guide ("Calling JavaScript", "Calling Aether from JavaScript"), with what M2 supports so far.
+
+**Declaring.**
+
+- `extern "js" { fn name(params) -> T uses ... }` at the top level declares functions written in JavaScript: signatures without bodies, one per line. A body is `E0101`, and so is `self`. Another language, as in `extern "C"`, is `E0190`.
+- `@js(module = "./file.js")` on the block says which ES module has them, relative to the source file (`.js` or `.mjs`; otherwise `E0115`). Without it, the page provides them: `start({ js: { name } })`, or else a function `name` on `globalThis`, looked up at each call.
+- The `uses` clause is the function's effects, since the compiler can't see inside it; `io` is accepted here and nowhere else in M2. A JavaScript function never raises.
+- `@export(js)` on a top-level function makes it callable from JavaScript under its own name. Malformed, it's `E0115`; so is the attribute on a method. Two exports with one name are `E0113`; an exported `async fn` is `E0190`.
+- These need a web page: in a program whose system has another profile, the first one is `E1202`. A program with no system that has any of them is a web module (profile `wasm-browser`).
+
+**What crosses** (otherwise `E1201`, or `E0190` for what will later):
+
+| Aether | WebAssembly | JavaScript |
+| --- | --- | --- |
+| `Int8` … `Int32`, `UInt8` … `UInt32`, and their ranges | `i32` | `number` |
+| `Int64`, `UInt64` | `i64` | `bigint` |
+| `Float32`, `Float64` | `f32`, `f64` | `number` |
+| `Bool` | `i32`, 0 or 1 | `boolean` |
+| `Str` | pointer and length, UTF-8 | `string`, copied |
+| `&[T]`, `T` a number type, as a parameter | pointer and length | a typed array (`Uint8Array`, `Float64Array`, …) |
+| `()` as the result | nothing | `undefined` |
+
+- `E1201`: `&var T`, `Owned<T>` and a returned slice, which JavaScript could keep after the call; a quantity, whose unit would be lost (pass `x.value_in(mV)`); `Size`.
+- `E0190`: a `Str` returned by a JavaScript function, and every other type (structs, enums, `Option`, tuples, arrays).
+
+**Calls into JavaScript.** Each `extern "js"` function is a WebAssembly import `js` / its qualified name (`main.draw`), which the loader supplies with a wrapper that converts the values. A string or slice argument is a view into linear memory, valid only during the call. An exception thrown by the function goes up through the program's frames to whatever called it; in a task, that stops the program.
+
+**Calls from JavaScript.** Each export `f` has an entry point `js.f` with the values above, which calls `f`. The loader exports a function `f` that:
+
+- copies string and array arguments into the runtime's 64 KiB scratch area (a `RangeError` if they don't fit), freed when the call returns;
+- passes a string result through 8 bytes of the scratch area;
+- throws an `Error` named `AetherFault` whose message is the fault (`ArithmeticFault`, `PowerFault.LowBattery`) if `f` raises. The fault doesn't count in `fault_log` and doesn't stop the program;
+- throws if `start()` hasn't finished, or if calls between JavaScript and the program nest more than 16 deep.
+
+A call can come while a task runs, from JavaScript the task called. Log lines from a call from JavaScript say `js` where a task's name would be.
+
+**Building.** Besides `<name>.wasm` and `<name>.js`, `aether build` writes `<name>.d.ts`, the loader's TypeScript types, and copies each module named by `@js` to `js/<file>` beside the loader, which imports it from there. Two modules with the same file name are an error. A web module with no system still has `main` and `aether_step`, which do nothing, so the loader is the same; to link it, `aether build` needs at least one export.
+
+**Not yet:** `@derive(Js)` structs, `JsValue`, `String<N>`, `Result` turned into a thrown error, `async fn` and `Promise` across the boundary, and the effects report's list of what JavaScript functions are assumed to do.

@@ -1,0 +1,44 @@
+// A thermometer on a web page: a task reads a simulated sensor and draws
+// it through JavaScript, and the page calls Aether to convert and average.
+
+// Written in `gauge.js`, beside this file; `aether build` copies it next to
+// the loader.
+@js(module = "./gauge.js")
+extern "js" {
+    fn draw(label: Str, celsius: Float64) uses io
+    fn warn(text: Str) uses io
+}
+
+// Called from the page as `fahrenheit(c)`.
+@export(js)
+pub fn fahrenheit(celsius: Float64) -> Float64 {
+    celsius * 9.0 / 5.0 + 32.0
+}
+
+// The mean of whole-degree readings. An empty list divides by zero: the
+// call raises `ArithmeticFault`, which the page gets as a thrown `Error`.
+@export(js)
+pub fn mean(readings: &[Int32], count: Int32) -> Int32 {
+    var total: Int32 = 0
+    for r in readings {
+        total += *r
+    }
+    total / count
+}
+
+@profile(wasm_browser)
+system Gauge {
+    task sensor every 500 ms
+        state celsius: Float64 = 20.0
+        state step: Float64 = 0.5
+    {
+        celsius += step
+        if celsius >= 22.0 or celsius <= 20.0 {
+            step = -step
+        }
+        draw("room", celsius)
+        if celsius >= 22.0 {
+            warn("the room is warm")
+        }
+    }
+}

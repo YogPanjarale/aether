@@ -1,0 +1,21 @@
+//@ check-pass
+// A program without systems that talks to JavaScript is a module for a
+// web page.
+
+@fault
+pub enum Bad {
+    Negative
+}
+
+extern "js" {
+    fn report(x: Int32)
+}
+
+@export(js)
+pub fn clamp(x: Int32) -> Int32 uses raise(Bad) {
+    if x < 0 {
+        raise Bad.Negative
+    }
+    report(x)
+    if x > 100 { 100 } else { x }
+}

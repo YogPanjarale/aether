@@ -63,6 +63,9 @@ pub struct Parser<'a> {
     errors: Vec<Diagnostic>,
     /// Raw token index of the last error, to avoid piling errors on one token.
     last_error_at: Option<usize>,
+    /// Items parsed along with the last one: the rest of an `extern "js"`
+    /// block's functions, which become top-level items.
+    extra_items: Vec<Item>,
 }
 
 /// Tokens after which a newline does not end a statement.
@@ -162,6 +165,7 @@ impl<'a> Parser<'a> {
             pending_gt: false,
             errors: Vec::new(),
             last_error_at: None,
+            extra_items: Vec::new(),
         }
     }
 

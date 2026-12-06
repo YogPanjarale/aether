@@ -96,6 +96,9 @@ pub extern "C" fn aether_rt_log_begin(level: u8) {
     let _ = write!(s.line, "] {level} ");
     if !s.task.is_null() {
         let _ = s.line.write_str(unsafe { &*s.task }.name.as_str());
+    } else if cfg!(feature = "browser") {
+        // In a call from JavaScript (SPEC D.5).
+        let _ = s.line.write_str("js");
     }
     let _ = s.line.write_str(": ");
 }

@@ -459,6 +459,9 @@ pub struct Effect {
 pub struct FnDecl {
     /// `async fn`: calling it gives a future, which `.await` runs.
     pub is_async: bool,
+    /// Declared in `extern "js" { }`: implemented in JavaScript, with an
+    /// empty body here. Its attributes are the block's (`@js(module = ...)`).
+    pub extern_js: bool,
     pub name: Ident,
     pub self_param: Option<SelfParam>,
     pub params: Vec<Param>,

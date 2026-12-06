@@ -204,6 +204,12 @@ AIR stays in every case: every target depends on it.
   - **Example and tests:** `examples/web/beacon` runs in Node, in a test. `report memory` counts async frames as static memory.
   - **Not done:** `select`, `with_timeout`, `send(x).await` on `block` channels, and async tasks in `@profile(realtime)` (the guide's background executor).
   - **Fixed on the way:** a task body ending in `while … bound N` gave invalid AIR (its `Bool` went to the body's `()` result). This bug was there in M1.
+- **Sittings 65–68:** JavaScript functions, M2's third row, on plan (four briefs, worked through in one go).
+  - **Language:** `extern "js"` blocks with `@js(module = ...)`, and `@export(js)`. Numbers, `Bool`, `Str` and slices of numbers cross; `E1201` for what can't, `E1202` outside a web page. A program with no system that uses them is a web module.
+  - **Backend and runtime:** imports and exports with the JS ABI; the runtime has a scratch area for arguments from JavaScript, and reports a fault in an export by name.
+  - **Generated JavaScript:** the loader converts values, imports the `@js` modules (copied to `js/`), exports a wrapper for each export that throws `AetherFault` when it raises, and comes with a `.d.ts`.
+  - **Example and tests:** `examples/web/gauge` and a web module run in Node, in tests.
+  - **Not done:** `@derive(Js)`, `JsValue`, `String<N>`, strings returned from JavaScript, `Result` and `Promise` across the boundary, and the effects report's assumptions. Still not opened in a real browser.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

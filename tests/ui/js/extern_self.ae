@@ -1,0 +1,7 @@
+//@ check-fail
+// A JavaScript function has no `self`, and no body.
+
+extern "js" {
+    fn draw(self)
+    fn clear() {}
+}

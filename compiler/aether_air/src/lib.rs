@@ -65,6 +65,24 @@ pub struct Module {
     /// The program's systems are for a web page (`@profile(wasm_browser)`):
     /// it's built as WebAssembly.
     pub browser: bool,
+    /// Functions implemented in JavaScript (`extern "js"`), in declaration
+    /// order.
+    pub js_imports: Vec<JsImport>,
+    /// Functions JavaScript can call (`@export(js)`).
+    pub js_exports: Vec<FnId>,
+}
+
+/// An `extern "js"` function: a [`FnKind::ExternJs`] function with no
+/// blocks, which the backend makes a call into JavaScript.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JsImport {
+    pub function: FnId,
+    /// The JavaScript function's name.
+    pub name: String,
+    /// The module it's in, from `@js(module = ...)`: the path, relative to
+    /// the directory the compiler runs in. `None` for a function the page
+    /// provides when it starts the program.
+    pub module: Option<String>,
 }
 
 impl Module {
@@ -332,6 +350,8 @@ pub enum FnKind {
     /// One activation: `_1` is `&var` the `owns` tuple, `_2` `&var` the
     /// `state` tuple.
     TaskBody,
+    /// Implemented in JavaScript (see [`JsImport`]): it has no blocks.
+    ExternJs,
 }
 
 #[derive(Clone, Debug, PartialEq)]

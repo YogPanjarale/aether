@@ -1,0 +1,45 @@
+error[E1201]: the quantity `Volt` can't cross to JavaScript without its unit
+ --> tests/ui/js/types.ae:6:16
+  |
+6 |     fn take(v: Volt)
+  |                ^^^^ can't cross to JavaScript
+  |
+help: pass a number in a unit you name, such as `x.value_in(mV)` with a `Float64` parameter
+
+error[E1201]: `&var UInt32` can't cross to JavaScript: it could keep the reference and change the value later
+ --> tests/ui/js/types.ae:7:16
+  |
+7 |     fn keep(x: &var UInt32)
+  |                ^^^^^^^^^^^ can't cross to JavaScript
+  |
+help: pass the value, or return what changed
+
+error[E0190]: returning `Str` to JavaScript is not supported yet
+ --> tests/ui/js/types.ae:8:18
+  |
+8 |     fn give() -> Str
+  |                  ^^^ can't cross to JavaScript
+  |
+help: a JavaScript function can return a number, `Bool` or nothing so far
+
+error[E0190]: passing `(UInt8, UInt8)` to JavaScript is not supported yet
+ --> tests/ui/js/types.ae:9:16
+  |
+9 |     fn pair(p: (UInt8, UInt8))
+  |                ^^^^^^^^^^^^^^ can't cross to JavaScript
+  |
+help: numbers, `Bool` and `Str` cross, and so do slices of numbers as parameters
+
+error[E1201]: `Size` is the size of things in memory, so it doesn't cross to JavaScript
+  --> tests/ui/js/types.ae:10:17
+   |
+10 |     fn count(n: Size)
+   |                 ^^^^ can't cross to JavaScript
+   |
+help: use a sized integer such as `UInt32`
+
+error[E1201]: returning `&[UInt8]` to JavaScript would let it keep a borrow after the call
+  --> tests/ui/js/types.ae:14:29
+   |
+14 | pub fn view(b: &[UInt8]) -> &[UInt8] {
+   |                             ^^^^^^^^ can't cross to JavaScript

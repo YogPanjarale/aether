@@ -25,6 +25,7 @@ use crate::ops::{self, Side, base_symbol};
 use crate::ty::{Const, FloatTy, IntTy, Ty, VarKind};
 
 mod asyncs;
+mod js;
 mod method;
 mod pat;
 mod system;
@@ -94,6 +95,10 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
             _ => item,
         };
         let ItemKind::Fn(decl) = &item.kind else { continue };
+        // Implemented in JavaScript: there is no body to check.
+        if decl.extern_js {
+            continue;
+        }
         let Some(ItemSig::Fn(sig)) = types.items.get(&id) else {
             continue;
         };
@@ -133,6 +138,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
     types.calls = calls;
     types.locals.extend(locals);
     diags.extend(asyncs::cycles(program, res, types));
+    diags.extend(js::check(program, res, types));
     diags
 }
 

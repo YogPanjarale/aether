@@ -504,6 +504,9 @@ impl<'a> Fx<'a> {
                     );
                     self.add(i, |d| d.help("declare it with `async fn`"));
                 }
+                // JavaScript can do anything; `io` says it talks to the
+                // world. It isn't tracked further yet.
+                "io" if decl.extern_js => {}
                 other @ ("alloc" | "io" | "net") => {
                     self.error(
                         site,

@@ -1,0 +1,7 @@
+error[E0190]: `extern "C"` is not supported yet
+ --> tests/ui/js/extern_c.ae:4:8
+  |
+4 | extern "C" {
+  |        ^^^ not supported
+  |
+help: only `extern "js"` is supported, for web pages

@@ -58,6 +58,20 @@ impl Validator<'_> {
 
     fn function(&mut self) {
         let f = self.f;
+        if f.kind == crate::FnKind::ExternJs {
+            if !f.blocks.is_empty() {
+                self.problem("an `extern \"js\"` function with blocks");
+            }
+            if !self.m.js_imports.iter().any(|i| {
+                self.m
+                    .functions
+                    .get(i.function.0 as usize)
+                    .is_some_and(|g| std::ptr::eq(g, f))
+            }) {
+                self.problem("an `extern \"js\"` function that isn't imported");
+            }
+            return;
+        }
         if f.blocks.is_empty() {
             self.problem("no blocks");
             return;

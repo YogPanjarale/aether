@@ -1,0 +1,20 @@
+//@ check-fail
+// JavaScript runs only in a web page (E1202), reported once.
+
+extern "js" {
+    fn plot(x: Float64)
+    fn clear()
+}
+
+@export(js)
+pub fn double(x: Int32) -> Int32 {
+    x * 2
+}
+
+@profile(realtime)
+system Sat {
+    task t every 1 s {
+        plot(1.0)
+        clear()
+    }
+}
