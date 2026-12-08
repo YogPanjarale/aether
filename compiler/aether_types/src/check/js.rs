@@ -46,7 +46,7 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
                 let (Some(first), Some(last)) = (import.path.first(), import.path.last()) else {
                     continue;
                 };
-                if first.name != "web" || wrong_profile {
+                if !matches!(first.name.as_str(), "web" | "net") || wrong_profile {
                     continue;
                 }
                 wrong_profile = true;
@@ -162,7 +162,13 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
         let Some(ItemSig::Fn(sig)) = types.items.get(&id) else {
             continue;
         };
+        // A standard module may lend JavaScript a buffer to fill during the
+        // call (`net.ws`'s `recv`).
+        let standard = is_standard_source(&source.name);
         for (p, (_, t)) in decl.params.iter().zip(&sig.params) {
+            if standard && side == Side::Import && numbers_var(t) {
+                continue;
+            }
             if let Some((code, message, help)) = crossing(res, t, side, false) {
                 error(p.ty.span, code, message, "can't cross to JavaScript", help);
             }
@@ -173,6 +179,12 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
         }
     }
     diags
+}
+
+/// `&var [T]`, `T` a sized number type.
+fn numbers_var(t: &Ty) -> bool {
+    matches!(t, Ty::Ref { mutable: true, inner } if matches!(&**inner,
+        Ty::Slice(e) if matches!(**e, Ty::Int(i) if i != IntTy::Size) || matches!(**e, Ty::Float(_))))
 }
 
 /// Why a parameter (or, with `ret`, the result) of type `t` can't cross

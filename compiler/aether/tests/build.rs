@@ -597,6 +597,11 @@ fn run_in_node(tag: &str, file: &str, script: &str) -> String {
         dir.join("fakedom.mjs"),
     )
     .unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/web/link/server.mjs"),
+        dir.join("server.mjs"),
+    )
+    .unwrap();
     let script_path = dir.join("run.mjs");
     std::fs::write(&script_path, script.replace("./main.", &format!("./{stem}."))).unwrap();
     let Ok(node) = Command::new("node").arg(&script_path).output() else {
@@ -741,4 +746,86 @@ fn a_task_that_faults_at_once_leaves_the_page_running() {
          setTimeout(() => { p.stop(); console.log(faults > 1 ? \"page ran\" : `faults: ${faults}`); }, 50);\n",
     );
     assert!(out.starts_with("page ran\n"), "{out}");
+}
+
+#[test]
+fn a_websocket_client_sends_and_receives() {
+    // `tests/ui/js/ws.ae` against `examples/web/link/server.mjs` on a fixed
+    // port (the program's URL is a literal): text and binary both ways, a
+    // message too big for the buffer, and the close.
+    let out = run_in_node(
+        "ws",
+        "tests/ui/js/ws.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import { serve } from \"./server.mjs\";\n\
+         const got = [];\n\
+         const server = await serve((peer) => {\n\
+           peer.onmessage = (d) => {\n\
+             got.push(typeof d === \"string\" ? `text ${d}` : `binary ${[...d]}`);\n\
+             if (got.length === 2) {\n\
+               peer.send(\"hi there\");\n\
+               peer.send(new Uint8Array([9, 8, 7, 6]));\n\
+               peer.send(new Uint8Array(40));\n\
+               setTimeout(() => peer.close(), 20);\n\
+             }\n\
+           };\n\
+         }, 47913);\n\
+         const m = await import(\"./main.js\");\n\
+         const lines = [];\n\
+         const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)), output: (l) => lines.push(l.replace(/^\\[[^\\]]*\\] /, \"\")) });\n\
+         setTimeout(() => { p.stop(); server.close(); console.log(got.join(\"\\n\")); console.log(lines.join(\"\\n\")); process.exit(0); }, 400);\n",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        &lines[..7],
+        [
+            "text hello",
+            "binary 1,2,3",
+            "info client: connected",
+            "info client: text 8",
+            "info client: binary 4, first 9",
+            "info client: too big: 40",
+            "info client: closed",
+        ],
+        "{out}"
+    );
+}
+
+#[test]
+fn the_link_example_reconnects() {
+    // The server sends two readings and closes; the page says so, connects
+    // again a second later, and counts the third.
+    let out = run_in_node(
+        "link",
+        "examples/web/link/src/main.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import { serve } from \"./server.mjs\";\n\
+         import { document, element } from \"./fakedom.mjs\";\n\
+         globalThis.document = document;\n\
+         const status = element(\"span\", \"status\"), reading = element(\"span\", \"reading\"), count = element(\"span\", \"count\");\n\
+         const seen = [];\n\
+         const watch = setInterval(() => { if (seen.at(-1) !== status.textContent) seen.push(status.textContent); }, 2);\n\
+         let connections = 0;\n\
+         const server = await serve((peer) => {\n\
+           connections++;\n\
+           if (connections === 1) {\n\
+             peer.send(new Uint8Array([0, 215]));\n\
+             peer.send(new Uint8Array([0, 217]));\n\
+             setTimeout(() => peer.close(), 50);\n\
+           } else {\n\
+             peer.send(new Uint8Array([1, 4]));\n\
+           }\n\
+         }, 8090);\n\
+         const m = await import(\"./main.js\");\n\
+         const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)) });\n\
+         setTimeout(() => {\n\
+           p.stop(); server.close(); clearInterval(watch);\n\
+           console.log(`${seen.join(\" > \")} | ${reading.textContent} | ${count.textContent}`);\n\
+           process.exit(0);\n\
+         }, 1600);\n",
+    );
+    assert!(
+        out.starts_with(" > connecting > connected > disconnected > connecting > connected | 26.0 | 3\n"),
+        "{out}"
+    );
 }

@@ -1,0 +1,14 @@
+//@ check-fail
+// A send can fail, so its `Result` must be used (E0206).
+
+import net.ws
+
+@profile(wasm_browser)
+system Page {
+    async task t {
+        match ws.connect("ws://127.0.0.1:8090/").await {
+            Ok(socket) => socket.send_text("hello")
+            Err(_) => {}
+        }
+    }
+}

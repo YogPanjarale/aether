@@ -303,7 +303,7 @@ fn web_module(
 /// JavaScript calls it.
 fn wasm_exports(air: &Module) -> Vec<&'static str> {
     let mut e = vec!["main", "aether_step"];
-    if js::uses_dom(air) {
+    if js::uses_signals(air) {
         e.push("aether_js_signal");
     }
     if !air.js_exports.is_empty() {

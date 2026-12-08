@@ -1,0 +1,53 @@
+// A live reading over a WebSocket (`net.ws`), shown on the page
+// (`web.dom`). `server.mjs` streams it; when the connection closes or
+// can't be made, the task tries again a second later.
+
+import net.ws
+import web.dom
+
+@fault
+enum LinkFault {
+    MissingElement
+}
+
+@profile(wasm_browser)
+system Link {
+    async task telemetry on fault restart {
+        let status = dom.query("#status").or_raise(LinkFault.MissingElement)
+        let reading = dom.query("#reading").or_raise(LinkFault.MissingElement)
+        let count = dom.query("#count").or_raise(LinkFault.MissingElement)
+        var buf: [UInt8; 64] = [0; 64]
+        var received: Int64 = 0
+        loop {
+            status.set_text("connecting")
+            match ws.connect("ws://127.0.0.1:8090/").await {
+                Ok(socket) => {
+                    status.set_text("connected")
+                    let _ = socket.send_text("hello from Aether")
+                    var open = true
+                    while open {
+                        match socket.recv(&var buf).await {
+                            .Binary(n) => {
+                                if n == 2 {
+                                    // Tenths of a degree, big-endian.
+                                    let tenths = (buf[0] as Int32) * 256 + (buf[1] as Int32)
+                                    reading.set_number((tenths as Float64) / 10.0, 1)
+                                    received += 1
+                                    count.set_int(received)
+                                }
+                            }
+                            .Text(_) => {}
+                            .TooBig(_) => {}
+                            .Closed => {
+                                open = false
+                            }
+                        }
+                    }
+                    status.set_text("disconnected")
+                }
+                Err(_) => status.set_text("no server")
+            }
+            sleep(1 s).await
+        }
+    }
+}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Aether link</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; }
+    #reading { font-size: 2rem; }
+  </style>
+</head>
+<body>
+  <h1>Aether link</h1>
+  <p>Link: <span id="status">starting</span></p>
+  <p><span id="reading">–</span> °C</p>
+  <p>Readings received: <span id="count">0</span></p>
+  <script type="module">
+    import { start } from "../target/wasm32/debug/link.js";
+    await start();
+  </script>
+</body>
+</html>

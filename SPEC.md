@@ -1130,7 +1130,7 @@ Tasks in a web page run on the browser's event loop. They are the tasks of secti
 
 ### D.3 Not yet
 
-WebSockets are PLAN's next M2 row. `select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`. D.5 lists what JavaScript functions don't do yet.
+The dashboard (PLAN's next M2 row) is not built yet. `select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`. D.5 lists what JavaScript functions don't do yet.
 
 ### D.4 Async functions and tasks
 
@@ -1196,7 +1196,7 @@ From sitting 65. Written as in the guide ("Calling JavaScript", "Calling Aether 
 | `&[T]`, `T` a number type, as a parameter | pointer and length | a typed array (`Uint8Array`, `Float64Array`, …) |
 | `()` as the result | nothing | `undefined` |
 
-- `E1201`: `&var T`, `Owned<T>` and a returned slice, which JavaScript could keep after the call; a quantity, whose unit would be lost (pass `x.value_in(mV)`); `Size`.
+- `E1201`: `&var T`, `Owned<T>` and a returned slice, which JavaScript could keep after the call; a quantity, whose unit would be lost (pass `x.value_in(mV)`); `Size`. A standard module may give an `extern "js"` function `&var [T]` of numbers, for JavaScript to fill during the call (`net.ws`'s `recv`).
 - `E0190`: a `Str` returned by a JavaScript function, and every other type (structs, enums, `Option`, tuples, arrays).
 
 **Calls into JavaScript.** Each `extern "js"` function is a WebAssembly import `js` / its qualified name (`main.draw`), which the loader supplies with a wrapper that converts the values. A string or slice argument is a view into linear memory, valid only during the call. An exception thrown by the function goes up through the program's frames to whatever called it; in a task, that stops the program.
@@ -1244,3 +1244,27 @@ The guide's `label.set_text(count)` with a number is `set_int` or `set_number` h
 **Handles.** The loader keeps a table of elements; a handle is an index, 0 for none. Each element gets one handle, which is never freed or reused: a page that makes elements without end grows the table.
 
 **Not yet:** the guide's `#html` templates, `JsValue`, reading an input's text, storage, and the rest of the DOM. The guide generates `web.dom` from WebIDL; here it is written by hand.
+
+### D.7 A WebSocket client: `net.ws`
+
+From sitting 71. A part of the guide's `net.ws` ("HTTP and WebSockets"), written in Aether like `web.dom` (D.6) on the browser's `WebSocket`. `import net.ws` makes `ws` name it; outside a web page the import is `E1202`.
+
+| Item | What it does |
+| --- | --- |
+| `Socket` | A handle to a connection: `Copy`, `Eq` |
+| `Error` | `Failed` (the connection couldn't be made), `Closed` |
+| `Message` | `Text(n)`, `Binary(n)`: a message of `n` bytes (text as UTF-8), copied to the start of the buffer; `TooBig(n)`: longer than the buffer, dropped; `Closed` |
+| `ws.connect(url: Str) -> Result<Socket, Error>` (async) | Opens a connection (`ws://` or `wss://`) and waits until it is open or has failed |
+| `s.send_binary(bytes: &[UInt8]) -> Result<(), Error>`, `s.send_text(text: Str) -> Result<(), Error>` | Queue a message in the browser; they don't wait. `Err(Closed)` if the socket isn't open |
+| `s.recv(buf: &var [UInt8]) -> Message` (async) | Waits for the next message and copies it into `buf` |
+| `s.close()` | Closes the connection |
+
+- **Messages wait.** The loader queues each socket's messages in order until `recv` takes them, so nothing is missed while the task does something else. Each arrival, the opening and the close signal the socket's key, as events do in D.6.
+- **Differences from the guide:**
+  - the guide's `ws.Socket<frame = 4 KiB>.connect(url"...")` is `ws.connect("...")` with a buffer the program owns;
+  - `recv` gives a length rather than the text or bytes;
+  - there's no `with_timeout`;
+  - a close's reason isn't kept;
+  - errors carry no detail, because the browser gives none.
+- **Not yet:** the server side (`upgrade_websocket`), `net.http`, MQTT over WebSocket, and frames bigger than one message the program reads in parts.
+

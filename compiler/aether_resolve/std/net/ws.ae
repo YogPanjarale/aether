@@ -1,0 +1,102 @@
+// `net.ws`: a WebSocket client, for programs in a web page (SPEC D.7).
+//
+// A `Socket` is a handle to the browser's `WebSocket`, kept by the loader,
+// which queues what arrives until a task asks for it.
+
+extern "js" {
+    fn ws_open(url: Str) -> UInt32
+    fn ws_key(socket: UInt32) -> UInt32
+    fn ws_state(socket: UInt32) -> UInt32
+    fn ws_send_binary(socket: UInt32, bytes: &[UInt8]) -> Bool
+    fn ws_send_text(socket: UInt32, text: Str) -> Bool
+    fn ws_peek(socket: UInt32) -> UInt32
+    fn ws_length(socket: UInt32) -> UInt32
+    fn ws_take(socket: UInt32, buf: &var [UInt8]) -> UInt32
+    fn ws_close(socket: UInt32)
+}
+
+/// A WebSocket connection.
+@derive(Copy, Eq)
+pub struct Socket {
+    handle: UInt32
+    key: UInt32
+}
+
+/// Why a connection failed or a message couldn't be sent.
+@derive(Copy, Eq, Debug)
+pub enum Error {
+    /// The connection couldn't be made.
+    Failed
+    /// The connection is closed.
+    Closed
+}
+
+/// What `recv` received. The lengths are in bytes, at the start of the
+/// buffer given to `recv`.
+@derive(Copy, Eq, Debug)
+pub enum Message {
+    /// Text, as UTF-8.
+    Text(UInt32)
+    Binary(UInt32)
+    /// A message longer than the buffer, of this length: dropped.
+    TooBig(UInt32)
+    /// The connection closed.
+    Closed
+}
+
+/// Opens a connection to `url` (`ws://` or `wss://`) and waits until it is
+/// open.
+pub async fn connect(url: Str) -> Result<Socket, Error> {
+    let handle = ws_open(url)
+    let socket = Socket { handle: handle, key: ws_key(handle) }
+    loop {
+        let now = ws_state(handle)
+        if now == 1 {
+            return Ok(socket)
+        }
+        if now != 0 {
+            return Err(Error.Failed)
+        }
+        js_event(socket.key).await
+    }
+}
+
+extend Socket {
+    /// Sends a binary message. The browser queues it; this doesn't wait.
+    pub fn send_binary(&self, bytes: &[UInt8]) -> Result<(), Error> {
+        if ws_send_binary(self.handle, bytes) { Ok(()) } else { Err(Error.Closed) }
+    }
+
+    /// Sends a text message.
+    pub fn send_text(&self, text: Str) -> Result<(), Error> {
+        if ws_send_text(self.handle, text) { Ok(()) } else { Err(Error.Closed) }
+    }
+
+    /// Waits for the next message and copies it to the start of `buf`.
+    /// Messages wait in order until asked for.
+    pub async fn recv(&self, buf: &var [UInt8]) -> Message {
+        loop {
+            let kind = ws_peek(self.handle)
+            if kind == 0 {
+                js_event(self.key).await
+            } else if kind == 3 {
+                return Message.Closed
+            } else {
+                let length = ws_length(self.handle)
+                let copied = ws_take(self.handle, buf)
+                if copied < length {
+                    return Message.TooBig(length)
+                }
+                if kind == 1 {
+                    return Message.Text(length)
+                }
+                return Message.Binary(length)
+            }
+        }
+    }
+
+    /// Closes the connection.
+    pub fn close(&self) {
+        ws_close(self.handle)
+    }
+}

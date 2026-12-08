@@ -217,6 +217,11 @@ AIR stays in every case: every target depends on it.
   - **Example and tests:** `examples/web/panel` runs in Node against a small stand-in DOM, in a test.
   - **Fixed on the way:** an async task that raised as soon as it started, with `on fault restart`, restarted forever inside one step and froze the page (from sitting 63). It now restarts at the next step.
   - **Not done:** `#html` templates, `select` over events, reading an input's text, and freeing element handles. Still not opened in a real browser.
+- **Sittings 71–72:** the WebSocket client, M2's fifth row, on plan (two briefs, worked through in one go).
+  - **`net.ws`** is written in Aether like `web.dom`: `ws.connect(url).await`, `send_text`, `send_binary`, `recv(&var buf).await` giving `Text`, `Binary`, `TooBig` or `Closed`, and `close`. The loader queues each socket's messages so none are missed.
+  - **Boundary:** standard modules may lend JavaScript a `&var [T]` of numbers to fill during a call.
+  - **Example and tests:** `examples/web/link` shows a live reading and reconnects. Its `server.mjs`, a small WebSocket server in Node with no packages, streams readings; tests use it to check both directions, a message too big for the buffer, the close, and reconnecting.
+  - **Not done:** `with_timeout`, close reasons, the server side and `net.http`. Still not opened in a real browser.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

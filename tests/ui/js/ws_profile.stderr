@@ -1,0 +1,7 @@
+error[E1202]: `net.ws` is for web pages, but the program is for profile `realtime`
+ --> tests/ui/js/ws_profile.ae:4:8
+  |
+4 | import net.ws
+  |        ^^^^^^ JavaScript runs only in a web page
+  |
+help: use `@profile(wasm_browser)` on the system, or move this to a program for a web page

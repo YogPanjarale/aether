@@ -1,0 +1,37 @@
+//@ check-pass
+// A WebSocket client (net.ws): every kind of message. Also run against a
+// server by `a_websocket_client_sends_and_receives` in
+// `compiler/aether/tests/build.rs`.
+
+import net.ws
+
+@fault
+enum LinkFault {
+    NoConnection
+}
+
+@profile(wasm_browser)
+system Link {
+    async task client on fault ignore {
+        let socket = ws.connect("ws://127.0.0.1:47913/").await.or_raise(LinkFault.NoConnection)
+        log.info("connected")
+        var buf: [UInt8; 16] = [0; 16]
+        socket.send_text("hello").or_raise(LinkFault.NoConnection)
+        socket.send_binary(&[1, 2, 3]).or_raise(LinkFault.NoConnection)
+        var running = true
+        while running bound 10 {
+            match socket.recv(&var buf).await {
+                .Text(n) => log.info("text {n}")
+                .Binary(n) => {
+                    let first = buf[0]
+                    log.info("binary {n}, first {first}")
+                }
+                .TooBig(n) => log.info("too big: {n}")
+                .Closed => {
+                    log.info("closed")
+                    running = false
+                }
+            }
+        }
+    }
+}

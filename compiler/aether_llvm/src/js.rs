@@ -101,10 +101,8 @@ pub fn js_ty(t: &Ty) -> Option<JsTy> {
         Ty::Bool => JsTy::Bool,
         Ty::Str => JsTy::Str,
         Ty::Tuple(ts) if ts.is_empty() => JsTy::Unit,
-        Ty::Ref {
-            mutable: false,
-            inner,
-        } => match &**inner {
+        // `&var [T]` only in standard modules (the front end checks).
+        Ty::Ref { inner, .. } => match &**inner {
             Ty::Slice(e) => JsTy::Slice(match &**e {
                 Ty::Int(i) => {
                     let (bits, signed) = int(*i)?;
@@ -407,9 +405,15 @@ fn params_of(m: &Module, id: FnId) -> Vec<(String, JsTy)> {
 /// provides its imports and runs its tasks on the event loop, and which
 /// exports each `@export(js)` function.
 pub fn loader(name: &str, m: &Module) -> String {
-    let uses_dom = uses_dom(m);
-    let dom = if uses_dom { DOM } else { "" };
-    let deliver = if uses_dom {
+    let used: Vec<&StdJs> = STD_JS.iter().filter(|s| uses(m, s.prefix)).collect();
+    let mut dom = String::new();
+    if !used.is_empty() {
+        dom.push_str("  // Keys for `signal`, shared by the standard modules.\n  let nextKey = 1;\n");
+    }
+    for s in &used {
+        dom.push_str(s.code);
+    }
+    let deliver = if !used.is_empty() {
         "    for (const key of pending.splice(0)) instance.exports.aether_js_signal(key);\n"
     } else {
         ""
@@ -454,7 +458,9 @@ pub fn loader(name: &str, m: &Module) -> String {
                 let k = modules.iter().position(|x| x == p).unwrap();
                 format!("js{k}.{}", i.name)
             }
-            None if uses_dom_import(&f.name) => format!("dom.{}", i.name),
+            None if let Some(s) = STD_JS.iter().find(|s| f.name.starts_with(s.prefix)) => {
+                format!("{}.{}", s.table, i.name)
+            }
             None => format!("host(\"{}\")", i.name),
         };
         let call = format!("{callee}({})", js_args.join(", "));
@@ -567,18 +573,102 @@ export async function start(options = {{}}) {{
     out
 }
 
-/// Whether an AIR function is one of `web.dom`'s `extern "js"` functions,
-/// which the loader supplies itself.
-fn uses_dom_import(qualified: &str) -> bool {
-    qualified.starts_with("web.dom.")
+/// A standard module whose `extern "js"` functions the loader supplies
+/// itself: the prefix of their qualified names, the JavaScript object that
+/// has them, and the code that makes it.
+struct StdJs {
+    prefix: &'static str,
+    table: &'static str,
+    code: &'static str,
 }
 
-/// Whether the program uses `web.dom`.
-pub fn uses_dom(m: &Module) -> bool {
+const STD_JS: &[StdJs] = &[
+    StdJs {
+        prefix: "web.dom.",
+        table: "dom",
+        code: DOM,
+    },
+    StdJs {
+        prefix: "net.ws.",
+        table: "ws",
+        code: WS,
+    },
+];
+
+/// Whether the program calls JavaScript functions named `prefix...`.
+fn uses(m: &Module, prefix: &str) -> bool {
     m.js_imports
         .iter()
-        .any(|i| uses_dom_import(&m.function(i.function).name))
+        .any(|i| m.function(i.function).name.starts_with(prefix))
 }
+
+/// Whether the program uses a standard module that signals tasks from
+/// JavaScript (`web.dom`, `net.ws`), so the module exports
+/// `aether_js_signal`.
+pub fn uses_signals(m: &Module) -> bool {
+    STD_JS.iter().any(|s| uses(m, s.prefix))
+}
+
+/// The JavaScript side of `net.ws` (SPEC D.7). Sockets are kept in a
+/// table and named by their index. What arrives waits in each socket's
+/// queue until a task takes it; every change signals the socket's key.
+const WS: &str = r#"  const sockets = [null];
+  const ws = {
+    ws_open: (url) => {
+      const s = { key: nextKey++, state: 0, queue: [], socket: null };
+      sockets.push(s);
+      const wake = () => signal(s.key);
+      try {
+        const w = new WebSocket(url);
+        w.binaryType = "arraybuffer";
+        s.socket = w;
+        w.onopen = () => { s.state = 1; wake(); };
+        w.onmessage = (e) => {
+          s.queue.push(typeof e.data === "string"
+            ? { kind: 1, bytes: encoder.encode(e.data) }
+            : { kind: 2, bytes: new Uint8Array(e.data) });
+          wake();
+        };
+        w.onerror = () => { s.state = 2; wake(); };
+        w.onclose = () => { s.state = 2; wake(); };
+      } catch {
+        s.state = 2;
+      }
+      return sockets.length - 1;
+    },
+    ws_key: (h) => sockets[h].key,
+    // 0 connecting, 1 open, 2 closed or failed.
+    ws_state: (h) => sockets[h].state,
+    ws_send_binary: (h, bytes) => {
+      const s = sockets[h];
+      if (s.state !== 1) return false;
+      s.socket.send(bytes.slice());
+      return true;
+    },
+    ws_send_text: (h, text) => {
+      const s = sockets[h];
+      if (s.state !== 1) return false;
+      s.socket.send(text);
+      return true;
+    },
+    // The next message's kind: 1 text, 2 binary; 3 closed; 0 nothing yet.
+    ws_peek: (h) => {
+      const s = sockets[h];
+      if (s.queue.length > 0) return s.queue[0].kind;
+      return s.state === 2 ? 3 : 0;
+    },
+    ws_length: (h) => sockets[h].queue[0]?.bytes.length ?? 0,
+    // Takes the next message, copying what fits into `buf`.
+    ws_take: (h, buf) => {
+      const message = sockets[h].queue.shift();
+      if (!message) return 0;
+      const n = Math.min(message.bytes.length, buf.length);
+      buf.set(message.bytes.subarray(0, n));
+      return n;
+    },
+    ws_close: (h) => { sockets[h].socket?.close(); },
+  };
+"#;
 
 /// The JavaScript side of `web.dom` (SPEC D.6). Elements are kept in a
 /// table and named by their index, a handle; 0 is no element. Handles are
@@ -601,7 +691,6 @@ const DOM: &str = r#"  const elements = [null];
   };
   const EVENTS = [null, "click", "input", "change", "submit", "keydown"];
   const listening = new Map();
-  let nextKey = 1;
   const dom = {
     dom_query: (selector) => handle(doc().querySelector(selector)),
     dom_create: (tag) => handle(doc().createElement(tag)),
