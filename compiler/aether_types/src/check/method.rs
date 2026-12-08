@@ -556,7 +556,7 @@ impl Cx<'_> {
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Float(_) => vec!["round", "floor", "ceil"],
             Ty::Adt(id) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
-            Ty::Result(..) => vec!["or_raise"],
+            Ty::Result(..) | Ty::Option(_) => vec!["or_raise"],
             Ty::Pool(..) => vec!["take"],
             Ty::Endpoint { rx: false, .. } => vec!["send", "try_send"],
             Ty::Endpoint { rx: true, .. } => vec!["recv", "try_recv", "drain", "take"],
@@ -587,7 +587,7 @@ impl Cx<'_> {
                     return t;
                 }
             }
-            (Ty::Result(v, _), "or_raise") => {
+            (Ty::Result(v, _) | Ty::Option(v), "or_raise") => {
                 let v = (**v).clone();
                 match args {
                     [Arg { name: None, value }] => {

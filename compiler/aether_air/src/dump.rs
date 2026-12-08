@@ -509,6 +509,7 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::TryRecv(c) => format!("try_recv[{}]", channel_name(m, *c)),
         Builtin::Recv(c) => format!("recv[{}]", channel_name(m, *c)),
         Builtin::WaitUntil => "wait_until".into(),
+        Builtin::WaitSignal => "wait_signal".into(),
         Builtin::PoolTake(p) => format!("pool_take[{}]", pool_name(m, *p)),
         Builtin::VecNew => "vec_new".into(),
         Builtin::RingNew => "ring_new".into(),

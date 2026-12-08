@@ -175,6 +175,26 @@ impl Fb<'_, '_> {
         self.assign(dest, Rvalue::Use(Operand::Const(Const::Unit)));
     }
 
+    /// `js_event(key).await`: waits for JavaScript to signal `key`.
+    fn js_event(&mut self, dest: Place, key: &Expr) {
+        let key = self.operand(key);
+        let head = self.new_block();
+        self.goto(head);
+        self.switch_to(head);
+        let ready = self.temp(Ty::Bool);
+        self.builtin_into(Place::local(ready), Builtin::WaitSignal, vec![key]);
+        let (pending, done) = (self.new_block(), self.new_block());
+        self.terminate(Terminator::If {
+            cond: Operand::Copy(Place::local(ready)),
+            then: done,
+            else_: pending,
+        });
+        self.switch_to(pending);
+        self.terminate(Terminator::Suspend { resume: head });
+        self.switch_to(done);
+        self.assign(dest, Rvalue::Use(Operand::Const(Const::Unit)));
+    }
+
     pub(super) fn builtin_into(&mut self, dest: Place, b: Builtin, args: Vec<Operand>) {
         self.call(Callee::Builtin(b), args, dest);
     }
@@ -190,7 +210,11 @@ impl Fb<'_, '_> {
                     }
                     Some(Res::Prelude(p)) if p.kind == PreludeKind::Fn => {
                         if let [a] = args.as_slice() {
-                            self.sleep(dest, &a.value);
+                            if p.name == "js_event" {
+                                self.js_event(dest, &a.value);
+                            } else {
+                                self.sleep(dest, &a.value);
+                            }
                         }
                     }
                     // `Full(x)` is represented as `x`.
@@ -374,7 +398,7 @@ impl Fb<'_, '_> {
                 ("OutputPin", "toggle") => (Builtin::PinToggle, Recv::RefVar),
                 _ => return,
             },
-            (SrcTy::Result(..), "or_raise") => {
+            (SrcTy::Result(..) | SrcTy::Option(_), "or_raise") => {
                 self.or_raise(dest, receiver, args);
                 return;
             }
@@ -474,15 +498,17 @@ impl Fb<'_, '_> {
         }
     }
 
-    /// `r.or_raise(f)`: the `Ok` value, or raise `f`.
+    /// `r.or_raise(f)`: the `Ok` or `Some` value, or raise `f`.
     fn or_raise(&mut self, dest: Place, receiver: &Expr, args: &[Arg]) {
         let r = self.place(receiver);
+        // `Ok` is variant 0 of a `Result`, `Some` variant 1 of an option.
+        let good = u32::from(matches!(self.place_ty(&r), Ty::Option(_)));
         let (ok, err) = (self.new_block(), self.new_block());
         let d = self.temp(Ty::Int(IntTy::U32));
         self.assign(Place::local(d), Rvalue::Variant(r.clone()));
         self.terminate(Terminator::Switch {
             value: Operand::Copy(Place::local(d)),
-            cases: vec![(0, ok), (1, err)],
+            cases: vec![(i128::from(good), ok), (i128::from(1 - good), err)],
             default: None,
         });
         self.switch_to(err);
@@ -492,7 +518,7 @@ impl Fb<'_, '_> {
             self.terminate(Terminator::Raise { value: v, unwind });
         }
         self.switch_to(ok);
-        let v = self.use_place(r.project(Proj::Variant(0)).field(0));
+        let v = self.use_place(r.project(Proj::Variant(good)).field(0));
         self.assign(dest, Rvalue::Use(v));
     }
 

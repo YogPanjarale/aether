@@ -63,8 +63,13 @@ struct Sched {
     /// Each async task: polled next as soon as possible (just started), or
     /// what it waits for, or finished.
     run: [Run; MAX_TASKS],
+    /// Each async task: the signal from JavaScript that woke it (0 for
+    /// none), and how many times it came before the task took them.
+    fired: [(u32, u32); MAX_TASKS],
     /// The time `main` ran: time 0.
     start_ms: f64,
+    /// How many times `aether_step` has run.
+    steps: u64,
     /// A fault stopped the program.
     stopped: bool,
 }
@@ -74,6 +79,10 @@ struct Sched {
 enum Run {
     /// To be polled now.
     Ready,
+    /// Restarted after a fault in step `n`: polled from the next step on,
+    /// so that a task that faults at once doesn't keep the page from
+    /// running.
+    Restarted(u64),
     Waiting(Wait),
     /// Its body has returned, or it isn't async.
     Done,
@@ -89,7 +98,9 @@ static SCHED: Shared = Shared(UnsafeCell::new(Sched {
     next: [0; MAX_TASKS],
     last: [None; MAX_TASKS],
     run: [Run::Done; MAX_TASKS],
+    fired: [(0, 0); MAX_TASKS],
     start_ms: 0.0,
+    steps: 0,
     stopped: false,
 }));
 
@@ -146,6 +157,7 @@ fn start(sc: &mut Sched, i: usize) {
     let task = &sc.tasks[i];
     unsafe { (task.body)(task.owns, task.state) };
     sc.run[i] = Run::Ready;
+    sc.fired[i] = (0, 0);
 }
 
 /// Runs every task released by now, then returns the milliseconds until
@@ -153,6 +165,7 @@ fn start(sc: &mut Sched, i: usize) {
 /// program stopped, or no task is periodic and no channel holds a message.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_step() -> f64 {
+    sched().steps += 1;
     loop {
         let sc = sched();
         if sc.stopped {
@@ -197,7 +210,10 @@ fn released(sc: &Sched, t: i64) -> Option<usize> {
         .filter_map(|(i, task)| {
             let at = match task.release {
                 abi::RELEASE_EVERY => sc.next[i],
-                abi::RELEASE_ASYNC => wake(sc.run[i], t)?,
+                abi::RELEASE_ASYNC => match sc.run[i] {
+                    Run::Restarted(step) if step == sc.steps => return None,
+                    run => wake(run, t)?,
+                },
                 _ => {
                     let waiting = !task.channel.is_null() && unsafe { (*task.channel).len } > 0;
                     if !waiting {
@@ -232,7 +248,7 @@ fn next_release(sc: &Sched, t: i64) -> Option<i64> {
 /// holds a message, at its time if it waits for one, never if it is done.
 fn wake(run: Run, t: i64) -> Option<i64> {
     match run {
-        Run::Ready => Some(t),
+        Run::Ready | Run::Restarted(_) => Some(t),
         Run::Done => None,
         Run::Waiting(w) => {
             if !w.channel.is_null() && unsafe { (*w.channel).len } > 0 {
@@ -260,7 +276,7 @@ fn poll(sc: &mut Sched, i: usize) -> bool {
         }
         abi::POLL_PENDING => {
             let w = unsafe { state() }.wait;
-            if w.until.is_none() && w.channel.is_null() {
+            if w.until.is_none() && w.channel.is_null() && w.signal == 0 {
                 emit("internal error: an async task suspended without waiting for anything");
                 return false;
             }
@@ -273,6 +289,7 @@ fn poll(sc: &mut Sched, i: usize) -> bool {
             let keep_going = after_fault(task);
             if keep_going {
                 start(sc, i);
+                sc.run[i] = Run::Restarted(sc.steps);
             }
             keep_going
         }
@@ -317,6 +334,56 @@ fn after_fault(task: &Task) -> bool {
         _ => {
             report(task, "no handler; stopping");
             false
+        }
+    }
+}
+
+// ---- signals from JavaScript (SPEC D.6) --------------------------------------
+
+/// One try of `js_event(key).await`: 1 if JavaScript signalled `key` since
+/// the polled task began waiting for it, taking one signal; otherwise 0,
+/// and the task waits.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_wait_signal(key: u32) -> u8 {
+    let sc = sched();
+    let s = unsafe { state() };
+    let Some(i) = sc.tasks.iter().position(|t| core::ptr::eq(t, s.task)) else {
+        return 0;
+    };
+    match sc.fired[i] {
+        (k, n) if k == key && key != 0 && n > 0 => {
+            sc.fired[i] = (k, n - 1);
+            1
+        }
+        (k, _) => {
+            // Signals for something it no longer waits for are missed.
+            if k != key {
+                sc.fired[i] = (0, 0);
+            }
+            s.wait.signal = key;
+            0
+        }
+    }
+}
+
+/// JavaScript signals `key`: each task waiting for it is polled at the next
+/// step. A task already woken by `key` counts it, so signals that come
+/// together aren't lost. Called by the loader between steps, never while a
+/// task runs.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_js_signal(key: u32) {
+    if key == 0 {
+        return;
+    }
+    let sc = sched();
+    for i in 0..sc.tasks.len() {
+        match sc.run[i] {
+            Run::Waiting(w) if w.signal == key => {
+                sc.fired[i] = (key, 1);
+                sc.run[i] = Run::Ready;
+            }
+            Run::Ready | Run::Restarted(_) if sc.fired[i].0 == key => sc.fired[i].1 += 1,
+            _ => {}
         }
     }
 }

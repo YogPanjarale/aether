@@ -698,6 +698,7 @@ impl Validator<'_> {
             }
             Builtin::ClockNow => ("clock.now", vec![], W::Int),
             Builtin::WaitUntil => ("wait_until", vec![W::Int], W::T(Ty::Bool)),
+            Builtin::WaitSignal => ("wait_signal", vec![W::Int], W::T(Ty::Bool)),
             Builtin::FaultLogCount => ("fault_log.count", vec![], W::Int),
             Builtin::Tick => ("tick", vec![], W::T(unit())),
             Builtin::Encode(id) => (

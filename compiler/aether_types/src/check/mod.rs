@@ -1512,6 +1512,12 @@ impl Cx<'_> {
                 self.arguments(span, &name, &sig.params, args);
                 sig.ret.clone()
             }
+            Some(Res::Prelude(p)) if p.kind == PreludeKind::Fn && p.name == "js_event" => {
+                // `js_event(key)`, in standard sources (`web.dom`).
+                self.awaited(span, "`js_event`");
+                self.arguments(span, p.name, &[("key".into(), Ty::Int(IntTy::U32))], args);
+                Ty::unit()
+            }
             Some(Res::Prelude(p)) if p.kind == PreludeKind::Fn => {
                 // `sleep(d)`.
                 self.awaited(span, "`sleep`");

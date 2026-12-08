@@ -1,0 +1,26 @@
+//@ check-pass
+// The guide's counter (web.dom): an async task waits for clicks. Also run,
+// with no elements on the page, by
+// `a_task_that_faults_at_once_leaves_the_page_running` in
+// `compiler/aether/tests/build.rs`.
+
+import web.dom
+
+@fault
+enum UiFault {
+    MissingElement
+}
+
+@profile(wasm_browser)
+system Counter {
+    async task ui on fault restart {
+        let label = dom.query("#count").or_raise(UiFault.MissingElement)
+        let button = dom.query("#increment").or_raise(UiFault.MissingElement)
+        var count: Int64 = 0
+        loop {
+            button.next_event(.Click).await
+            count += 1
+            label.set_int(count)
+        }
+    }
+}

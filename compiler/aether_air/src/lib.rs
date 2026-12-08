@@ -680,6 +680,9 @@ pub enum Builtin {
     /// clock reads `until`; otherwise it tells the runtime to poll the
     /// task again then.
     WaitUntil,
+    /// `wait_signal(key) -> Bool`: one try of `js_event(key).await`; true
+    /// once JavaScript has signalled `key` since the task began waiting.
+    WaitSignal,
     /// `pool.take(init) -> Owned<T>?`.
     PoolTake(PoolId),
     /// `Vec.new()`, `Ring.new()`.

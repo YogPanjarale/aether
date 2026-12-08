@@ -141,6 +141,7 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_recv", "bpp"),
     ("aether_rt_wait_until", "bl"),
     ("aether_rt_js_raised", "vb"),
+    ("aether_rt_wait_signal", "bi"),
     ("aether_rt_take", "vpp"),
     ("aether_rt_clock_now", "l"),
     ("aether_rt_fault_count", "h"),
@@ -302,6 +303,9 @@ fn web_module(
 /// JavaScript calls it.
 fn wasm_exports(air: &Module) -> Vec<&'static str> {
     let mut e = vec!["main", "aether_step"];
+    if js::uses_dom(air) {
+        e.push("aether_js_signal");
+    }
     if !air.js_exports.is_empty() {
         e.extend([
             "aether_js_alloc",

@@ -6,7 +6,7 @@ use std::io;
 use aether_diag::Diagnostic;
 use aether_syntax::{SourceFile, Span, ast};
 
-use crate::builtins::{BuiltinModule, STANDARD_MODULES, STANDARD_ROOTS};
+use crate::builtins::{BuiltinModule, STANDARD_MODULES, STANDARD_ROOTS, STANDARD_SOURCES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FileId(pub u32);
@@ -184,8 +184,18 @@ fn resolve_import(
         if let Some(&id) = known.get(&dotted) {
             return Some(id);
         }
+        if let Some(&(_, file, text)) = STANDARD_SOURCES.iter().find(|(p, ..)| *p == dotted) {
+            let id = add_file(program, diags, dotted.clone(), SourceFile::new(file, text));
+            known.insert(dotted, id);
+            return Some(id);
+        }
         let Some(builtin) = STANDARD_MODULES.iter().find(|m| m.path == dotted) else {
-            let names: Vec<String> = STANDARD_MODULES.iter().map(|m| format!("`{}`", m.path)).collect();
+            let names: Vec<String> = STANDARD_MODULES
+                .iter()
+                .map(|m| m.path)
+                .chain(STANDARD_SOURCES.iter().map(|(p, ..)| *p))
+                .map(|p| format!("`{p}`"))
+                .collect();
             diags.push(
                 source
                     .primary(

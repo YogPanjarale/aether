@@ -1208,7 +1208,7 @@ impl Body<'_, '_> {
                     }));
                 }
             }
-            Some(Ty::Result(..)) if name == "or_raise" => {
+            Some(Ty::Result(..) | Ty::Option(_)) if name == "or_raise" => {
                 if let [a] = args
                     && let Some(r) = self.raise(&a.value)
                 {

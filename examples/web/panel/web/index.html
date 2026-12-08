@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Aether panel</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; }
+    section { margin-bottom: 1.5rem; }
+    .warm { color: #a33; }
+  </style>
+</head>
+<body>
+  <h1>Aether panel</h1>
+  <section>
+    <button id="ping">Ping</button> pings: <span id="pings">0</span>
+  </section>
+  <section>
+    <label>°C <input id="celsius" type="number" value="20"></label>
+    = <span id="fahrenheit">68.0</span> °F
+  </section>
+  <section>
+    <button id="record">Record</button> <button id="clear">Clear</button>
+    <ul id="history"></ul>
+  </section>
+  <script type="module">
+    import { start } from "../target/wasm32/debug/panel.js";
+    await start();
+  </script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+// A small control panel: the page's elements, driven by async tasks that
+// wait for events (`web.dom`).
+
+import web.dom
+
+@fault
+enum PanelFault {
+    MissingElement
+}
+
+@profile(wasm_browser)
+system Panel {
+    // Counts clicks on a button.
+    async task counter on fault restart {
+        let button = dom.query("#ping").or_raise(PanelFault.MissingElement)
+        let label = dom.query("#pings").or_raise(PanelFault.MissingElement)
+        var pings: Int64 = 0
+        loop {
+            button.next_event(.Click).await
+            pings += 1
+            label.set_int(pings)
+        }
+    }
+
+    // Converts a temperature as it is typed.
+    async task converter on fault restart {
+        let input = dom.query("#celsius").or_raise(PanelFault.MissingElement)
+        let output = dom.query("#fahrenheit").or_raise(PanelFault.MissingElement)
+        loop {
+            input.next_event(.Input).await
+            let c = input.value_number()
+            if c == c {
+                output.set_number(c * 9.0 / 5.0 + 32.0, 1)
+            } else {
+                // NaN: not a number.
+                output.set_text("?")
+            }
+        }
+    }
+
+    // Adds the current reading to a list, marking warm ones.
+    async task recorder on fault restart {
+        let add = dom.query("#record").or_raise(PanelFault.MissingElement)
+        let input = dom.query("#celsius").or_raise(PanelFault.MissingElement)
+        let list = dom.query("#history").or_raise(PanelFault.MissingElement)
+        loop {
+            add.next_event(.Click).await
+            let c = input.value_number()
+            if c == c {
+                let item = dom.create("li")
+                item.set_number(c, 1)
+                item.set_class("warm", c > 25.0)
+                list.append(item)
+            }
+        }
+    }
+
+    // Empties the list.
+    async task clearer on fault restart {
+        let clear = dom.query("#clear").or_raise(PanelFault.MissingElement)
+        let list = dom.query("#history").or_raise(PanelFault.MissingElement)
+        loop {
+            clear.next_event(.Click).await
+            list.clear()
+        }
+    }
+}

@@ -1,0 +1,113 @@
+// `web.dom`: the page's elements, for programs in a web page (SPEC D.6).
+//
+// An `Element` is a handle to a DOM element, kept by the loader. The
+// functions below are the JavaScript the loader supplies for `web.dom`.
+
+extern "js" {
+    fn dom_query(selector: Str) -> UInt32
+    fn dom_create(tag: Str) -> UInt32
+    fn dom_body() -> UInt32
+    fn dom_set_text(element: UInt32, text: Str)
+    fn dom_set_int(element: UInt32, n: Int64)
+    fn dom_set_number(element: UInt32, x: Float64, digits: UInt8)
+    fn dom_set_attr(element: UInt32, name: Str, value: Str)
+    fn dom_set_class(element: UInt32, name: Str, on: Bool)
+    fn dom_append(parent: UInt32, child: UInt32)
+    fn dom_remove(element: UInt32)
+    fn dom_clear(element: UInt32)
+    fn dom_value_number(element: UInt32) -> Float64
+    fn dom_listen(element: UInt32, event: UInt32) -> UInt32
+}
+
+/// A DOM element.
+@derive(Copy, Eq)
+pub struct Element {
+    handle: UInt32
+}
+
+/// What `next_event` waits for.
+@derive(Copy, Eq, Debug)
+pub enum Event {
+    Click
+    Input
+    Change
+    Submit
+    KeyDown
+}
+
+/// The first element that matches a CSS selector, if any.
+pub fn query(selector: Str) -> Element? {
+    let handle = dom_query(selector)
+    if handle == 0 { None } else { Some(Element { handle: handle }) }
+}
+
+/// A new element, not yet in the page: `append` it to one that is.
+pub fn create(tag: Str) -> Element {
+    Element { handle: dom_create(tag) }
+}
+
+/// The page's `<body>`.
+pub fn body() -> Element {
+    Element { handle: dom_body() }
+}
+
+extend Element {
+    /// Replaces the element's contents with text.
+    pub fn set_text(&self, text: Str) {
+        dom_set_text(self.handle, text)
+    }
+
+    /// Replaces the element's contents with a whole number.
+    pub fn set_int(&self, n: Int64) {
+        dom_set_int(self.handle, n)
+    }
+
+    /// Replaces the element's contents with a number, `digits` after the
+    /// point.
+    pub fn set_number(&self, x: Float64, digits: UInt8) {
+        dom_set_number(self.handle, x, digits)
+    }
+
+    pub fn set_attr(&self, name: Str, value: Str) {
+        dom_set_attr(self.handle, name, value)
+    }
+
+    /// Adds or removes a CSS class.
+    pub fn set_class(&self, name: Str, on: Bool) {
+        dom_set_class(self.handle, name, on)
+    }
+
+    /// Adds `child` at the end of this element.
+    pub fn append(&self, child: Element) {
+        dom_append(self.handle, child.handle)
+    }
+
+    /// Takes the element out of the page.
+    pub fn remove(&self) {
+        dom_remove(self.handle)
+    }
+
+    /// Removes the element's children.
+    pub fn clear(&self) {
+        dom_clear(self.handle)
+    }
+
+    /// An input's value as a number: NaN if it isn't one.
+    pub fn value_number(&self) -> Float64 {
+        dom_value_number(self.handle)
+    }
+
+    /// Waits for the next `event` on this element. Events while the task
+    /// isn't waiting for one are missed.
+    pub async fn next_event(&self, event: Event) {
+        let code: UInt32 = match event {
+            .Click => 1
+            .Input => 2
+            .Change => 3
+            .Submit => 4
+            .KeyDown => 5
+        }
+        let key = dom_listen(self.handle, code)
+        js_event(key).await
+    }
+}

@@ -1,0 +1,9 @@
+//@ check-fail
+// `js_event` is how `web.dom` waits for events; programs can't call it.
+
+@profile(wasm_browser)
+system Page {
+    async task t {
+        js_event(1).await
+    }
+}

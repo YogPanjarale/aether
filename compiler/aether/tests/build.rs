@@ -592,6 +592,11 @@ fn run_in_node(tag: &str, file: &str, script: &str) -> String {
         .unwrap();
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
     let stem = std::path::Path::new(file).file_stem().unwrap().to_str().unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fakedom.mjs"),
+        dir.join("fakedom.mjs"),
+    )
+    .unwrap();
     let script_path = dir.join("run.mjs");
     std::fs::write(&script_path, script.replace("./main.", &format!("./{stem}."))).unwrap();
     let Ok(node) = Command::new("node").arg(&script_path).output() else {
@@ -682,4 +687,58 @@ fn a_web_module_without_systems_is_called_from_javascript() {
         out.contains("export function add(a: bigint, b: bigint): bigint;"),
         "{out}"
     );
+}
+
+#[test]
+fn async_tasks_drive_the_page_through_web_dom() {
+    // The panel example against `fakedom.mjs`: clicks that come together are
+    // all counted, input converts, list items are made, marked and cleared.
+    let out = run_in_node(
+        "panel",
+        "examples/web/panel/src/main.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import { document, element } from \"./fakedom.mjs\";\n\
+         globalThis.document = document;\n\
+         const ping = element(\"button\", \"ping\"), pings = element(\"span\", \"pings\");\n\
+         const celsius = element(\"input\", \"celsius\"), f = element(\"span\", \"fahrenheit\");\n\
+         const record = element(\"button\", \"record\"), clear = element(\"button\", \"clear\"), history = element(\"ul\", \"history\");\n\
+         const m = await import(\"./main.js\");\n\
+         const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)) });\n\
+         const tick = () => new Promise((r) => setTimeout(r, 10));\n\
+         await tick();\n\
+         ping.dispatch(\"click\"); ping.dispatch(\"click\"); ping.dispatch(\"click\"); await tick();\n\
+         celsius.value = \"30\"; celsius.dispatch(\"input\"); record.dispatch(\"click\"); await tick();\n\
+         celsius.value = \"21.5\"; celsius.dispatch(\"input\"); record.dispatch(\"click\"); await tick();\n\
+         console.log(`${pings.textContent} ${f.textContent} ${history.html()}`);\n\
+         clear.dispatch(\"click\"); celsius.value = \"x\"; celsius.dispatch(\"input\"); await tick();\n\
+         console.log(`${f.textContent} ${history.html()}`);\n\
+         p.stop();\n",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        &lines[..2],
+        [
+            "3 70.7 <ul id=\"history\"><li class=\"warm\">30.0</li><li>21.5</li></ul>",
+            "? <ul id=\"history\"></ul>",
+        ],
+        "{out}"
+    );
+}
+
+#[test]
+fn a_task_that_faults_at_once_leaves_the_page_running() {
+    // No elements: the counter raises at once and restarts, one step at a
+    // time, and timers on the page still run.
+    let out = run_in_node(
+        "restart",
+        "tests/ui/js/dom.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import { document } from \"./fakedom.mjs\";\n\
+         globalThis.document = document;\n\
+         const m = await import(\"./main.js\");\n\
+         let faults = 0;\n\
+         const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)), output: (l) => { if (l.includes(\"UiFault.MissingElement, restarting\")) faults++; } });\n\
+         setTimeout(() => { p.stop(); console.log(faults > 1 ? \"page ran\" : `faults: ${faults}`); }, 50);\n",
+    );
+    assert!(out.starts_with("page ran\n"), "{out}");
 }

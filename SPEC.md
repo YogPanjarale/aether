@@ -608,7 +608,7 @@ Each task's total blocking bound is used by the schedule analysis (section 10).
 - **Raising:** `raise e`, where `e` is a fault value, ends the current activation. Its type is `!`.
   - Values owned by the activation are dropped, so pool slots return.
   - `owns` resources and `state` keep their values.
-- **`r.or_raise(f)`** on `r: Result<T, E>` gives `T`, or raises `f`.
+- **`r.or_raise(f)`** on `r: Result<T, E>` gives `T`, or raises `f`. From M2 (sitting 69) it works on `r: T?` too, giving the `Some` value.
 - The value given to `raise` or `or_raise` must be a variant of a fault type, otherwise `E0201`.
 - **Per-task policy:**
   - `on fault restart`: reset the task's `state` to its initial values, and release it again at its next period.
@@ -1130,7 +1130,7 @@ Tasks in a web page run on the browser's event loop. They are the tasks of secti
 
 ### D.3 Not yet
 
-The DOM layer and WebSockets are PLAN's next M2 rows. `select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`. D.5 lists what JavaScript functions don't do yet.
+WebSockets are PLAN's next M2 row. `select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`. D.5 lists what JavaScript functions don't do yet.
 
 ### D.4 Async functions and tasks
 
@@ -1170,7 +1170,7 @@ The browser runtime polls an async task:
 - when the channel it waits on holds a message;
 - when the time it waits for has come.
 
-These wake-ups join the other releases in `aether_step`, earliest first, so a message a periodic task sends wakes a waiting task in the same step. A poll that returns ends the task; a raise is handled by `on fault`. With `restart`, the state is made again and the body starts again from the top; with `ignore`, the body starts again with the state as it was.
+These wake-ups join the other releases in `aether_step`, earliest first, so a message a periodic task sends wakes a waiting task in the same step. A poll that returns ends the task; a raise is handled by `on fault`. With `restart`, the state is made again and the body starts again from the top; with `ignore`, the body starts again with the state as it was. Either way it is polled again from the next `aether_step` on, so a task that raises as soon as it starts can't keep the page from running (from sitting 69; before, it could).
 
 ### D.5 JavaScript functions
 
@@ -1213,3 +1213,34 @@ A call can come while a task runs, from JavaScript the task called. Log lines fr
 **Building.** Besides `<name>.wasm` and `<name>.js`, `aether build` writes `<name>.d.ts`, the loader's TypeScript types, and copies each module named by `@js` to `js/<file>` beside the loader, which imports it from there. Two modules with the same file name are an error. A web module with no system still has `main` and `aether_step`, which do nothing, so the loader is the same; to link it, `aether build` needs at least one export.
 
 **Not yet:** `@derive(Js)` structs, `JsValue`, `String<N>`, `Result` turned into a thrown error, `async fn` and `Promise` across the boundary, and the effects report's list of what JavaScript functions are assumed to do.
+
+### D.6 The page's elements: `web.dom`
+
+From sitting 69. A small part of the guide's `web.dom` ("A small web app"), written in Aether on top of D.5 and shipped inside the compiler.
+
+**The module.** `import web.dom` makes `dom` name it. It is a standard module, like the boards (`E0112` for other `web.*` names), whose source is part of the compiler. Diagnostics inside it name the file `<std>/web/dom.ae`. In a program whose system isn't for a web page, the import is `E1202`.
+
+| Item | What it does |
+| --- | --- |
+| `Element` | A handle to a DOM element: `Copy`, `Eq`. Its field is private |
+| `Event` | `Click`, `Input`, `Change`, `Submit`, `KeyDown` |
+| `dom.query(selector: Str) -> Element?` | The first element matching a CSS selector (`querySelector`) |
+| `dom.create(tag: Str) -> Element` | A new element, not yet in the page |
+| `dom.body() -> Element` | The page's `<body>` |
+| `e.set_text(text: Str)`, `e.set_int(n: Int64)`, `e.set_number(x: Float64, digits: UInt8)` | Replace the contents with text (`textContent`); a number with `digits` after the point (`toFixed`) |
+| `e.set_attr(name: Str, value: Str)`, `e.set_class(name: Str, on: Bool)` | Set an attribute; add or remove a class |
+| `e.append(child: Element)`, `e.remove()`, `e.clear()` | Add a child at the end; take the element out; remove its children |
+| `e.value_number() -> Float64` | An input's value as a number; NaN if it isn't one |
+| `e.next_event(event: Event)` (async) | Waits for the next such event on the element. A `Submit` doesn't submit the form |
+
+The guide's `label.set_text(count)` with a number is `set_int` or `set_number` here: Aether has no conversion to text yet.
+
+**Events.** `next_event` adds one listener per element and event, the first time, then waits with `js_event(key).await`. This awaitable is in the prelude of standard modules only; elsewhere it is `E0111`.
+
+- An event calls the loader's `signal(key)`, which queues the key and schedules a step at once (`setTimeout(…, 0)`). Each step first gives the queued keys to `aether_js_signal`, so a signal never arrives while a task runs.
+- A task waiting for the key is polled in that step. Signals for a task that is already woken but not yet polled are counted, so events that come together aren't lost.
+- Events while a task isn't waiting for them are missed. A task waits for one event at a time; there is no `select` yet.
+
+**Handles.** The loader keeps a table of elements; a handle is an index, 0 for none. Each element gets one handle, which is never freed or reused: a page that makes elements without end grows the table.
+
+**Not yet:** the guide's `#html` templates, `JsValue`, reading an input's text, storage, and the rest of the DOM. The guide generates `web.dom` from WebIDL; here it is written by hand.

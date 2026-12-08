@@ -210,6 +210,13 @@ AIR stays in every case: every target depends on it.
   - **Generated JavaScript:** the loader converts values, imports the `@js` modules (copied to `js/`), exports a wrapper for each export that throws `AetherFault` when it raises, and comes with a `.d.ts`.
   - **Example and tests:** `examples/web/gauge` and a web module run in Node, in tests.
   - **Not done:** `@derive(Js)`, `JsValue`, `String<N>`, strings returned from JavaScript, `Result` and `Promise` across the boundary, and the effects report's assumptions. Still not opened in a real browser.
+- **Sittings 69–70:** the minimal DOM layer, M2's fourth row, on plan (two briefs, worked through in one go).
+  - **`web.dom`** is written in Aether on top of `extern "js"`, and ships inside the compiler as the first standard module with source. It has `Element` handles, `query`, `create`, text, numbers, attributes and classes, `append`, `remove` and `clear`.
+  - **Events:** `el.next_event(.Click).await` waits for an event. The loader queues each event's signal and delivers it between steps; the browser runtime wakes the waiting task.
+  - **Language:** `or_raise` works on `T?` too.
+  - **Example and tests:** `examples/web/panel` runs in Node against a small stand-in DOM, in a test.
+  - **Fixed on the way:** an async task that raised as soon as it started, with `on fault restart`, restarted forever inside one step and froze the page (from sitting 63). It now restarts at the next step.
+  - **Not done:** `#html` templates, `select` over events, reading an input's text, and freeing element handles. Still not opened in a real browser.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

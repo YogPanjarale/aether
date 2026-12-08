@@ -1,0 +1,11 @@
+//@ check-fail
+// `web.dom` is for web pages (E1202, at the import).
+
+import web.dom
+
+@profile(realtime)
+system Sat {
+    task t every 1 s {
+        dom.body().set_text("hello")
+    }
+}

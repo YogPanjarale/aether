@@ -105,17 +105,22 @@ static STATE: Global = Global(UnsafeCell::new(State {
 }));
 
 /// What a suspended async task waits for: a time, a message on a
-/// channel, or both (the earlier wakes it).
+/// channel, a signal from JavaScript (in a web page), or more than one
+/// (the first wakes it).
 #[derive(Clone, Copy)]
 pub(crate) struct Wait {
     pub until: Option<i64>,
     pub channel: *const abi::Channel,
+    /// A key JavaScript signals; 0 for none.
+    #[cfg_attr(not(feature = "browser"), allow(dead_code))]
+    pub signal: u32,
 }
 
 impl Wait {
     pub const NONE: Wait = Wait {
         until: None,
         channel: core::ptr::null(),
+        signal: 0,
     };
 }
 

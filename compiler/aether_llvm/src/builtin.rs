@@ -407,6 +407,11 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let ready = self.rt_int("aether_rt_wait_until", &[until.into()])?;
                 self.b.build_store(d.ptr, ready)?;
             }
+            Builtin::WaitSignal => {
+                let key = self.scalar(&args[0])?;
+                let ready = self.rt_int("aether_rt_wait_signal", &[key.into()])?;
+                self.b.build_store(d.ptr, ready)?;
+            }
             Builtin::Tick => {
                 let r = self.rt_int(crate::RT_TICK, &[])?;
                 let stop = self

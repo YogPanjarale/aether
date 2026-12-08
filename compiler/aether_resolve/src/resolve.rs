@@ -681,10 +681,11 @@ impl<'c, 'p> Walker<'c, 'p> {
 
     /// The module namespace, then the prelude.
     fn lookup_global(&self, name: &str) -> Option<Res> {
+        let file = &self.cx.program.file(self.file).source.name;
         self.cx.res.scopes[self.module.0 as usize]
             .get(name)
             .map(|b| b.res)
-            .or_else(|| builtins::prelude(name).map(Res::Prelude))
+            .or_else(|| builtins::prelude_in(name, file).map(Res::Prelude))
     }
 
     /// Like [`Self::lookup_global`], but where a value is expected `Full`
@@ -694,7 +695,9 @@ impl<'c, 'p> Walker<'c, 'p> {
             .get(name)
             .map(|b| b.res)
             .or_else(|| builtins::prelude_value(name).map(Res::Prelude))
-            .or_else(|| builtins::prelude(name).map(Res::Prelude))
+            .or_else(|| {
+                builtins::prelude_in(name, &self.cx.program.file(self.file).source.name).map(Res::Prelude)
+            })
     }
 
     fn lookup(&self, name: &str) -> Option<Res> {

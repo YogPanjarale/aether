@@ -71,7 +71,20 @@ const VALUES: &[&str] = &["Some", "None", "Ok", "Err", "Full"];
 
 const SERVICES: &[&str] = &["log", "clock", "fault_log"];
 
-const FUNCTIONS: &[&str] = &["sleep"];
+/// `sleep`, and `js_event(key)`, which waits for JavaScript to signal `key`
+/// and is visible only in standard sources (see [`prelude_in`]).
+const FUNCTIONS: &[&str] = &["sleep", "js_event"];
+
+/// Prelude names only the standard sources may use.
+const STANDARD_ONLY: &[&str] = &["js_event"];
+
+/// [`prelude`], for a name used in the file `file_name`.
+pub fn prelude_in(name: &str, file_name: &str) -> Option<Prelude> {
+    if STANDARD_ONLY.contains(&name) && !is_standard_source(file_name) {
+        return None;
+    }
+    prelude(name)
+}
 
 /// Looks a name up in the prelude. `Full` is both a type and a value; as a
 /// value it's found here only by [`prelude_value`].
@@ -177,4 +190,14 @@ pub const STANDARD_MODULES: &[BuiltinModule] = &[
 pub const BOARDS: &[&str] = &["SimSat", "ShrikeLite"];
 
 /// The first segments reserved for standard modules (SPEC 1).
-pub const STANDARD_ROOTS: &[&str] = &["core", "boards"];
+pub const STANDARD_ROOTS: &[&str] = &["core", "boards", "web"];
+
+/// The standard modules written in Aether, which ship inside the compiler:
+/// each one's import path, the file name diagnostics print, and its text.
+pub const STANDARD_SOURCES: &[(&str, &str, &str)] =
+    &[("web.dom", "<std>/web/dom.ae", include_str!("../std/web/dom.ae"))];
+
+/// Whether a file is one of [`STANDARD_SOURCES`].
+pub fn is_standard_source(file_name: &str) -> bool {
+    file_name.starts_with("<std>/")
+}

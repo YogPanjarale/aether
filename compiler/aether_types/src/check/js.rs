@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use aether_diag::Diagnostic;
+use aether_resolve::builtins::is_standard_source;
 use aether_resolve::{DefId, DefKind, FileId, Program, Resolution};
 use aether_syntax::Span;
 use aether_syntax::ast::*;
@@ -32,6 +33,39 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
     let profile = program_profile(program);
     let mut exported: HashMap<String, (FileId, Span)> = HashMap::new();
     let mut wrong_profile = false;
+    // `import web.dom` outside a web page: said at the import rather than in
+    // the module's own `extern "js"` block.
+    if let Some(p) = profile
+        && p != Profile::WasmBrowser
+    {
+        for file in &program.files {
+            if is_standard_source(&file.source.name) {
+                continue;
+            }
+            for import in &file.ast.imports {
+                let (Some(first), Some(last)) = (import.path.first(), import.path.last()) else {
+                    continue;
+                };
+                if first.name != "web" || wrong_profile {
+                    continue;
+                }
+                wrong_profile = true;
+                let dotted: Vec<&str> = import.path.iter().map(|s| s.name.as_str()).collect();
+                let span = Span::new(first.span.lo as usize, last.span.hi as usize);
+                let d = Diagnostic::error(format!(
+                    "`{}` is for web pages, but the program is for profile `{}`",
+                    dotted.join("."),
+                    p.name()
+                ))
+                .with_code("E1202");
+                diags.push(
+                    file.source
+                        .primary(d, span, "JavaScript runs only in a web page")
+                        .help("use `@profile(wasm_browser)` on the system, or move this to a program for a web page"),
+                );
+            }
+        }
+    }
     for i in 0..res.defs.len() {
         let id = DefId(i as u32);
         let def = res.def(id);

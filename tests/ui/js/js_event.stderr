@@ -1,0 +1,5 @@
+error[E0111]: cannot find `js_event` in this scope
+ --> tests/ui/js/js_event.ae:7:9
+  |
+7 |         js_event(1).await
+  |         ^^^^^^^^ not found
