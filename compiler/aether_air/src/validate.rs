@@ -671,6 +671,14 @@ impl Validator<'_> {
                 vec![W::Ref(true, Box::new(W::Peripheral("Adc"))), W::Int],
                 W::Result(Box::new(W::Int), Box::new(W::Adt)),
             ),
+            Builtin::UartRead => (
+                "read",
+                vec![
+                    W::Ref(true, Box::new(W::Peripheral("Uart"))),
+                    W::Ref(true, Box::new(W::Bytes)),
+                ],
+                W::Result(Box::new(W::Int), Box::new(W::Adt)),
+            ),
             Builtin::UartWrite => (
                 "write",
                 vec![

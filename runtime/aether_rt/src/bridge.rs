@@ -1,10 +1,13 @@
 //! The WebSocket bridge (`--bridge <port>`): the simulator runs in real
 //! time, and every packet the ground side receives goes, as it arrived, to
-//! each WebSocket client on `127.0.0.1:<port>` as a binary message.
+//! each WebSocket client on `127.0.0.1:<port>` as a binary message. The
+//! other way, each binary message a client sends goes up `uart2` (SimSat's
+//! uplink), as the ground station would send it.
 //!
 //! The server is small: the RFC 6455 handshake (SHA-1 and base64 below),
-//! unmasked binary frames to clients, and nothing read from them after the
-//! handshake. A client that goes away is dropped at the next packet.
+//! unmasked binary frames to clients, and masked frames from them, read
+//! whole. Text messages, pings and fragmented messages are ignored. A client
+//! that goes away is dropped at the next packet.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -15,6 +18,14 @@ use std::vec::Vec;
 
 /// The connected clients.
 static CLIENTS: Mutex<Vec<TcpStream>> = Mutex::new(Vec::new());
+
+/// Binary messages from clients, oldest first, until the simulator takes
+/// them.
+static INBOX: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+/// The longest message taken from a client: the uplink's buffer. A longer
+/// one closes the connection.
+const MESSAGE_MAX: u64 = crate::link::UP_BUFFER as u64;
 
 /// When the simulation started, in wall time: set when the bridge runs.
 static START: OnceLock<Instant> = OnceLock::new();
@@ -28,11 +39,12 @@ pub fn start(port: u16) -> std::io::Result<()> {
         .spawn(move || {
             for stream in listener.incoming().flatten() {
                 std::thread::spawn(move || {
-                    if let Some(s) = handshake(stream)
-                        && let Ok(mut clients) = CLIENTS.lock()
-                    {
-                        clients.push(s);
+                    let Some(s) = handshake(stream) else { return };
+                    let Ok(writer) = s.try_clone() else { return };
+                    if let Ok(mut clients) = CLIENTS.lock() {
+                        clients.push(writer);
                     }
+                    read_messages(s);
                 });
             }
         })?;
@@ -71,6 +83,66 @@ pub fn packet(bytes: &[u8]) {
     if let Ok(mut clients) = CLIENTS.lock() {
         clients.retain_mut(|c| c.write_all(&frame).is_ok());
     }
+}
+
+/// The messages clients have sent since the last call.
+pub fn commands() -> Vec<Vec<u8>> {
+    if !running() {
+        return Vec::new();
+    }
+    INBOX
+        .lock()
+        .map(|mut m| core::mem::take(&mut *m))
+        .unwrap_or_default()
+}
+
+/// Reads a client's frames until it closes or breaks the protocol, putting
+/// each binary message in the inbox.
+fn read_messages(mut s: TcpStream) {
+    while let Some((op, data)) = frame(&mut s) {
+        match op {
+            0x2 => {
+                if let Ok(mut inbox) = INBOX.lock() {
+                    inbox.push(data);
+                }
+            }
+            0x8 => return,
+            _ => {}
+        }
+    }
+}
+
+/// One whole frame from a client: its opcode and unmasked payload. `None`
+/// at the end of the stream, or for a frame that isn't masked, is
+/// fragmented, or is longer than [`MESSAGE_MAX`].
+fn frame(s: &mut TcpStream) -> Option<(u8, Vec<u8>)> {
+    let mut head = [0u8; 2];
+    s.read_exact(&mut head).ok()?;
+    let (fin, op, masked) = (head[0] & 0x80 != 0, head[0] & 0x0F, head[1] & 0x80 != 0);
+    let len = match head[1] & 0x7F {
+        126 => {
+            let mut b = [0u8; 2];
+            s.read_exact(&mut b).ok()?;
+            u64::from(u16::from_be_bytes(b))
+        }
+        127 => {
+            let mut b = [0u8; 8];
+            s.read_exact(&mut b).ok()?;
+            u64::from_be_bytes(b)
+        }
+        n => u64::from(n),
+    };
+    if !fin || !masked || len > MESSAGE_MAX {
+        return None;
+    }
+    let mut mask = [0u8; 4];
+    s.read_exact(&mut mask).ok()?;
+    let mut data = std::vec![0u8; len as usize];
+    s.read_exact(&mut data).ok()?;
+    for (i, b) in data.iter_mut().enumerate() {
+        *b ^= mask[i % 4];
+    }
+    Some((op, data))
 }
 
 /// Reads the HTTP upgrade request and answers it. `None` if it isn't one.

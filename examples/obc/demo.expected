@@ -12,7 +12,8 @@ Memory report · system Obc · profile realtime
   health_check     112 B
   build_telemetry  944 B
   downlink         192 B
-  total            1.5 KiB of 8.0 KiB
+  uplink           416 B
+  total            1.9 KiB of 8.0 KiB
   (debug build, compiled Aether code only; the runtime's own frames aren't counted)
 
   pools       slots  slot size  bitmap  total
@@ -23,8 +24,10 @@ Memory report · system Obc · profile realtime
   channel     readings         272 B
   channel     to_health        80 B
   channel     frames           80 B
+  channel     modes            20 B
   task state  build_telemetry  176 B
-  total                        608 B of 8.0 KiB
+  task state  uplink           40 B
+  total                        668 B of 8.0 KiB
 
 $ aether report schedule
 Schedule report · system Obc · profile realtime
@@ -33,15 +36,17 @@ Schedule report · system Obc · profile realtime
   health_check     4     ≥ 100 ms  50 ms     200 us  0         200 us    49.8 ms
   sample           3     100 ms    20 ms     1 ms    100 us    1.3 ms    18.7 ms
   build_telemetry  2     1 s       200 ms    5 ms    0         6.3 ms    193.7 ms
-  downlink         1     100 ms    100 ms    2 ms    0         8.3 ms    91.7 ms
+  downlink         1     100 ms    100 ms    2 ms    0         9.3 ms    90.7 ms
+  uplink           1     100 ms    100 ms    1 ms    0         9.3 ms    90.7 ms
 
-  utilisation 3.8 % · all deadlines met
+  utilisation 4.8 % · all deadlines met
 
-  assumptions (4):
-    sample           @wcet(1 ms)    src/main.ae:16
-    health_check     @wcet(200 us)  src/main.ae:26
-    build_telemetry  @wcet(5 ms)    src/main.ae:39
-    downlink         @wcet(2 ms)    src/main.ae:58
+  assumptions (5):
+    sample           @wcet(1 ms)    src/main.ae:18
+    health_check     @wcet(200 us)  src/main.ae:28
+    build_telemetry  @wcet(5 ms)    src/main.ae:41
+    downlink         @wcet(2 ms)    src/main.ae:62
+    uplink           @wcet(1 ms)    src/main.ae:75
 
 == 2. Ten simulated seconds on SimSat: telemetry reaches the ground station
 
@@ -90,12 +95,12 @@ expect line 19: met
 
 $ aether check
 error[E0702]: peripheral `board.adc1` is already owned
-  --> src/main.ae:28:20
+  --> src/main.ae:30:20
    |
-18 |         owns adc = board.adc1
+20 |         owns adc = board.adc1
    |                    ---------- first taken by task `sample`
 ...
-28 |         owns adc = board.adc1
+30 |         owns adc = board.adc1
    |                    ^^^^^^^^^^ taken again by task `health_check`
    |
 help: give the ADC to one task, and send that task commands through a channel
@@ -108,9 +113,9 @@ help: give the ADC to one task, and send that task commands through a channel
 
 $ aether check
 error[E0402]: real-time task `sample` calls a function that may block
-  --> src/main.ae:22:9
+  --> src/main.ae:24:9
    |
-22 |         readings.tx.send(r)
+24 |         readings.tx.send(r)
    |         ^^^^^^^^^^^^^^^^^^^ `send` on channel `readings` uses `block`
    |
 note: `readings` is declared with `overflow = block`, so `send` waits while it is full
@@ -126,9 +131,9 @@ help: use `readings.tx.try_send(...)`, which returns immediately,
 
 $ aether check
 error[E0203]: cannot add `Volt` and `Celsius`
-  --> src/main.ae:34:22
+  --> src/main.ae:36:22
    |
-34 |         if r.battery + r.temp < 3.3 V {
+36 |         if r.battery + r.temp < 3.3 V {
    |            --------- `Volt`
    |                      ^
    |                        ------ `Celsius`
@@ -143,13 +148,13 @@ note: `Volt` is a voltage and `Celsius` is a temperature; adding needs the same 
 
 $ aether check
 error[E0603]: task `sample` can miss its deadline
-  --> src/main.ae:17:30
+  --> src/main.ae:19:30
    |
-17 |     task sample every 100 ms deadline 1 ms priority 3
+19 |     task sample every 100 ms deadline 1 ms priority 3
    |                              ^^^^^^^^^^^^^ deadline 1 ms
    |
 note: worst-case response time is 1.3 ms:
-        own execution              1 ms    (@wcet, src/main.ae:16)
+        own execution              1 ms    (@wcet, src/main.ae:18)
         own blocking               100 us  (uses block(100 us))
         interference health_check  200 us  (higher priority, 1 release)
 help: relax the deadline to at least 1.3 ms, or reduce the execution time of `sample` or of higher-priority tasks
@@ -164,12 +169,12 @@ help: relax the deadline to at least 1.3 ms, or reduce the execution time of `sa
 
 $ aether check
 error[E0301]: use of moved value `frame`
-  --> src/main.ae:56:9
+  --> src/main.ae:60:9
    |
-53 |         if let Err(Full(_)) = frames.tx.send(frame) {
+57 |         if let Err(Full(_)) = frames.tx.send(frame) {
    |                                              ----- value moved into channel `frames` here
 ...
-56 |         frame.len = 0
+60 |         frame.len = 0
    |         ^^^^^ value used after move
    |
 note: `Owned<TelemetryFrame>` is not `Copy`, so it moves
@@ -183,12 +188,12 @@ help: the task that receives from `frames` owns it now; finish with `frame` befo
 
 $ aether check
 error[E0602]: message type does not match channel `to_health`
-  --> src/main.ae:23:27
+  --> src/main.ae:25:27
    |
-23 |         to_health.tx.send(r.temp)
+25 |         to_health.tx.send(r.temp)
    |                           ^^^^^^ expected `Reading`, found `Celsius`
    |
-note: `to_health` is declared as `Channel<Reading, capacity = 4, overflow = drop_oldest>` at src/main.ae:12
+note: `to_health` is declared as `Channel<Reading, capacity = 4, overflow = drop_oldest>` at src/main.ae:13
 (exit code 1)
 
 -- A pool over the memory budget
@@ -198,12 +203,12 @@ note: `to_health` is declared as `Channel<Reading, capacity = 4, overflow = drop
 
 $ aether check
 error[E0502]: pool memory of system `Obc` exceeds its budget
-  --> src/main.ae:14:10
+  --> src/main.ae:16:10
    |
- 7 | @budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)
+ 8 | @budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)
    | ----------------------------------------------------- budget: 16.0 KiB pool
 ...
-14 |     pool frame_pool: Pool<TelemetryFrame, 64>
+16 |     pool frame_pool: Pool<TelemetryFrame, 64>
    |          ^^^^^^^^^^ `frame_pool` is the largest part: 16.5 KiB
    |
 note: pool memory is 16.5 KiB, over the budget of 16.0 KiB:

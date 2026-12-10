@@ -141,6 +141,52 @@ fn aether_sim_runs_the_demo_with_its_script() {
     );
 }
 
+/// The ground commands the demo into safe mode and back (`test/command.sim`):
+/// each `SetMode` goes up `uart2`, the `uplink` task decodes it, and the
+/// next housekeeping packet reports the new mode.
+#[test]
+fn the_ground_commands_the_demo_satellite() {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_aether"));
+    cmd.args([
+        "sim",
+        "--for",
+        "7s",
+        "--script",
+        "examples/obc/test/command.sim",
+        "examples/obc/src/main.ae",
+    ])
+    .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    if let Some(rt) = aether_tests::build_runtime() {
+        cmd.env("AETHER_RT_LIB", rt);
+    }
+    let r = cmd.output().unwrap();
+    let out = String::from_utf8_lossy(&r.stdout);
+    assert_eq!(
+        r.status.code(),
+        Some(0),
+        "{out}{}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    // Each line's text after its time, in order.
+    let lines: Vec<&str> = out
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, t)| t))
+        .collect();
+    let at = |what: &str, from: usize| {
+        from + lines[from..]
+            .iter()
+            .position(|l| l.starts_with(what))
+            .unwrap_or_else(|| panic!("no `{what}` after line {from}:\n{out}"))
+    };
+    let sent = at("ground uart2: sent SetMode seq=0 op_mode=Safe", 0);
+    let taken = at("info uplink: command: mode Safe", sent);
+    let safe = at("ground uart1: Housekeeping seq=3 op_mode=Safe ", taken);
+    let sent = at("ground uart2: sent SetMode seq=1 op_mode=Nominal", safe);
+    let taken = at("info uplink: command: mode Nominal", sent);
+    at("ground uart1: Housekeeping seq=6 op_mode=Nominal ", taken);
+    assert!(out.contains("expect line 6: met at 2.6 s"), "{out}");
+}
+
 /// A bad option for `sim` is a usage error.
 #[test]
 fn aether_sim_rejects_unknown_options() {
@@ -896,7 +942,7 @@ fn the_dashboard_decodes_the_simulators_packets() {
          import { document, element } from \"./fakedom.mjs\";\n\
          globalThis.document = document;\n\
          const e = {};\n\
-         for (const id of [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"]) e[id] = element(\"span\", id);\n\
+         for (const id of [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\", \"command\", \"send\", \"sent\"]) e[id] = element(\"span\", id);\n\
          const m = await import(\"./main.js\");\n\
          const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)) });\n\
          const done = () => {\n\
@@ -907,14 +953,20 @@ fn the_dashboard_decodes_the_simulators_packets() {
          const t = setInterval(() => { if (Number(e.packets.textContent) >= 2) { clearInterval(t); done(); } }, 20);\n\
          setTimeout(done, 9000);\n",
     );
+    // In the browser, it also sends `SetMode` with the Send button, and the
+    // satellite's next packets say Safe.
     let browser = run_in_browser(
         "dashboard-browser",
         "dashboard",
         500,
         "(async () => {\n\
-           for (let i = 0; i < 90 && Number(document.querySelector(\"#packets\").textContent) < 2; i++) await new Promise((r) => setTimeout(r, 100));\n\
+           const wait = (t) => new Promise((r) => setTimeout(r, t));\n\
+           for (let i = 0; i < 90 && Number(document.querySelector(\"#packets\").textContent) < 2; i++) await wait(100);\n\
            const t = (id) => document.getElementById(id).textContent;\n\
-           return [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"].map(t).join(\"|\");\n\
+           const shown = [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"].map(t).join(\"|\");\n\
+           document.getElementById(\"send\").click();\n\
+           for (let i = 0; i < 30 && t(\"mode\") !== \"Safe\"; i++) await wait(100);\n\
+           return shown + \" / \" + t(\"sent\") + \" / \" + t(\"mode\");\n\
          })()",
     );
     let sim = sim.wait_with_output().unwrap();
@@ -923,7 +975,16 @@ fn the_dashboard_decodes_the_simulators_packets() {
     dashboard_shows(out.lines().next().unwrap_or(""), "", &ground);
     if let Some(b) = browser {
         let shown = result_line(&b).trim_matches('"').to_string();
-        dashboard_shows(&shown, "0", &ground);
+        let [shown, sent, mode] = shown.split(" / ").collect::<Vec<_>>()[..] else {
+            panic!("{b}\n{ground}");
+        };
+        dashboard_shows(shown, "0", &ground);
+        assert_eq!((sent, mode), ("sent: Safe", "Safe"), "{b}\n{ground}");
+        assert!(
+            ground.contains("ground uart2: sent SetMode seq=0 op_mode=Safe")
+                && ground.contains("info uplink: command: mode Safe"),
+            "{ground}"
+        );
     }
 }
 

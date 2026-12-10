@@ -1,11 +1,13 @@
 // The ground dashboard: housekeeping packets from the simulated satellite,
 // over the simulator's WebSocket bridge (`aether sim --bridge 8090` in
 // `examples/obc`), decoded with the satellite's own `Housekeeping`
-// definition and shown on the page.
+// definition and shown on the page. It sends commands back the same way:
+// the satellite's own `SetMode`, which the bridge sends up its uplink.
 
 import net.ws
 import web.dom
 import obc.telemetry.{Housekeeping}
+import obc.commands.{SetMode}
 import obc.types.{Mode}
 
 @fault
@@ -44,6 +46,9 @@ fn show(panel: &Panel, h: &Housekeeping) {
 
 @profile(wasm_browser)
 system Dashboard {
+    // Each new connection, for `commands` to send on.
+    channel sockets: Channel<ws.Socket, capacity = 1, overflow = drop_oldest>
+
     async task ground on fault restart {
         let panel = Panel {
             status: find("#status"),
@@ -63,6 +68,7 @@ system Dashboard {
             match ws.connect("ws://127.0.0.1:8090/").await {
                 Ok(socket) => {
                     panel.status.set_text("connected")
+                    sockets.tx.send(socket)
                     var open = true
                     while open {
                         match socket.recv(&var buf).await {
@@ -95,6 +101,35 @@ system Dashboard {
                 Err(_) => panel.status.set_text("no simulator")
             }
             sleep(1 s).await
+        }
+    }
+
+    // The Send button: encodes a `SetMode` with the chosen mode and sends
+    // it on the latest connection.
+    async task commands on fault restart {
+        let send = find("#send")
+        let choice = find("#command")
+        let sent = find("#sent")
+        var socket: ws.Socket? = None
+        var buf: [UInt8; 16] = [0; 16]
+        loop {
+            send.next_event(.Click).await
+            for s in sockets.rx.drain() { socket = Some(s) }
+            // The options' values are the modes' discriminants.
+            let op_mode = if choice.value_number() == 2.0 { Mode.Safe } else { Mode.Nominal }
+            let command = SetMode { op_mode }
+            let Ok(n) = command.encode(&var buf) else { continue }
+            let Some(s) = socket else {
+                sent.set_text("not sent: no simulator")
+                continue
+            }
+            match s.send_binary(&buf[0..n]) {
+                Ok(()) => match op_mode {
+                    Mode.Nominal => sent.set_text("sent: Nominal"),
+                    Mode.Safe => sent.set_text("sent: Safe"),
+                },
+                Err(_) => sent.set_text("not sent: no simulator"),
+            }
         }
     }
 }

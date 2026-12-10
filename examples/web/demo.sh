@@ -140,6 +140,7 @@ elif [ "$live" = 1 ]; then
     sim=$!
     echo "\$ aether sim --for 600s --bridge 8090 --script test/eclipse.sim   (in examples/obc)"
     echo "In ten seconds: the battery sags, faults climb, packet 5 is lost when the link drops."
+    echo "Then choose Safe and press Send: the satellite's next packet says Safe."
     read -r -p "   (Enter: stop the satellite and the page's server) " _
     kill -- -"$sim" -"$server" 2>/dev/null
     wait 2>/dev/null

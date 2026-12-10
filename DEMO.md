@@ -21,8 +21,8 @@ Then run `bash examples/obc/demo.sh`. It pauses before each step; press Enter to
 
 **0:00, the program (about 45 s).** Show `src/main.ae`.
 
-- One `system` declares everything: the board, three channels with their capacity and overflow policy, a pool of telemetry frames, and four tasks with periods, deadlines and priorities.
-- `sample` owns the ADC and reads it every 100 ms. `health_check` raises faults for implausible readings. `build_telemetry` averages readings into a CCSDS packet once a second. `downlink` sends packets over `uart1`.
+- One `system` declares everything: the board, four channels with their capacity and overflow policy, a pool of telemetry frames, and five tasks with periods, deadlines and priorities.
+- `sample` owns the ADC and reads it every 100 ms. `health_check` raises faults for implausible readings. `build_telemetry` averages readings into a CCSDS packet once a second. `downlink` sends packets over `uart1`. `uplink` takes commands from the ground on `uart2` (the M2 demo uses it).
 - The `@budget` line declares how much stack, pool and static memory the system may use.
 
 **0:45, step 1: checks and reports (about 1 min).**
@@ -90,7 +90,7 @@ Then run `bash examples/web/demo.sh`. It pauses before each step.
 
 **1:45, step 3: the download (about 45 s).** `aether report size` shows the release build's files with their gzip sizes, against the budget in `aether.toml`, and the module's bytes by owner. The runtime is most of it. Then the same page with a 16 KiB budget: the release build fails with `E0507` and names the largest parts.
 
-**2:30, step 4: live (about 1 min).** The script serves the page and opens it; it says "no simulator" and retries each second. Press Enter and the simulated satellite starts with the eclipse script. Within a second the page shows telemetry. Over ten seconds the battery sags below 3.3 V, the fault count climbs, and packet 5 never arrives, because the script drops the link. Press Enter to stop both.
+**2:30, step 4: live (about 1 min 15 s).** The script serves the page and opens it; it says "no simulator" and retries each second. Press Enter and the simulated satellite starts with the eclipse script. Within a second the page shows telemetry. Over ten seconds the battery sags below 3.3 V, the fault count climbs, and packet 5 never arrives, because the script drops the link. Then choose Safe and press Send. The page encodes the satellite's own telecommand, `SetMode` (from `obc.commands`, like the telemetry), and the simulator sends it up the satellite's uplink. Within a second the mode on the page turns Safe: the satellite took the command and says so in its next packet. Press Enter to stop both.
 
 **3:30, step 5: for learners.** The guide's "Try it in the browser" page runs six of these programs beside their source, including Corridors, a small game. Show it if there's time.
 

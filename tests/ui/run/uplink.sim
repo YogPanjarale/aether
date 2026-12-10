@@ -1,0 +1,14 @@
+# What the ground sends up to `uplink.ae`, and when.
+at 5 ms    uart2 send Command op_mode=Safe limit=3.3 count=-7
+# Lost: it arrives while the link is down.
+at 50 ms   uart2 disconnect
+at 52 ms   uart2 send Command op_mode=Nominal limit=3.25 count=1
+at 75 ms   uart2 reconnect
+at 100 ms  uart2 send Command op_mode=Nominal limit=0.001 count=2
+# Each of these can't be encoded, and is reported instead.
+at 150 ms  uart2 send Command op_mode=Unknown limit=1 count=0
+at 150 ms  uart2 send Command limit=1 count=0
+at 150 ms  uart2 send Command op_mode=Safe limit=70 count=0
+at 150 ms  uart2 send Command op_mode=Safe limit=1 count=0 speed=2
+at 150 ms  uart2 send Nothing a=1
+expect by 50 ms log "command: Safe"

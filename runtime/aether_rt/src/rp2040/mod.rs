@@ -376,6 +376,25 @@ pub unsafe extern "C" fn aether_rt_uart_write(uart: i64, bytes: *const u8, len: 
     if usb::packet(now(), data) { 0 } else { 1 }
 }
 
+/// `Uart.read`: on `usb`, what the PC has sent (see `usb`), with the count
+/// in `n`; it never waits. Other handles are 2, `Disconnected`.
+///
+/// # Safety
+///
+/// `bytes` points to `len` writable bytes, and `n` to a `Size`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_uart_read(uart: i64, bytes: *mut u8, len: u64, n: *mut u64) -> u8 {
+    unsafe { *n = 0 };
+    if uart != USB {
+        return 2;
+    }
+    if len > 0 {
+        let buf = unsafe { core::slice::from_raw_parts_mut(bytes, len as usize) };
+        unsafe { *n = usb::read(buf) as u64 };
+    }
+    0
+}
+
 /// Runs the program on the board; never returns.
 ///
 /// # Safety

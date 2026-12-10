@@ -6,7 +6,7 @@ A plan in **sittings**: focused blocks of 3–4 hours, working with Claude Code,
 | --- | --- | --- | --- |
 | **M1 Satellite demo** | The satellite program runs in the simulator; four broken programs are rejected; memory and schedule reports | ~58 | 58 |
 | **M2 Browser** | Live satellite telemetry decoded and shown on a page compiled from Aether to WebAssembly | ~25 | ~83 |
-| **M3 Native** | A ground-station server in Aether: simulated satellite → ground station → browser dashboard | ~31 | ~110 (~113 with all of M2's buffer) |
+| **M3 Native** | A ground-station server in Aether: simulated satellite → ground station → browser dashboard | ~31 | ~111 (~113 with all of M2's buffer) |
 
 Fast track (see "Cuts if behind"): about 44 + 21 + 27 = **~92 sittings**.
 
@@ -236,7 +236,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 77 (buffer):** the pages in a real browser, for the first time.
   - **Result:** all six web examples (clock, beacon, panel, gauge, link, dashboard) were run in headless Chromium 147 against their real servers, and behaved as in Node. The dashboard showed the simulator's housekeeping through the bridge, live. A release build works too. Nothing needed fixing.
   - **Tests:** `browser.mjs` drives a headless Chromium over the DevTools protocol with no packages. The clock, panel and gauge run in it in one test; the dashboard test now checks the page in the browser as well as in Node. Without a browser these parts are skipped with a warning.
-  - **M2's done-when is met:** the dashboard shows live housekeeping from the simulated satellite in a browser, and the build reports and checks the page's download size. Buffer left: 78–82 at the time; 80–82 after sittings 78 and 79.
+  - **M2's done-when is met:** the dashboard shows live housekeeping from the simulated satellite in a browser, and the build reports and checks the page's download size. Buffer left: 78–82 at the time; 81–82 after sittings 78 to 80.
 - **Sitting 78 (buffer):** the language in the browser, for people learning it.
   - **Guide:** a new page, "Try it in the browser", under Getting Started. Six real programs run in frames, each beside its complete source, which is included from the repository when the guide is built. The guide's build compiles them with `aether` when it can find one.
   - **Corridors,** a new example: an original first-person maze game, ray-cast in Aether and drawn on a canvas through `extern "js"`. It's 20.2 KiB after gzip.
@@ -250,11 +250,20 @@ AIR stays in every case: every target depends on it.
     - the page live against the simulator's eclipse run;
     - the guide's learner page.
   - Its output without the live step is recorded and checked by a test, against the release browser runtime. The live step was checked by hand: it serves the page, starts and stops the simulator, and leaves no process or port behind.
+- **Sitting 80 (buffer):** commands from the page to the satellite.
+  - **The language:** `Uart.read`, which never waits.
+  - **The simulator:**
+    - the link carries bytes up as well as down;
+    - scripts can `send` a packet;
+    - the bridge sends what its clients send up `uart2`.
+  - **The satellite** has an `uplink` task and a `SetMode` telecommand. The dashboard sends `SetMode` with a Send button and sees the mode change in the next packet.
+  - **Checked:** in tests (script and browser), by hand in headless Chromium, and in the guide's live mode.
+  - **The board:** `usb.read` builds for the RP2040 but hasn't been tried on the board.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)
 - **End of M1:** stop for the competition, or add the real board.
 - **End of M2 (after sitting 77):** M3 re-estimated from actual pace.
   - **Pace:** M1 was planned at ~58 sittings and took 57. Every M2 row took exactly its estimate: 19 sittings, plus one of the six buffer sittings. So the estimates have held and the sizes stay as they were, except three rows changed by what M2 left behind: TCP and WebSocket 3 → 2, debug information 2 → 3, the ground-station demo 5 → 4. M3 is ~31 sittings instead of ~32.
-  - **Where it starts:** at sitting 80 if the rest of M2's buffer (80–82) is skipped, ending around 110; at 83 if it's used, ending around 113. (Written as 78 and 108 before sittings 78 and 79 used two buffer sittings.)
+  - **Where it starts:** at sitting 81 if the rest of M2's buffer (81–82) is skipped, ending around 111; at 83 if it's used, ending around 113. (Written as 78 and 108 before sittings 78 to 80 used three buffer sittings.)
   - **Riskiest rows:** scoped threads (a new analysis with no M1 or M2 counterpart) and `Text`, which also brings text formatting.

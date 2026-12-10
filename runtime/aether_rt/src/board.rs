@@ -36,6 +36,11 @@ impl Board {
 /// The UARTs' names, by link.
 pub const UARTS: [&str; 2] = ["uart1", "uart2"];
 
+/// The link that messages from the bridge's clients go up: `uart2`,
+/// SimSat's uplink.
+#[cfg(feature = "sim")]
+pub const UPLINK: usize = 1;
+
 /// The link behind a UART handle: `uart1` is 2, `uart2` 3.
 fn link_of(uart: i64) -> Option<usize> {
     match uart {
@@ -54,6 +59,17 @@ pub fn deliver(now: i64) {
     let program = unsafe { &*s.program };
     for (i, (link, name)) in s.board.links.iter_mut().zip(UARTS).enumerate() {
         link.deliver(now, name, program, |t| connected(i, t));
+    }
+    // What the ground sends up by now: a script's `send`s, then what the
+    // bridge's clients sent.
+    #[cfg(feature = "sim")]
+    {
+        for (i, at, bytes) in crate::script::sends(now, program) {
+            s.board.links[i].send_up(&bytes, at, UARTS[i], program);
+        }
+        for bytes in crate::bridge::commands() {
+            s.board.links[UPLINK].send_up(&bytes, now, UARTS[UPLINK], program);
+        }
     }
 }
 
@@ -159,6 +175,32 @@ pub unsafe extern "C" fn aether_rt_uart_write(uart: i64, bytes: *const u8, len: 
         unsafe { core::slice::from_raw_parts(bytes, len as usize) }
     };
     unsafe { state() }.board.links[i].write(data, now, connected(i, now))
+}
+
+/// `Uart.read`: 0 with the number of bytes read in `n` (0 if none have
+/// arrived; it never waits), or 2 for `Disconnected`.
+///
+/// # Safety
+///
+/// `bytes` points to `len` writable bytes, and `n` to a `Size`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_uart_read(uart: i64, bytes: *mut u8, len: u64, n: *mut u64) -> u8 {
+    let now = crate::now();
+    deliver(now);
+    unsafe { *n = 0 };
+    let Some(i) = link_of(uart) else { return 0 };
+    let buf = if len == 0 {
+        &mut [][..]
+    } else {
+        unsafe { core::slice::from_raw_parts_mut(bytes, len as usize) }
+    };
+    match unsafe { state() }.board.links[i].read(buf, now, |t| connected(i, t)) {
+        Ok(k) => {
+            unsafe { *n = k as u64 };
+            0
+        }
+        Err(status) => status,
+    }
 }
 
 /// `Pin.into_output`.

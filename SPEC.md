@@ -781,11 +781,13 @@ This is the simulator as of the end of M1's runtime and demo rows.
 - **Exit codes:** 0 when the time runs out, 1 when a fault or error stops it, 2 for a bad command line or script, 3 when the time runs out but a script's expectation wasn't met.
 - **The ADC:** `adc1` reads each channel's level at the pin as `round(v / 3.3 V × 4095)`, clamped to 0…4095, plus a step of one count every 100 ms that repeats every 1.6 s. Without a script, channel 0 is about 1.97 V, channel 1 about 1.62 V and the others half scale. Pins keep their level without showing it.
 - **The UART link:** each UART has a 1 KiB transmit buffer that drains at 115 200 baud, 8N1: one byte every 86 805 ns. A write queues all its bytes, or returns `Busy` if they don't fit; while the link is down it returns `Disconnected`. Each byte reaches the ground side when it has been sent; a byte that arrives while the link is down is lost, along with the packet it belonged to.
+- **The uplink** (from sitting 80): the ground side sends bytes up a UART, from a script's `send` (11.2) or the bridge (D.8). They travel at the same rate, one after another, and wait in a 256-byte receive buffer until `Uart.read` takes them. A byte that arrives while the link is down is lost. Bytes that don't fit when they're sent aren't sent, with a line that says so.
 - **The ground side** reads each UART's bytes as CCSDS packets (section 3.10), using the length in the primary header, and prints a line at each packet's last byte:
   - a packet the program declares: `[time] ground uart1: Name seq=N field=value …`, fields in order. A quantity prints as in section 9.4 (`temp=21.48 °C`), an enum as its variant's name, and an integer as is;
   - a packet with a bad CRC: `[time] ground uart1: a packet for APID 0x042 with a bad CRC`;
   - an APID and kind no packet has: `[time] ground uart1: N bytes for APID 0x123, not a packet this program declares`;
-  - a packet longer than 1024 bytes is skipped, with a line that says so.
+  - a packet longer than 1024 bytes is skipped, with a line that says so;
+  - what it sends up, as it sends it: `[time] ground uart2: sent Name seq=N field=value …`, or `sent` followed by the lines above for a bad CRC or an unknown APID, or `sent N bytes, too few for a packet`.
 
 ### 11.2 Simulation scripts and `aether sim`
 
@@ -812,6 +814,7 @@ expect never    fault SensorFault.Implausible
 - `adc1 stuck for T`: reads repeat what they would have read at the start.
 - `adc1 fail for T`: reads return `Err(.Timeout)`.
 - `uartN disconnect`, `uartN reconnect`, for `uart1` and `uart2`.
+- `uartN send Name field=value …` (from sitting 80): the ground sends the packet `Name`, which the program must declare, up the UART. Each field is given once, with no spaces: a quantity as a number in the unit the ground prints it in (`battery=3.95` for a `Volt` field `per 1 mV`), an enum by its variant's name, an integer as is. It's encoded as `encode` would (3.10), with the script's own sequence count, which starts at 0. A packet the program doesn't declare, a missing or unknown field, or a value that isn't one or doesn't fit, is a line `[time] ground uartN: can't send Name: why` at that time, and nothing is sent.
 
 **Expectations,** `expect by <time> <what>` (seen by then) or `expect never <what>`:
 
@@ -1061,6 +1064,7 @@ board SimSat {
 | `Adc` | `read(&var self, ch: UInt8 range 0..19) -> Result<UInt16, AdcError> uses hw, block(50 us)` |
 | `AdcError` | `Timeout`, with `@derive(Copy, Eq, Debug)` |
 | `Uart` | `write(&var self, bytes: &[UInt8]) -> Result<(), UartError> uses hw`. Never blocks: it queues bytes on the simulated link (115 200 baud) and returns `Err(.Busy)` if they don't fit in the 1 KiB transmit buffer |
+| | `read(&var self, buf: &var [UInt8]) -> Result<Size, UartError> uses hw` (from sitting 80). Never blocks: it moves the bytes that have arrived from the ground (11.1) into the start of `buf`, as many as fit, and returns how many, 0 if none. `Err(.Disconnected)` while the link is down. Bytes are a stream: a packet can take several reads |
 | `UartError` | `Busy`, `Disconnected`, with `@derive(Copy, Eq, Debug)` |
 | `Gpio` | Fields `pa0` … `pa15` and `pb0` … `pb15` of type `Pin` |
 | `Pin` | `into_output(self) -> OutputPin uses hw` |
@@ -1087,7 +1091,7 @@ The peripheral types and error enums are B.1's. As of sitting 57:
   - bytes written to `usb`, as `#<ns> <hex>`: when they were written, and the bytes;
   - every 10 s, each task's measured time, as `timing <system> <task> <activations> <longest ns>`.
 
-  `usb.write` returns `Err(.Busy)` when the bytes don't fit in the buffer, as a full UART does on SimSat; with no PC reading, the buffer fills. A log line that doesn't fit is dropped. Opening the port at 1200 baud and closing it restarts the board into its USB boot loader.
+  `usb.write` returns `Err(.Busy)` when the bytes don't fit in the buffer, as a full UART does on SimSat; with no PC reading, the buffer fills. A log line that doesn't fit is dropped. Opening the port at 1200 baud and closing it restarts the board into its USB boot loader. `usb.read` (from sitting 80) returns what the PC has sent, kept in a 256-byte buffer, the rest dropped when it's full; `aether monitor` doesn't send anything yet, and this hasn't been tried on the board.
 - **Scheduling:** releases as in section 7, on the chip's 1 MHz timer. A released task of higher rank preempts the running one straight away, not at a loop iteration as on the simulator. Activations nest on one stack. Runtime operations on shared state (channels, pools, log lines, sequence counts) hold preemption off until they finish.
 - **Deadlines:** as on the simulator, an activation still running at its deadline raises `TimingFault` at its next loop iteration, or when it ends, and then its `on fault` applies.
 - **Measured times:** each activation's time on the processor, less the activations that preempted it. Interrupt handlers (USB, the timer) aren't taken off.
@@ -1284,10 +1288,12 @@ From sitting 71. A part of the guide's `net.ws` ("HTTP and WebSockets"), written
 
 From sitting 73. The ground station of the M1 demo, as a web page: `examples/web/dashboard`.
 
-- **The bridge:** `aether sim --bridge <port>` runs the simulator in real time (simulated time waits for wall time) and serves WebSockets on `127.0.0.1:<port>`. Each packet the ground side receives goes to every connected client as one binary message, as it arrived, before the ground side checks it. Nothing sent by clients is read after the handshake. A client that goes away is dropped at the next packet. The bridge prints one line on stderr when it starts; a port it can't listen on is exit 2.
+- **The bridge:** `aether sim --bridge <port>` runs the simulator in real time (simulated time waits for wall time) and serves WebSockets on `127.0.0.1:<port>`. Each packet the ground side receives goes to every connected client as one binary message, as it arrived, before the ground side checks it. A client that goes away is dropped at the next packet.
+- **Commands** (from sitting 80): each binary message a client sends goes up `uart2`, SimSat's uplink (11.1), as it is, when the simulator next looks (at least every time it runs a task). Clients must mask their frames, as browsers do. Text messages, pings and fragmented messages are ignored; an unmasked frame, or one over 256 bytes, closes the connection. The bridge prints one line on stderr when it starts; a port it can't listen on is exit 2.
 - **The page:** its manifest depends on `examples/obc` (11.3), so `import obc.telemetry.{Housekeeping}` uses the satellite's own packet definition. A task connects with `net.ws`, decodes each message with `Housekeeping.decode`, and shows the mode, temperature, battery, sample count and faults with `web.dom`, counting packets and rejected messages. It reconnects a second after the simulator stops or before it starts.
+- **Commanding:** the satellite declares a telecommand, `SetMode` (`examples/obc/src/commands.ae`, APID 0x043), and its `uplink` task reads `uart2`, decodes each whole `SetMode` and passes the mode to `build_telemetry`, which reports it in each housekeeping packet. On the page, a second task waits for the Send button, encodes a `SetMode` with the chosen mode and sends it on the connection the first task hands it through a channel. `examples/obc/test/command.sim` sends the same commands from a script.
 - **Running it:** `aether sim --for 600s --bridge 8090` in `examples/obc`, `aether build` in `examples/web/dashboard`, and the page served over HTTP (see the example's README).
-- **Not yet:** the bridge doesn't carry telecommands from the page to the satellite, or log and fault lines. The page's URL is fixed, because Aether has no text formatting yet.
+- **Not yet:** log and fault lines over the bridge, and an acknowledgement of a command other than the next packet's mode. The page's URL is fixed, because Aether has no text formatting yet.
 
 ### D.9 Download size
 

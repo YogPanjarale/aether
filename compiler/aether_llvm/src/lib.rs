@@ -150,6 +150,7 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_crc16", "hpl"),
     ("aether_rt_peripheral", "li"),
     ("aether_rt_adc_read", "blbp"),
+    ("aether_rt_uart_read", "blplp"),
     ("aether_rt_uart_write", "blpl"),
     ("aether_rt_pin_into_output", "ll"),
     ("aether_rt_pin_set", "vlb"),

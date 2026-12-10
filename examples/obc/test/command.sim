@@ -1,0 +1,8 @@
+# The ground commands safe mode, then nominal mode again, over the uplink
+# (uart2). The satellite reports the mode it's in in each housekeeping
+# packet.
+at 2500 ms  uart2 send SetMode op_mode=Safe
+at 5500 ms  uart2 send SetMode op_mode=Nominal
+expect by 2700 ms log "command: mode Safe"
+expect by 5700 ms log "command: mode Nominal"
+expect never fault

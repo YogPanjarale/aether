@@ -5,14 +5,17 @@ fault enum types.PowerFault: u8 { LowBattery(f32) = 0 }
 fault enum types.TelemetryFault: u8 { Encode = 0 }
 packet telemetry.Housekeeping apid 0x042 data 8 B, wire 16 B { op_mode: Mode as u8, temp: f32 as i16 per 0.01, battery: f32 as u16 per 0.001, samples: u8, faults: u16 }
 struct telemetry.TelemetryFrame { bytes: [u8; 256], len: usize }
+packet commands.SetMode apid 0x043 telecommand data 1 B, wire 9 B { op_mode: Mode as u8 }
 enum boards.SimSat.AdcError: u8 { Timeout = 0 }
 enum EncodeError: u8 { Range = 0, BufferTooSmall = 1 }
 enum boards.SimSat.UartError: u8 { Busy = 0, Disconnected = 1 }
+enum DecodeError: u8 { Length = 0, Header = 1, Crc = 2, Range = 3 }
 
 system main.Obc {
     channel readings: Reading, capacity 16, drop_oldest
     channel to_health: Reading, capacity 4, drop_oldest
     channel frames: Owned<TelemetryFrame>, capacity 8, reject
+    channel modes: Mode, capacity 4, drop_oldest
     pool frame_pool: TelemetryFrame, 32 slots
     task sample: every 100 ms, deadline 20 ms, priority 3 (rank 1003), wcet 1 ms, on fault restart
         owns (adc), state ()
@@ -21,11 +24,14 @@ system main.Obc {
         owns (), state ()
         setup main.Obc.health_check.setup, init main.Obc.health_check.init, body main.Obc.health_check.body
     task build_telemetry: every 1 s, deadline 200 ms, priority 2 (rank 1002), wcet 5 ms, on fault restart
-        owns (), state (window, dropped)
+        owns (), state (window, dropped, op_mode)
         setup main.Obc.build_telemetry.setup, init main.Obc.build_telemetry.init, body main.Obc.build_telemetry.body
     task downlink: every 100 ms, deadline 100 ms, priority 1 (rank 1001), wcet 2 ms
         owns (uart), state ()
         setup main.Obc.downlink.setup, init main.Obc.downlink.init, body main.Obc.downlink.body
+    task uplink: every 100 ms, deadline 100 ms, priority 1 (rank 1001), wcet 1 ms
+        owns (uart), state (rx, have)
+        setup main.Obc.uplink.setup, init main.Obc.uplink.init, body main.Obc.uplink.body
 }
 
 fn telemetry.summarise(_1: &Ring<Reading, 10>, _2: Mode, _3: u16) -> Option<Housekeeping> {
@@ -345,168 +351,186 @@ task setup main.Obc.build_telemetry.setup() -> () {
     return
 }
 
-task init main.Obc.build_telemetry.init() -> (Ring<Reading, 10>, u32) {
-    let _0: (Ring<Reading, 10>, u32)
+task init main.Obc.build_telemetry.init() -> (Ring<Reading, 10>, u32, Mode) {
+    let _0: (Ring<Reading, 10>, u32, Mode)
     let _1: Ring<Reading, 10>
+    let _2: Mode
 
   bb0:
     _1 = call ring_new() -> bb1
 
   bb1:
-    _0 = (move _1, 0_u32)
+    _2 = Mode.Nominal
+    _0 = (move _1, 0_u32, copy _2)
     return
 }
 
-task body main.Obc.build_telemetry.body(_1: &var (), _2: &var (Ring<Reading, 10>, u32)) -> () {
+task body main.Obc.build_telemetry.body(_1: &var (), _2: &var (Ring<Reading, 10>, u32, Mode)) -> () {
     let _0: ()
-    let _1: &var ()                             // owns: &var ()
-    let _2: &var (Ring<Reading, 10>, u32)       // state: &var (Ring<Reading, 10>, UInt32)
+    let _1: &var ()                              // owns: &var ()
+    let _2: &var (Ring<Reading, 10>, u32, Mode)  // state: &var (Ring<Reading, 10>, UInt32, Mode)
     let _3: ()
     let _4: Option<Reading>
     let _5: u32
-    let _6: Reading                             // r: Reading
+    let _6: Reading                              // r: Reading
     let _7: &var Ring<Reading, 10>
-    let _8: Option<Housekeeping>
-    let _9: &Ring<Reading, 10>
-    let _10: Mode
-    let _11: u16
-    let _12: u32
-    let _13: Housekeeping                       // hk: Housekeeping
-    let _14: Option<Owned<TelemetryFrame>>
-    let _15: bool                               // drop flag of _14
-    let _16: TelemetryFrame
-    let _17: u32
-    let _18: (u32, bool)
-    let _19: Owned<TelemetryFrame>              // var frame: Owned<TelemetryFrame>
-    let _20: bool                               // drop flag of _19
-    let _21: usize
-    let _22: Result<usize, EncodeError>
-    let _23: &var [u8; 256]
-    let _24: &Housekeeping
-    let _25: &var [u8]
-    let _26: u32
-    let _27: TelemetryFault
-    let _28: Result<(), Owned<TelemetryFrame>>
-    let _29: bool                               // drop flag of _28
-    let _30: u32
-    let _31: (u32, bool)
+    let _8: Option<Mode>
+    let _9: u32
+    let _10: Mode                                // m: Mode
+    let _11: Option<Housekeeping>
+    let _12: &Ring<Reading, 10>
+    let _13: u16
+    let _14: u32
+    let _15: Housekeeping                        // hk: Housekeeping
+    let _16: Option<Owned<TelemetryFrame>>
+    let _17: bool                                // drop flag of _16
+    let _18: TelemetryFrame
+    let _19: u32
+    let _20: (u32, bool)
+    let _21: Owned<TelemetryFrame>               // var frame: Owned<TelemetryFrame>
+    let _22: bool                                // drop flag of _21
+    let _23: usize
+    let _24: Result<usize, EncodeError>
+    let _25: &var [u8; 256]
+    let _26: &Housekeeping
+    let _27: &var [u8]
+    let _28: u32
+    let _29: TelemetryFault
+    let _30: Result<(), Owned<TelemetryFrame>>
+    let _31: bool                                // drop flag of _30
+    let _32: u32
+    let _33: (u32, bool)
 
   bb0:
-    _15 = false
-    _20 = false
-    _29 = false
+    _17 = false
+    _22 = false
+    _31 = false
     goto bb1
 
   bb1:
-    _4 = call try_recv[readings]() -> bb3
+    _4 = call try_recv[readings]() -> bb2
 
   bb2:
-    _9 = &(*_2).0
-    _10 = Mode.Nominal
-    _11 = call fault_log_count() -> bb6
+    _5 = variant(_4)
+    switch copy _5 -> [0: bb5, 1: bb3]
 
   bb3:
-    _5 = variant(_4)
-    switch copy _5 -> [0: bb2, 1: bb4]
+    _3 = call tick() -> bb4
 
   bb4:
-    _3 = call tick() -> bb5
-
-  bb5:
     _6 = copy (_4 as Some).0
     _7 = &var (*_2).0
     _3 = call ring_push_overwrite(copy _7, copy _6) -> bb1
 
+  bb5:
+    _8 = call try_recv[modes]() -> bb7
+
   bb6:
-    _8 = call telemetry.summarise(copy _9, copy _10, copy _11) -> bb7
+    _12 = &(*_2).0
+    _13 = call fault_log_count() -> bb10
 
   bb7:
-    _12 = variant(_8)
-    switch copy _12 -> [1: bb9, otherwise: bb8]
+    _9 = variant(_8)
+    switch copy _9 -> [0: bb6, 1: bb8]
 
   bb8:
-    return
+    _3 = call tick() -> bb9
 
   bb9:
-    _13 = move (_8 as Some).0
-    _15 = false
-    _16 = call telemetry.TelemetryFrame.empty() -> [return: bb10, unwind: bb23]
+    _10 = copy (_8 as Some).0
+    (*_2).2 = copy _10
+    goto bb5
 
   bb10:
-    _14 = call pool_take[frame_pool](move _16) -> bb11
+    _11 = call telemetry.summarise(copy _12, copy (*_2).2, copy _13) -> bb11
 
   bb11:
-    _15 = true
-    _17 = variant(_14)
-    switch copy _17 -> [1: bb13, otherwise: bb12]
+    _14 = variant(_11)
+    switch copy _14 -> [1: bb13, otherwise: bb12]
 
   bb12:
-    _18 = checked add(copy (*_2).1, 1_u32)
-    assert(not copy _18.1, ArithmeticFault) -> [success: bb14, unwind: bb23]
+    return
 
   bb13:
-    _20 = false
-    _19 = move (_14 as Some).0
-    _20 = true
-    _15 = false
-    drop(_14) if _15
-    _23 = &var (*_19).0
-    _24 = &_13
-    _25 = &var (*_23)[0_usize..256_usize]
-    _22 = call encode[Housekeeping](copy _24, copy _25) -> bb15
+    _15 = move (_11 as Some).0
+    _17 = false
+    _18 = call telemetry.TelemetryFrame.empty() -> [return: bb14, unwind: bb27]
 
   bb14:
-    (*_2).1 = copy _18.0
-    drop(_14) if _15
-    return
+    _16 = call pool_take[frame_pool](move _18) -> bb15
 
   bb15:
-    _26 = variant(_22)
-    switch copy _26 -> [0: bb16, 1: bb17]
+    _17 = true
+    _19 = variant(_16)
+    switch copy _19 -> [1: bb17, otherwise: bb16]
 
   bb16:
-    _21 = copy (_22 as Ok).0
-    (*_19).1 = copy _21
-    _29 = false
-    _20 = false
-    _28 = call send[frames](move _19) -> bb20
+    _20 = checked add(copy (*_2).1, 1_u32)
+    assert(not copy _20.1, ArithmeticFault) -> [success: bb18, unwind: bb27]
 
   bb17:
-    _27 = TelemetryFault.Encode
-    raise move _27 -> [unwind: bb24]
+    _22 = false
+    _21 = move (_16 as Some).0
+    _22 = true
+    _17 = false
+    drop(_16) if _17
+    _25 = &var (*_21).0
+    _26 = &_15
+    _27 = &var (*_25)[0_usize..256_usize]
+    _24 = call encode[Housekeeping](copy _26, copy _27) -> bb19
 
   bb18:
-    _30 = variant(_28)
-    switch copy _30 -> [1: bb21, otherwise: bb19]
-
-  bb19:
-    drop(_28) if _29
-    drop(_19) if _20
+    (*_2).1 = copy _20.0
+    drop(_16) if _17
     return
 
+  bb19:
+    _28 = variant(_24)
+    switch copy _28 -> [0: bb20, 1: bb21]
+
   bb20:
-    _29 = true
-    goto bb18
+    _23 = copy (_24 as Ok).0
+    (*_21).1 = copy _23
+    _31 = false
+    _22 = false
+    _30 = call send[frames](move _21) -> bb24
 
   bb21:
-    _31 = checked add(copy (*_2).1, 1_u32)
-    assert(not copy _31.1, ArithmeticFault) -> [success: bb22, unwind: bb25]
+    _29 = TelemetryFault.Encode
+    raise move _29 -> [unwind: bb28]
 
   bb22:
-    (*_2).1 = copy _31.0
-    goto bb19
+    _32 = variant(_30)
+    switch copy _32 -> [1: bb25, otherwise: bb23]
 
-  bb23 (cleanup):
-    drop(_14) if _15
+  bb23:
+    drop(_30) if _31
+    drop(_21) if _22
+    return
+
+  bb24:
+    _31 = true
+    goto bb22
+
+  bb25:
+    _33 = checked add(copy (*_2).1, 1_u32)
+    assert(not copy _33.1, ArithmeticFault) -> [success: bb26, unwind: bb29]
+
+  bb26:
+    (*_2).1 = copy _33.0
+    goto bb23
+
+  bb27 (cleanup):
+    drop(_16) if _17
     resume
 
-  bb24 (cleanup):
-    drop(_19) if _20
+  bb28 (cleanup):
+    drop(_21) if _22
     resume
 
-  bb25 (cleanup):
-    drop(_28) if _29
-    drop(_19) if _20
+  bb29 (cleanup):
+    drop(_30) if _31
+    drop(_21) if _22
     resume
 }
 
@@ -605,4 +629,241 @@ task body main.Obc.downlink.body(_1: &var (Uart,), _2: &var ()) -> () {
     drop(_7) if _8
     drop(_3) if _4
     resume
+}
+
+task setup main.Obc.uplink.setup() -> (Uart,) {
+    let _0: (Uart,)
+    let _1: Uart
+
+  bb0:
+    _1 = call peripheral[board.uart2]() -> bb1
+
+  bb1:
+    _0 = (move _1,)
+    return
+}
+
+task init main.Obc.uplink.init() -> ([u8; 32], usize) {
+    let _0: ([u8; 32], usize)
+    let _1: [u8; 32]
+
+  bb0:
+    _1 = [0_u8; 32]
+    _0 = (copy _1, 0_usize)
+    return
+}
+
+task body main.Obc.uplink.body(_1: &var (Uart,), _2: &var ([u8; 32], usize)) -> () {
+    let _0: ()
+    let _1: &var (Uart,)                   // owns: &var (Uart,)
+    let _2: &var ([u8; 32], usize)         // state: &var ([UInt8; 32], Size)
+    let _3: ()
+    let _4: Result<usize, UartError>
+    let _5: &var [u8]
+    let _6: usize
+    let _7: bool
+    let _8: bool
+    let _9: &var Uart
+    let _10: u32
+    let _11: usize                         // n: Size
+    let _12: (usize, bool)
+    let _13: u32
+    let _14: bool
+    let _15: usize
+    let _16: bool
+    let _17: bool
+    let _18: Result<SetMode, DecodeError>
+    let _19: &[u8]
+    let _20: usize
+    let _21: bool
+    let _22: u32
+    let _23: SetMode                       // command: SetMode
+    let _24: &Mode
+    let _25: u32
+    let _26: DecodeError                   // e: DecodeError
+    let _27: &DecodeError
+    let _28: usize                         // var i: Size
+    let _29: bool
+    let _30: usize
+    let _31: bool
+    let _32: bool
+    let _33: usize
+    let _34: (usize, bool)
+    let _35: usize
+    let _36: (usize, bool)
+    let _37: usize
+    let _38: bool
+    let _39: usize
+    let _40: bool
+    let _41: (usize, bool)
+    let _42: (usize, bool)
+
+  bb0:
+    _6 = len((*_2).0)
+    _7 = le(copy (*_2).1, 32_usize)
+    assert(copy _7, ContractFault) -> bb1
+
+  bb1:
+    _8 = le(32_usize, copy _6)
+    assert(copy _8, ContractFault) -> bb2
+
+  bb2:
+    _5 = &var (*_2).0[copy (*_2).1..32_usize]
+    _9 = &var (*_1).0
+    _4 = call uart_read(copy _9, copy _5) -> bb3
+
+  bb3:
+    _10 = variant(_4)
+    switch copy _10 -> [0: bb6, otherwise: bb5]
+
+  bb4:
+    _15 = 0_usize
+    goto bb10
+
+  bb5:
+    _13 = variant(_4)
+    switch copy _13 -> [1: bb9, otherwise: bb8]
+
+  bb6:
+    _11 = copy (_4 as Ok).0
+    _12 = checked add(copy (*_2).1, copy _11)
+    assert(not copy _12.1, ArithmeticFault) -> bb7
+
+  bb7:
+    (*_2).1 = copy _12.0
+    goto bb4
+
+  bb8:
+    unreachable
+
+  bb9:
+    return
+
+  bb10:
+    _16 = lt(copy _15, 3_usize)
+    if copy _16 -> [true: bb11, false: bb15]
+
+  bb11:
+    _3 = call tick() -> bb16
+
+  bb12:
+    _15 = add(copy _15, 1_usize)
+    goto bb10
+
+  bb13:
+    _14 = true
+    goto bb14
+
+  bb14:
+    return
+
+  bb15:
+    _14 = false
+    goto bb14
+
+  bb16:
+    _17 = ge(copy (*_2).1, 9_usize)
+    if copy _17 -> [true: bb17, false: bb13]
+
+  bb17:
+    _20 = len((*_2).0)
+    _21 = le(9_usize, copy _20)
+    assert(copy _21, ContractFault) -> bb18
+
+  bb18:
+    _19 = &(*_2).0[0_usize..9_usize]
+    _18 = call decode[SetMode](copy _19) -> bb19
+
+  bb19:
+    _22 = variant(_18)
+    switch copy _22 -> [0: bb22, otherwise: bb21]
+
+  bb20:
+    _28 = 0_usize
+    _30 = 0_usize
+    goto bb27
+
+  bb21:
+    _25 = variant(_18)
+    switch copy _25 -> [1: bb25, otherwise: bb24]
+
+  bb22:
+    _23 = move (_18 as Ok).0
+    _3 = call send[modes](copy _23.0) -> bb23
+
+  bb23:
+    _24 = &_23.0
+    _3 = call log.info["command: mode {command.op_mode:?}"](copy _24) -> bb20
+
+  bb24:
+    unreachable
+
+  bb25:
+    _26 = copy (_18 as Err).0
+    _27 = &_26
+    _3 = call log.warn["uplink: dropped a command: {e:?}"](copy _27) -> bb26
+
+  bb26:
+    (*_2).1 = 0_usize
+    return
+
+  bb27:
+    _31 = lt(copy _30, 32_usize)
+    if copy _31 -> [true: bb28, false: bb32]
+
+  bb28:
+    _3 = call tick() -> bb33
+
+  bb29:
+    _30 = add(copy _30, 1_usize)
+    goto bb27
+
+  bb30:
+    _29 = true
+    goto bb31
+
+  bb31:
+    _42 = checked sub(copy (*_2).1, 9_usize)
+    assert(not copy _42.1, ArithmeticFault) -> bb40
+
+  bb32:
+    _29 = false
+    goto bb31
+
+  bb33:
+    _34 = checked add(copy _28, 9_usize)
+    assert(not copy _34.1, ArithmeticFault) -> bb34
+
+  bb34:
+    _33 = copy _34.0
+    _32 = lt(copy _33, copy (*_2).1)
+    if copy _32 -> [true: bb35, false: bb30]
+
+  bb35:
+    _36 = checked add(copy _28, 9_usize)
+    assert(not copy _36.1, ArithmeticFault) -> bb36
+
+  bb36:
+    _35 = copy _36.0
+    _37 = len((*_2).0)
+    _38 = lt(copy _35, copy _37)
+    assert(copy _38, ContractFault) -> bb37
+
+  bb37:
+    _39 = len((*_2).0)
+    _40 = lt(copy _28, copy _39)
+    assert(copy _40, ContractFault) -> bb38
+
+  bb38:
+    (*_2).0[_28] = copy (*_2).0[_35]
+    _41 = checked add(copy _28, 1_usize)
+    assert(not copy _41.1, ArithmeticFault) -> bb39
+
+  bb39:
+    _28 = copy _41.0
+    goto bb29
+
+  bb40:
+    (*_2).1 = copy _42.0
+    goto bb12
 }

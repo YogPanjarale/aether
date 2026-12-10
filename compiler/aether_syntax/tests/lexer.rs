@@ -294,7 +294,7 @@ fn the_demo_program_lexes_cleanly() {
         assert!(tokens.len() > 20, "{} lexed to almost nothing", path.display());
         count += 1;
     }
-    assert_eq!(count, 4);
+    assert_eq!(count, 5);
 }
 
 #[test]

@@ -369,6 +369,20 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let status = self.rt_int("aether_rt_adc_read", &[h.into(), ch.into(), value.into()])?;
                 self.status_result(&d.ty, d.ptr, status)?;
             }
+            Builtin::UartRead => {
+                let uart = self.scalar(&args[0])?.into_pointer_value();
+                let h = self.b.build_load(ctx.i64_type(), uart, "")?;
+                let fat = self.operand_ptr(&args[1])?;
+                let fat = self.b.build_load(self.cg.fat(), fat, "")?.into_struct_value();
+                let ptr = self.b.build_extract_value(fat, 0, "")?;
+                let len = self.b.build_extract_value(fat, 1, "")?;
+                let n = self.cg.payload_field(&self.b, d.ptr, &d.ty, 0, 0)?;
+                let status = self.rt_int(
+                    "aether_rt_uart_read",
+                    &[h.into(), ptr.into(), len.into(), n.into()],
+                )?;
+                self.status_result(&d.ty, d.ptr, status)?;
+            }
             Builtin::UartWrite => {
                 let uart = self.scalar(&args[0])?.into_pointer_value();
                 let h = self.b.build_load(ctx.i64_type(), uart, "")?;

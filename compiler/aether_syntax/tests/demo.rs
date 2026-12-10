@@ -13,8 +13,8 @@ fn every_demo_file_parses() {
     names.sort();
     assert_eq!(
         names.len(),
-        4,
-        "expected main, sensors, telemetry and types: {names:?}"
+        5,
+        "expected commands, main, sensors, telemetry and types: {names:?}"
     );
     for path in names {
         let src = std::fs::read_to_string(&path).expect("demo file");

@@ -1,0 +1,60 @@
+//@ run-pass
+//@ run-for: 200ms
+//@ script: uplink.sim
+// `Uart.read` (SPEC appendix B): bytes the ground sends up (here a
+// script's `send`, SPEC 11.2) travel at 115 200 baud and wait in the UART.
+// A read takes those that have arrived, as many as fit, and never waits;
+// while the link is down it returns `Disconnected`, and bytes that arrive
+// then are lost.
+
+import boards.SimSat
+
+@repr(UInt8)
+@derive(Copy, Debug)
+enum Mode {
+    Nominal = 1
+    Safe = 2
+}
+
+@ccsds(apid = 0x043, kind = telecommand)
+packet Command {
+    op_mode: Mode as UInt8
+    limit: Volt as UInt16 per 1 mV
+    count: Int16
+}
+
+@profile(realtime)
+system Uplink {
+    board = SimSat.take()
+
+    // Reads four bytes at most each time, so a 13-byte packet takes four
+    // reads, and decodes it once it's whole.
+    task listen every 10 ms
+        owns uart = board.uart2
+        state rx: [UInt8; 32] = [0; 32]
+        state have: Size = 0
+    {
+        var chunk: [UInt8; 4] = [0; 4]
+        match uart.read(&var chunk) {
+            Ok(n) => {
+                if n > 0 {
+                    log.info("read {n} bytes")
+                }
+                var i: Size = 0
+                while i < n bound 4 {
+                    rx[have + i] = chunk[i]
+                    i += 1
+                }
+                have += n
+            }
+            Err(e) => log.info("read: {e:?}")
+        }
+        if have >= Command.WIRE_SIZE {
+            match Command.decode(&rx[0..Command.WIRE_SIZE]) {
+                Ok(c) => log.info("command: {c.op_mode:?} {c.limit:?} {c.count}"),
+                Err(e) => log.info("not a command: {e:?}"),
+            }
+            have = 0
+        }
+    }
+}

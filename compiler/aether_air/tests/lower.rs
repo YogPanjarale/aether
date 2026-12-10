@@ -55,15 +55,15 @@ fn the_demo_lowers_to_its_recorded_air() {
         text == recorded,
         "the demo's AIR changed; run with BLESS=1 and review the diff of {expected}"
     );
-    // Four tasks, each with setup, init and body.
-    assert_eq!(module.systems[0].tasks.len(), 4);
+    // Five tasks, each with setup, init and body.
+    assert_eq!(module.systems[0].tasks.len(), 5);
     assert_eq!(
         module
             .functions
             .iter()
             .filter(|f| f.kind == FnKind::TaskBody)
             .count(),
-        4
+        5
     );
 }
 

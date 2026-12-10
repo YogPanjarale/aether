@@ -89,7 +89,9 @@ The satellite program from [the onboard computer example](../example/onboard-com
 
 Here it replays packets recorded from the simulator during an eclipse: watch the battery sag and the fault count climb, and note that packet 5 never arrives, because the link drops. One deliberately damaged copy of a packet is also sent, and counted as rejected. With the compiler installed, run `aether sim --for 600s --bridge 8090` in `examples/obc` and choose "Connect to a local simulator" to see it live.
 
-<iframe class="live-frame" src="../live/dashboard/index.html" title="The dashboard demo" height="330" loading="lazy"></iframe>
+Live, the page can also command the satellite. A second task waits for the Send button and encodes the satellite's own telecommand, `SetMode`, which the simulator sends up the satellite's uplink. The satellite's `uplink` task decodes it, and the next housekeeping packet reports the new mode. The recording can't obey commands, so the button is off until you connect to a simulator.
+
+<iframe class="live-frame" src="../live/dashboard/index.html" title="The dashboard demo" height="370" loading="lazy"></iframe>
 
 ```aether examples/web/dashboard/src/main.ae
 {{#include ../../../examples/web/dashboard/src/main.ae}}
@@ -97,6 +99,10 @@ Here it replays packets recorded from the simulator during an eclipse: watch the
 
 ```aether examples/obc/src/telemetry.ae (shared with the satellite)
 {{#include ../../../examples/obc/src/telemetry.ae}}
+```
+
+```aether examples/obc/src/commands.ae (shared with the satellite)
+{{#include ../../../examples/obc/src/commands.ae}}
 ```
 
 ## Build them yourself

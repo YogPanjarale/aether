@@ -541,6 +541,17 @@ impl Cx<'_> {
                     )],
                     Ty::Result(Box::new(Ty::Int(IntTy::U16)), Box::new(self.simsat("AdcError"))),
                 ),
+                ("Uart", "read") => method(
+                    Recv::RefVar,
+                    &[(
+                        "buf",
+                        Ty::Ref {
+                            mutable: true,
+                            inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
+                        },
+                    )],
+                    Ty::Result(Box::new(Ty::Int(IntTy::Size)), Box::new(self.simsat("UartError"))),
+                ),
                 ("Uart", "write") => method(
                     Recv::RefVar,
                     &[(
@@ -574,7 +585,7 @@ impl Cx<'_> {
             Ty::Endpoint { rx: true, .. } => vec!["recv", "try_recv", "drain", "take"],
             Ty::Builtin(id) => match self.res.def(*id).name.as_str() {
                 "Adc" => vec!["read"],
-                "Uart" => vec!["write"],
+                "Uart" => vec!["read", "write"],
                 "Pin" => vec!["into_output"],
                 "OutputPin" => vec!["set_high", "set_low", "toggle"],
                 _ => vec![],

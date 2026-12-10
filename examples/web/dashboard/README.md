@@ -1,10 +1,11 @@
 # The ground dashboard
 
-The M1 demo's housekeeping telemetry, live on a web page. The satellite runs on the simulator; `--bridge` forwards each packet the ground side receives over a WebSocket; the page decodes it with the satellite's own `packet Housekeeping`.
+The M1 demo's housekeeping telemetry, live on a web page, and commands back to the satellite. The satellite runs on the simulator; `--bridge` forwards each packet the ground side receives over a WebSocket; the page decodes it with the satellite's own `packet Housekeeping`. What the page sends goes up the satellite's uplink.
 
 - `aether.toml` depends on the satellite's project: `obc = { path = "../../obc" }`. So `import obc.telemetry.{Housekeeping}` is `examples/obc/src/telemetry.ae`, the same file the satellite is built from.
 - `Housekeeping.decode(&buf[0..n])` checks the length, the CCSDS header and the CRC, and that the mode is a `Mode`, before the page sees any field. A message that fails counts as rejected.
 - One `async task`, `ground`, connects with `net.ws`, fills in the page with `web.dom`, and reconnects a second after the simulator stops or before it starts.
+- Another, `commands`, waits for the Send button, encodes the satellite's telecommand `SetMode` (`import obc.commands.{SetMode}`) with the chosen mode, and sends it on the connection `ground` hands it through a channel. The satellite's `uplink` task takes it, and the next packet shows the new mode.
 
 ```sh
 cargo build-browser                       # once, in the repository: the browser runtime

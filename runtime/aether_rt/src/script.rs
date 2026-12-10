@@ -9,6 +9,7 @@
 //! at 4 s        uart1 reconnect
 //! at 5 s        adc1 stuck for 300 ms
 //! at 6 s        adc1 fail for 200 ms
+//! at 6 s        uart2 send SetMode op_mode=Safe
 //! expect by 7 s fault PowerFault.LowBattery
 //! expect by 2 s frames 2
 //! expect by 1 s log "downlink"
@@ -18,11 +19,15 @@
 //!
 //! The board's state is a function of time worked out from the events, so
 //! nothing has to be scheduled: the ADC and UARTs ask when they're used.
+//! A `send` happens once: the board collects the sends that are due each
+//! time it hands the ground its bytes, and the ground sends them up.
 //! The run reports faults, log lines and received packets here, and the
 //! expectations are checked at the end.
 
 use std::string::{String, ToString};
 use std::vec::Vec;
+
+use crate::abi::{PacketField, PacketType, Program};
 
 /// What an event does.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +42,12 @@ enum Action {
     Fail { for_ns: i64 },
     /// `uartN disconnect` and `uartN reconnect`: index 0 or 1.
     Connect { uart: usize, up: bool },
+    /// `uartN send Packet field=value …`: the ground sends a packet up.
+    Send {
+        uart: usize,
+        packet: String,
+        fields: Vec<(String, String)>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +84,10 @@ pub struct Script {
     events: Vec<Event>,
     checks: Vec<Check>,
     frames: u64,
+    /// Events before this index have been looked at for sends.
+    sent: usize,
+    /// The sequence count of the packets it sends.
+    seq: u16,
 }
 
 /// Parses `7 min 1 s`, `500 ms`, `10s`: number-unit pairs, added up.
@@ -207,6 +222,34 @@ impl Script {
             .unwrap_or(true)
     }
 
+    /// The `send`s due by `now` that haven't happened: each one's link, its
+    /// time and its bytes. One that can't be encoded is reported instead.
+    fn sends(&mut self, now: i64, program: &Program) -> Vec<(usize, i64, Vec<u8>)> {
+        let mut out = Vec::new();
+        while let Some(e) = self.events.get(self.sent).filter(|e| e.at <= now) {
+            self.sent += 1;
+            let Action::Send { uart, packet, fields } = &e.action else {
+                continue;
+            };
+            let (uart, at) = (*uart, e.at);
+            let encoded = packet_type(program, packet)
+                .ok_or_else(|| std::format!("the program declares no packet `{packet}`"))
+                .and_then(|ty| encode(ty, fields, self.seq));
+            match encoded {
+                Ok(bytes) => {
+                    self.seq = (self.seq + 1) & 0x3FFF;
+                    out.push((uart, at, bytes));
+                }
+                Err(why) => crate::emit(&std::format!(
+                    "[{}] ground {}: can't send {packet}: {why}",
+                    show(at),
+                    crate::board::UARTS[uart]
+                )),
+            }
+        }
+        out
+    }
+
     fn see(&mut self, t: i64, matches: impl Fn(&What) -> bool, detail: &str) {
         for c in &mut self.checks {
             if c.seen.is_none() && matches(&c.what) {
@@ -279,6 +322,17 @@ fn parse_event(rest: &str) -> Option<Event> {
             uart: parse_uart(uart)?,
             up: true,
         },
+        [uart, "send", packet, fields @ ..] => Action::Send {
+            uart: parse_uart(uart)?,
+            packet: packet.to_string(),
+            fields: fields
+                .iter()
+                .map(|f| {
+                    let (name, value) = f.split_once('=')?;
+                    Some((name.to_string(), value.to_string()))
+                })
+                .collect::<Option<_>>()?,
+        },
         _ => return None,
     };
     Some(Event { at, action })
@@ -318,6 +372,73 @@ fn parse_expect(line: usize, rest: &str) -> Option<Check> {
     })
 }
 
+/// The program's packet named `name`.
+fn packet_type<'a>(program: &'a Program, name: &str) -> Option<&'a PacketType> {
+    if program.packet_count == 0 {
+        return None;
+    }
+    let types = unsafe { core::slice::from_raw_parts(program.packets, program.packet_count as usize) };
+    types.iter().find(|t| t.name.as_str() == name)
+}
+
+/// Encodes a packet as the compiler's `encode` does (SPEC 3.10), from
+/// `field=value` pairs: a quantity in the unit the ground prints it in, an
+/// enum by its variant's name, an integer as is.
+fn encode(ty: &PacketType, given: &[(String, String)], seq: u16) -> Result<Vec<u8>, String> {
+    let fields: &[PacketField] = if ty.field_count == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(ty.fields, ty.field_count as usize) }
+    };
+    let packet = ty.name.as_str();
+    if let Some((name, _)) = given
+        .iter()
+        .find(|(n, _)| !fields.iter().any(|f| f.name.as_str() == n))
+    {
+        return Err(std::format!("`{packet}` has no field `{name}`"));
+    }
+    let mut data = Vec::new();
+    for f in fields {
+        let name = f.name.as_str();
+        let Some((_, v)) = given.iter().find(|(n, _)| n == name) else {
+            return Err(std::format!("no value for `{name}`"));
+        };
+        let bad = || std::format!("`{v}` isn't a value for `{name}`");
+        let raw: i128 = if f.per != 0.0 {
+            let x: f64 = v.parse().map_err(|_| bad())?;
+            (x / f.per).round_ties_even() as i128
+        } else if f.name_count > 0 {
+            let count = f.name_count as usize;
+            let names = unsafe { core::slice::from_raw_parts(f.names, count) };
+            let values = unsafe { core::slice::from_raw_parts(f.values, count) };
+            let i = names.iter().position(|n| n.as_str() == v).ok_or_else(bad)?;
+            i128::from(values[i])
+        } else {
+            v.parse().map_err(|_| bad())?
+        };
+        let bits = u32::from(f.bits);
+        let (lo, hi) = if f.signed == 1 {
+            (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
+        } else {
+            (0, (1i128 << bits) - 1)
+        };
+        if raw < lo || raw > hi {
+            return Err(std::format!("`{v}` doesn't fit `{name}`"));
+        }
+        let bytes = (raw as u64).to_be_bytes();
+        data.extend_from_slice(&bytes[8 - bits as usize / 8..]);
+    }
+    let apid = ty.apid as u16 & 0x07FF;
+    let mut p = Vec::with_capacity(data.len() + 8);
+    p.extend_from_slice(&((u16::from(ty.telecommand) << 12) | apid).to_be_bytes());
+    p.extend_from_slice(&(0xC000 | (seq & 0x3FFF)).to_be_bytes());
+    p.extend_from_slice(&(data.len() as u16 + 1).to_be_bytes());
+    p.extend_from_slice(&data);
+    let crc = crate::ccsds::crc16(&p);
+    p.extend_from_slice(&crc.to_be_bytes());
+    Ok(p)
+}
+
 // ---- the running script --------------------------------------------------
 
 struct Shared(core::cell::UnsafeCell<Option<Script>>);
@@ -347,6 +468,11 @@ pub fn adc_window(t: i64) -> Option<(i64, bool)> {
 
 pub fn connected(uart: usize, t: i64) -> bool {
     script().is_none_or(|s| s.connected(uart, t))
+}
+
+/// The `send`s due by `now`: each one's link, time and bytes.
+pub fn sends(now: i64, program: &Program) -> Vec<(usize, i64, Vec<u8>)> {
+    script().map(|s| s.sends(now, program)).unwrap_or_default()
 }
 
 /// A fault, by its printed name (`TimingFault`, `SensorFault.Stuck`).
@@ -418,6 +544,16 @@ mod tests {
         assert_eq!(s.level(0, 9_000_000_000), Some(1.6));
         assert_eq!(s.level(1, 9_000_000_000), None);
         assert!(s.connected(0, 999_999_999));
+        let send = Script::parse("at 3 s uart2 send SetMode op_mode=Safe count=2\n").unwrap();
+        assert_eq!(
+            send.events[0].action,
+            Action::Send {
+                uart: 1,
+                packet: "SetMode".into(),
+                fields: std::vec![("op_mode".into(), "Safe".into()), ("count".into(), "2".into())],
+            }
+        );
+        assert!(Script::parse("at 3 s uart2 send SetMode Safe\n").is_err());
         assert!(!s.connected(0, 1_000_000_000));
         assert!(s.connected(1, 2_000_000_000));
         let e = Script::parse("at 1 s adc1.ch0 = lots").unwrap_err();

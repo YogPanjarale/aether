@@ -11,6 +11,10 @@
 //!   the bytes, which the ground side on the PC reassembles into packets
 //!   (`aether monitor`).
 //!
+//! What the PC sends waits in a 256-byte buffer until `usb.read` takes it;
+//! when that's full, more is dropped. (`aether monitor` doesn't send
+//! anything yet.)
+//!
 //! Lines wait in a 4 KiB buffer until the PC reads them. When it's full, a
 //! log line is dropped and `usb.write` returns `Busy`, as a full UART does
 //! on SimSat. With no PC listening, the buffer fills and stays full.
@@ -76,6 +80,34 @@ static QUEUE: Mutex<RefCell<Queue>> = Mutex::new(RefCell::new(Queue {
     len: 0,
 }));
 static PORT: Mutex<RefCell<Option<Port>>> = Mutex::new(RefCell::new(None));
+
+/// What the PC sent, until `usb.read` takes it.
+const RX_BUFFER: usize = 256;
+struct Received {
+    bytes: [u8; RX_BUFFER],
+    head: usize,
+    len: usize,
+}
+static RECEIVED: Mutex<RefCell<Received>> = Mutex::new(RefCell::new(Received {
+    bytes: [0; RX_BUFFER],
+    head: 0,
+    len: 0,
+}));
+
+/// Moves what the PC has sent into `buf`, as much as fits; returns how
+/// many bytes.
+pub fn read(buf: &mut [u8]) -> usize {
+    interrupt::free(|cs| {
+        let mut r = RECEIVED.borrow(cs).borrow_mut();
+        let n = r.len.min(buf.len());
+        for b in buf.iter_mut().take(n) {
+            *b = r.bytes[r.head];
+            r.head = (r.head + 1) % RX_BUFFER;
+            r.len -= 1;
+        }
+        n
+    })
+}
 static mut BUS: Option<UsbBusAllocator<Bus>> = None;
 
 /// Starts the USB device and its interrupt.
@@ -147,16 +179,25 @@ fn send(cs: &interrupt::CriticalSection) {
 }
 
 /// The USB controller's interrupt: services the bus, sends what's queued,
-/// discards what the PC sends, and enters the boot loader on a 1200-baud
-/// touch.
+/// keeps what the PC sends for `usb.read`, and enters the boot loader on a
+/// 1200-baud touch.
 pub unsafe extern "C" fn interrupt() {
     interrupt::free(|cs| {
         {
             let mut port = PORT.borrow(cs).borrow_mut();
             let Some(port) = port.as_mut() else { return };
             if port.device.poll(&mut [&mut port.serial]) {
-                let mut sink = [0u8; 64];
-                let _ = port.serial.read(&mut sink);
+                let mut chunk = [0u8; 64];
+                if let Ok(n) = port.serial.read(&mut chunk) {
+                    let mut r = RECEIVED.borrow(cs).borrow_mut();
+                    for &b in &chunk[..n] {
+                        if r.len < RX_BUFFER {
+                            let i = (r.head + r.len) % RX_BUFFER;
+                            r.bytes[i] = b;
+                            r.len += 1;
+                        }
+                    }
+                }
             }
             if port.serial.line_coding().data_rate() == 1200 && !port.serial.dtr() {
                 hal::rom_data::reset_to_usb_boot(0, 0);

@@ -466,7 +466,7 @@ pub unsafe extern "C" fn aether_rt_crc16(ptr: *const u8, len: u64) -> u16 {
 #[cfg(not(any(feature = "rp2040", feature = "browser")))]
 pub use board::{
     aether_rt_adc_read, aether_rt_peripheral, aether_rt_pin_into_output, aether_rt_pin_set,
-    aether_rt_uart_write,
+    aether_rt_uart_read, aether_rt_uart_write,
 };
 pub use fmt::{
     aether_rt_log_begin, aether_rt_log_bool, aether_rt_log_char, aether_rt_log_duration, aether_rt_log_end,

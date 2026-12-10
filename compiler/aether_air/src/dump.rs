@@ -522,6 +522,7 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::RingAt => "ring_at".into(),
         Builtin::Peripheral(path) => format!("peripheral[board.{}]", path.join(".")),
         Builtin::AdcRead => "adc_read".into(),
+        Builtin::UartRead => "uart_read".into(),
         Builtin::UartWrite => "uart_write".into(),
         Builtin::PinIntoOutput => "pin_into_output".into(),
         Builtin::PinSetHigh => "pin_set_high".into(),

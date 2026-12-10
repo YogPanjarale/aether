@@ -9,6 +9,7 @@
     dt { color: #555; }
     dd { margin: 0; font-variant-numeric: tabular-nums; }
     .safe, .bad { color: #b00020; font-weight: 600; }
+    h2 { font-size: 1.1rem; margin-top: 1.5rem; }
   </style>
 </head>
 <body>
@@ -23,6 +24,17 @@
     <dt>Packets</dt><dd id="packets">0</dd>
     <dt>Rejected</dt><dd id="rejected">0</dd>
   </dl>
+  <h2>Command</h2>
+  <p>
+    <label>Mode
+      <select id="command">
+        <option value="2">Safe</option>
+        <option value="1">Nominal</option>
+      </select>
+    </label>
+    <button id="send">Send</button>
+    <span id="sent"></span>
+  </p>
   <script type="module">
     import { start } from "../target/wasm32/debug/dashboard.js";
     await start();

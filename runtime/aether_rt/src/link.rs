@@ -13,6 +13,11 @@
 //! ```text
 //! [1.0014 s] ground uart1: Housekeeping seq=1 op_mode=Nominal temp=21.48 °C …
 //! ```
+//!
+//! The other way, the ground sends bytes up (from a script's `send`, or a
+//! page through the bridge). They travel at the same rate, are printed as
+//! they're sent, and wait in the UART until `Uart.read` takes them. A byte
+//! that arrives while the link is down is lost.
 
 use core::fmt::Write;
 
@@ -26,6 +31,8 @@ pub const BYTE_NS: i64 = 1_000_000_000 * 10 / BAUD;
 pub const TX_BUFFER: usize = 1024;
 /// The longest packet the ground side reassembles.
 const RX_MAX: usize = 1024;
+/// Bytes on their way up, or arrived and not yet read.
+pub const UP_BUFFER: usize = 256;
 
 /// What a write did.
 pub const WRITE_OK: u8 = 0;
@@ -48,6 +55,13 @@ pub struct Link {
     /// Packets the ground side decoded, and writes refused as `Busy`.
     pub received: u64,
     pub busy: u64,
+    /// Bytes the ground sent up, oldest first, and when each arrives.
+    up: [u8; UP_BUFFER],
+    up_at: [i64; UP_BUFFER],
+    up_head: usize,
+    up_len: usize,
+    /// When the last byte sent up arrives.
+    up_until: i64,
 }
 
 impl Link {
@@ -63,7 +77,61 @@ impl Link {
             skip: 0,
             received: 0,
             busy: 0,
+            up: [0; UP_BUFFER],
+            up_at: [0; UP_BUFFER],
+            up_head: 0,
+            up_len: 0,
+            up_until: 0,
         }
+    }
+
+    /// The ground sends `data` up at `t`, and prints it. False, sending
+    /// nothing, if the bytes waiting in the UART and on the way leave no
+    /// room for it.
+    pub fn send_up(&mut self, data: &[u8], t: i64, name: &str, program: &Program) -> bool {
+        if self.up_len + data.len() > UP_BUFFER {
+            let mut line = start(t, name);
+            let _ = write!(line, "can't send {} bytes: the uplink is full", data.len());
+            crate::emit(line.as_str());
+            return false;
+        }
+        let mut at = self.up_until.max(t);
+        for &b in data {
+            at += BYTE_NS;
+            let i = (self.up_head + self.up_len) % UP_BUFFER;
+            self.up[i] = b;
+            self.up_at[i] = at;
+            self.up_len += 1;
+        }
+        self.up_until = at;
+        if data.len() < 8 {
+            let mut line = start(t, name);
+            let _ = write!(line, "sent {} bytes, too few for a packet", data.len());
+            crate::emit(line.as_str());
+        } else {
+            decode(data, t, name, program, "sent ");
+        }
+        true
+    }
+
+    /// `Uart.read` at `now`: moves the bytes that have arrived into `buf`,
+    /// as many as fit, and returns how many. `WRITE_DISCONNECTED` if the
+    /// link is down now; bytes that arrived while it was down are lost.
+    pub fn read(&mut self, buf: &mut [u8], now: i64, connected: impl Fn(i64) -> bool) -> Result<usize, u8> {
+        if !connected(now) {
+            return Err(WRITE_DISCONNECTED);
+        }
+        let mut n = 0;
+        while self.up_len > 0 && self.up_at[self.up_head] <= now && n < buf.len() {
+            let (b, at) = (self.up[self.up_head], self.up_at[self.up_head]);
+            self.up_head = (self.up_head + 1) % UP_BUFFER;
+            self.up_len -= 1;
+            if connected(at) {
+                buf[n] = b;
+                n += 1;
+            }
+        }
+        Ok(n)
     }
 
     /// Queues `data` at `now`, if the link is up then.
@@ -139,7 +207,7 @@ impl Link {
             // As it arrived, damaged or not: the page checks it.
             #[cfg(feature = "sim")]
             crate::bridge::packet(&packet[..total]);
-            if decode(&packet[..total], t, name, program) {
+            if decode(&packet[..total], t, name, program, "") {
                 self.received += 1;
                 #[cfg(feature = "sim")]
                 crate::script::frame(t);
@@ -157,10 +225,11 @@ fn start(t: i64, name: &str) -> Line {
     line
 }
 
-/// Prints one packet. Returns whether it was one the program declares,
-/// intact.
-fn decode(p: &[u8], t: i64, name: &str, program: &Program) -> bool {
+/// Prints one packet, received or (`verb` "sent ") sent up. Returns
+/// whether it was one the program declares, intact.
+fn decode(p: &[u8], t: i64, name: &str, program: &Program, verb: &str) -> bool {
     let mut line = start(t, name);
+    let _ = line.write_str(verb);
     let apid = (u32::from(p[0] & 0x07) << 8) | u32::from(p[1]);
     let telecommand = (p[0] >> 4) & 1;
     let seq = (u16::from(p[2] & 0x3F) << 8) | u16::from(p[3]);
@@ -204,7 +273,9 @@ fn decode(p: &[u8], t: i64, name: &str, program: &Program) -> bool {
     }
     let _ = write!(line, "{} seq={seq}", ty.name.as_str());
     #[cfg(feature = "sim")]
-    crate::trace::packet(t, line.as_str().split("] ground ").nth(1).unwrap_or(""));
+    if verb.is_empty() {
+        crate::trace::packet(t, line.as_str().split("] ground ").nth(1).unwrap_or(""));
+    }
     let mut at = 6;
     for f in fields {
         let size = usize::from(f.bits / 8);
@@ -267,5 +338,36 @@ mod tests {
         assert_eq!(l.write(&[0], 1_000, true), WRITE_BUSY);
         assert_eq!(l.busy, 1);
         assert_eq!(l.write(&[0], 1_000, false), WRITE_DISCONNECTED);
+    }
+
+    #[test]
+    fn bytes_sent_up_arrive_at_the_baud_rate_and_are_lost_while_down() {
+        let program = Program {
+            systems: core::ptr::null(),
+            system_count: 0,
+            faults: core::ptr::null(),
+            fault_count: 0,
+            packets: core::ptr::null(),
+            packet_count: 0,
+        };
+        let mut l = std::boxed::Box::new(Link::new());
+        assert!(l.send_up(&[1, 2, 3], 0, "uart2", &program));
+        let mut buf = [0u8; 8];
+        // Nothing has arrived yet, then the first byte, then all three.
+        assert_eq!(l.read(&mut buf, BYTE_NS - 1, |_| true), Ok(0));
+        assert_eq!(l.read(&mut buf, BYTE_NS, |_| true), Ok(1));
+        assert_eq!(l.read(&mut buf, 10 * BYTE_NS, |_| true), Ok(2));
+        assert_eq!(&buf[..2], &[2, 3]);
+        // A read while the link is down fails, and a byte that arrived
+        // while it was down is gone.
+        assert!(l.send_up(&[4, 5], 20 * BYTE_NS, "uart2", &program));
+        assert_eq!(
+            l.read(&mut buf, 30 * BYTE_NS, |t| t > 30 * BYTE_NS),
+            Err(WRITE_DISCONNECTED)
+        );
+        assert_eq!(l.read(&mut buf, 30 * BYTE_NS, |t| t != 21 * BYTE_NS), Ok(1));
+        assert_eq!(buf[0], 5);
+        // A full uplink takes nothing.
+        assert!(!l.send_up(&[0; UP_BUFFER + 1], 0, "uart2", &program));
     }
 }

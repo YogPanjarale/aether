@@ -48,6 +48,12 @@ impl Fb<'_, '_> {
                     Some(Ty::reference(false, Ty::Slice(Box::new(Ty::Int(IntTy::U8))))),
                 ]
             }
+            Callee::Builtin(Builtin::UartRead) => {
+                vec![
+                    None,
+                    Some(Ty::reference(true, Ty::Slice(Box::new(Ty::Int(IntTy::U8))))),
+                ]
+            }
             Callee::Builtin(Builtin::Decode(_)) => {
                 vec![Some(Ty::reference(
                     false,
@@ -397,6 +403,7 @@ impl Fb<'_, '_> {
             },
             (SrcTy::Builtin(d), _) => match (self.cx.res.def(*d).name.as_str(), m) {
                 ("Adc", "read") => (Builtin::AdcRead, Recv::RefVar),
+                ("Uart", "read") => (Builtin::UartRead, Recv::RefVar),
                 ("Uart", "write") => (Builtin::UartWrite, Recv::RefVar),
                 ("Pin", "into_output") => (Builtin::PinIntoOutput, Recv::Value),
                 ("OutputPin", "set_high") => (Builtin::PinSetHigh, Recv::RefVar),

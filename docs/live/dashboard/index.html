@@ -24,6 +24,16 @@
     <dt>Packets</dt><dd id="packets">0</dd>
     <dt>Rejected</dt><dd id="rejected">0</dd>
   </dl>
+  <p class="row">
+    <label>Command mode
+      <select id="command">
+        <option value="2">Safe</option>
+        <option value="1">Nominal</option>
+      </select>
+    </label>
+    <button id="send">Send</button>
+    <span id="sent" class="muted"></span>
+  </p>
   <script type="module">
     const local = new URLSearchParams(location.search).has("local");
     const source = document.getElementById("source");
@@ -31,6 +41,9 @@
       source.innerHTML = 'Connecting to a simulator on this computer: run <code>aether sim --for 600s --bridge 8090</code> in <code>examples/obc</code>. <a href="?">Back to the recording</a>';
     } else {
       source.innerHTML = 'Replaying packets recorded from the simulator\'s eclipse run, plus one deliberately damaged copy that <code>decode</code> refuses. <a href="?local">Connect to a local simulator instead</a>';
+      // A recording can't obey commands, so the button stays off here.
+      document.getElementById("send").disabled = true;
+      document.getElementById("sent").textContent = "Commands need a simulator.";
       // A stand-in for the browser's WebSocket that plays the recording,
       // over and over. The program can't tell the difference.
       const recording = await (await fetch("./eclipse.json")).json();

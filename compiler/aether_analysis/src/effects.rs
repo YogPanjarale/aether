@@ -1175,7 +1175,7 @@ impl Body<'_, '_> {
                         s.block = Blocking::Bounded(50_000);
                         s.block_at = Some(site);
                     }
-                    ("Uart", "write")
+                    ("Uart", "read" | "write")
                     | ("Pin", "into_output")
                     | ("OutputPin", "set_high" | "set_low" | "toggle") => s.hw = Some(site),
                     _ => {}

@@ -47,7 +47,7 @@ fn the_demo_resolves() {
     let text = std::fs::read_to_string(entry).unwrap();
     let (program, res, diags) = check(SourceFile::new(entry.replace('\\', "/"), text), &RealFs);
     assert!(diags.is_empty(), "{diags:#?}");
-    assert_eq!(program.files.len(), 4);
+    assert_eq!(program.files.len(), 5);
     assert!(res.is_some());
 }
 

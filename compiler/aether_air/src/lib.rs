@@ -706,6 +706,7 @@ pub enum Builtin {
     /// `(&var adc, ch: u8) -> Result<u16, AdcError>`.
     AdcRead,
     /// `(&var uart, bytes: &[u8]) -> Result<(), UartError>`.
+    UartRead,
     UartWrite,
     /// `(pin) -> OutputPin`.
     PinIntoOutput,
