@@ -340,6 +340,17 @@ impl Cx<'_> {
                 self.arguments(span, &full, &params, args);
                 return t.clone();
             }
+            // `Housekeeping.decode(bytes)` (SPEC 3.10).
+            (Ty::Adt(id), "decode")
+                if self.res.def(*id).kind == DefKind::Packet && self.user_method(t, "decode").is_none() =>
+            {
+                let bytes = Ty::Ref {
+                    mutable: false,
+                    inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
+                };
+                self.arguments(span, &full, &[("bytes".into(), bytes)], args);
+                return Ty::Result(Box::new(t.clone()), Box::new(Ty::Std(StdEnum::DecodeError)));
+            }
             (Ty::Int(_) | Ty::Range { .. }, "try_from" | "clamp") => {
                 self.integer_argument(span, &full, args);
                 return if name.name == "clamp" {
@@ -449,6 +460,7 @@ impl Cx<'_> {
         match t {
             Ty::Quantity(units::QuantityKind::Volt) => names.push("from_counts".into()),
             Ty::Int(_) | Ty::Range { .. } => names.extend(["try_from".into(), "clamp".into()]),
+            Ty::Adt(id) if self.res.def(*id).kind == DefKind::Packet => names.push("decode".into()),
             _ => {}
         }
         names

@@ -265,6 +265,7 @@ impl<'a> Cx<'a> {
             "AdcError" => ("boards.SimSat.AdcError".into(), &["Timeout"]),
             "UartError" => ("boards.SimSat.UartError".into(), &["Busy", "Disconnected"]),
             "RangeError" => ("RangeError".into(), &["OutOfRange"]),
+            "DecodeError" => ("DecodeError".into(), &aether_types::ty::DECODE_ERROR),
             _ => ("EncodeError".into(), &["Range", "BufferTooSmall"]),
         };
         let kind = AdtKind::Enum {

@@ -367,6 +367,8 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
 
     loop {
         let t = now();
+        // With the bridge, simulated time keeps to wall time.
+        crate::bridge::pace(t);
         if t >= until_ns {
             // What arrived before the end.
             crate::board::deliver(until_ns - 1);

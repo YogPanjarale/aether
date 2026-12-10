@@ -97,7 +97,7 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>)
                 )));
             };
             section = s.trim().to_string();
-            if !matches!(section.as_str(), "package" | "target") {
+            if !matches!(section.as_str(), "package" | "target" | "dependencies") {
                 warnings.push(Diagnostic::warning(format!(
                     "{}: `[{section}]` isn't used by this version of the compiler, so it's ignored",
                     at()
@@ -147,6 +147,17 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>)
                                 format!("{} or {last}", rest.join(", ")),
                             _ => listed.join(""),
                         }
+                    )));
+                }
+            }
+            // `obc = { path = "../obc" }`: imports of `obc.x` load that
+            // project's `src/x.ae` (SPEC 11.3).
+            ("dependencies", _) => {
+                let parsed = aether_resolve::program::dependency(line);
+                if !parsed.is_some_and(|(n, _)| valid_name(&n)) {
+                    return Err(Diagnostic::error(format!(
+                        "{}: a dependency is written `name = {{ path = \"dir\" }}`, such as `obc = {{ path = \"../obc\" }}`",
+                        at()
                     )));
                 }
             }
@@ -265,6 +276,21 @@ mod tests {
             "m.toml: `[package]` needs a `name`"
         );
         assert!(read_manifest("[package]\nname = \"9lives\"\n", "m.toml").is_err());
+        let (_, w) = read_manifest(
+            "[package]\nname = \"dash\"\n[dependencies]\nobc = { path = \"../obc\" }\n",
+            "m.toml",
+        )
+        .unwrap();
+        assert!(w.is_empty());
+        assert_eq!(
+            read_manifest(
+                "[package]\nname = \"dash\"\n[dependencies]\nobc = \"1.0\"\n",
+                "m.toml"
+            )
+            .unwrap_err()
+            .message,
+            "m.toml:4: a dependency is written `name = { path = \"dir\" }`, such as `obc = { path = \"../obc\" }`"
+        );
     }
 
     #[test]

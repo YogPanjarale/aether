@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Aether ground dashboard</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; }
+    dl { display: grid; grid-template-columns: max-content max-content; gap: .25rem 1.5rem; }
+    dt { color: #555; }
+    dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .safe, .bad { color: #b00020; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Ground dashboard</h1>
+  <p>Simulator: <span id="status">starting</span></p>
+  <dl>
+    <dt>Mode</dt><dd id="mode">–</dd>
+    <dt>Temperature</dt><dd><span id="temp">–</span> °C</dd>
+    <dt>Battery</dt><dd><span id="battery">–</span> V</dd>
+    <dt>Samples</dt><dd id="samples">–</dd>
+    <dt>Faults</dt><dd id="faults">–</dd>
+    <dt>Packets</dt><dd id="packets">0</dd>
+    <dt>Rejected</dt><dd id="rejected">0</dd>
+  </dl>
+  <script type="module">
+    import { start } from "../target/wasm32/debug/dashboard.js";
+    await start();
+  </script>
+</body>
+</html>

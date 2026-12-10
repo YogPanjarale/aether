@@ -136,6 +136,9 @@ impl Link {
             self.rx_len = 0;
             let mut packet = [0u8; RX_MAX];
             packet[..total].copy_from_slice(&self.rx[..total]);
+            // As it arrived, damaged or not: the page checks it.
+            #[cfg(feature = "sim")]
+            crate::bridge::packet(&packet[..total]);
             if decode(&packet[..total], t, name, program) {
                 self.received += 1;
                 #[cfg(feature = "sim")]

@@ -107,19 +107,25 @@ impl Const {
     }
 }
 
-/// The prelude's error enums: `RangeError` from `try_from` (SPEC 5.1)
-/// and `EncodeError` from a packet's `encode` (SPEC 3.10).
+/// The prelude's error enums: `RangeError` from `try_from` (SPEC 5.1),
+/// and `EncodeError` and `DecodeError` from a packet's `encode` and
+/// `decode` (SPEC 3.10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StdEnum {
     RangeError,
     EncodeError,
+    DecodeError,
 }
+
+/// `DecodeError`'s variants, in order (SPEC 3.10).
+pub const DECODE_ERROR: [&str; 4] = ["Length", "Header", "Crc", "Range"];
 
 impl StdEnum {
     pub fn name(self) -> &'static str {
         match self {
             StdEnum::RangeError => "RangeError",
             StdEnum::EncodeError => "EncodeError",
+            StdEnum::DecodeError => "DecodeError",
         }
     }
 
@@ -127,6 +133,7 @@ impl StdEnum {
         match self {
             StdEnum::RangeError => &["OutOfRange"],
             StdEnum::EncodeError => &["Range", "BufferTooSmall"],
+            StdEnum::DecodeError => &DECODE_ERROR,
         }
     }
 }

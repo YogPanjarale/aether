@@ -433,6 +433,15 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.b
                     .build_call(f, &[packet.into(), ptr.into(), len.into(), d.ptr.into()], "")?;
             }
+            Builtin::Decode(id) => {
+                let f = self.cg.decoder(*id)?;
+                let fat = self.operand_ptr(&args[0])?;
+                let fat = self.b.build_load(self.cg.fat(), fat, "")?.into_struct_value();
+                let ptr = self.b.build_extract_value(fat, 0, "")?;
+                let len = self.b.build_extract_value(fat, 1, "")?;
+                self.b
+                    .build_call(f, &[ptr.into(), len.into(), d.ptr.into()], "")?;
+            }
             Builtin::Clamp { .. } | Builtin::TryFrom { .. } | Builtin::FromCounts => {
                 self.pure(b, args, &d.ty, d.ptr)?
             }

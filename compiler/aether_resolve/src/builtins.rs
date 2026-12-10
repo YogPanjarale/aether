@@ -51,6 +51,7 @@ const TYPES: &[&str] = &[
     "Owned",
     "RangeError",
     "EncodeError",
+    "DecodeError",
 ];
 
 const QUANTITIES: &[QuantityKind] = &[

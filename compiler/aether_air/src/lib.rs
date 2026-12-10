@@ -728,6 +728,8 @@ pub enum Builtin {
     Tick,
     /// `(&packet, &var [u8]) -> Result<usize, EncodeError>`.
     Encode(AdtId),
+    /// `P.decode(bytes) -> Result<P, DecodeError>` for packet `P`.
+    Decode(AdtId),
     /// `Volt.from_counts(raw: u16, full_scale: f32, bits: u8) -> f32`.
     FromCounts,
     /// `T.try_from(x) -> Result<T, RangeError>`, into `lo..=hi`.

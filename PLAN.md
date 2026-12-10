@@ -222,6 +222,12 @@ AIR stays in every case: every target depends on it.
   - **Boundary:** standard modules may lend JavaScript a `&var [T]` of numbers to fill during a call.
   - **Example and tests:** `examples/web/link` shows a live reading and reconnects. Its `server.mjs`, a small WebSocket server in Node with no packages, streams readings; tests use it to check both directions, a message too big for the buffer, the close, and reconnecting.
   - **Not done:** `with_timeout`, close reasons, the server side and `net.http`. Still not opened in a real browser.
+- **Sittings 73–75:** the dashboard, M2's sixth row, on plan (three briefs, worked through in one go).
+  - **`decode`:** `Packet.decode(bytes)` checks the length, the header and the CRC, and that each enum field holds a variant, then reads the fields. Its errors are a new prelude enum, `DecodeError`.
+  - **Bridge:** `aether sim --bridge <port>` runs the simulator in real time and sends each packet the ground side receives to WebSocket clients. The server, with its SHA-1 and base64, is in the simulator runtime.
+  - **Dependencies:** `[dependencies] obc = { path = "../../obc" }` in `aether.toml` lets `import obc.telemetry` load the satellite's own file.
+  - **Example and test:** `examples/web/dashboard` shows the demo's housekeeping. A test runs the demo with the bridge and the page in Node, and checks the page shows what the simulator's ground side printed.
+  - **Not done:** telecommands from the page, log and fault lines over the bridge. Still not opened in a real browser.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

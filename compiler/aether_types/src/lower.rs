@@ -253,6 +253,7 @@ pub(crate) fn scalar(name: &str) -> Option<Ty> {
         "Instant" => Ty::Instant,
         "RangeError" => Ty::Std(crate::ty::StdEnum::RangeError),
         "EncodeError" => Ty::Std(crate::ty::StdEnum::EncodeError),
+        "DecodeError" => Ty::Std(crate::ty::StdEnum::DecodeError),
         _ => return None,
     })
 }

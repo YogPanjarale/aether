@@ -435,6 +435,7 @@ pub fn codegen<'ctx>(
         channels: HashMap::new(),
         pools: HashMap::new(),
         encoders: HashMap::new(),
+        decoders: HashMap::new(),
         debugs: HashMap::new(),
         frames: HashMap::new(),
     };
@@ -494,6 +495,7 @@ pub(crate) struct Codegen<'ctx, 'm> {
     pub pools: HashMap<PoolId, PointerValue<'ctx>>,
     /// `encode` and `{x:?}` functions, per type.
     pub encoders: HashMap<AdtId, FunctionValue<'ctx>>,
+    pub decoders: HashMap<AdtId, FunctionValue<'ctx>>,
     pub debugs: HashMap<Ty, FunctionValue<'ctx>>,
     /// The frame of each async function: `{ i32 state, the frame's locals }`.
     pub frames: HashMap<FnId, StructType<'ctx>>,

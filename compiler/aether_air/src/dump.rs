@@ -546,6 +546,7 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::FaultLogCount => "fault_log_count".into(),
         Builtin::Tick => "tick".into(),
         Builtin::Encode(id) => format!("encode[{}]", short(&m.adt(*id).name)),
+        Builtin::Decode(id) => format!("decode[{}]", short(&m.adt(*id).name)),
         Builtin::FromCounts => "from_counts".into(),
         Builtin::TryFrom { lo, hi } => format!("try_from[{lo}..={hi}]"),
         Builtin::Clamp { lo, hi } => format!("clamp[{lo}..={hi}]"),

@@ -1,0 +1,18 @@
+# The ground dashboard
+
+The M1 demo's housekeeping telemetry, live on a web page. The satellite runs on the simulator; `--bridge` forwards each packet the ground side receives over a WebSocket; the page decodes it with the satellite's own `packet Housekeeping`.
+
+- `aether.toml` depends on the satellite's project: `obc = { path = "../../obc" }`. So `import obc.telemetry.{Housekeeping}` is `examples/obc/src/telemetry.ae`, the same file the satellite is built from.
+- `Housekeeping.decode(&buf[0..n])` checks the length, the CCSDS header and the CRC, and that the mode is a `Mode`, before the page sees any field. A message that fails counts as rejected.
+- One `async task`, `ground`, connects with `net.ws`, fills in the page with `web.dom`, and reconnects a second after the simulator stops or before it starts.
+
+```sh
+cargo build-browser                       # once, in the repository: the browser runtime
+cd examples/obc
+aether sim --for 10m --bridge 8090 &      # the satellite, in real time, packets on port 8090
+cd ../web/dashboard
+aether build                              # target/wasm32/debug/dashboard.wasm and dashboard.js
+python3 -m http.server 8000               # the page; any static file server will do
+```
+
+Then open <http://localhost:8000/web/>. A packet arrives each second. Add `--script test/eclipse.sim` to the simulator's command to watch the battery sag and the fault count climb over the first ten seconds.

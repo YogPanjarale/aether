@@ -48,6 +48,12 @@ impl Fb<'_, '_> {
                     Some(Ty::reference(false, Ty::Slice(Box::new(Ty::Int(IntTy::U8))))),
                 ]
             }
+            Callee::Builtin(Builtin::Decode(_)) => {
+                vec![Some(Ty::reference(
+                    false,
+                    Ty::Slice(Box::new(Ty::Int(IntTy::U8))),
+                ))]
+            }
             Callee::Builtin(Builtin::Encode(_)) => {
                 vec![
                     None,
@@ -457,6 +463,19 @@ impl Fb<'_, '_> {
                         let names = ["raw", "full_scale", "bits"].map(String::from);
                         let ops = self.arguments(&names, args);
                         self.builtin_into(dest, Builtin::FromCounts, ops);
+                    }
+                    "decode" if matches!(self.src(e), SrcTy::Result(..)) => {
+                        let SrcTy::Result(packet, _) = self.src(e) else {
+                            unreachable!()
+                        };
+                        let id = match *packet {
+                            SrcTy::Adt(d) => self.cx.adts.get(&d).copied(),
+                            _ => None,
+                        };
+                        if let Some(id) = id {
+                            let ops = args.iter().map(|a| self.operand(&a.value)).collect();
+                            self.builtin_into(dest, Builtin::Decode(id), ops);
+                        }
                     }
                     "try_from" | "clamp" => {
                         let target = match self.src(e) {

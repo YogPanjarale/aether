@@ -706,6 +706,11 @@ impl Validator<'_> {
                 vec![W::Ref(false, t(Ty::Adt(*id))), W::Ref(true, Box::new(W::Bytes))],
                 W::Result(Box::new(W::Int), Box::new(W::Adt)),
             ),
+            Builtin::Decode(id) => (
+                "decode",
+                vec![W::Ref(false, Box::new(W::Bytes))],
+                W::Result(t(Ty::Adt(*id)), Box::new(W::Adt)),
+            ),
             Builtin::FromCounts => ("from_counts", vec![W::Int, W::Float, W::Int], W::Float),
             Builtin::TryFrom { .. } => (
                 "try_from",

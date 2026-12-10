@@ -1,0 +1,75 @@
+//@ run-pass
+// `decode` (SPEC 3.10): a round trip through `encode`, quantities scaled
+// back, and each error: the length, the header (another packet's APID), the
+// CRC, and an enum value that isn't a variant.
+
+@repr(UInt8)
+@derive(Copy, Debug)
+enum Mode {
+    Nominal = 1
+    Safe = 2
+}
+
+@ccsds(apid = 0x042, kind = telemetry)
+packet Status {
+    op_mode: Mode as UInt8
+    temp: Celsius as Int16 per 0.01 degC
+    battery: Volt as UInt16 per 1 mV
+    count: UInt8
+}
+
+// The same layout, with any byte where `Status` has its mode.
+@ccsds(apid = 0x042, kind = telemetry)
+packet Raw {
+    op_mode: UInt8
+    temp: Int16
+    battery: UInt16
+    count: UInt8
+}
+
+@ccsds(apid = 0x043, kind = telemetry)
+packet Other {
+    op_mode: UInt8
+    temp: Int16
+    battery: UInt16
+    count: UInt8
+}
+
+fn show(what: Str, r: Result<Status, DecodeError>) {
+    match r {
+        Ok(_) => log.info("{what}: decoded"),
+        Err(e) => log.info("{what}: {e:?}"),
+    }
+}
+
+@profile(realtime)
+system Decoder {
+    task decode every 1 s {
+        var buf: [UInt8; 14] = [0; 14]
+        let s = Status { op_mode: Mode.Safe, temp: -12.34 degC, battery: 3.95 V, count: 200 }
+        let n = s.encode(&var buf)
+        match Status.decode(&buf) {
+            Ok(back) => {
+                let m = back.op_mode
+                let temp = back.temp.value_in(degC)
+                let battery = back.battery.value_in(mV)
+                let count = back.count
+                log.info("{n:?}: {m:?} {temp} degC {battery} mV, count {count}")
+            }
+            Err(e) => log.info("error {e:?}"),
+        }
+        show("short", Status.decode(&buf[0..13]))
+
+        let o = Other { op_mode: 1, temp: 0, battery: 0, count: 0 }
+        let _ = o.encode(&var buf)
+        show("other APID", Status.decode(&buf))
+
+        let _ = s.encode(&var buf)
+        buf[8] = 0
+        show("corrupted", Status.decode(&buf))
+
+        let r = Raw { op_mode: 7, temp: 0, battery: 0, count: 0 }
+        let _ = r.encode(&var buf)
+        show("mode 7", Status.decode(&buf))
+    }
+}

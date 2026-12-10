@@ -1,0 +1,5 @@
+[240 ns] info decode: Ok(14): Safe -12.34 degC 3949.9998 mV, count 200
+[380 ns] info decode: short: Length
+[560 ns] info decode: other APID: Header
+[750 ns] info decode: corrupted: Crc
+[930 ns] info decode: mode 7: Range

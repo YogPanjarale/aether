@@ -34,6 +34,8 @@ extern crate std;
 pub mod abi;
 #[cfg(not(any(feature = "rp2040", feature = "browser")))]
 mod board;
+#[cfg(feature = "sim")]
+mod bridge;
 #[cfg(feature = "browser")]
 mod browser;
 mod ccsds;

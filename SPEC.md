@@ -273,13 +273,21 @@ Each field is written `name: ValueType [as WireType [per scale]]`. `per` without
 | `Housekeeping.DATA_SIZE` | Bytes of field data: here 1 + 2 + 2 + 1 + 2 = 8 |
 | `Housekeeping.WIRE_SIZE` | `6` (primary header) + `DATA_SIZE` + `2` (CRC) = 16 |
 | `hk.encode(&var buf) -> Result<Size, EncodeError>` | Writes the whole packet to the start of `buf` and returns the bytes written |
+| `Housekeeping.decode(bytes: &[UInt8]) -> Result<Housekeeping, DecodeError>` | Reads a whole packet, checking it first (from sitting 73) |
 
 `EncodeError` is a prelude enum with two variants:
 
 - `Range`: a field's wire value doesn't fit its wire type.
 - `BufferTooSmall`: `buf.len() < WIRE_SIZE`.
 
-`decode` is planned for M2, where the browser needs it.
+**Decoding** (from sitting 73) takes exactly one packet and checks, in this order:
+
+- **`Length`:** `bytes.len()` must be `WIRE_SIZE`.
+- **`Header`:** the first word must be version 0, the packet's type (telemetry or telecommand), no secondary header, and its APID; the sequence flags must be `0b11`; the data length must be `DATA_SIZE + 1`. The sequence count isn't checked.
+- **`Crc`:** the last two bytes must be the CRC of the rest.
+- **`Range`:** each field is read from its wire type. An enum field must hold one of the enum's discriminants, a `Bool` 0 or 1, and an integer field without `as` fits by construction. A quantity becomes `wire value × per`.
+
+`DecodeError` is a prelude enum with these four variants, in this order. A user `extend` function named `decode` on the packet takes the name's place. Quantities are `Float32` in a program, so a value can come back as the nearest `Float32`, not the exact decimal: `3.95 V` reads `3949.9998 mV` in millivolts.
 
 **Encoding**, all big-endian:
 
@@ -449,7 +457,7 @@ There is no flow sensitivity in M1. A test like `if x < 10` doesn't narrow `x`.
 | `Eq` | Enables `==` and `!=`, comparing field by field. Every field must be `Eq` (`E0304`) |
 | `Debug` | Enables `{x:?}` in log formats. Every field must be `Debug` (`E0304`) |
 
-- **Built in:** numbers, quantities, `Bool`, `Char`, `Str`, `Instant` and range types are `Copy`, `Eq` and `Debug`, and so are the SimSat error enums, `RangeError` and `EncodeError`. Tuples, arrays, options, results and `Full` are whatever their parts all are. `&T` is `Copy`, and `Eq` or `Debug` if `T` is; `&var T` isn't `Copy`. `Vec`, `Ring`, slices and `Owned<T>` are `Debug` if `T` is. Peripherals, channels, endpoints and pools are none of the three.
+- **Built in:** numbers, quantities, `Bool`, `Char`, `Str`, `Instant` and range types are `Copy`, `Eq` and `Debug`, and so are the SimSat error enums, `RangeError`, `EncodeError` and `DecodeError`. Tuples, arrays, options, results and `Full` are whatever their parts all are. `&T` is `Copy`, and `Eq` or `Debug` if `T` is; `&var T` isn't `Copy`. `Vec`, `Ring`, slices and `Owned<T>` are `Debug` if `T` is. Peripherals, channels, endpoints and pools are none of the three.
 - **Uses:** `==` or `!=` on a type that isn't `Eq`, `{x:?}` on one that isn't `Debug`, and `get` on a `Vec` whose element isn't `Copy` are `E0201`, with help to add the derive.
 
 ## 6. Statements, blocks and control flow
@@ -738,7 +746,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js` |
 | `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
 | `aether monitor [--for <duration>] [--from <file>] <file.ae>` | The ground station for a program on the board (Appendix B.2): reads the board's USB serial port (in WSL, through PowerShell), prints its log and fault lines, and decodes the packets it writes to `usb` as `aether sim`'s ground side does (`[t] ground usb: …`). The board's measured times are saved, not printed, in `target/rp2040/timing.txt` (outside a project, `build/<file>.timing.txt`) for `report schedule`. `--for` stops after that much wall time; `--from` reads a saved capture of the port instead |
-| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
+| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--bridge <port>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
 | `aether new <name>` | Creates a project (section 11.3) |
 | `aether explain <code>` | Prints a longer explanation of a diagnostic code (section 14), with an example for the codes the demo shows. An unknown code is a usage error |
 
@@ -754,6 +762,7 @@ This is the simulator as of the end of M1's runtime and demo rows.
 - **`--script`:** runs a simulation script (section 11.2).
 - **`--trace`:** prints scheduling events among the output, one line each: `[t] trace task: start`, or `start, D after its release` when it started late; `preempted`; `resumed`; `end, response R` (from its release); and `still running when the run ends`.
 - **`--trace-file <path>`:** writes the run to `path` in the Chrome trace event format (JSON), which ui.perfetto.dev and chrome://tracing show as a timeline. Each task is a row, in the scheduler's order, with a bar for each stretch it ran; a last row, `ground`, has a mark for each packet received, and faults are marks on their task's row. Times are in microseconds.
+- **`--bridge <port>`:** runs in real time and sends each packet the ground side receives to WebSocket clients on `127.0.0.1:<port>` (D.8).
 - **`--summary`:** ends the output with `[time] finished|stopped early · N deadline misses · N faults · N packets received · N writes refused as busy`, where `time` is when the run ended and `stopped early` means a fault or error stopped it. A count of 1 is singular (`1 fault`). Script results come after it.
 - **`--timing`:** at the end, whether the time ran out or the program stopped, one line per task in declaration order: `timing <system> <task> <activations> <longest>`. `system` is qualified (`main.Obc`), and `longest` is the most processor time a finished activation took, in nanoseconds: only the time it ran, including a restart after a fault, not time spent waiting or preempted. This is the interface `report schedule` reads; it isn't meant for people.
 - **Start:** each task's `owns`, then its `state`, in declaration order.
@@ -832,7 +841,8 @@ board = "SimSat"
 - `[package] name` is required; `version` and `edition` are optional strings.
 - `[target]` keys are optional, but if given must be the values above, or `arch = "rp2040"` and `board = "ShrikeLite"` for the Shrike-Lite (Appendix B.2). The program's `import boards.X` decides what it's built for; the manifest only describes it.
 - **Build output:** a Shrike-Lite program goes in `target/rp2040/debug/` (`release`), as `<name>.elf` and `<name>.uf2`; a web page in `target/wasm32/debug/`, as `<name>.wasm` and `<name>.js`. A web page's manifest says `profile = "wasm-browser"` and `arch = "wasm32"`.
-- Other keys in these sections, and other sections (the guide's `[budget]`, `[dependencies]`, `[report]` and so on), get a warning on stderr and are ignored. Comments start with `#`. Values are strings in double quotes.
+- **`[dependencies]`** (from sitting 75) lists other projects as `name = { path = "dir" }`, the path relative to the manifest. `import name.a.b` then loads the file `dir/src/a/b.ae`, and that file's own imports are found in `dir/src/` as well. Its modules are named `name.a.b`. A dependency written another way (a version string, say) is an error. The program is still one program: the dependency's modules are checked with the profile of the program that imports them.
+- Other keys in these sections, and other sections (the guide's `[budget]`, `[report]` and so on), get a warning on stderr and are ignored. Comments start with `#`. Values are strings in double quotes.
 - **`build` in a project** names the program after the package and writes it to `target/host/debug/` (`target/host/release/` with `--release`) unless `--out-dir` is given. It then prints `Built <path>` on stderr.
 - **`aether new <name>`** creates `<name>/aether.toml`, `<name>/src/main.ae` (the heartbeat from the guide's "Hello, Satellite", in a system named after the project: `hello_sat` gives `HelloSat`), and `<name>/.gitignore`. It prints `Created project ...` on stderr. An invalid name, or a directory that already exists, is an error.
 
@@ -1130,7 +1140,7 @@ Tasks in a web page run on the browser's event loop. They are the tasks of secti
 
 ### D.3 Not yet
 
-The dashboard (PLAN's next M2 row) is not built yet. `select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`. D.5 lists what JavaScript functions don't do yet.
+`select`, `with_timeout` and `send(x).await` on `block` channels are not implemented; async tasks in `@profile(realtime)` are `E0190`. D.5 lists what JavaScript functions don't do yet.
 
 ### D.4 Async functions and tasks
 
@@ -1268,3 +1278,11 @@ From sitting 71. A part of the guide's `net.ws` ("HTTP and WebSockets"), written
   - errors carry no detail, because the browser gives none.
 - **Not yet:** the server side (`upgrade_websocket`), `net.http`, MQTT over WebSocket, and frames bigger than one message the program reads in parts.
 
+### D.8 The dashboard and the simulator's bridge
+
+From sitting 73. The ground station of the M1 demo, as a web page: `examples/web/dashboard`.
+
+- **The bridge:** `aether sim --bridge <port>` runs the simulator in real time (simulated time waits for wall time) and serves WebSockets on `127.0.0.1:<port>`. Each packet the ground side receives goes to every connected client as one binary message, as it arrived, before the ground side checks it. Nothing sent by clients is read after the handshake. A client that goes away is dropped at the next packet. The bridge prints one line on stderr when it starts; a port it can't listen on is exit 2.
+- **The page:** its manifest depends on `examples/obc` (11.3), so `import obc.telemetry.{Housekeeping}` uses the satellite's own packet definition. A task connects with `net.ws`, decodes each message with `Housekeeping.decode`, and shows the mode, temperature, battery, sample count and faults with `web.dom`, counting packets and rejected messages. It reconnects a second after the simulator stops or before it starts.
+- **Running it:** `aether sim --for 10m --bridge 8090` in `examples/obc`, `aether build` in `examples/web/dashboard`, and the page served over HTTP (see the example's README).
+- **Not yet:** the bridge doesn't carry telecommands from the page to the satellite, or log and fault lines. The page's URL is fixed, because Aether has no text formatting yet.

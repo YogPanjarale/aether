@@ -1,0 +1,11 @@
+[package]
+name = "dashboard"
+version = "0.1.0"
+
+[target]
+profile = "wasm-browser"
+arch = "wasm32"
+
+# The satellite's project: `import obc.telemetry` is its src/telemetry.ae.
+[dependencies]
+obc = { path = "../../obc" }

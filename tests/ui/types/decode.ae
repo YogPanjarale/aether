@@ -1,0 +1,19 @@
+//@ check-fail
+// `decode` belongs to packets, takes `&[UInt8]`, and gives a `Result` that
+// must be used.
+
+@ccsds(apid = 0x042, kind = telemetry)
+packet Status {
+    count: UInt8
+}
+
+struct Point {
+    x: Int32
+}
+
+fn bytes(buf: [UInt8; 9]) {
+    let _ = Point.decode(&buf)
+    let _ = Status.decode(buf)
+    Status.decode(&buf)
+    let s: Status = Status.decode(&buf)
+}

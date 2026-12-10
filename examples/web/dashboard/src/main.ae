@@ -1,0 +1,100 @@
+// The ground dashboard: housekeeping packets from the simulated satellite,
+// over the simulator's WebSocket bridge (`aether sim --bridge 8090` in
+// `examples/obc`), decoded with the satellite's own `Housekeeping`
+// definition and shown on the page.
+
+import net.ws
+import web.dom
+import obc.telemetry.{Housekeeping}
+import obc.types.{Mode}
+
+@fault
+enum DashboardFault {
+    MissingElement
+}
+
+// The elements the packets fill in.
+struct Panel {
+    status: dom.Element
+    op_mode: dom.Element
+    temp: dom.Element
+    battery: dom.Element
+    samples: dom.Element
+    faults: dom.Element
+    packets: dom.Element
+    rejected: dom.Element
+}
+
+fn find(selector: Str) -> dom.Element {
+    dom.query(selector).or_raise(DashboardFault.MissingElement)
+}
+
+fn show(panel: &Panel, h: &Housekeeping) {
+    match h.op_mode {
+        Mode.Nominal => panel.op_mode.set_text("Nominal"),
+        Mode.Safe => panel.op_mode.set_text("Safe"),
+    }
+    panel.op_mode.set_class("safe", h.op_mode == Mode.Safe)
+    panel.temp.set_number(h.temp.value_in(degC) as Float64, 2)
+    panel.battery.set_number(h.battery.value_in(V) as Float64, 3)
+    panel.samples.set_int(h.samples as Int64)
+    panel.faults.set_int(h.faults as Int64)
+    panel.faults.set_class("bad", h.faults > 0)
+}
+
+@profile(wasm_browser)
+system Dashboard {
+    async task ground on fault restart {
+        let panel = Panel {
+            status: find("#status"),
+            op_mode: find("#mode"),
+            temp: find("#temp"),
+            battery: find("#battery"),
+            samples: find("#samples"),
+            faults: find("#faults"),
+            packets: find("#packets"),
+            rejected: find("#rejected"),
+        }
+        var buf: [UInt8; 64] = [0; 64]
+        var packets: Int64 = 0
+        var rejected: Int64 = 0
+        loop {
+            panel.status.set_text("connecting")
+            match ws.connect("ws://127.0.0.1:8090/").await {
+                Ok(socket) => {
+                    panel.status.set_text("connected")
+                    var open = true
+                    while open {
+                        match socket.recv(&var buf).await {
+                            .Binary(n) => {
+                                // Checks the header, the length and the CRC.
+                                match Housekeeping.decode(&buf[0..n as Size]) {
+                                    Ok(h) => {
+                                        show(&panel, &h)
+                                        packets += 1
+                                        panel.packets.set_int(packets)
+                                    }
+                                    Err(_) => {
+                                        rejected += 1
+                                        panel.rejected.set_int(rejected)
+                                    }
+                                }
+                            }
+                            .TooBig(_) => {
+                                rejected += 1
+                                panel.rejected.set_int(rejected)
+                            }
+                            .Text(_) => {}
+                            .Closed => {
+                                open = false
+                            }
+                        }
+                    }
+                    panel.status.set_text("disconnected")
+                }
+                Err(_) => panel.status.set_text("no simulator")
+            }
+            sleep(1 s).await
+        }
+    }
+}

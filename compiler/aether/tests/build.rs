@@ -791,8 +791,12 @@ fn a_websocket_client_sends_and_receives() {
     );
 }
 
+/// The link and dashboard examples both use port 8090.
+static PORT_8090: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn the_link_example_reconnects() {
+    let _port = PORT_8090.lock().unwrap_or_else(|e| e.into_inner());
     // The server sends two readings and closes; the page says so, connects
     // again a second later, and counts the third.
     let out = run_in_node(
@@ -827,5 +831,69 @@ fn the_link_example_reconnects() {
     assert!(
         out.starts_with(" > connecting > connected > disconnected > connecting > connected | 26.0 | 3\n"),
         "{out}"
+    );
+}
+
+#[test]
+fn the_dashboard_decodes_the_simulators_packets() {
+    // The demo runs on the simulator with the bridge on port 8090; the
+    // dashboard connects (trying each second until the simulator is up),
+    // decodes each housekeeping packet with `Housekeeping.decode`, and
+    // shows what the simulator's ground side printed for one of them.
+    let _port = PORT_8090.lock().unwrap_or_else(|e| e.into_inner());
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let mut sim = Command::new(env!("CARGO_BIN_EXE_aether"));
+    sim.args([
+        "sim",
+        "--for",
+        "10s",
+        "--bridge",
+        "8090",
+        "examples/obc/src/main.ae",
+    ])
+    .current_dir(root)
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped());
+    if let Some(rt) = aether_tests::build_runtime() {
+        sim.env("AETHER_RT_LIB", rt);
+    }
+    let sim = sim.spawn().unwrap();
+    let out = run_in_node(
+        "dashboard",
+        "examples/web/dashboard/src/main.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import { document, element } from \"./fakedom.mjs\";\n\
+         globalThis.document = document;\n\
+         const e = {};\n\
+         for (const id of [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"]) e[id] = element(\"span\", id);\n\
+         const m = await import(\"./main.js\");\n\
+         const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)) });\n\
+         const done = () => {\n\
+           p.stop();\n\
+           console.log([\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"].map((id) => e[id].textContent).join(\"|\"));\n\
+           process.exit(0);\n\
+         };\n\
+         const t = setInterval(() => { if (Number(e.packets.textContent) >= 2) { clearInterval(t); done(); } }, 20);\n\
+         setTimeout(done, 9000);\n",
+    );
+    let sim = sim.wait_with_output().unwrap();
+    let ground = String::from_utf8_lossy(&sim.stdout);
+    let shown: Vec<&str> = out.lines().next().unwrap_or("").split('|').collect();
+    let [status, mode, temp, battery, samples, faults, packets, rejected] = shown[..] else {
+        panic!("{out}\n{ground}");
+    };
+    // `#rejected` starts empty in the fake DOM, and nothing was rejected.
+    assert_eq!(
+        (status, mode, faults, rejected),
+        ("connected", "Nominal", "0", ""),
+        "{out}\n{ground}"
+    );
+    assert!(packets.parse::<u32>().unwrap() >= 2, "{out}\n{ground}");
+    let line = format!("op_mode=Nominal temp={temp} °C battery={battery} V samples={samples} faults=0");
+    assert!(
+        ground
+            .lines()
+            .any(|l| l.contains("ground uart1: Housekeeping") && l.ends_with(&line)),
+        "the page shows `{line}`, which the ground side didn't print:\n{ground}"
     );
 }

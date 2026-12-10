@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! program [--for <duration>] [--script <file>] [--timing] [--summary]
-//!         [--trace] [--trace-file <path>]
+//!         [--trace] [--trace-file <path>] [--bridge <port>]
 //! program --ground [--timing-file <path>]
 //! ```
 //!
@@ -16,6 +16,8 @@
 //! - `--summary`: a summary line at the end (see `sched::print_summary`),
 //!   as `aether sim` shows it.
 //! - `--trace` and `--trace-file`: scheduling traces (see `trace`).
+//! - `--bridge`: runs in real time, and sends each packet the ground side
+//!   receives to WebSocket clients on `127.0.0.1:<port>` (see `bridge`).
 //! - `--ground`: runs nothing; acts as the ground station for the same
 //!   program running on a real board (see [`ground`]).
 //!
@@ -65,6 +67,7 @@ pub unsafe extern "C" fn aether_rt_main(
     let mut trace_lines = false;
     let mut trace_file: Option<String> = None;
     let mut script = None;
+    let mut bridge: Option<u16> = None;
     if args.first().is_some_and(|a| a == "--ground") {
         let timing = match (args.get(1).map(String::as_str), args.get(2)) {
             (Some("--timing-file"), Some(path)) => Some(path.as_str()),
@@ -82,6 +85,16 @@ pub unsafe extern "C" fn aether_rt_main(
                 }
                 None => {
                     eprintln!("error: `--for` needs a duration such as `10s` or `500ms`, not `{d}`");
+                    return 2;
+                }
+            },
+            ("--bridge", Some(p)) => match p.parse::<u16>() {
+                Ok(port) => {
+                    bridge = Some(port);
+                    i += 1;
+                }
+                Err(_) => {
+                    eprintln!("error: `--bridge` needs a port number, not `{p}`");
                     return 2;
                 }
             },
@@ -111,7 +124,7 @@ pub unsafe extern "C" fn aether_rt_main(
             }
             (a, _) => {
                 eprintln!(
-                    "error: unknown argument `{a}`; usage: program [--for <duration>] [--script <file>] [--timing] [--summary] [--trace] [--trace-file <path>]"
+                    "error: unknown argument `{a}`; usage: program [--for <duration>] [--script <file>] [--timing] [--summary] [--trace] [--trace-file <path>] [--bridge <port>]"
                 );
                 return 2;
             }
@@ -122,6 +135,13 @@ pub unsafe extern "C" fn aether_rt_main(
         crate::script::install(s);
     }
     crate::trace::enable(trace_lines, trace_file.is_some());
+    if let Some(port) = bridge {
+        if let Err(e) = crate::bridge::start(port) {
+            eprintln!("error: the bridge can't listen on 127.0.0.1:{port}: {e}");
+            return 2;
+        }
+        eprintln!("bridge: sending packets to WebSocket clients on ws://127.0.0.1:{port}/, in real time");
+    }
     let mut code = match unsafe { crate::run(program, until) } {
         Ok(()) => 0,
         Err(_) => 1,
