@@ -274,6 +274,36 @@ fn the_demo_script_runs_as_recorded() {
     );
 }
 
+/// The M2 demo, without its live step: the shared packet, three mistakes,
+/// the size report and the budget. Sizes are of the release runtime, as a
+/// presenter builds it.
+#[test]
+fn the_web_demo_script_runs_as_recorded() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let Some(rt) = aether_tests::build_browser_runtime_release() else {
+        panic!("the browser runtime didn't build: is the wasm32-unknown-unknown target installed?");
+    };
+    let r = Command::new("bash")
+        .args(["examples/web/demo.sh", "--no-pause", "--no-live"])
+        .env("AETHER", env!("CARGO_BIN_EXE_aether"))
+        .env("AETHER_RT_WASM_LIB", rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let out = String::from_utf8_lossy(&r.stdout);
+    let expected = std::path::Path::new(root).join("examples/web/demo.expected");
+    if std::env::var_os("BLESS").is_some() {
+        std::fs::write(&expected, out.as_bytes()).unwrap();
+        return;
+    }
+    let want = std::fs::read_to_string(&expected).unwrap_or_default();
+    assert!(
+        out == want,
+        "the demo's output changed; check it, then run with BLESS=1:\n{out}"
+    );
+}
+
 /// A Shrike-Lite program builds into an ELF file and a `.uf2` file for the
 /// RP2040; `aether sim` and `aether flash` say what they're for.
 #[test]

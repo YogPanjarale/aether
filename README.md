@@ -27,7 +27,7 @@ bash demo.sh                            # the 5-minute demo in DEMO.md, includin
 | `compiler/`, `tests/ui/` | The compiler (Rust, with LLVM) and its `.ae` tests: see `DEVELOPING.md` |
 | `runtime/` | The runtime compiled programs link with, including the simulator |
 | `SPEC.md`, `examples/obc/` | The M1 language specification and the demo program it targets |
-| `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the 5-minute demo and its script |
+| `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the M1 and M2 demos and their scripts |
 | `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native) in about 113 working sessions |
 | `REVIEW.md` | What to check before the first commit, and the open decisions |
 

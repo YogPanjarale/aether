@@ -425,11 +425,18 @@ pub fn build_runtime() -> Option<PathBuf> {
 /// [`build_runtime`]. `None` if it can't, such as without the
 /// `wasm32-unknown-unknown` Rust target.
 pub fn build_browser_runtime() -> Option<PathBuf> {
-    cross_runtime("wasm32-unknown-unknown", "browser")
+    cross_runtime("wasm32-unknown-unknown", "browser", false)
+}
+
+/// The browser runtime's release build (`cargo build-browser --release`),
+/// which a page someone downloads is linked with: for tests that show
+/// sizes as a reader would see them.
+pub fn build_browser_runtime_release() -> Option<PathBuf> {
+    cross_runtime("wasm32-unknown-unknown", "browser", true)
 }
 
 /// Builds the runtime for another Rust target with one platform feature.
-fn cross_runtime(rust_target: &str, feature: &str) -> Option<PathBuf> {
+fn cross_runtime(rust_target: &str, feature: &str, release: bool) -> Option<PathBuf> {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
@@ -444,11 +451,14 @@ fn cross_runtime(rust_target: &str, feature: &str) -> Option<PathBuf> {
             "--target",
             rust_target,
         ])
-        .args(["--no-default-features", "--features", feature, "--target-dir"])
+        .args(["--no-default-features", "--features", feature])
+        .args(release.then_some("--release"))
+        .arg("--target-dir")
         .arg(&target)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status();
-    let lib = target.join(rust_target).join("debug/libaether_rt.a");
+    let profile = if release { "release" } else { "debug" };
+    let lib = target.join(rust_target).join(profile).join("libaether_rt.a");
     match status {
         Ok(s) if s.success() && lib.is_file() => Some(lib),
         _ => {
@@ -463,7 +473,7 @@ fn cross_runtime(rust_target: &str, feature: &str) -> Option<PathBuf> {
 /// [`build_runtime`]. `None` if it can't, such as without the
 /// `thumbv6m-none-eabi` Rust target.
 pub fn build_rp2040_runtime() -> Option<PathBuf> {
-    cross_runtime("thumbv6m-none-eabi", "rp2040")
+    cross_runtime("thumbv6m-none-eabi", "rp2040", false)
 }
 
 /// A directory for one test's build output.

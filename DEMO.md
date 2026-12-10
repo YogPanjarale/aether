@@ -1,3 +1,7 @@
+# The demos
+
+Two scripted demos: M1, the satellite (below), and M2, its telemetry on a web page ([The M2 demo](#the-m2-demo)).
+
 # The M1 demo
 
 Five minutes: a satellite onboard computer written in Aether. It runs on a simulated board with telemetry going to a simulated ground station, and the compiler rejects seven mistakes before the program ever runs.
@@ -58,3 +62,47 @@ Point out that each error names the line, says why, and suggests a fix.
 ## What not to claim
 
 The simulator's timings come from a cost model of a 100 MHz processor, not from a real board, and `@wcet` figures are declared, not measured. The analysis shows the program stays within its declared limits. It doesn't guarantee hard real-time behaviour on hardware, which M1 doesn't target.
+
+# The M2 demo
+
+Four minutes: the same satellite's telemetry on a web page whose code is Aether, compiled to WebAssembly. The page decodes packets with the satellite's own packet definition. The compiler rejects mistakes on the page side too, and it checks what the page costs to download.
+
+One script drives it, `examples/web/demo.sh`. Its output, without the live step, is recorded in `examples/web/demo.expected`, and a test (`the_web_demo_script_runs_as_recorded` in `compiler/aether/tests/build.rs`) checks it still matches.
+
+## Before you start
+
+1. Build the compiler and put it on `PATH`, as for M1. Build the browser runtime for release: `cargo build-browser --release` in `runtime/aether_rt`. The sizes in step 3 are those of the release runtime.
+2. Run `bash examples/web/demo.sh --no-pause --no-live` once to check everything works.
+3. Make sure nothing is using ports 8000 (the page) and 8090 (the simulator's bridge); the script checks and stops if one is taken.
+4. Open `examples/web/dashboard/src/main.ae` in VS Code, with the terminal beside it.
+
+Then run `bash examples/web/demo.sh`. It pauses before each step.
+
+## The talk track
+
+**0:00, step 1: one packet, two programs (about 45 s).** The dashboard's `aether.toml` depends on the satellite's project, and `main.ae` imports `obc.telemetry.{Housekeeping}`: the satellite's own file. `Housekeeping.decode` checks the length, the header, the CRC and the mode before the page sees any field. Change the packet on the satellite and the page changes with it, or stops compiling.
+
+**0:45, step 2: three mistakes (about 1 min).** Each is a one-line change to a copy, rejected by `aether check`:
+
+1. The page reads a field the satellite doesn't send (`E0204`). The note lists the fields that exist.
+2. The battery voltage asked for in degrees Celsius (`E0201`): units cross from the satellite's code to the page's.
+3. A loop on a page that never waits or ends (`E0504`, from the panel example): it would freeze the tab, so it isn't allowed.
+
+**1:45, step 3: the download (about 45 s).** `aether report size` shows the release build's files with their gzip sizes, against the budget in `aether.toml`, and the module's bytes by owner. The runtime is most of it. Then the same page with a 16 KiB budget: the release build fails with `E0507` and names the largest parts.
+
+**2:30, step 4: live (about 1 min).** The script serves the page and opens it; it says "no simulator" and retries each second. Press Enter and the simulated satellite starts with the eclipse script. Within a second the page shows telemetry. Over ten seconds the battery sags below 3.3 V, the fault count climbs, and packet 5 never arrives, because the script drops the link. Press Enter to stop both.
+
+**3:30, step 5: for learners.** The guide's "Try it in the browser" page runs six of these programs beside their source, including Corridors, a small game. Show it if there's time.
+
+**Close.** "The same compiler, the same checks, from the satellite to the page that watches it."
+
+## If something goes wrong
+
+- **The script says a port is in use:** something is left from an earlier run. `ss -ltnp | grep -E ':8000|:8090'` shows what.
+- **The browser doesn't open** (no `cmd.exe`, `xdg-open` or `open`): open <http://localhost:8000/web/> by hand.
+- **`can't find the browser runtime library`:** build the browser runtime (`cargo build-browser --release`) or set `AETHER_RT_WASM_LIB`.
+- **Short of time:** skip step 5, and the third mistake in step 2.
+
+## What not to claim
+
+The page is checked by the compiler, but it still runs in a browser: the WebSocket, the DOM and the JavaScript loader are the browser's. Sizes are measured with gzip at level 9; a server's own compression will differ. The simulator's timing isn't a real satellite's.
