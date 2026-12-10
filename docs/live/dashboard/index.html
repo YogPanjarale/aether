@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Dashboard · live demo</title>
+  <link rel="stylesheet" href="../live.css">
+  <script src="../live.js"></script>
+  <style>
+    dl { display: grid; grid-template-columns: max-content max-content; gap: .15rem 1.5rem; margin: .5rem 0 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .source { font-size: 13px; }
+  </style>
+</head>
+<body>
+  <p class="source muted" id="source"></p>
+  <p>Simulator: <span id="status">starting</span></p>
+  <dl>
+    <dt>Mode</dt><dd id="mode">–</dd>
+    <dt>Temperature</dt><dd><span id="temp">–</span> °C</dd>
+    <dt>Battery</dt><dd><span id="battery">–</span> V</dd>
+    <dt>Samples</dt><dd id="samples">–</dd>
+    <dt>Faults</dt><dd id="faults">–</dd>
+    <dt>Packets</dt><dd id="packets">0</dd>
+    <dt>Rejected</dt><dd id="rejected">0</dd>
+  </dl>
+  <script type="module">
+    const local = new URLSearchParams(location.search).has("local");
+    const source = document.getElementById("source");
+    if (local) {
+      source.innerHTML = 'Connecting to a simulator on this computer: run <code>aether sim --for 600s --bridge 8090</code> in <code>examples/obc</code>. <a href="?">Back to the recording</a>';
+    } else {
+      source.innerHTML = 'Replaying packets recorded from the simulator\'s eclipse run, plus one deliberately damaged copy that <code>decode</code> refuses. <a href="?local">Connect to a local simulator instead</a>';
+      // A stand-in for the browser's WebSocket that plays the recording,
+      // over and over. The program can't tell the difference.
+      const recording = await (await fetch("./eclipse.json")).json();
+      globalThis.WebSocket = class Replay {
+        constructor() {
+          this.timers = [];
+          this.timers.push(setTimeout(() => { this.onopen?.(); this.play(); }, 100));
+        }
+        play() {
+          const length = recording.at(-1)[0] + 1000;
+          recording.forEach(([t, bytes], i) => {
+            this.timers.push(setTimeout(() => this.onmessage?.({ data: new Uint8Array(bytes).buffer }), t));
+            if (i === 3) {
+              // The same packet with one bit flipped: its CRC no longer matches.
+              const bad = bytes.slice();
+              bad[8] ^= 1;
+              this.timers.push(setTimeout(() => this.onmessage?.({ data: new Uint8Array(bad).buffer }), t + 400));
+            }
+          });
+          this.timers.push(setTimeout(() => this.play(), length));
+        }
+        send() {}
+        close() { this.timers.forEach(clearTimeout); this.onclose?.(); }
+      };
+    }
+    liveDemo("dashboard", (m) => m.start());
+  </script>
+</body>
+</html>

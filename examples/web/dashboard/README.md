@@ -9,7 +9,7 @@ The M1 demo's housekeeping telemetry, live on a web page. The satellite runs on 
 ```sh
 cargo build-browser                       # once, in the repository: the browser runtime
 cd examples/obc
-aether sim --for 10m --bridge 8090 &      # the satellite, in real time, packets on port 8090
+aether sim --for 600s --bridge 8090 &      # the satellite, in real time, packets on port 8090
 cd ../web/dashboard
 aether build                              # target/wasm32/debug/dashboard.wasm and dashboard.js
 python3 -m http.server 8000               # the page; any static file server will do

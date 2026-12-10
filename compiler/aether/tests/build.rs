@@ -1056,10 +1056,38 @@ fn the_web_examples_run_in_a_browser() {
          })()",
     )
     .unwrap();
-    let shown = result_line(&out);
+    let shown = result_line(&out).to_string();
     assert!(shown.starts_with("\"room: "), "{out}");
     assert!(
         shown.ends_with(" | 20 °C is 68 °F | 212 | AetherFault ArithmeticFault\""),
+        "{out}"
+    );
+
+    // Corridors: the first frame draws walls; holding W walks forward, so
+    // the view changes, and holding the right arrow turns.
+    let out = run_in_browser(
+        "corridors-browser",
+        "corridors",
+        600,
+        "(async () => {\n\
+           const wait = (t) => new Promise((r) => setTimeout(r, t));\n\
+           const view = () => document.getElementById(\"screen\").toDataURL();\n\
+           const hold = async (code, t) => { dispatchEvent(new KeyboardEvent(\"keydown\", { code })); await wait(t); dispatchEvent(new KeyboardEvent(\"keyup\", { code })); await wait(80); };\n\
+           const a = view();\n\
+           await hold(\"KeyW\", 600);\n\
+           const b = view();\n\
+           await hold(\"ArrowRight\", 600);\n\
+           const c = view();\n\
+           const px = document.getElementById(\"screen\").getContext(\"2d\").getImageData(0, 0, 640, 400).data;\n\
+           let walls = 0;\n\
+           for (let i = 0; i < px.length; i += 4) if (px[i] > 60) walls++;\n\
+           return [document.getElementById(\"status\").textContent, a !== b, b !== c, walls > 10000].join(\" \");\n\
+         })()",
+    )
+    .unwrap();
+    assert_eq!(
+        result_line(&out),
+        "\"Find the green beacon. Arrow keys or WASD to move. true true true\"",
         "{out}"
     );
 }

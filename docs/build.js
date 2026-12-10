@@ -59,6 +59,93 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const slug = (s) => s.toLowerCase().replace(/<[^>]+>/g, "").replace(/&[a-z]+;/g, "").replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-");
 const stripTags = (s) => s.replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 
+// ---------- includes ----------
+// `{{#include path}}` is replaced by the file's text, the path relative to
+// the page. The live demos use it to show the examples' real source.
+function includes(src, file) {
+  return src.replace(/\{\{#include\s+([^}\s]+)\s*\}\}/g, (_, rel) => {
+    const f = path.resolve(path.dirname(file), rel);
+    if (!fs.existsSync(f)) {
+      console.warn(`${path.relative(ROOT, file)}: can't include ${rel}`);
+      return `(missing: ${rel})`;
+    }
+    return fs.readFileSync(f, "utf8").replace(/\n$/, "");
+  });
+}
+
+// ---------- live demos ----------
+// docs/live/<name>/ holds a demo's page; the program is the web example
+// examples/web/<name>, compiled for release by the Aether compiler into
+// docs/.live/<name>/ (git-ignored) and copied beside the page. Without a
+// compiler the pages are copied anyway and say the demo isn't built.
+const LIVE = path.join(ROOT, "live");
+const LIVE_CACHE = path.join(ROOT, ".live");
+const EXAMPLES = path.join(ROOT, "..", "examples", "web");
+function findCompiler() {
+  const { execFileSync } = require("child_process");
+  const candidates = [
+    process.env.AETHER,
+    process.env.CARGO_TARGET_DIR && path.join(process.env.CARGO_TARGET_DIR, "debug", "aether"),
+    path.join(ROOT, "..", "target", "debug", "aether"),
+    "aether",
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try {
+      execFileSync(c, ["--version"], { stdio: "ignore" });
+      return c;
+    } catch {}
+  }
+  return null;
+}
+function newest(dir) {
+  let t = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    t = Math.max(t, e.isDirectory() ? newest(p) : fs.statSync(p).mtimeMs);
+  }
+  return t;
+}
+let compiler;
+function buildLive() {
+  if (!fs.existsSync(LIVE)) return;
+  if (compiler === undefined) compiler = findCompiler();
+  const { execFileSync } = require("child_process");
+  const built = [];
+  for (const name of fs.readdirSync(LIVE)) {
+    const page = path.join(LIVE, name);
+    if (!fs.statSync(page).isDirectory()) continue;
+    const example = path.join(EXAMPLES, name);
+    const cache = path.join(LIVE_CACHE, name);
+    const wasm = path.join(cache, `${name}.wasm`);
+    if (compiler && fs.existsSync(example)) {
+      const sources = Math.max(newest(path.join(example, "src")), fs.statSync(path.join(example, "aether.toml")).mtimeMs);
+      const stale = !fs.existsSync(wasm) || fs.statSync(wasm).mtimeMs < Math.max(sources, fs.statSync(compiler === "aether" ? __filename : compiler).mtimeMs);
+      if (stale) {
+        fs.rmSync(cache, { recursive: true, force: true });
+        try {
+          execFileSync(compiler, ["build", "--release", "--out-dir", cache], { cwd: example, stdio: "pipe" });
+        } catch (e) {
+          console.warn(`live demo ${name}: the build failed\n${String(e.stderr || e.message).trim()}`);
+        }
+      }
+    }
+    const out = path.join(OUT, "live", name);
+    fs.cpSync(page, out, { recursive: true, filter: (f) => !f.endsWith(".mjs") });
+    if (fs.existsSync(wasm)) {
+      for (const f of fs.readdirSync(cache)) {
+        if (f.endsWith(".o") || f.endsWith(".d.ts")) continue;
+        fs.cpSync(path.join(cache, f), path.join(out, f), { recursive: true });
+      }
+      built.push(name);
+    }
+  }
+  for (const f of fs.readdirSync(LIVE)) {
+    if (!fs.statSync(path.join(LIVE, f)).isDirectory()) fs.copyFileSync(path.join(LIVE, f), path.join(OUT, "live", f));
+  }
+  if (!compiler) console.warn("live demos: no Aether compiler found (set AETHER); the demo pages say they aren't built");
+  else console.log(`live demos: ${built.join(", ") || "none"}`);
+}
+
 // ---------- markdown ----------
 function renderMarkdown(src) {
   const toc = [];
@@ -202,7 +289,7 @@ function build() {
       console.warn("missing page:", p.file);
       continue;
     }
-    const { html, toc, title } = renderMarkdown(fs.readFileSync(srcFile, "utf8"));
+    const { html, toc, title } = renderMarkdown(includes(fs.readFileSync(srcFile, "utf8"), srcFile));
     const outFile = path.join(OUT, p.file.replace(/\.md$/, ".html"));
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, page({ sections, flat, p, body: html, toc, title: title || p.title }));
@@ -215,6 +302,8 @@ function build() {
   }
   for (const f of ["style.css", "app.js", "logo.svg"]) fs.copyFileSync(path.join(THEME, f), path.join(OUT, "assets", f));
   writeMascots(path.join(OUT, "assets", "mascots"));
+  fs.mkdirSync(path.join(OUT, "live"), { recursive: true });
+  buildLive();
   // 404 page for static hosts (GitHub Pages, Netlify). Uses root-relative paths, since it is served at any depth.
   const lost = { file: "404.md", index: -100, title: "Page not found" };
   const lostBody = `<h1>This page drifted out of orbit</h1>
@@ -229,7 +318,7 @@ initHighlight().then(() => {
   build();
   if (process.argv.includes("--watch")) {
     let timer = null;
-    for (const dir of [SRC, THEME, ART]) {
+    for (const dir of [SRC, THEME, ART, LIVE]) {
       fs.watch(dir, { recursive: true }, () => {
         clearTimeout(timer);
         timer = setTimeout(() => {

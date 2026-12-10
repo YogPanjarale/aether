@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Corridors · live demo</title>
+  <link rel="stylesheet" href="../live.css">
+  <script src="../live.js"></script>
+  <style>
+    canvas { display: block; width: 100%; max-width: 640px; aspect-ratio: 8 / 5; image-rendering: pixelated; background: #000; border-radius: 6px; cursor: pointer; }
+    .pad button { width: 2.6rem; height: 2.6rem; touch-action: none; }
+  </style>
+</head>
+<body>
+  <p id="status" class="muted">Loading…</p>
+  <canvas id="screen" width="640" height="400" tabindex="0"></canvas>
+  <div class="row pad" style="margin-top: .5rem">
+    <button data-key="2" aria-label="Turn left">◀</button>
+    <button data-key="0" aria-label="Forward">▲</button>
+    <button data-key="1" aria-label="Back">▼</button>
+    <button data-key="3" aria-label="Turn right">▶</button>
+    <span class="muted">Click the view, then use the arrow keys or WASD.</span>
+  </div>
+  <script type="module">
+    document.getElementById("screen").addEventListener("click", (e) => e.target.focus());
+    liveDemo("corridors", (m) => m.start());
+  </script>
+</body>
+</html>

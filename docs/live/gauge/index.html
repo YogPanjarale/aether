@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Gauge · live demo</title>
+  <link rel="stylesheet" href="../live.css">
+  <script src="../live.js"></script>
+</head>
+<body>
+  <p id="reading">…</p>
+  <p id="warning" class="warm"></p>
+  <div class="row">
+    <label>Readings, °C: <input id="readings" value="19 21 22 20"></label>
+    <button id="convert">Mean in °F</button>
+  </div>
+  <p><output id="result" class="muted">Clear the readings and press the button to see a fault.</output></p>
+  <script type="module">
+    liveDemo("gauge", async ({ start, mean, fahrenheit }) => {
+      await start();
+      document.getElementById("convert").onclick = () => {
+        const readings = document.getElementById("readings").value.split(/\s+/).filter(Boolean).map(Number);
+        const result = document.getElementById("result");
+        try {
+          const c = mean(readings, readings.length);
+          result.textContent = `mean(...) = ${c} °C; fahrenheit(${c}) = ${fahrenheit(c)} °F`;
+        } catch (e) {
+          result.textContent = `mean(...) threw ${e.name}: ${e.message}`;
+        }
+      };
+    });
+  </script>
+</body>
+</html>

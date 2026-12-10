@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Corridors · Aether</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; background: #0b0c10; color: #ddd; }
+    canvas { display: block; width: 100%; max-width: 640px; aspect-ratio: 8 / 5; image-rendering: pixelated; background: #000; border-radius: 6px; }
+    #status { min-height: 1.5em; }
+    .pad { display: flex; gap: .5rem; margin-top: .75rem; }
+    .pad button { font-size: 1.2rem; width: 3rem; height: 3rem; border-radius: 6px; border: 1px solid #444; background: #1b1d24; color: #ddd; touch-action: none; }
+  </style>
+</head>
+<body>
+  <h1>Corridors</h1>
+  <p id="status">Loading…</p>
+  <canvas id="screen" width="640" height="400"></canvas>
+  <div class="pad">
+    <button data-key="2" aria-label="Turn left">◀</button>
+    <button data-key="0" aria-label="Forward">▲</button>
+    <button data-key="1" aria-label="Back">▼</button>
+    <button data-key="3" aria-label="Turn right">▶</button>
+  </div>
+  <script type="module">
+    import { start } from "../target/wasm32/debug/corridors.js";
+    await start();
+  </script>
+</body>
+</html>

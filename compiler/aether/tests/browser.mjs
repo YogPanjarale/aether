@@ -10,13 +10,22 @@
 
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, normalize } from "node:path";
 
 const [browser, root, page, ms, expression] = process.argv.slice(2);
 const sleep = (t) => new Promise((r) => setTimeout(r, t));
-const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm" };
+const types = {
+  ".html": "text/html",
+  ".css": "text/css",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".wasm": "application/wasm",
+};
 
 const server = createServer((req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname));
@@ -91,6 +100,7 @@ ws.addEventListener("message", (e) => {
   }
 });
 await send("Runtime.enable");
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 await send("Page.navigate", { url });
 await sleep(Number(ms));
 const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
@@ -98,4 +108,10 @@ if (r.exceptionDetails) {
   console.log(`exception: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
 }
 console.log(`result: ${JSON.stringify(r.result?.value)}`);
+// AETHER_SCREENSHOT=<file.png>: also saves what the page shows, for a person
+// to look at.
+if (process.env.AETHER_SCREENSHOT) {
+  const shot = await send("Page.captureScreenshot", { format: "png" });
+  writeFileSync(process.env.AETHER_SCREENSHOT, Buffer.from(shot.data, "base64"));
+}
 done(0);

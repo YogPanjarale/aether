@@ -1,0 +1,10 @@
+[package]
+name = "corridors"
+version = "0.1.0"
+
+[target]
+profile = "wasm-browser"
+arch = "wasm32"
+
+[budget]
+download = "64 KiB"

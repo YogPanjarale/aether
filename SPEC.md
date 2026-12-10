@@ -1286,7 +1286,7 @@ From sitting 73. The ground station of the M1 demo, as a web page: `examples/web
 
 - **The bridge:** `aether sim --bridge <port>` runs the simulator in real time (simulated time waits for wall time) and serves WebSockets on `127.0.0.1:<port>`. Each packet the ground side receives goes to every connected client as one binary message, as it arrived, before the ground side checks it. Nothing sent by clients is read after the handshake. A client that goes away is dropped at the next packet. The bridge prints one line on stderr when it starts; a port it can't listen on is exit 2.
 - **The page:** its manifest depends on `examples/obc` (11.3), so `import obc.telemetry.{Housekeeping}` uses the satellite's own packet definition. A task connects with `net.ws`, decodes each message with `Housekeeping.decode`, and shows the mode, temperature, battery, sample count and faults with `web.dom`, counting packets and rejected messages. It reconnects a second after the simulator stops or before it starts.
-- **Running it:** `aether sim --for 10m --bridge 8090` in `examples/obc`, `aether build` in `examples/web/dashboard`, and the page served over HTTP (see the example's README).
+- **Running it:** `aether sim --for 600s --bridge 8090` in `examples/obc`, `aether build` in `examples/web/dashboard`, and the page served over HTTP (see the example's README).
 - **Not yet:** the bridge doesn't carry telecommands from the page to the satellite, or log and fault lines. The page's URL is fixed, because Aether has no text formatting yet.
 
 ### D.9 Download size

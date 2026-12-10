@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Panel · live demo</title>
+  <link rel="stylesheet" href="../live.css">
+  <script src="../live.js"></script>
+</head>
+<body>
+  <section class="row">
+    <button id="ping">Ping</button> pings: <span id="pings">0</span>
+  </section>
+  <section class="row">
+    <label>°C <input id="celsius" type="number" value="20" size="6"></label>
+    = <span id="fahrenheit">68.0</span> °F
+  </section>
+  <section>
+    <div class="row"><button id="record">Record</button> <button id="clear">Clear</button> <span class="muted">readings above 25 °C are marked warm</span></div>
+    <ul id="history"></ul>
+  </section>
+  <script type="module">
+    liveDemo("panel", (m) => m.start());
+  </script>
+</body>
+</html>

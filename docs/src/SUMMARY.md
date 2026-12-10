@@ -6,6 +6,7 @@
 # Getting Started
 - [Installation and tooling](getting-started/installation.md)
 - [Hello, Satellite](getting-started/hello-satellite.md)
+- [Try it in the browser](getting-started/in-the-browser.md)
 - [Project layout](getting-started/project-layout.md)
 
 # Language Basics

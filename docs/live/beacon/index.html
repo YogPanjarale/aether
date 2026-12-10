@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Beacon · live demo</title>
+  <link rel="stylesheet" href="../live.css">
+  <script src="../live.js"></script>
+</head>
+<body>
+  <div class="row"><span class="muted">The program's log lines:</span> <button onclick="location.reload()">Run again</button></div>
+  <pre id="log"></pre>
+  <script type="module">
+    const log = document.getElementById("log");
+    liveDemo("beacon", (m) => m.start({ output: (line) => { log.textContent += line + "\n"; } }));
+  </script>
+</body>
+</html>

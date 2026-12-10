@@ -231,3 +231,6 @@ td code { white-space: nowrap; }
   .cast { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media print { .mascot-code, .mascot-hero, .mascot-peek, .mascot-done img { display: none; } }
+
+/* Live demos (getting-started/in-the-browser.md): a compiled program's page in a frame. */
+.live-frame { display: block; width: 100%; margin: 1rem 0; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); }

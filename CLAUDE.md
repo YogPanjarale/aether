@@ -22,7 +22,7 @@ Aether is a systems programming language for satellites, robots and flight contr
 - Builds on `/mnt/d` are slow, so put build output on the Linux file system: `export CARGO_TARGET_DIR=$HOME/.cache/aether-target` (add it to `~/.zshrc`; the shell is zsh).
 - Rust is pinned in `rust-toolchain.toml`. LLVM 23 and lld come from Homebrew. Setup and versions are in `DEVELOPING.md`.
 - Line endings are LF (`.gitattributes`). Don't let tools write CRLF.
-- The guide in `docs/` is built with Node (`cd docs && npm install && npm run build`). It's separate from the compiler.
+- The guide in `docs/` is built with Node (`cd docs && npm install && npm run build`). It's separate from the compiler, except that its "Try it in the browser" page compiles the web examples with `aether` when it can find it (`docs/README.md`).
 
 ## Layout
 
