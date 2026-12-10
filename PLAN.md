@@ -233,6 +233,10 @@ AIR stays in every case: every target depends on it.
   - **Budget:** `[budget] download` in `aether.toml`; a release build over it is `E0507` and its `.wasm` is removed.
   - **Measured:** the dashboard downloads 55.2 KiB, 21.5 KiB after gzip. The runtime is 72% of its module, and the program's own code 3.0 KiB.
   - **Not done:** brotli, `--why` and `--diff`, and sizes for board programs.
+- **Sitting 77 (buffer):** the pages in a real browser, for the first time.
+  - **Result:** all six web examples (clock, beacon, panel, gauge, link, dashboard) were run in headless Chromium 147 against their real servers, and behaved as in Node. The dashboard showed the simulator's housekeeping through the bridge, live. A release build works too. Nothing needed fixing.
+  - **Tests:** `browser.mjs` drives a headless Chromium over the DevTools protocol with no packages. The clock, panel and gauge run in it in one test; the dashboard test now checks the page in the browser as well as in Node. Without a browser these parts are skipped with a warning.
+  - **M2's done-when is met:** the dashboard shows live housekeeping from the simulated satellite in a browser, and the build reports and checks the page's download size. Buffer left: 78–82.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

@@ -839,14 +839,15 @@ fn the_dashboard_decodes_the_simulators_packets() {
     // The demo runs on the simulator with the bridge on port 8090; the
     // dashboard connects (trying each second until the simulator is up),
     // decodes each housekeeping packet with `Housekeeping.decode`, and
-    // shows what the simulator's ground side printed for one of them.
+    // shows what the simulator's ground side printed for one of them: in
+    // Node, then in a browser if there is one.
     let _port = PORT_8090.lock().unwrap_or_else(|e| e.into_inner());
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let mut sim = Command::new(env!("CARGO_BIN_EXE_aether"));
     sim.args([
         "sim",
         "--for",
-        "10s",
+        "18s",
         "--bridge",
         "8090",
         "examples/obc/src/main.ae",
@@ -876,25 +877,190 @@ fn the_dashboard_decodes_the_simulators_packets() {
          const t = setInterval(() => { if (Number(e.packets.textContent) >= 2) { clearInterval(t); done(); } }, 20);\n\
          setTimeout(done, 9000);\n",
     );
+    let browser = run_in_browser(
+        "dashboard-browser",
+        "dashboard",
+        500,
+        "(async () => {\n\
+           for (let i = 0; i < 90 && Number(document.querySelector(\"#packets\").textContent) < 2; i++) await new Promise((r) => setTimeout(r, 100));\n\
+           const t = (id) => document.getElementById(id).textContent;\n\
+           return [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"].map(t).join(\"|\");\n\
+         })()",
+    );
     let sim = sim.wait_with_output().unwrap();
-    let ground = String::from_utf8_lossy(&sim.stdout);
-    let shown: Vec<&str> = out.lines().next().unwrap_or("").split('|').collect();
-    let [status, mode, temp, battery, samples, faults, packets, rejected] = shown[..] else {
-        panic!("{out}\n{ground}");
+    let ground = String::from_utf8_lossy(&sim.stdout).into_owned();
+    // `#rejected` starts empty in the fake DOM, and "0" in the page.
+    dashboard_shows(out.lines().next().unwrap_or(""), "", &ground);
+    if let Some(b) = browser {
+        let shown = result_line(&b).trim_matches('"').to_string();
+        dashboard_shows(&shown, "0", &ground);
+    }
+}
+
+/// Checks the dashboard's fields, `|`-separated, against the ground side's
+/// lines.
+fn dashboard_shows(shown: &str, none_rejected: &str, ground: &str) {
+    let fields: Vec<&str> = shown.split('|').collect();
+    let [status, mode, temp, battery, samples, faults, packets, rejected] = fields[..] else {
+        panic!("{shown}\n{ground}");
     };
-    // `#rejected` starts empty in the fake DOM, and nothing was rejected.
     assert_eq!(
         (status, mode, faults, rejected),
-        ("connected", "Nominal", "0", ""),
-        "{out}\n{ground}"
+        ("connected", "Nominal", "0", none_rejected),
+        "{shown}\n{ground}"
     );
-    assert!(packets.parse::<u32>().unwrap() >= 2, "{out}\n{ground}");
+    assert!(packets.parse::<u32>().unwrap() >= 2, "{shown}\n{ground}");
     let line = format!("op_mode=Nominal temp={temp} °C battery={battery} V samples={samples} faults=0");
     assert!(
         ground
             .lines()
             .any(|l| l.contains("ground uart1: Housekeeping") && l.ends_with(&line)),
         "the page shows `{line}`, which the ground side didn't print:\n{ground}"
+    );
+}
+
+/// A headless Chromium for the browser tests: `AETHER_HEADLESS`, else
+/// Playwright's headless shell, else `chromium` or `google-chrome` on the
+/// path. `None` (with a warning) if there isn't one.
+fn headless_browser() -> Option<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("AETHER_HEADLESS") {
+        return Some(p.into());
+    }
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    if let Some(cache) = home.map(|h| h.join(".cache/ms-playwright"))
+        && let Ok(entries) = std::fs::read_dir(&cache)
+    {
+        let mut shells: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|e| {
+                e.path()
+                    .join("chrome-headless-shell-linux64/chrome-headless-shell")
+            })
+            .filter(|p| p.is_file())
+            .collect();
+        shells.sort();
+        if let Some(p) = shells.pop() {
+            return Some(p);
+        }
+    }
+    for name in ["chromium", "chromium-browser", "google-chrome"] {
+        if Command::new(name)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            return Some(name.into());
+        }
+    }
+    eprintln!("warning: no headless Chromium (set AETHER_HEADLESS); skipping the browser part");
+    None
+}
+
+/// Builds `examples/web/<example>` and opens its page in a headless
+/// browser: the page in `web/` with the build in `target/wasm32/debug/`, as
+/// in the example. After `ms`, evaluates `expression` in the page. `None`
+/// if there's no browser.
+fn run_in_browser(tag: &str, example: &str, ms: u32, expression: &str) -> Option<String> {
+    let browser = headless_browser()?;
+    let Some(rt) = aether_tests::build_browser_runtime() else {
+        panic!("the browser runtime didn't build: is the wasm32-unknown-unknown target installed?");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/web");
+    let project = std::path::Path::new(root).join(example);
+    let dir = std::env::temp_dir().join(format!("aether-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("target/wasm32/debug");
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir", out.to_str().unwrap()])
+        .env("AETHER_RT_WASM_LIB", &rt)
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    std::fs::create_dir_all(dir.join("web")).unwrap();
+    std::fs::copy(project.join("web/index.html"), dir.join("web/index.html")).unwrap();
+    let node = Command::new("node")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/browser.mjs"))
+        .arg(&browser)
+        .arg(&dir)
+        .args(["/web/", &ms.to_string(), expression])
+        .output()
+        .expect("`node` is needed to drive the browser");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let out = String::from_utf8_lossy(&node.stdout).into_owned();
+    assert!(
+        node.status.success(),
+        "{out}{}",
+        String::from_utf8_lossy(&node.stderr)
+    );
+    Some(out)
+}
+
+/// The value `browser.mjs` printed.
+fn result_line(out: &str) -> &str {
+    out.lines()
+        .find_map(|l| l.strip_prefix("result: "))
+        .unwrap_or_else(|| panic!("no result from the page:\n{out}"))
+}
+
+#[test]
+fn the_web_examples_run_in_a_browser() {
+    // The clock's log lines, a second apart.
+    let Some(out) = run_in_browser(
+        "clock-browser",
+        "clock",
+        2600,
+        "document.getElementById(\"log\").textContent",
+    ) else {
+        return;
+    };
+    let log = result_line(&out).to_string();
+    for n in 1..=3 {
+        assert!(log.contains(&format!("] info count: {n} s\\n")), "{out}");
+    }
+    assert!(!out.contains("exception:"), "{out}");
+
+    // The panel: clicks, typing and the list, through real DOM events.
+    let out = run_in_browser(
+        "panel-browser",
+        "panel",
+        800,
+        "(async () => {\n\
+           const q = (s) => document.querySelector(s), wait = (t) => new Promise((r) => setTimeout(r, t));\n\
+           for (let i = 0; i < 3; i++) q(\"#ping\").click();\n\
+           const c = q(\"#celsius\");\n\
+           const type = async (v) => { c.value = v; c.dispatchEvent(new Event(\"input\", { bubbles: true })); await wait(60); };\n\
+           await type(\"30\"); q(\"#record\").click(); await wait(60);\n\
+           await type(\"10\"); q(\"#record\").click(); await wait(60);\n\
+           const items = [...document.querySelectorAll(\"#history li\")].map((l) => l.textContent + \"/\" + l.className);\n\
+           q(\"#clear\").click(); await wait(60);\n\
+           return [q(\"#pings\").textContent, q(\"#fahrenheit\").textContent, items.join(\",\"), q(\"#history\").children.length].join(\" \");\n\
+         })()",
+    )
+    .unwrap();
+    assert_eq!(result_line(&out), "\"3 50.0 30.0/warm,10.0/ 0\"", "{out}");
+
+    // The gauge: a JavaScript module the program calls, the exports the
+    // page calls, and a fault thrown to JavaScript.
+    let out = run_in_browser(
+        "gauge-browser",
+        "gauge",
+        2200,
+        "(async () => {\n\
+           const m = await import(\"../target/wasm32/debug/gauge.js\");\n\
+           document.querySelector(\"#convert\").click();\n\
+           await new Promise((r) => setTimeout(r, 100));\n\
+           let fault = \"none\";\n\
+           try { m.mean([], 0); } catch (e) { fault = e.name + \" \" + e.message; }\n\
+           return [document.querySelector(\"#reading\").textContent, document.querySelector(\"#result\").textContent, m.fahrenheit(100), fault].join(\" | \");\n\
+         })()",
+    )
+    .unwrap();
+    let shown = result_line(&out);
+    assert!(shown.starts_with("\"room: "), "{out}");
+    assert!(
+        shown.ends_with(" | 20 °C is 68 °F | 212 | AetherFault ArithmeticFault\""),
+        "{out}"
     );
 }
 
