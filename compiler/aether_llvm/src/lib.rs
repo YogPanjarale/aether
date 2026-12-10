@@ -248,6 +248,23 @@ fn flash_image(
     Ok(image)
 }
 
+/// Links a browser program's object file again, with the release runtime
+/// and without stripping, so `aether report size` can read the function
+/// names (SPEC D.9). The code and data are the release module's.
+pub fn wasm_with_names(
+    air: &Module,
+    object: &std::path::Path,
+    out: &std::path::Path,
+) -> Result<(), backend::Error> {
+    link_wasm(
+        &[object.to_path_buf()],
+        &wasm_runtime_library(true)?,
+        out,
+        false,
+        &wasm_exports(air),
+    )
+}
+
 /// Links a browser program into `<name>.wasm` and writes its loader,
 /// `<name>.js`; returns the `.wasm` file's path.
 fn web_module(

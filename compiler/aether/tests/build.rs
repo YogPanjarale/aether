@@ -897,3 +897,93 @@ fn the_dashboard_decodes_the_simulators_packets() {
         "the page shows `{line}`, which the ground side didn't print:\n{ground}"
     );
 }
+
+/// A web page project in a temporary directory: the clock example, with
+/// `budget` as its `[budget] download`.
+fn page_project(tag: &str, budget: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("aether-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("aether.toml"),
+        format!("[package]\nname = \"clock\"\n\n[target]\nprofile = \"wasm-browser\"\narch = \"wasm32\"\n\n[budget]\ndownload = \"{budget}\"\n"),
+    )
+    .unwrap();
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/web/clock/src/main.ae"
+        ),
+        dir.join("src/main.ae"),
+    )
+    .unwrap();
+    dir
+}
+
+fn aether_in(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    let Some(rt) = aether_tests::build_browser_runtime() else {
+        panic!("the browser runtime didn't build: is the wasm32-unknown-unknown target installed?");
+    };
+    Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(args)
+        .env("AETHER_RT_WASM_LIB", rt)
+        .current_dir(dir)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn report_size_shows_where_a_pages_bytes_go() {
+    let dir = page_project("size", "4 MiB");
+    let r = aether_in(&dir, &["report", "size"]);
+    let out = String::from_utf8_lossy(&r.stdout).into_owned();
+    assert!(r.status.success(), "{out}{}", String::from_utf8_lossy(&r.stderr));
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[0], "Size report · system Clock · profile wasm-browser · release",
+        "{out}"
+    );
+    assert!(lines[2].starts_with("  download "), "{out}");
+    assert!(lines[3].starts_with("  clock.wasm "), "{out}");
+    assert!(lines[4].starts_with("  clock.js "), "{out}");
+    assert!(
+        lines[5].starts_with("  total ") && lines[5].ends_with(" of 4.0 MiB"),
+        "{out}"
+    );
+    for owner in ["  main ", "  runtime ", "  data ", "  everything else "] {
+        assert!(
+            lines.iter().any(|l| l.starts_with(owner)),
+            "no `{owner}` in\n{out}"
+        );
+    }
+    // The build's own files are left alone, and a board program is refused.
+    assert!(!dir.join("target").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+    let r = aether(&["report", "size", "examples/obc/src/main.ae"]);
+    assert_eq!(r.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&r.stderr).contains("`report size` measures web pages"));
+}
+
+#[test]
+fn a_release_build_over_its_download_budget_fails() {
+    let dir = page_project("budget", "1 KiB");
+    // A debug build isn't measured.
+    let r = aether_in(&dir, &["build"]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let r = aether_in(&dir, &["build", "--release"]);
+    let err = String::from_utf8_lossy(&r.stderr).into_owned();
+    assert_eq!(r.status.code(), Some(1), "{err}");
+    assert!(err.starts_with("error[E0507]: download size "), "{err}");
+    assert!(err.contains(" exceeds the budget of 1.0 KiB"), "{err}");
+    assert!(
+        err.contains("largest parts of the module, before gzip: runtime "),
+        "{err}"
+    );
+    assert!(!dir.join("target/wasm32/release/clock.wasm").exists());
+    // `report size` prints the report, then the same error.
+    let r = aether_in(&dir, &["report", "size"]);
+    assert_eq!(r.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&r.stdout).contains(" of 1.0 KiB"));
+    assert!(String::from_utf8_lossy(&r.stderr).starts_with("error[E0507]"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -323,6 +323,14 @@ Example:
 raise the budget.",
     ),
     (
+        "E0507",
+        "Download size exceeds the budget",
+        "A web page's release build, its `.wasm` module, `.js` loader and
+JavaScript modules after gzip, is bigger than `[budget] download` in
+`aether.toml`. `aether report size` shows where the module's bytes go.
+Remove what the page doesn't need, or raise the budget.",
+    ),
+    (
         "E0601",
         "Channel endpoint used by more than one task",
         "Each end of a channel belongs to one task. If two tasks need to send,

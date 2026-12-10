@@ -228,6 +228,11 @@ AIR stays in every case: every target depends on it.
   - **Dependencies:** `[dependencies] obc = { path = "../../obc" }` in `aether.toml` lets `import obc.telemetry` load the satellite's own file.
   - **Example and test:** `examples/web/dashboard` shows the demo's housekeeping. A test runs the demo with the bridge and the page in Node, and checks the page shows what the simulator's ground side printed.
   - **Not done:** telecommands from the page, log and fault lines over the bridge. Still not opened in a real browser.
+- **Sitting 76:** the download-size report, M2's seventh row, on plan.
+  - **`aether report size`** prints a web page's files with their sizes before and after gzip, and the module's bytes by owner: each program module, code the compiler generates, the runtime, data and the rest. The compressor is written in the compiler and comes within about 1% of `gzip -9` on the examples.
+  - **Budget:** `[budget] download` in `aether.toml`; a release build over it is `E0507` and its `.wasm` is removed.
+  - **Measured:** the dashboard downloads 55.2 KiB, 21.5 KiB after gzip. The runtime is 72% of its module, and the program's own code 3.0 KiB.
+  - **Not done:** brotli, `--why` and `--diff`, and sizes for board programs.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

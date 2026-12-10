@@ -742,6 +742,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check <file.ae>` | Parse, resolve, type-check and run every analysis except stack. Prints diagnostics to stderr |
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
+| `aether report size [<file.ae>]` | For a web page: builds the release module in a temporary directory and prints its download size and where the module's bytes go (D.9). Exit 1 with `E0507` after the report if it's over the budget; exit 2 for a program that isn't a web page |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3). For a Shrike-Lite program, times `aether monitor` saved from the board are used instead, when there are any, marked "measured on the board" |
 | `aether build [--release] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js` |
 | `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
@@ -842,7 +843,8 @@ board = "SimSat"
 - `[target]` keys are optional, but if given must be the values above, or `arch = "rp2040"` and `board = "ShrikeLite"` for the Shrike-Lite (Appendix B.2). The program's `import boards.X` decides what it's built for; the manifest only describes it.
 - **Build output:** a Shrike-Lite program goes in `target/rp2040/debug/` (`release`), as `<name>.elf` and `<name>.uf2`; a web page in `target/wasm32/debug/`, as `<name>.wasm` and `<name>.js`. A web page's manifest says `profile = "wasm-browser"` and `arch = "wasm32"`.
 - **`[dependencies]`** (from sitting 75) lists other projects as `name = { path = "dir" }`, the path relative to the manifest. `import name.a.b` then loads the file `dir/src/a/b.ae`, and that file's own imports are found in `dir/src/` as well. Its modules are named `name.a.b`. A dependency written another way (a version string, say) is an error. The program is still one program: the dependency's modules are checked with the profile of the program that imports them.
-- Other keys in these sections, and other sections (the guide's `[budget]`, `[report]` and so on), get a warning on stderr and are ignored. Comments start with `#`. Values are strings in double quotes.
+- **`[budget] download`** (from sitting 76) is a web page's download budget, as a quoted whole number of `B`, `KiB` or `MiB` (`"150 KiB"`); D.9 says what it counts. The guide's other budget keys (`memory`, `flash`, `ram`) get a warning and are ignored.
+- Other keys in these sections, and other sections (the guide's `[report]` and so on), get a warning on stderr and are ignored. Comments start with `#`. Values are strings in double quotes.
 - **`build` in a project** names the program after the package and writes it to `target/host/debug/` (`target/host/release/` with `--release`) unless `--out-dir` is given. It then prints `Built <path>` on stderr.
 - **`aether new <name>`** creates `<name>/aether.toml`, `<name>/src/main.ae` (the heartbeat from the guide's "Hello, Satellite", in a system named after the project: `hello_sat` gives `HelloSat`), and `<name>/.gitignore`. It prints `Created project ...` on stderr. An invalid name, or a directory that already exists, is an error.
 
@@ -984,7 +986,7 @@ Memory report · system Mem · profile realtime
 
 `aether explain <code>` explains every code the compiler emits; a test checks none is missing.
 
-Codes the guide already defines: `E0110` (from M2: a board module imported in a web page, Appendix D), `E0403` (from M2), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`, `E1201` (from M2, Appendix D.5).
+Codes the guide already defines: `E0110` (from M2: a board module imported in a web page, Appendix D), `E0403` (from M2), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0507` (from M2, Appendix D.9), `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`, `E1201` (from M2, Appendix D.5).
 
 New codes this spec adds. Except the internal `E0001`, they are listed in the guide's diagnostics index (`docs/src/appendix/diagnostics.md`) too.
 
@@ -1286,3 +1288,33 @@ From sitting 73. The ground station of the M1 demo, as a web page: `examples/web
 - **The page:** its manifest depends on `examples/obc` (11.3), so `import obc.telemetry.{Housekeeping}` uses the satellite's own packet definition. A task connects with `net.ws`, decodes each message with `Housekeeping.decode`, and shows the mode, temperature, battery, sample count and faults with `web.dom`, counting packets and rejected messages. It reconnects a second after the simulator stops or before it starts.
 - **Running it:** `aether sim --for 10m --bridge 8090` in `examples/obc`, `aether build` in `examples/web/dashboard`, and the page served over HTTP (see the example's README).
 - **Not yet:** the bridge doesn't carry telecommands from the page to the satellite, or log and fault lines. The page's URL is fixed, because Aether has no text formatting yet.
+
+### D.9 Download size
+
+From sitting 76. What a page downloads is the release build: `<name>.wasm`, its loader `<name>.js`, and the JavaScript modules in `js/`. The `.d.ts` file and the page's own HTML aren't counted.
+
+- **Measured after gzip,** by a compressor in the compiler (DEFLATE with dynamic Huffman codes, the gzip format). On the examples its output is within about 1% of `gzip -9`, a little larger. The guide measures brotli, which is usually smaller; that isn't implemented.
+- **`aether report size`** builds the release module in a temporary directory and prints:
+
+  ```text
+  Size report · system Dashboard · profile wasm-browser · release
+
+    download        size      gzip
+    dashboard.wasm  46.3 KiB  18.6 KiB
+    dashboard.js    8.9 KiB   2.9 KiB
+    total           55.2 KiB  21.5 KiB of 64.0 KiB
+
+    dashboard.wasm by owner    size      share
+    main                       3.0 KiB   7%
+    net.ws                     887 B     2%
+    generated by the compiler  105 B     <1%
+    runtime                    33.3 KiB  72%
+    data                       8.4 KiB   18%
+    everything else            655 B     1%
+    (gzip -9 as the compiler measures it; a server's brotli is usually smaller)
+  ```
+
+  These are the dashboard's numbers with the release runtime, measured at sitting 76. Without a budget, the total has no "of" and a last line says how to set one.
+- **Owners:** the module is linked a second time, from the same object file, keeping function names. Each function's code goes to the program module whose name begins its name (the longest such module), to "generated by the compiler" (names starting `aether.`: packet codecs, task setup, state machines, comparisons), or else to the runtime. Release builds inline small functions, so their code counts toward their callers: `web.dom`'s wrappers usually show as `main`. "data" is the data section, and "everything else" is the other sections (types, imports, exports, the function table and so on). Only the module is split; the gzip column is per file, because compression can't be divided between owners.
+- **The budget:** `aether build --release` in a project with `[budget] download` measures the files it wrote. Over the budget is `E0507` "download size N exceeds the budget of M", with a note naming the module's three largest owners, and the `.wasm` file is removed. Debug builds aren't checked; they carry debug information no page should ship.
+- **Not yet:** the guide's `--why` and `--diff`, sizes per chunk, `[budget] memory`, and the size of board programs.

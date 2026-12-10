@@ -24,6 +24,15 @@ pub struct Project {
     /// `src/main.ae`, as a path to show: relative to the current directory
     /// when the project is in it.
     pub entry: String,
+    /// `[budget] download`, in bytes (SPEC D.9).
+    pub download: Option<u64>,
+}
+
+/// What the compiler reads from a manifest.
+#[derive(Debug, PartialEq)]
+pub struct Manifest {
+    pub name: String,
+    pub download: Option<u64>,
 }
 
 impl Project {
@@ -52,7 +61,7 @@ pub fn find(cwd: &Path) -> Result<Option<(Project, Vec<Diagnostic>)>, Diagnostic
     let text = std::fs::read_to_string(&manifest)
         .map_err(|e| Diagnostic::error(format!("cannot read `{}`: {e}", manifest.display())))?;
     let shown = show(&manifest, cwd);
-    let (name, warnings) = read_manifest(&text, &shown)?;
+    let (Manifest { name, download }, warnings) = read_manifest(&text, &shown)?;
     let main = root.join("src").join("main.ae");
     if !main.is_file() {
         return Err(
@@ -65,6 +74,7 @@ pub fn find(cwd: &Path) -> Result<Option<(Project, Vec<Diagnostic>)>, Diagnostic
             root: root.to_path_buf(),
             name,
             entry: show(&main, cwd),
+            download,
         },
         warnings,
     )))
@@ -78,9 +88,10 @@ fn show(path: &Path, cwd: &Path) -> String {
 
 /// Reads the manifest: the package name, and warnings for what M1
 /// ignores. `file` names it in messages.
-pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>), Diagnostic> {
+pub fn read_manifest(text: &str, file: &str) -> Result<(Manifest, Vec<Diagnostic>), Diagnostic> {
     let mut section = String::new();
     let mut name = None;
+    let mut download = None;
     let mut warnings = Vec::new();
     for (i, raw) in text.lines().enumerate() {
         let n = i + 1;
@@ -97,7 +108,7 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>)
                 )));
             };
             section = s.trim().to_string();
-            if !matches!(section.as_str(), "package" | "target" | "dependencies") {
+            if !matches!(section.as_str(), "package" | "target" | "dependencies" | "budget") {
                 warnings.push(Diagnostic::warning(format!(
                     "{}: `[{section}]` isn't used by this version of the compiler, so it's ignored",
                     at()
@@ -161,7 +172,17 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>)
                     )));
                 }
             }
-            ("package" | "target", _) => warnings.push(Diagnostic::warning(format!(
+            // `download = "150 KiB"`: a web page's files after gzip.
+            ("budget", "download") => match string.and_then(parse_size) {
+                Some(n) => download = Some(n),
+                None => {
+                    return Err(Diagnostic::error(format!(
+                        "{}: `download` must be a quoted size, such as \"150 KiB\"",
+                        at()
+                    )));
+                }
+            },
+            ("package" | "target" | "budget", _) => warnings.push(Diagnostic::warning(format!(
                 "{}: `{key}` isn't used by this version of the compiler, so it's ignored",
                 at()
             ))),
@@ -170,7 +191,20 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(String, Vec<Diagnostic>)
         }
     }
     let name = name.ok_or_else(|| Diagnostic::error(format!("{file}: `[package]` needs a `name`")))?;
-    Ok((name, warnings))
+    Ok((Manifest { name, download }, warnings))
+}
+
+/// `"150 KiB"`, `"2 MiB"`, `"900 B"`: a whole number of bytes, KiB or MiB.
+fn parse_size(s: &str) -> Option<u64> {
+    let (n, unit) = s.trim().split_once(' ').unwrap_or((s.trim(), "B"));
+    let n: u64 = n.parse().ok()?;
+    let scale = match unit.trim() {
+        "B" => 1,
+        "KiB" => 1024,
+        "MiB" => 1024 * 1024,
+        _ => return None,
+    };
+    n.checked_mul(scale)
 }
 
 /// Strips a `#` comment that isn't inside a string.
@@ -252,18 +286,24 @@ mod tests {
 
     #[test]
     fn manifests_read() {
-        let (name, warnings) = read_manifest(
+        let (manifest, warnings) = read_manifest(
             "# the demo\n[package]\nname = \"obc\" # inline\nversion = \"0.1.0\"\n\n[target]\nprofile = \"realtime\"\nrtos = \"freertos\"\n\n[budget]\nflash = \"512 KiB\"\n",
             "aether.toml",
         )
         .unwrap();
-        assert_eq!(name, "obc");
+        assert_eq!(
+            manifest,
+            Manifest {
+                name: "obc".into(),
+                download: None
+            }
+        );
         let w: Vec<String> = warnings.iter().map(|d| d.message.clone()).collect();
         assert_eq!(
             w,
             [
                 "aether.toml:8: `rtos` isn't used by this version of the compiler, so it's ignored",
-                "aether.toml:10: `[budget]` isn't used by this version of the compiler, so it's ignored",
+                "aether.toml:11: `flash` isn't used by this version of the compiler, so it's ignored",
             ]
         );
         let e = read_manifest("[target]\narch = \"thumbv7em\"\n", "m.toml").unwrap_err();
@@ -282,6 +322,21 @@ mod tests {
         )
         .unwrap();
         assert!(w.is_empty());
+        let (m, _) = read_manifest(
+            "[package]\nname = \"p\"\n[budget]\ndownload = \"150 KiB\"\n",
+            "m.toml",
+        )
+        .unwrap();
+        assert_eq!(m.download, Some(150 * 1024));
+        assert_eq!(
+            read_manifest(
+                "[package]\nname = \"p\"\n[budget]\ndownload = \"150 KB\"\n",
+                "m.toml"
+            )
+            .unwrap_err()
+            .message,
+            "m.toml:4: `download` must be a quoted size, such as \"150 KiB\""
+        );
         assert_eq!(
             read_manifest(
                 "[package]\nname = \"dash\"\n[dependencies]\nobc = \"1.0\"\n",

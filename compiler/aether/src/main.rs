@@ -19,8 +19,10 @@ use std::process::ExitCode;
 
 mod explain;
 mod flash;
+mod gzip;
 mod project;
 mod serial;
+mod size;
 
 use aether_diag::Diagnostic;
 use aether_resolve::{Program, RealFs, Resolution};
@@ -135,6 +137,14 @@ fn main() -> ExitCode {
         ["sim", rest @ ..] => sim(rest),
         ["flash", rest @ ..] => flash(rest),
         ["monitor", rest @ ..] => monitor(rest),
+        ["report", "size"] => match target("report", None) {
+            Ok(t) => report_size(&t),
+            Err(code) => code,
+        },
+        ["report", "size", file] => match target("report", Some(file)) {
+            Ok(t) => report_size(&t),
+            Err(code) => code,
+        },
         ["report", kind @ ("memory" | "schedule")] => match target("report", None) {
             Ok(t) => report(&t, kind),
             Err(code) => code,
@@ -144,7 +154,7 @@ fn main() -> ExitCode {
             Err(code) => code,
         },
         ["report", kind, _] => usage(&format!(
-            "unknown report `{kind}`; reports are `memory` and `schedule`"
+            "unknown report `{kind}`; reports are `memory`, `schedule` and `size`"
         )),
         ["report", ..] => usage("`report` needs a kind and a file, e.g. `aether report schedule main.ae`"),
         [other, ..] => usage(&format!("unknown command `{other}`")),
@@ -387,6 +397,88 @@ fn report(t: &Target, kind: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `aether report size`: builds the release module in a temporary
+/// directory and prints where its bytes go (SPEC D.9).
+fn report_size(t: &Target) -> ExitCode {
+    let dir = std::env::temp_dir().join(format!("aether-size-{}", std::process::id()));
+    let name = t.project.as_ref().map_or("main", |p| p.name.as_str());
+    let built = compile(
+        &t.file,
+        Some(name),
+        aether_air::backend::OptLevel::Release,
+        &|_| dir.clone(),
+        true,
+        Mode::Build,
+    );
+    let result = match built {
+        Ok((Some(wasm), _)) if wasm.extension().is_some_and(|e| e == "wasm") => {
+            measure_page(&t.file, &dir, name)
+        }
+        Ok(_) => {
+            eprint!(
+                "{}",
+                Diagnostic::error("`report size` measures web pages; this program isn't one")
+                    .note("`report memory` shows a board program's memory")
+                    .render(None)
+            );
+            Err(ExitCode::from(EXIT_USAGE))
+        }
+        Err(code) => Err(code),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    match result {
+        Ok((sizes, systems)) => {
+            let budget = t.project.as_ref().and_then(|p| p.download);
+            print!("{}", size::report(&systems, &sizes, budget));
+            match budget.and_then(|b| size::check(&sizes, b)) {
+                Some(d) => {
+                    eprint!("{}", d.render(None));
+                    ExitCode::from(EXIT_ERRORS)
+                }
+                None => ExitCode::SUCCESS,
+            }
+        }
+        Err(code) => code,
+    }
+}
+
+/// Measures a web page built in `dir` (SPEC D.9): links its object file
+/// again with names, and gives the sizes and the program's systems.
+fn measure_page(
+    file: &str,
+    dir: &std::path::Path,
+    name: &str,
+) -> Result<(size::Sizes, Vec<String>), ExitCode> {
+    let (program, res, types) = checked(file)?;
+    let module = aether_air::lower(&program, &res, &types);
+    let named = dir.join(format!("{name}.names.wasm"));
+    let fail = |message: String| {
+        eprint!("{}", Diagnostic::error(message).render(None));
+        ExitCode::from(EXIT_ERRORS)
+    };
+    aether_llvm::wasm_with_names(&module, &dir.join(format!("{name}.o")), &named)
+        .map_err(|e| fail(e.message))?;
+    let mut js: Vec<String> = Vec::new();
+    for i in &module.js_imports {
+        if let Some(m) = &i.module {
+            let f = aether_llvm::js::module_file(m);
+            if !js.contains(&f) {
+                js.push(f);
+            }
+        }
+    }
+    let modules: Vec<String> = program.modules.iter().map(|m| m.name.clone()).collect();
+    let sizes = size::measure(dir, name, &js, &named, &modules);
+    let _ = std::fs::remove_file(&named);
+    let sizes = sizes.map_err(fail)?;
+    let systems = module
+        .systems
+        .iter()
+        .map(|s| s.name.rsplit('.').next().unwrap_or(&s.name).to_string())
+        .collect();
+    Ok((sizes, systems))
+}
+
 /// Where `aether monitor` keeps the times a board measured: in a project,
 /// `target/rp2040/timing.txt`; otherwise `build/<file>.timing.txt`.
 fn timing_file(t: &Target) -> std::path::PathBuf {
@@ -529,6 +621,23 @@ fn build(args: &[&str]) -> ExitCode {
     };
     match compile(&t.file, name, opt, &dir_for, link, Mode::Build) {
         Ok((exe, out_dir)) => {
+            // A web page's `download` budget, on the release build.
+            let budget = t.project.as_ref().and_then(|p| p.download);
+            if let (Some(budget), Some(wasm), true) = (budget, &exe, release)
+                && wasm.extension().is_some_and(|e| e == "wasm")
+            {
+                let name = name.unwrap_or("main");
+                match measure_page(&t.file, &out_dir, name) {
+                    Ok((sizes, _)) => {
+                        if let Some(d) = size::check(&sizes, budget) {
+                            eprint!("{}", d.render(None));
+                            let _ = std::fs::remove_file(wasm);
+                            return ExitCode::from(EXIT_ERRORS);
+                        }
+                    }
+                    Err(code) => return code,
+                }
+            }
             if t.project.is_some() {
                 let built = exe.unwrap_or_else(|| out_dir.clone());
                 let cwd = std::env::current_dir().unwrap_or_default();

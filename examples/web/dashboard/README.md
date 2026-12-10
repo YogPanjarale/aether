@@ -15,4 +15,6 @@ aether build                              # target/wasm32/debug/dashboard.wasm a
 python3 -m http.server 8000               # the page; any static file server will do
 ```
 
+`aether report size` shows the page's download and where the module's bytes go; `aether build --release` fails if the download after gzip is over the manifest's `[budget] download`.
+
 Then open <http://localhost:8000/web/>. A packet arrives each second. Add `--script test/eclipse.sim` to the simulator's command to watch the battery sag and the fault count climb over the first ten seconds.
