@@ -394,6 +394,45 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         )
     }
 
+    /// `map.clear()`: drops the entries and empties the index; the memory
+    /// stays.
+    pub fn map_clear(&mut self, args: &[Operand]) -> R<()> {
+        let (map, k, v, _) = self.map(&args[0])?;
+        let mt = self.cg.map_ty();
+        let size = self.cg.size_ty();
+        let lenp = self.b.build_struct_gep(mt, map, 1, "")?;
+        let entry = Codegen::entry_ty(&k, &v);
+        if self.cg.needs_drop(&entry) {
+            let glue = self.cg.drop_glue(&entry)?;
+            let et = self.cg.llty(&entry);
+            let len = self.b.build_load(size, lenp, "")?.into_int_value();
+            let buf = self
+                .b
+                .build_load(self.cg.ptr(), self.b.build_struct_gep(mt, map, 0, "")?, "")?
+                .into_pointer_value();
+            self.count_to(len, |fx, i| {
+                let e = unsafe { fx.b.build_in_bounds_gep(et, buf, &[i], "")? };
+                fx.b.build_call(glue, &[e.into()], "")?;
+                Ok(())
+            })?;
+        }
+        self.b.build_store(lenp, size.const_zero())?;
+        let index = self
+            .b
+            .build_load(self.cg.ptr(), self.b.build_struct_gep(mt, map, 3, "")?, "")?
+            .into_pointer_value();
+        let slots = self
+            .b
+            .build_load(size, self.b.build_struct_gep(mt, map, 4, "")?, "")?
+            .into_int_value();
+        let bytes = self.b.build_int_mul(slots, size.const_int(4, false), "")?;
+        // An empty map's index is null with 0 slots; memset of 0 bytes is fine.
+        self.b
+            .build_memset(index, 4, self.cg.ctx.i8_type().const_zero(), bytes)
+            .map_err(|e| crate::CgError(e.to_string()))?;
+        Ok(())
+    }
+
     pub fn map_len(&mut self, args: &[Operand], dest: PointerValue<'ctx>) -> R<()> {
         let (map, ..) = self.map(&args[0])?;
         let p = self.b.build_struct_gep(self.cg.map_ty(), map, 1, "")?;

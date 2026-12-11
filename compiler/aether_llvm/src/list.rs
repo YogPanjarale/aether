@@ -347,6 +347,26 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         Ok(())
     }
 
+    /// `list.clear()`: drops the elements; the buffer stays.
+    pub fn list_clear(&mut self, args: &[Operand]) -> R<()> {
+        let (list, elem, _) = self.list(&args[0])?;
+        let lenp = self.list_field(list, 1)?;
+        if self.cg.needs_drop(&elem) {
+            let glue = self.cg.drop_glue(&elem)?;
+            let et = self.cg.llty(&elem);
+            let len = self.b.build_load(self.cg.size_ty(), lenp, "")?.into_int_value();
+            let buf = self.list_field(list, 0)?;
+            let buf = self.b.build_load(self.cg.ptr(), buf, "")?.into_pointer_value();
+            self.count_to(len, |fx, i| {
+                let e = unsafe { fx.b.build_in_bounds_gep(et, buf, &[i], "")? };
+                fx.b.build_call(glue, &[e.into()], "")?;
+                Ok(())
+            })?;
+        }
+        self.b.build_store(lenp, self.cg.size_ty().const_zero())?;
+        Ok(())
+    }
+
     /// `t.clear()`: the length goes to 0; the buffer stays.
     pub fn text_clear(&mut self, args: &[Operand]) -> R<()> {
         let (text, _) = self.text(&args[0])?;

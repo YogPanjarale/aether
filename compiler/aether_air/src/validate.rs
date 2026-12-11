@@ -692,6 +692,8 @@ impl Validator<'_> {
                 ("write", want, ret)
             }
             Builtin::TextLen => ("len", vec![W::Ref(false, Box::new(W::Text))], W::Int),
+            Builtin::ListClear => ("clear", vec![W::Ref(true, Box::new(W::List))], W::T(unit())),
+            Builtin::MapClear => ("clear", vec![W::Ref(true, Box::new(W::Map))], W::T(unit())),
             Builtin::MapNew => ("HashMap.new", vec![], W::Map),
             Builtin::MapInsert | Builtin::MapTryInsert => {
                 let (k, v) = kv();

@@ -1465,15 +1465,18 @@ let _ = stock.insert(Sku { shop: 1, item: 42 }, 10)
   | `contains_key(&key)` | `Bool` |
   | `remove(&key)` on `&var self` | `V?` |
   | `len()` | `Size` |
+  | `clear()` on `&var self` | `()`: drops the entries, keeping the memory (from sitting 87) |
 
 - **Iteration:** `for e in &map` gives `&(K, V)`, in insertion order. Removing an entry moves the last one into its place.
 - **Growing:** `insert` produces `alloc(h)`. When the heap can't grow the map, the map is unchanged, and the entry is dropped (`raise`, then `MemoryFault.Exhausted`) or given back (`error`).
 - **The table:** entries are kept in insertion order, with an index probed linearly from the key's hash and at most 7/8 full. This isn't the guide's Swiss table. The hash is fixed (not seeded), so a program that takes keys from untrusted input can be slowed by keys chosen to collide.
-- **Not yet:** `HashSet`, `entry()`, `clear()`, `get` for values that aren't `Copy`, `new_in`, and a seeded hash.
+- **Not yet:** `HashSet`, `entry()`, `get` for values that aren't `Copy`, `new_in`, and a seeded hash.
 
 ### E.7 `@default_alloc`
 
-From sitting 87. `@default_alloc(h)`, written before a file's first item, makes `List<T>`, `Text` and `HashMap<K, V>` without `in ...` mean `in h` within that file.
+From sitting 87. `List` also gets `clear()`, which drops its elements and keeps its buffer, as `Text`'s does.
+
+`@default_alloc(h)`, written before a file's first item, makes `List<T>`, `Text` and `HashMap<K, V>` without `in ...` mean `in h` within that file.
 
 ```aether
 @default_alloc(main)

@@ -560,6 +560,8 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::TextTryWrite { pieces } => format!("text_try_write[{}]", format_text(pieces)),
         Builtin::TextLen => "text_len".into(),
         Builtin::TextClear => "text_clear".into(),
+        Builtin::ListClear => "list_clear".into(),
+        Builtin::MapClear => "map_clear".into(),
         Builtin::MapNew => "map_new".into(),
         Builtin::MapInsert => "map_insert".into(),
         Builtin::MapTryInsert => "map_try_insert".into(),

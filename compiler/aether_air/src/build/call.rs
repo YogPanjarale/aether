@@ -451,6 +451,8 @@ impl Fb<'_, '_> {
             (SrcTy::Map(..), "contains_key") => (Builtin::MapContains, Recv::Ref),
             (SrcTy::Map(..), "remove") => (Builtin::MapRemove, Recv::RefVar),
             (SrcTy::Map(..), "len") => (Builtin::MapLen, Recv::Ref),
+            (SrcTy::List(..), "clear") => (Builtin::ListClear, Recv::RefVar),
+            (SrcTy::Map(..), "clear") => (Builtin::MapClear, Recv::RefVar),
             (SrcTy::Text(_), "clear") => (Builtin::TextClear, Recv::RefVar),
             (SrcTy::List(..), "len") => (Builtin::ListLen, Recv::Ref),
             (SrcTy::List(..), "pop") => (Builtin::ListPop, Recv::RefVar),

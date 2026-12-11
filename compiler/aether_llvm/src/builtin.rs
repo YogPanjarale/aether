@@ -299,6 +299,8 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.text_write(pieces, args, d.ptr, &t)?;
             }
             Builtin::TextLen => self.text_len(args, d.ptr)?,
+            Builtin::ListClear => self.list_clear(args)?,
+            Builtin::MapClear => self.map_clear(args)?,
             Builtin::MapNew => self.map_new(d.ptr)?,
             Builtin::MapInsert | Builtin::MapTryInsert => {
                 let t = d.ty.clone();

@@ -765,6 +765,10 @@ pub enum Builtin {
     TextLen,
     /// `(&var t)`: empties it, keeping the buffer.
     TextClear,
+    /// `(&var l)`: drops the elements, keeping the buffer.
+    ListClear,
+    /// `(&var m)`: drops the entries, keeping the memory.
+    MapClear,
     /// `HashMap.new()`.
     MapNew,
     /// `(&var m, k, v, &var V?) -> Bool`: the old value goes to the last

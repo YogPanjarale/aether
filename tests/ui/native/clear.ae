@@ -1,0 +1,34 @@
+//@ run-pass
+//@ run-for: 3ms
+// `clear()` on a list and a map drops what they hold and keeps their
+// memory: filling them 50 times fits in a 2 KiB heap.
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 2 KiB, exhausted = raise>
+    task t every 1 ms deadline 1 ms {
+        var xs: List<Text<in main>, in main> = List.new()
+        var m: HashMap<Text<in main>, UInt32, in main> = HashMap.new()
+        for round in 0..50 {
+            for i in 0..8 {
+                var a: Text<in main> = Text.new()
+                a.write("item {i}")
+                xs.push(a)
+                var b: Text<in main> = Text.new()
+                b.write("key {i}")
+                let _ = m.insert(b, round)
+            }
+            xs.clear()
+            m.clear()
+        }
+        var k: Text<in main> = Text.new()
+        k.write("key 3")
+        let gone = m.get(&k)
+        let _ = m.insert(k, 9)
+        var k2: Text<in main> = Text.new()
+        k2.write("key 3")
+        let back = m.get(&k2)
+        let n = xs.len()
+        log.info("{n} {gone:?} {back:?}")
+    }
+}

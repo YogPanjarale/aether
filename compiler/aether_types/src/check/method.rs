@@ -523,6 +523,7 @@ impl Cx<'_> {
                 method(Recv::RefVar, &[("x", (**x).clone())], ret)
             }
             (Ty::List(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            (Ty::List(..) | Ty::Map(..), "clear") => method(Recv::RefVar, &[], unit),
             // Growing a text works as growing a list, with nothing to give
             // back but `()` (SPEC E.5).
             (Ty::Text(h), "write" | "push_str" | "push") => {
@@ -654,9 +655,9 @@ impl Cx<'_> {
     fn builtin_names(&self, t: &Ty) -> Vec<&'static str> {
         match t {
             Ty::Vec(..) => vec!["push", "len", "get"],
-            Ty::List(..) => vec!["push", "pop", "len", "get"],
+            Ty::List(..) => vec!["push", "pop", "len", "get", "clear"],
             Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
-            Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len"],
+            Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear"],
             Ty::Ring(..) => vec!["push_overwrite", "len"],
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
