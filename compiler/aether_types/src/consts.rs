@@ -1363,9 +1363,13 @@ impl Subst<'_> {
                 self.set(lo);
                 self.set(hi);
             }
-            Ty::Slice(e) | Ty::Option(e) | Ty::Full(e) | Ty::Owned(e) | Ty::Ref { inner: e, .. } => {
-                self.ty(e)
-            }
+            Ty::Slice(e)
+            | Ty::Option(e)
+            | Ty::Full(e)
+            | Ty::OutOfMemory(e)
+            | Ty::Owned(e)
+            | Ty::List(e, _)
+            | Ty::Ref { inner: e, .. } => self.ty(e),
             Ty::Result(a, b) => {
                 self.ty(a);
                 self.ty(b);

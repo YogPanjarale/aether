@@ -7,7 +7,9 @@
 //!   on the tables the compiler emits ([`abi`]), so all memory is static.
 //! - **The platform layer.** In M1 that's the simulator ([`sim`], feature
 //!   `sim`): it runs on the host with `std`, prints log lines to stdout and
-//!   provides `aether_rt_main`, which the program's `main` calls.
+//!   provides `aether_rt_main`, which the program's `main` calls. Native
+//!   programs' heaps ([`heap`]) are only here: they use the host's
+//!   allocator.
 //!
 //! The functions compiled code calls are the `aether_rt_*` functions below.
 //! Their signatures are documented in `compiler/aether_llvm`, which emits
@@ -41,6 +43,8 @@ mod browser;
 mod ccsds;
 mod channel;
 mod fmt;
+#[cfg(feature = "sim")]
+pub mod heap;
 #[cfg(not(any(feature = "rp2040", feature = "browser")))]
 mod link;
 #[cfg(feature = "rp2040")]
@@ -192,6 +196,8 @@ fn set_now(t: i64) {
 pub const FAULT_ARITHMETIC: u32 = 0xFFFF_FF01;
 pub const FAULT_CONTRACT: u32 = 0xFFFF_FF02;
 pub const FAULT_TIMING: u32 = 0xFFFF_FF03;
+/// `MemoryFault.Exhausted`: a heap with `exhausted = raise` at its limit.
+pub const FAULT_MEMORY: u32 = 0xFFFF_FF04;
 
 /// Writes a line of output: stdout in the simulator.
 fn emit(line: &str) {
@@ -225,6 +231,11 @@ fn fault_name(line: &mut fmt::Line, raised: Option<(u32, u32)>) {
         }
         Some((FAULT_TIMING, _)) => {
             let _ = line.write_str("TimingFault");
+        }
+        // Only native programs have heaps, and they run on the simulator.
+        #[cfg(feature = "sim")]
+        Some((FAULT_MEMORY, _)) => {
+            let _ = line.write_str("MemoryFault.Exhausted");
         }
         Some((kind, variant)) => {
             let program = unsafe { state().program.as_ref() };

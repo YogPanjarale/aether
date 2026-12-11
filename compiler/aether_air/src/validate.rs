@@ -523,6 +523,7 @@ enum W {
     AnyPeripheral,
     Vec,
     Ring,
+    List,
     /// Bytes to write: `[u8]` or `[u8; N]`.
     Bytes,
     Either(Box<W>, Box<W>),
@@ -540,7 +541,7 @@ impl W {
             (W::Result(a, b), Ty::Result(x, y)) => a.fits(x) && b.fits(y),
             (W::Peripheral(n), Ty::Peripheral(m)) => n == m,
             (W::AnyPeripheral, Ty::Peripheral(_)) => true,
-            (W::Vec, Ty::Vec(..)) | (W::Ring, Ty::Ring(..)) => true,
+            (W::Vec, Ty::Vec(..)) | (W::Ring, Ty::Ring(..)) | (W::List, Ty::List(..)) => true,
             (W::Bytes, Ty::Slice(e) | Ty::Array(e, _)) => **e == Ty::Int(IntTy::U8),
             (W::Either(a, b), t) => a.fits(t) || b.fits(t),
             _ => false,
@@ -562,6 +563,7 @@ impl W {
             W::AnyPeripheral => "a peripheral".into(),
             W::Vec => "Vec".into(),
             W::Ring => "Ring".into(),
+            W::List => "List".into(),
             W::Bytes => "bytes".into(),
             W::Either(a, b) => format!("{} or {}", a.show(v), b.show(v)),
         }
@@ -580,7 +582,7 @@ impl Validator<'_> {
         // The element of the collection the first argument refers to.
         let elem = || match args.first() {
             Some(Ty::Ref { inner, .. }) => match &**inner {
-                Ty::Vec(e, _) | Ty::Ring(e, _) => (**e).clone(),
+                Ty::Vec(e, _) | Ty::Ring(e, _) | Ty::List(e, _) => (**e).clone(),
                 _ => Ty::Never,
             },
             _ => Ty::Never,
@@ -655,6 +657,35 @@ impl Validator<'_> {
             Builtin::RingAt => (
                 "at",
                 vec![W::Ref(false, Box::new(W::Ring)), W::Int],
+                W::Ref(false, t(elem())),
+            ),
+            Builtin::ListNew => ("List.new", vec![], W::List),
+            Builtin::ListPush => {
+                let e = elem();
+                (
+                    "push",
+                    vec![W::Ref(true, Box::new(W::List)), W::T(e)],
+                    W::T(Ty::Bool),
+                )
+            }
+            Builtin::ListTryPush => {
+                let e = elem();
+                let ret = W::Result(t(unit()), t(e.clone()));
+                ("push", vec![W::Ref(true, Box::new(W::List)), W::T(e)], ret)
+            }
+            Builtin::ListPop => ("pop", vec![W::Ref(true, Box::new(W::List))], W::Option(t(elem()))),
+            Builtin::ListLen => ("len", vec![W::Ref(false, Box::new(W::List))], W::Int),
+            Builtin::ListGet => {
+                let e = elem();
+                (
+                    "get",
+                    vec![W::Ref(false, Box::new(W::List)), W::Int],
+                    W::Option(t(e)),
+                )
+            }
+            Builtin::ListAt => (
+                "at",
+                vec![W::Ref(false, Box::new(W::List)), W::Int],
                 W::Ref(false, t(elem())),
             ),
             Builtin::RingPushOverwrite => {

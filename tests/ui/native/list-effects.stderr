@@ -1,0 +1,15 @@
+error[E0401]: public function `add` performs effects not declared in its signature
+  --> tests/ui/native/list-effects.ae:16:8
+   |
+16 | pub fn add(xs: &var List<UInt8, in main>, x: UInt8) {
+   |        ^^^ inferred: `uses alloc(main)`
+   |
+help: add the effects to the signature: `pub fn add(xs: &var List<UInt8, in main>, x: UInt8) uses alloc(main)`
+
+error[E0401]: public function `twice` performs effects not declared in its signature
+  --> tests/ui/native/list-effects.ae:20:8
+   |
+20 | pub fn twice(xs: &var List<UInt8, in main>) {
+   |        ^^^^^ inferred: `uses alloc(main)`
+   |
+help: add the effects to the signature: `pub fn twice(xs: &var List<UInt8, in main>) uses alloc(main)`

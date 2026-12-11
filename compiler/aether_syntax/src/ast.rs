@@ -69,6 +69,8 @@ pub enum GenericArg {
         name: Ident,
         value: Expr,
     },
+    /// `in main`: the heap a growable collection allocates from.
+    In(Ident),
 }
 
 // ---- expressions -----------------------------------------------------------

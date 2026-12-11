@@ -46,6 +46,7 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
     cx.module.browser =
         aether_types::attrs::program_profile(program) == Some(aether_types::attrs::Profile::WasmBrowser);
     cx.declare_adts();
+    cx.declare_heaps();
     // Functions get their ids first, so calls can refer to any of them.
     let mut bodies = Vec::new();
     for (i, def) in res.defs.iter().enumerate() {
@@ -135,6 +136,41 @@ impl<'a> Cx<'a> {
             frame: None,
         });
         FnId(self.module.functions.len() as u32 - 1)
+    }
+
+    /// The program's heaps, in declaration order (SPEC E.2).
+    fn declare_heaps(&mut self) {
+        for (f, file) in self.program.files.iter().enumerate() {
+            for item in &file.ast.items {
+                let ItemKind::System { members, .. } = &item.kind else {
+                    continue;
+                };
+                for m in members {
+                    let ast::SystemMember::Heap { name, .. } = m else {
+                        continue;
+                    };
+                    let limit = self
+                        .types
+                        .consts
+                        .heaps
+                        .get(&(FileId(f as u32), name.span.lo))
+                        .copied()
+                        .unwrap_or(0);
+                    let raise = self.types.heaps.get(&name.name) != Some(&aether_types::Exhausted::Error);
+                    self.module.heaps.push(Heap {
+                        name: name.name.clone(),
+                        limit,
+                        raise,
+                    });
+                }
+            }
+        }
+    }
+
+    /// The heap a `List<T, in h>` names.
+    fn heap(&self, name: &str) -> HeapId {
+        let i = self.module.heaps.iter().position(|h| h.name == name).unwrap_or(0);
+        HeapId(i as u32)
     }
 
     fn declare_adts(&mut self) {
@@ -319,10 +355,11 @@ impl<'a> Cx<'a> {
             T::Ref { mutable, inner } => Ty::reference(*mutable, self.ty(inner)),
             T::Option(x) => Ty::Option(Box::new(self.ty(x))),
             T::Result(a, b) => Ty::Result(Box::new(self.ty(a)), Box::new(self.ty(b))),
-            T::Full(x) => self.ty(x),
+            T::Full(x) | T::OutOfMemory(x) => self.ty(x),
             T::Vec(x, n) => Ty::Vec(Box::new(self.ty(x)), self.constant(n)),
             T::Ring(x, n) => Ty::Ring(Box::new(self.ty(x)), self.constant(n)),
             T::Owned(x) => Ty::Owned(Box::new(self.ty(x))),
+            T::List(x, h) => Ty::List(Box::new(self.ty(x)), self.heap(h)),
             T::Adt(d) => match self.adts.get(d) {
                 Some(id) => Ty::Adt(*id),
                 None => Ty::unit(),
@@ -365,16 +402,21 @@ impl<'a> Cx<'a> {
             Ty::Array(x, _) | Ty::Option(x) => self.is_copy(x),
             Ty::Result(a, b) => self.is_copy(a) && self.is_copy(b),
             Ty::Adt(id) => self.copy.get(id).copied().unwrap_or(false),
-            Ty::Slice(_) | Ty::Vec(..) | Ty::Ring(..) | Ty::Owned(_) | Ty::Peripheral(_) | Ty::Frame(_) => {
-                false
-            }
+            Ty::Slice(_)
+            | Ty::Vec(..)
+            | Ty::Ring(..)
+            | Ty::Owned(_)
+            | Ty::List(..)
+            | Ty::Peripheral(_)
+            | Ty::Frame(_) => false,
         }
     }
 
-    /// Whether dropping a value can return a pool slot.
+    /// Whether dropping a value can return a pool slot or free a heap
+    /// buffer.
     fn needs_drop(&self, t: &Ty) -> bool {
         match t {
-            Ty::Owned(_) => true,
+            Ty::Owned(_) | Ty::List(..) => true,
             Ty::Tuple(ts) => ts.iter().any(|t| self.needs_drop(t)),
             Ty::Array(x, _) | Ty::Option(x) | Ty::Vec(x, _) | Ty::Ring(x, _) => self.needs_drop(x),
             Ty::Result(a, b) => self.needs_drop(a) || self.needs_drop(b),

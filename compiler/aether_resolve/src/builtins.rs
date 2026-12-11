@@ -44,11 +44,13 @@ const TYPES: &[&str] = &[
     "Option",
     "Result",
     "Full",
+    "OutOfMemory",
     "Vec",
     "Ring",
     "Channel",
     "Pool",
     "Heap",
+    "List",
     "Owned",
     "RangeError",
     "EncodeError",
@@ -69,7 +71,7 @@ const QUANTITIES: &[QuantityKind] = &[
     QuantityKind::Bytes,
 ];
 
-const VALUES: &[&str] = &["Some", "None", "Ok", "Err", "Full"];
+const VALUES: &[&str] = &["Some", "None", "Ok", "Err", "Full", "OutOfMemory"];
 
 const SERVICES: &[&str] = &["log", "clock", "fault_log"];
 

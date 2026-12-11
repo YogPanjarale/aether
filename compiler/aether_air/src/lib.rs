@@ -70,7 +70,24 @@ pub struct Module {
     pub js_imports: Vec<JsImport>,
     /// Functions JavaScript can call (`@export(js)`).
     pub js_exports: Vec<FnId>,
+    /// The program's heaps (`@profile(native)`), by [`HeapId`].
+    pub heaps: Vec<Heap>,
 }
+
+/// A heap: `heap main: Heap<limit = 64 MiB, exhausted = raise>`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heap {
+    pub name: String,
+    /// In bytes.
+    pub limit: u64,
+    /// `exhausted = raise`: a growing operation that can't get memory
+    /// raises `MemoryFault.Exhausted`. Otherwise it gives the value back.
+    pub raise: bool,
+}
+
+/// An index into [`Module::heaps`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct HeapId(pub u32);
 
 /// An `extern "js"` function: a [`FnKind::ExternJs`] function with no
 /// blocks, which the backend makes a call into JavaScript.
@@ -211,6 +228,8 @@ pub enum Ty {
     Ring(Box<Ty>, u64),
     /// A pool slot; dereferences to the `T` inside.
     Owned(Box<Ty>),
+    /// `List<T, in h>`: a buffer in heap `h`, its length and its capacity.
+    List(Box<Ty>, HeapId),
     /// A struct, enum or packet, including the built-in error enums.
     Adt(AdtId),
     /// A SimSat peripheral handle: `Adc`, `Uart`, `Pin`, `OutputPin`, `Gpio`.
@@ -642,6 +661,8 @@ pub enum RuntimeFault {
     Arithmetic,
     /// An index or slice out of bounds.
     Contract,
+    /// A heap with `exhausted = raise` at its limit: `MemoryFault.Exhausted`.
+    Memory,
 }
 
 impl RuntimeFault {
@@ -649,6 +670,7 @@ impl RuntimeFault {
         match self {
             RuntimeFault::Arithmetic => "ArithmeticFault",
             RuntimeFault::Contract => "ContractFault",
+            RuntimeFault::Memory => "MemoryFault.Exhausted",
         }
     }
 }
@@ -706,6 +728,22 @@ pub enum Builtin {
     RingLen,
     /// `(&r, i) -> &T`, oldest first, with `i < len`.
     RingAt,
+    /// `List.new()`: empty, with no buffer yet.
+    ListNew,
+    /// `(&var l, x) -> Bool`: false if the heap couldn't grow the list, in
+    /// which case `x` has been dropped. For `exhausted = raise`.
+    ListPush,
+    /// `(&var l, x) -> Result<(), T>`: `x` back if the heap couldn't grow
+    /// the list. For `exhausted = error`.
+    ListTryPush,
+    /// `(&var l) -> T?`: the last element, moved out.
+    ListPop,
+    /// `(&l) -> usize`.
+    ListLen,
+    /// `(&l, i) -> T?`.
+    ListGet,
+    /// `(&l, i) -> &T`, with `i < len`.
+    ListAt,
     /// A peripheral moved out of the board: `board.adc1`, `board.pins.pa5`.
     Peripheral(Vec<String>),
     /// `(&var adc, ch: u8) -> Result<u16, AdcError>`.

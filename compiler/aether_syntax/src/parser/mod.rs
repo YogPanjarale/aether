@@ -1614,6 +1614,12 @@ impl<'a> Parser<'a> {
                     self.parse_prefix()
                 };
                 GenericArg::Named { name, value }
+            } else if self.at_kw(K::In) {
+                self.bump();
+                match self.ident("a heap name") {
+                    Some(heap) => GenericArg::In(heap),
+                    None => break,
+                }
             } else if matches!(self.peek(), T::Number(_) | T::Quantity(..) | T::LBrace | T::Minus) {
                 GenericArg::Const(self.parse_prefix())
             } else {

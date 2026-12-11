@@ -1,0 +1,76 @@
+//@ run-pass
+//@ run-for: 60ms
+// Lists in two heaps. `main` raises `MemoryFault.Exhausted` when full;
+// `small` gives the value back. Buffers are freed when a list is dropped,
+// when a fault ends an activation, and when `restart` resets the state.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    heap small: Heap<limit = 64 B, exhausted = error>
+    heap hist: Heap<limit = 128 B, exhausted = raise>
+
+    task squares every 10 ms deadline 5 ms priority 3 {
+        // 100 values need a 512-byte buffer: one at a time fits.
+        var xs: List<UInt32, in main> = List.new()
+        for i in 0..100 { xs.push(i * i) }
+        var total: UInt32 = 0
+        for x in &xs { total = total + *x }
+        let n = xs.len()
+        log.info("{n} squares, total {total}")
+        match xs.get(3) {
+            Some(v) => log.info("xs[3] = {v}"),
+            None => log.info("no xs[3]"),
+        }
+        let none = xs.get(100)
+        log.info("xs[100] = {none:?}")
+        // `pop` moves the last one out: here a list, which is then dropped.
+        var lists: List<List<UInt32, in main>, in main> = List.new()
+        lists.push(xs)
+        match lists.pop() {
+            Some(back) => {
+                let m = back.len()
+                log.info("popped a list of {m}")
+            },
+            None => log.info("nothing to pop"),
+        }
+        let empty = lists.pop()
+        let left = lists.len()
+        log.info("{left} left")
+    }
+
+    task small_fill every 30 ms deadline 5 ms priority 2 {
+        var ys: List<UInt64, in small> = List.new()
+        var kept: UInt32 = 0
+        for i in 0..20 {
+            let w: UInt64 = i
+            match ys.push(w) {
+                Ok(()) => { kept = kept + 1 },
+                Err(OutOfMemory(v)) => {
+                    log.warn("small is full at {v}")
+                    break
+                },
+            }
+        }
+        log.info("kept {kept}")
+    }
+
+    // Grows past `main`'s limit; the fault frees what it had.
+    task burst every 25 ms deadline 5 ms priority 1 on fault restart {
+        var big: List<UInt64, in main> = List.new()
+        for i in 0..1000 {
+            let w: UInt64 = i
+            big.push(w)
+        }
+    }
+
+    // Keeps a list across activations until `hist` is full at the fifth:
+    // `restart` frees it with the old state, so the next one starts over.
+    task history every 10 ms deadline 5 ms priority 4 on fault restart state seen: List<List<UInt8, in hist>, in hist> = List.new() {
+        var one: List<UInt8, in hist> = List.new()
+        one.push(1)
+        seen.push(one)
+        let n = seen.len()
+        log.info("history {n}")
+    }
+}

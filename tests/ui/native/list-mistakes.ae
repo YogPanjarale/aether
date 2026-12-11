@@ -1,0 +1,12 @@
+//@ check-fail
+// A list needs a declared heap, and only lists take one.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        let a: List<UInt8> = List.new()
+        let b: List<UInt8, in nope> = List.new()
+        let c: Vec<UInt8, 4, in main> = Vec.new()
+    }
+}

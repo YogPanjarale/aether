@@ -1,0 +1,31 @@
+//@ check-fail
+// `push` allocates: a public function that pushes must say
+// `uses alloc(main)`, and so must one that calls it.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        var xs: List<UInt8, in main> = List.new()
+        add(&var xs, 1)
+        twice(&var xs)
+        declared(&var xs)
+    }
+}
+
+pub fn add(xs: &var List<UInt8, in main>, x: UInt8) {
+    xs.push(x)
+}
+
+pub fn twice(xs: &var List<UInt8, in main>) {
+    declared(xs)
+    declared(xs)
+}
+
+pub fn declared(xs: &var List<UInt8, in main>) uses alloc(main) {
+    xs.push(0)
+}
+
+pub fn reads(xs: &List<UInt8, in main>) -> Size {
+    xs.len()
+}

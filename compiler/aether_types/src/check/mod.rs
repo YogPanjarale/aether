@@ -336,6 +336,8 @@ impl Cx<'_> {
             Ty::Option(e) => Ty::Option(r(&e)),
             Ty::Result(a, b) => Ty::Result(r(&a), r(&b)),
             Ty::Full(e) => Ty::Full(r(&e)),
+            Ty::OutOfMemory(e) => Ty::OutOfMemory(r(&e)),
+            Ty::List(e, h) => Ty::List(r(&e), h),
             Ty::Owned(e) => Ty::Owned(r(&e)),
             t => t,
         }
@@ -386,6 +388,7 @@ impl Cx<'_> {
             (Ty::Slice(x), Ty::Slice(y))
             | (Ty::Option(x), Ty::Option(y))
             | (Ty::Full(x), Ty::Full(y))
+            | (Ty::OutOfMemory(x), Ty::OutOfMemory(y))
             | (Ty::Owned(x), Ty::Owned(y)) => self.unify(x, y),
             (
                 Ty::Ref {
@@ -1912,6 +1915,8 @@ impl Cx<'_> {
             | Ty::Option(_)
             | Ty::Result(..)
             | Ty::Full(_)
+            | Ty::OutOfMemory(_)
+            | Ty::List(..)
             | Ty::Vec(..)
             | Ty::Ring(..)
             | Ty::Owned(_)
@@ -2186,7 +2191,7 @@ impl Cx<'_> {
         match self.shallow(&t) {
             Ty::Array(e, _) | Ty::Drain(e) => *e,
             Ty::Ref { mutable, inner } => match self.shallow(&inner) {
-                Ty::Array(e, _) | Ty::Slice(e) | Ty::Vec(e, _) | Ty::Ring(e, _) => {
+                Ty::Array(e, _) | Ty::Slice(e) | Ty::Vec(e, _) | Ty::Ring(e, _) | Ty::List(e, _) => {
                     Ty::Ref { mutable, inner: e }
                 }
                 Ty::Error => Ty::Error,
@@ -2206,8 +2211,10 @@ impl Cx<'_> {
             &format!("this is `{shown}`"),
         );
         let note = match self.shallow(t) {
-            Ty::Vec(..) | Ty::Ring(..) => "iterate over a borrow of it: `for x in &c`",
-            _ => "`for` works on integer ranges, arrays, and borrowed arrays, slices, `Vec` and `Ring`",
+            Ty::Vec(..) | Ty::Ring(..) | Ty::List(..) => "iterate over a borrow of it: `for x in &c`",
+            _ => {
+                "`for` works on integer ranges, arrays, and borrowed arrays, slices, `Vec`, `Ring` and `List`"
+            }
         };
         self.add(i, |d| d.note(note));
         Ty::Error

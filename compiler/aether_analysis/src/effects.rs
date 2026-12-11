@@ -1270,6 +1270,8 @@ impl Body<'_, '_> {
             t = Some(inner);
         }
         match t {
+            // Growing a list allocates from its heap (SPEC E.4).
+            Some(Ty::List(_, h)) if name == "push" => s.allocs.push((h.clone(), site)),
             Some(Ty::Builtin(d)) => {
                 let ty = self.fx.res.def(*d).name.as_str();
                 match (ty, name) {

@@ -1,0 +1,43 @@
+[150 ns] info history: history 1
+[25.42 us] info squares: 100 squares, total 328350
+[25.49 us] info squares: xs[3] = 9
+[25.53 us] info squares: xs[100] = None
+[25.74 us] info squares: popped a list of 100
+[25.85 us] info squares: 0 left
+[27.39 us] warn small_fill: small is full at 8
+[27.41 us] info small_fill: kept 8
+[40.4 us] fault burst: MemoryFault.Exhausted, restarting
+[10 ms] info history: history 2
+[10.025 ms] info squares: 100 squares, total 328350
+[10.025 ms] info squares: xs[3] = 9
+[10.026 ms] info squares: xs[100] = None
+[10.026 ms] info squares: popped a list of 100
+[10.026 ms] info squares: 0 left
+[20 ms] info history: history 3
+[20.025 ms] info squares: 100 squares, total 328350
+[20.025 ms] info squares: xs[3] = 9
+[20.026 ms] info squares: xs[100] = None
+[20.026 ms] info squares: popped a list of 100
+[20.026 ms] info squares: 0 left
+[25.013 ms] fault burst: MemoryFault.Exhausted, restarting
+[30 ms] info history: history 4
+[30.025 ms] info squares: 100 squares, total 328350
+[30.025 ms] info squares: xs[3] = 9
+[30.026 ms] info squares: xs[100] = None
+[30.026 ms] info squares: popped a list of 100
+[30.026 ms] info squares: 0 left
+[30.027 ms] warn small_fill: small is full at 8
+[30.027 ms] info small_fill: kept 8
+[40 ms] fault history: MemoryFault.Exhausted, restarting
+[40.025 ms] info squares: 100 squares, total 328350
+[40.026 ms] info squares: xs[3] = 9
+[40.026 ms] info squares: xs[100] = None
+[40.026 ms] info squares: popped a list of 100
+[40.026 ms] info squares: 0 left
+[50 ms] info history: history 1
+[50.025 ms] info squares: 100 squares, total 328350
+[50.025 ms] info squares: xs[3] = 9
+[50.026 ms] info squares: xs[100] = None
+[50.026 ms] info squares: popped a list of 100
+[50.026 ms] info squares: 0 left
+[50.039 ms] fault burst: MemoryFault.Exhausted, restarting

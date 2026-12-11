@@ -533,7 +533,7 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         | Ty::Var(..)
         | Ty::Error => true,
         Ty::Tuple(ts) => all(ts),
-        Ty::Array(x, _) | Ty::Option(x) | Ty::Full(x) => supports(types, res, x, tr),
+        Ty::Array(x, _) | Ty::Option(x) | Ty::Full(x) | Ty::OutOfMemory(x) => supports(types, res, x, tr),
         Ty::Result(a, b) => supports(types, res, a, tr) && supports(types, res, b, tr),
         Ty::Ref { mutable, inner } => match tr {
             Trait::Copy => !mutable,
@@ -550,6 +550,8 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         // and the board derive nothing.
         Ty::Builtin(id) => matches!(res.def(*id).name.as_str(), "AdcError" | "UartError"),
         Ty::Channel { .. } | Ty::Pool(..) | Ty::Heap { .. } | Ty::Endpoint { .. } | Ty::Drain(_) => false,
+        // A list owns its buffer, so it moves; printing one comes later.
+        Ty::List(..) => false,
     }
 }
 

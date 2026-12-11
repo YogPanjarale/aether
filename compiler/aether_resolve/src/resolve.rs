@@ -1190,6 +1190,9 @@ impl<'c, 'p> Walker<'c, 'p> {
                         // type checker validates.
                         GenericArg::Named { name, .. }
                             if name.name == "overflow" || name.name == "exhausted" => {}
+                        // `in main` names a heap, which the type checker
+                        // looks up.
+                        GenericArg::In(_) => {}
                         GenericArg::Named { value, .. } => {
                             self.expr(value);
                         }

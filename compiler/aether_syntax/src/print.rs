@@ -246,6 +246,7 @@ pub fn type_(t: &Type) -> String {
                     GenericArg::Type(t) => type_(t),
                     GenericArg::Const(e) => expr(e),
                     GenericArg::Named { name, value } => format!("{} = {}", name.name, expr(value)),
+                    GenericArg::In(heap) => format!("in {}", heap.name),
                 })
                 .collect();
             format!("{}<{}>", path(segments), args.join(", "))

@@ -167,7 +167,7 @@ impl Cx<'_> {
             Some(Res::Prelude(p)) if p.kind == PreludeKind::Service => {
                 return self.service(span, p.name, name, args);
             }
-            Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring") => {
+            Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List") => {
                 return self.collection_new(span, p.name, name, args, expected);
             }
             _ => {}
@@ -303,19 +303,26 @@ impl Cx<'_> {
         match expected.map(|t| self.shallow(t)) {
             Some(t @ Ty::Vec(..)) if ty == "Vec" => t,
             Some(t @ Ty::Ring(..)) if ty == "Ring" => t,
+            Some(t @ Ty::List(..)) if ty == "List" => t,
             Some(Ty::Error) => Ty::Error,
             _ => {
                 let i = self.error(
                     span,
                     "E0201",
-                    format!("the element type and capacity of `{ty}.new()` aren't known here"),
+                    if ty == "List" {
+                        "the element type and heap of `List.new()` aren't known here".to_string()
+                    } else {
+                        format!("the element type and capacity of `{ty}.new()` aren't known here")
+                    },
                     "the type isn't known",
                 );
-                self.add(i, |d| {
-                    d.help(format!(
-                        "write the type on the binding, as in `let v: {ty}<UInt8, 8> = {ty}.new()`"
-                    ))
-                });
+                let example = if ty == "List" {
+                    "List<UInt8, in main>"
+                } else {
+                    &format!("{ty}<UInt8, 8>")
+                };
+                let help = format!("write the type on the binding, as in `let v: {example} = {ty}.new()`");
+                self.add(i, |d| d.help(help));
                 Ty::Error
             }
         }
@@ -498,6 +505,21 @@ impl Cx<'_> {
                 method(Recv::Ref, &[("i", Ty::Int(IntTy::Size))], Ty::Option(x.clone()))
             }
             (Ty::Ring(x, _), "push_overwrite") => method(Recv::RefVar, &[("x", (**x).clone())], unit),
+            // With `exhausted = error`, the value comes back when the heap
+            // is full (SPEC E.4).
+            (Ty::List(x, h), "push") => {
+                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
+                    Ty::Result(Box::new(Ty::unit()), Box::new(Ty::OutOfMemory(x.clone())))
+                } else {
+                    unit
+                };
+                method(Recv::RefVar, &[("x", (**x).clone())], ret)
+            }
+            (Ty::List(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            (Ty::List(x, _), "pop") => method(Recv::RefVar, &[], Ty::Option(x.clone())),
+            (Ty::List(x, _), "get") => {
+                method(Recv::Ref, &[("i", Ty::Int(IntTy::Size))], Ty::Option(x.clone()))
+            }
             (Ty::Vec(_, n) | Ty::Ring(_, n), "len") => method(
                 Recv::Ref,
                 &[],
@@ -575,6 +597,7 @@ impl Cx<'_> {
     fn builtin_names(&self, t: &Ty) -> Vec<&'static str> {
         match t {
             Ty::Vec(..) => vec!["push", "len", "get"],
+            Ty::List(..) => vec!["push", "pop", "len", "get"],
             Ty::Ring(..) => vec!["push_overwrite", "len"],
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
@@ -693,7 +716,7 @@ impl Cx<'_> {
                 }
             },
         };
-        if let (Ty::Vec(x, _), "get") = (&t, name.name.as_str()) {
+        if let (Ty::Vec(x, _) | Ty::List(x, _), "get") = (&t, name.name.as_str()) {
             self.require(name.span, x, crate::attrs::Trait::Copy, "`get` needs");
         }
         if m.recv == Recv::Value {

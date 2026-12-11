@@ -10,7 +10,9 @@ use aether_diag::Diagnostic;
 use aether_resolve::builtins::PreludeKind;
 use aether_resolve::{DefId, DefKind, FileId, LocalId, Program, Res, Resolution};
 use aether_syntax::Span;
-use aether_syntax::ast::{self, Expr, ExprKind, GenericArg, Item, ItemKind, SelfParam, Type, TypeKind};
+use aether_syntax::ast::{
+    self, Expr, ExprKind, GenericArg, Item, ItemKind, SelfParam, SystemMember, Type, TypeKind,
+};
 use aether_syntax::units::QuantityKind;
 use aether_syntax::visit::{Visitor, walk_expr};
 
@@ -99,6 +101,8 @@ pub struct Types {
     pub calls: HashMap<(FileId, u32, u32), DefId>,
     /// The `@derive`s on each struct and enum.
     pub derives: HashMap<DefId, crate::attrs::Derives>,
+    /// Each heap's `exhausted` policy, by name (SPEC E.2).
+    pub heaps: HashMap<String, Exhausted>,
 }
 
 /// Lowers every item's written types.
@@ -109,8 +113,12 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
         diags: Vec::new(),
         aliases: HashMap::new(),
         pending: HashMap::new(),
+        heaps: heap_policies(program),
     };
-    let mut types = Types::default();
+    let mut types = Types {
+        heaps: heap_policies(program),
+        ..Types::default()
+    };
     for (i, def) in res.defs.iter().enumerate() {
         let id = DefId(i as u32);
         let Some(path) = def.item else { continue };
@@ -209,10 +217,12 @@ fn shape(name: &str) -> Option<Shape> {
         "Option" => s(1, 0, &[], "Option<T>"),
         "Result" => s(2, 0, &[], "Result<T, E>"),
         "Full" => s(1, 0, &[], "Full<T>"),
+        "OutOfMemory" => s(1, 0, &[], "OutOfMemory<T>"),
         "Owned" => s(1, 0, &[], "Owned<T>"),
         "Vec" => s(1, 1, &[], "Vec<T, N>"),
         "Ring" => s(1, 1, &[], "Ring<T, N>"),
         "Pool" => s(1, 1, &[], "Pool<T, N>"),
+        "List" => s(1, 0, &[], "List<T, in main>"),
         "Heap" => s(
             0,
             0,
@@ -289,6 +299,39 @@ struct Lower<'a> {
     diags: Vec<Diagnostic>,
     aliases: HashMap<DefId, AliasState>,
     pending: HashMap<(FileId, u32, u32), (Expr, Ty)>,
+    /// The program's heaps and their `exhausted` policies, for `in h`.
+    heaps: HashMap<String, Exhausted>,
+}
+
+/// Each heap's name and policy, read from the declarations (SPEC E.2). A
+/// missing or unknown policy counts as `raise`; it's reported where the
+/// heap's own type is lowered.
+fn heap_policies(program: &Program) -> HashMap<String, Exhausted> {
+    let mut out = HashMap::new();
+    for file in &program.files {
+        for item in &file.ast.items {
+            let ItemKind::System { members, .. } = &item.kind else {
+                continue;
+            };
+            for m in members {
+                let SystemMember::Heap { name, ty, .. } = m else {
+                    continue;
+                };
+                let policy = match &ty.kind {
+                    TypeKind::Path { args, .. } => args.iter().find_map(|a| match a {
+                        GenericArg::Named { name, value } if name.name == "exhausted" => match &value.kind {
+                            ExprKind::Name(id) => Exhausted::from_name(&id.name),
+                            _ => None,
+                        },
+                        _ => None,
+                    }),
+                    _ => None,
+                };
+                out.insert(name.name.clone(), policy.unwrap_or(Exhausted::Raise));
+            }
+        }
+    }
+    out
 }
 
 impl Lower<'_> {
@@ -555,8 +598,55 @@ impl Lower<'_> {
     fn generic(&mut self, file: FileId, span: Span, name: &str, shape: &Shape, args: &[GenericArg]) -> Ty {
         let positional: Vec<&GenericArg> = args
             .iter()
-            .filter(|a| !matches!(a, GenericArg::Named { .. }))
+            .filter(|a| !matches!(a, GenericArg::Named { .. } | GenericArg::In(_)))
             .collect();
+        // `in h`: only growable collections take one, and they need it.
+        let heap = args.iter().find_map(|a| match a {
+            GenericArg::In(h) => Some(h),
+            _ => None,
+        });
+        let heap = match (heap, name) {
+            (Some(h), "List") => {
+                if !self.heaps.contains_key(&h.name) {
+                    let i = self.error(
+                        file,
+                        h.span,
+                        "E0111",
+                        format!("there is no heap `{}`", h.name),
+                        "not a heap",
+                    );
+                    self.help(
+                        i,
+                        "declare it in the system: `heap main: Heap<limit = 64 MiB, exhausted = raise>`"
+                            .into(),
+                    );
+                    return Ty::Error;
+                }
+                Some(h.name.clone())
+            }
+            (None, "List") => {
+                let i = self.error(
+                    file,
+                    span,
+                    "E0202",
+                    format!("`{name}` needs the heap it allocates from"),
+                    "no heap",
+                );
+                self.help(i, format!("name it: `{}`", shape.written));
+                return Ty::Error;
+            }
+            (Some(h), _) => {
+                self.error(
+                    file,
+                    h.span,
+                    "E0202",
+                    format!("`{name}` doesn't allocate, so it takes no heap"),
+                    "remove `in ...`",
+                );
+                return Ty::Error;
+            }
+            (None, _) => None,
+        };
         let wanted = shape.types + shape.consts;
         if positional.len() != wanted {
             let i = self.error(
@@ -592,7 +682,7 @@ impl Lower<'_> {
                         );
                         return Ty::Error;
                     }
-                    GenericArg::Named { .. } => unreachable!(),
+                    GenericArg::Named { .. } | GenericArg::In(_) => unreachable!(),
                 }
             } else {
                 match self.const_arg(file, name, a) {
@@ -658,10 +748,12 @@ impl Lower<'_> {
                 Ty::Result(t, next_ty())
             }
             "Full" => Ty::Full(next_ty()),
+            "OutOfMemory" => Ty::OutOfMemory(next_ty()),
             "Owned" => Ty::Owned(next_ty()),
             "Vec" => Ty::Vec(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "Ring" => Ty::Ring(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "Pool" => Ty::Pool(next_ty(), consts.next().unwrap_or(Const::Value(0))),
+            "List" => Ty::List(next_ty(), heap.unwrap_or_default()),
             "Heap" => {
                 let limit = self
                     .program
@@ -722,7 +814,7 @@ impl Lower<'_> {
                 );
                 None
             }
-            GenericArg::Named { .. } => None,
+            GenericArg::Named { .. } | GenericArg::In(_) => None,
         }
     }
 

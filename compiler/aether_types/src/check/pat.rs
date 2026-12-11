@@ -173,6 +173,9 @@ impl Cx<'_> {
         let (want, whole): (Option<Ty>, Box<dyn Fn(Ty) -> Ty>) = match (name, &expected) {
             ("Some", Some(Ty::Option(t))) => (Some(*t.clone()), Box::new(|x| Ty::Option(Box::new(x)))),
             ("Full", Some(Ty::Full(t))) => (Some(*t.clone()), Box::new(|x| Ty::Full(Box::new(x)))),
+            ("OutOfMemory", Some(Ty::OutOfMemory(t))) => {
+                (Some(*t.clone()), Box::new(|x| Ty::OutOfMemory(Box::new(x))))
+            }
             ("Ok", Some(Ty::Result(t, e))) => {
                 let e = e.clone();
                 (
@@ -189,6 +192,7 @@ impl Cx<'_> {
             }
             ("Some", _) => (None, Box::new(|x| Ty::Option(Box::new(x)))),
             ("Full", _) => (None, Box::new(|x| Ty::Full(Box::new(x)))),
+            ("OutOfMemory", _) => (None, Box::new(|x| Ty::OutOfMemory(Box::new(x)))),
             ("Ok", _) => {
                 let e = self.new_any(span);
                 (
@@ -454,12 +458,12 @@ impl Cx<'_> {
         // `Some(p)`, `Ok(p)`, `Err(p)`, `Full(p)`.
         if !dot && path.is_empty() {
             let (open, index, inner): (Ty, usize, Ty) = match name.name.as_str() {
-                "Some" | "Full" => {
+                "Some" | "Full" | "OutOfMemory" => {
                     let x = self.new_var(VarKind::Any);
-                    let open = if name.name == "Some" {
-                        Ty::Option(Box::new(x.clone()))
-                    } else {
-                        Ty::Full(Box::new(x.clone()))
+                    let open = match name.name.as_str() {
+                        "Some" => Ty::Option(Box::new(x.clone())),
+                        "Full" => Ty::Full(Box::new(x.clone())),
+                        _ => Ty::OutOfMemory(Box::new(x.clone())),
                     };
                     (open, 1, x)
                 }
@@ -503,7 +507,7 @@ impl Cx<'_> {
                     P::Wild
                 }
             };
-            let ctor = if name.name == "Full" {
+            let ctor = if matches!(name.name.as_str(), "Full" | "OutOfMemory") {
                 Ctor::Single
             } else {
                 Ctor::Variant(index)
@@ -699,6 +703,7 @@ impl Cx<'_> {
                 info(Ctor::Variant(1), vec![*b], name("Err")),
             ],
             Ty::Full(x) => vec![info(Ctor::Single, vec![*x], name("Full"))],
+            Ty::OutOfMemory(x) => vec![info(Ctor::Single, vec![*x], name("OutOfMemory"))],
             Ty::Tuple(ts) => vec![info(Ctor::Single, ts, Show::Tuple)],
             t @ (Ty::Adt(_) | Ty::Builtin(_) | Ty::Std(_)) => {
                 if let Some(vs) = self.enum_variants(&t) {
@@ -732,7 +737,7 @@ impl Cx<'_> {
         match self.shallow(t) {
             Ty::Error | Ty::Var(..) => true,
             Ty::Tuple(ts) => ts.iter().any(|t| self.uncertain(t)),
-            Ty::Ref { inner: x, .. } | Ty::Option(x) | Ty::Full(x) => self.uncertain(&x),
+            Ty::Ref { inner: x, .. } | Ty::Option(x) | Ty::Full(x) | Ty::OutOfMemory(x) => self.uncertain(&x),
             Ty::Result(a, b) => self.uncertain(&a) || self.uncertain(&b),
             _ => false,
         }

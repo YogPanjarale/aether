@@ -1,0 +1,23 @@
+error[E0201]: the element type and heap of `List.new()` aren't known here
+ --> tests/ui/native/list-uses.ae:9:17
+  |
+9 |         var d = List.new()
+  |                 ^^^^^^^^^^ the type isn't known
+  |
+help: write the type on the binding, as in `let v: List<UInt8, in main> = List.new()`
+
+error[E0201]: `get` needs `List<UInt8, in main>` to be `Copy`
+  --> tests/ui/native/list-uses.ae:11:19
+   |
+11 |         let f = e.get(0)
+   |                   ^^^ `List<UInt8, in main>` is not `Copy`
+   |
+note: every part of `List<UInt8, in main>` must be `Copy`
+
+error[E0201]: can't iterate over `List<UInt8, in main>`
+  --> tests/ui/native/list-uses.ae:13:18
+   |
+13 |         for x in g { }
+   |                  ^ this is `List<UInt8, in main>`
+   |
+note: iterate over a borrow of it: `for x in &c`

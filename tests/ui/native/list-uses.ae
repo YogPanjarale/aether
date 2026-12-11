@@ -1,0 +1,15 @@
+//@ check-fail
+// `List.new()` needs its type; `get` copies, so it needs `Copy` elements;
+// `for` iterates over a borrowed list.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        var d = List.new()
+        var e: List<List<UInt8, in main>, in main> = List.new()
+        let f = e.get(0)
+        let g: List<UInt8, in main> = List.new()
+        for x in g { }
+    }
+}

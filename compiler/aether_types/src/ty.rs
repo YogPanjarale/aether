@@ -196,6 +196,9 @@ pub enum Ty {
     Option(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
     Full(Box<Ty>),
+    /// `OutOfMemory(x)`: the value a growing operation on a heap with
+    /// `exhausted = error` gives back (SPEC E.4).
+    OutOfMemory(Box<Ty>),
     Vec(Box<Ty>, Const),
     Ring(Box<Ty>, Const),
     Channel {
@@ -204,6 +207,8 @@ pub enum Ty {
         overflow: Overflow,
     },
     Pool(Box<Ty>, Const),
+    /// `List<T, in h>`: a growable list in heap `h` (SPEC E.4).
+    List(Box<Ty>, String),
     /// `Heap<limit = 64 MiB, exhausted = raise>`; `limit` is the source
     /// text, and its value is in `Values::heaps`.
     Heap {
@@ -272,6 +277,7 @@ impl Ty {
             Ty::Option(t) => format!("{}?", show(t)),
             Ty::Result(t, e) => format!("Result<{}, {}>", show(t), show(e)),
             Ty::Full(t) => format!("Full<{}>", show(t)),
+            Ty::OutOfMemory(t) => format!("OutOfMemory<{}>", show(t)),
             Ty::Vec(t, n) => format!("Vec<{}, {}>", show(t), n.text()),
             Ty::Ring(t, n) => format!("Ring<{}, {}>", show(t), n.text()),
             Ty::Channel {
@@ -285,6 +291,7 @@ impl Ty {
                 overflow.name()
             ),
             Ty::Pool(t, n) => format!("Pool<{}, {}>", show(t), n.text()),
+            Ty::List(t, h) => format!("List<{}, in {h}>", show(t)),
             Ty::Heap { limit, exhausted } => {
                 format!("Heap<limit = {limit}, exhausted = {}>", exhausted.name())
             }

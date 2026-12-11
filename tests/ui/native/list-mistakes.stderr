@@ -1,0 +1,21 @@
+error[E0202]: `List` needs the heap it allocates from
+ --> tests/ui/native/list-mistakes.ae:8:16
+  |
+8 |         let a: List<UInt8> = List.new()
+  |                ^^^^^^^^^^^ no heap
+  |
+help: name it: `List<T, in main>`
+
+error[E0111]: there is no heap `nope`
+ --> tests/ui/native/list-mistakes.ae:9:31
+  |
+9 |         let b: List<UInt8, in nope> = List.new()
+  |                               ^^^^ not a heap
+  |
+help: declare it in the system: `heap main: Heap<limit = 64 MiB, exhausted = raise>`
+
+error[E0202]: `Vec` doesn't allocate, so it takes no heap
+  --> tests/ui/native/list-mistakes.ae:10:33
+   |
+10 |         let c: Vec<UInt8, 4, in main> = Vec.new()
+   |                                 ^^^^ remove `in ...`

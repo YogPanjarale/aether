@@ -48,6 +48,7 @@ pub fn ty(m: &Module, t: &Ty) -> String {
         Ty::Vec(x, n) => format!("Vec<{}, {n}>", ty(m, x)),
         Ty::Ring(x, n) => format!("Ring<{}, {n}>", ty(m, x)),
         Ty::Owned(x) => format!("Owned<{}>", ty(m, x)),
+        Ty::List(x, h) => format!("List<{}, in {}>", ty(m, x), heap_name(m, *h)),
         Ty::Adt(id) => short(&m.adt(*id).name).into(),
         Ty::Peripheral(p) => (*p).into(),
         Ty::Frame(id) => format!("frame<{}>", m.function(*id).name),
@@ -504,6 +505,10 @@ fn terminator(m: &Module, f: &Function, t: &Terminator) -> String {
     }
 }
 
+fn heap_name(m: &Module, h: HeapId) -> &str {
+    m.heaps.get(h.0 as usize).map_or("?", |h| h.name.as_str())
+}
+
 /// A built-in operation's name: `send[readings]`, `log.warn["…"]`.
 pub fn builtin(m: &Module, b: &Builtin) -> String {
     match b {
@@ -524,6 +529,13 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::RingPushOverwrite => "ring_push_overwrite".into(),
         Builtin::RingLen => "ring_len".into(),
         Builtin::RingAt => "ring_at".into(),
+        Builtin::ListNew => "list_new".into(),
+        Builtin::ListPush => "list_push".into(),
+        Builtin::ListTryPush => "list_try_push".into(),
+        Builtin::ListPop => "list_pop".into(),
+        Builtin::ListLen => "list_len".into(),
+        Builtin::ListGet => "list_get".into(),
+        Builtin::ListAt => "list_at".into(),
         Builtin::Peripheral(path) => format!("peripheral[board.{}]", path.join(".")),
         Builtin::AdcRead => "adc_read".into(),
         Builtin::UartRead => "uart_read".into(),

@@ -101,7 +101,7 @@ impl<'a> Layouts<'a> {
             Ty::Slice(_) => return None,
             Ty::Option(x) => tagged(Layout::new(1, 1), [of(x)?]),
             Ty::Result(a, b) => tagged(Layout::new(1, 1), [of(a)?, of(b)?]),
-            Ty::Full(x) => of(x)?,
+            Ty::Full(x) | Ty::OutOfMemory(x) => of(x)?,
             // N × size(T) + 8 (SPEC 4), aligned for the length.
             Ty::Vec(x, n) | Ty::Ring(x, n) => {
                 let e = of(x)?;
@@ -109,6 +109,8 @@ impl<'a> Layouts<'a> {
                 Layout::new(round_up(e.size.checked_mul(self.constant(n)?)? + 8, align), align)
             }
             Ty::Owned(_) => Layout::new(8, 8),
+            // A pointer to the buffer, the length and the capacity.
+            Ty::List(..) => Layout::new(24, 8),
             // Peripherals are handles to the simulated hardware.
             Ty::Builtin(_) => Layout::new(8, 8),
             Ty::Std(_) => Layout::new(1, 1),

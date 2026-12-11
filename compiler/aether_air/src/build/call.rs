@@ -229,8 +229,8 @@ impl Fb<'_, '_> {
                             }
                         }
                     }
-                    // `Full(x)` is represented as `x`.
-                    Some(Res::Prelude(p)) if p.name == "Full" => {
+                    // `Full(x)` and `OutOfMemory(x)` are represented as `x`.
+                    Some(Res::Prelude(p)) if matches!(p.name, "Full" | "OutOfMemory") => {
                         if let [a] = args.as_slice() {
                             self.expr_into(dest, &a.value);
                         }
@@ -396,6 +396,26 @@ impl Fb<'_, '_> {
             (SrcTy::Vec(..), "len") => (Builtin::VecLen, Recv::Ref),
             (SrcTy::Vec(..), "get") => (Builtin::VecGet, Recv::Ref),
             (SrcTy::Ring(..), "push_overwrite") => (Builtin::RingPushOverwrite, Recv::RefVar),
+            // With `exhausted = raise`, a failed push raises
+            // `MemoryFault.Exhausted`.
+            (SrcTy::List(_, h), "push") => {
+                if self.cx.types.heaps.get(h) == Some(&aether_types::Exhausted::Error) {
+                    (Builtin::ListTryPush, Recv::RefVar)
+                } else {
+                    let ops = values(self);
+                    let r = self.receiver(receiver, Recv::RefVar);
+                    let mut all = vec![r];
+                    all.extend(ops);
+                    let ok = self.temp(Ty::Bool);
+                    self.builtin_into(Place::local(ok), Builtin::ListPush, all);
+                    self.assert(Operand::Copy(Place::local(ok)), RuntimeFault::Memory);
+                    self.assign(dest, Rvalue::Use(Operand::Const(Const::Unit)));
+                    return;
+                }
+            }
+            (SrcTy::List(..), "len") => (Builtin::ListLen, Recv::Ref),
+            (SrcTy::List(..), "pop") => (Builtin::ListPop, Recv::RefVar),
+            (SrcTy::List(..), "get") => (Builtin::ListGet, Recv::Ref),
             (SrcTy::Ring(..), "len") => (Builtin::RingLen, Recv::Ref),
             (SrcTy::Adt(d), "encode") => match self.cx.adts.get(d) {
                 Some(id) => (Builtin::Encode(*id), Recv::Ref),
@@ -473,6 +493,9 @@ impl Fb<'_, '_> {
             Some(Res::Prelude(p)) if p.name == "Vec" => self.builtin_into(dest, Builtin::VecNew, Vec::new()),
             Some(Res::Prelude(p)) if p.name == "Ring" => {
                 self.builtin_into(dest, Builtin::RingNew, Vec::new())
+            }
+            Some(Res::Prelude(p)) if p.name == "List" => {
+                self.builtin_into(dest, Builtin::ListNew, Vec::new())
             }
             _ => {
                 let ty = self.ty_of(e);

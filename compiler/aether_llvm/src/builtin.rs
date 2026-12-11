@@ -272,6 +272,27 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     },
                 )?;
             }
+            Builtin::ListNew => {
+                let Ty::List(elem, _) = &d.ty else {
+                    unreachable!("`List.new` makes a list")
+                };
+                let elem = (**elem).clone();
+                self.list_new(d.ptr, &elem)?;
+            }
+            Builtin::ListPush | Builtin::ListTryPush => {
+                let t = d.ty.clone();
+                self.list_push(args, d.ptr, &t, matches!(b, Builtin::ListTryPush))?;
+            }
+            Builtin::ListPop => {
+                let t = d.ty.clone();
+                self.list_pop(args, d.ptr, &t)?;
+            }
+            Builtin::ListLen => self.list_length(args, d.ptr)?,
+            Builtin::ListGet => {
+                let t = d.ty.clone();
+                self.list_get(args, d.ptr, &t)?;
+            }
+            Builtin::ListAt => self.list_element(args, d.ptr)?,
             Builtin::VecLen => {
                 let (v, elem, n, _) = self.collection(&args[0])?;
                 let (lp, it) = self.coll_field(v, &Ty::Vec(Box::new(elem), n), 1)?;
@@ -616,7 +637,7 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
 }
 
 /// Logs a printable value at `p` (SPEC 9.4): integers, floats, `Bool`,
-/// `Char` and `Str`.
+/// `Char` and `Str`, or a reference to one.
 pub fn log_plain<'ctx>(
     cg: &crate::Codegen<'ctx, '_>,
     b: &inkwell::builder::Builder<'ctx>,
@@ -662,6 +683,11 @@ pub fn log_plain<'ctx>(
             let ptr = b.build_extract_value(v, 0, "")?;
             let len = b.build_extract_value(v, 1, "")?;
             call("aether_rt_log_text", &[ptr.into(), len.into()])
+        }
+        // `{x}` with `x: &T` prints the `T`, as in `for x in &v`.
+        Ty::Ref { inner, .. } if !matches!(**inner, Ty::Slice(_)) => {
+            let to = b.build_load(cg.ptr(), p, "")?.into_pointer_value();
+            log_plain(cg, b, to, inner)
         }
         t => Err(CgError(format!("internal error: `{t:?}` isn't printable"))),
     }

@@ -84,8 +84,8 @@ impl Fb<'_, '_> {
                 }
             }
             PatKind::Variant { name, args, .. } => {
-                // `Full(p)` is represented as `p`.
-                if name.name == "Full" {
+                // `Full(p)` and `OutOfMemory(p)` are represented as `p`.
+                if matches!(name.name.as_str(), "Full" | "OutOfMemory") {
                     if let Some([p]) = args.as_deref() {
                         self.test(p, place, by_ref, fail, binds);
                     }
@@ -533,6 +533,7 @@ impl Fb<'_, '_> {
         let at = match &ty {
             Ty::Vec(..) => Some((Builtin::VecLen, Builtin::VecAt)),
             Ty::Ring(..) => Some((Builtin::RingLen, Builtin::RingAt)),
+            Ty::List(..) => Some((Builtin::ListLen, Builtin::ListAt)),
             _ => None,
         };
         let coll_ref = |fb: &mut Self| {
@@ -581,7 +582,7 @@ impl Fb<'_, '_> {
             let elem = match &at {
                 Some((_, at)) => {
                     let elem_ty = match &ty {
-                        Ty::Vec(x, _) | Ty::Ring(x, _) => (**x).clone(),
+                        Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::List(x, _) => (**x).clone(),
                         _ => Ty::unit(),
                     };
                     let e = fb.temp(Ty::reference(false, elem_ty));

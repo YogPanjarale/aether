@@ -1,0 +1,19 @@
+//@ check-pass
+//@ debug: air
+// Lists: `push` on an `exhausted = raise` heap asserts with
+// `MemoryFault.Exhausted`; on an `exhausted = error` heap it gives the
+// value back. A list is dropped like a pool slot, by its drop flag.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    heap small: Heap<limit = 64 B, exhausted = error>
+    task t every 10 ms deadline 5 ms {
+        var xs: List<UInt32, in main> = List.new()
+        xs.push(1)
+        var ys: List<UInt32, in small> = List.new()
+        let r = ys.push(2)
+        for x in &xs { log.info("{x}") }
+        let n = xs.len()
+    }
+}

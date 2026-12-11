@@ -13,7 +13,7 @@ use inkwell::values::{
 };
 use inkwell::{FloatPredicate, IntPredicate};
 
-use crate::{CgError, Codegen, FAULT_ARITHMETIC, FAULT_CONTRACT, R, RT_RAISE};
+use crate::{CgError, Codegen, FAULT_ARITHMETIC, FAULT_CONTRACT, FAULT_MEMORY, R, RT_RAISE};
 
 /// Where a place is: a pointer, the place's type, and a slice's length.
 pub(crate) struct PlaceRef<'ctx> {
@@ -915,6 +915,7 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let kind = match fault {
                     RuntimeFault::Arithmetic => FAULT_ARITHMETIC,
                     RuntimeFault::Contract => FAULT_CONTRACT,
+                    RuntimeFault::Memory => FAULT_MEMORY,
                 };
                 let null = self.cg.ptr().const_null();
                 let zero = ctx.i32_type().const_zero();

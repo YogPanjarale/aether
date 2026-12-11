@@ -64,6 +64,10 @@
 //!   [`FAULT_CONTRACT`], with no value.
 //! - `void aether_rt_owned_drop(ptr slot)` returns a pool slot. Whatever
 //!   the slot held has been dropped already.
+//! - `ptr aether_rt_heap_grow(heap, old, old_size, new_size, align)` and
+//!   `aether_rt_heap_free(heap, buffer, size, align)` manage a list's
+//!   buffer in a heap (`list.rs`). A heap at its limit raises
+//!   [`FAULT_MEMORY`], or gives the value back.
 //! - Channels and pools are passed as pointers to their entries in the
 //!   system tables; peripherals are `i64` handles. A status of 0 means
 //!   success, and `k` means the error enum's variant `k - 1`.
@@ -89,6 +93,7 @@ mod func;
 mod glue;
 pub mod js;
 mod link;
+mod list;
 mod stack;
 mod system;
 mod ty;
@@ -119,6 +124,9 @@ use inkwell::values::{FunctionValue, GlobalValue, PointerValue};
 pub const FAULT_ARITHMETIC: u32 = 0xFFFF_FF01;
 /// The `kind` of a `ContractFault` given to `aether_rt_raise`.
 pub const FAULT_CONTRACT: u32 = 0xFFFF_FF02;
+/// The `kind` of `MemoryFault.Exhausted`: a heap at its limit. (`0xFFFF_FF03`
+/// is the runtime's `TimingFault`.)
+pub const FAULT_MEMORY: u32 = 0xFFFF_FF04;
 
 /// The runtime functions compiled code calls.
 pub const RT_RAISE: &str = "aether_rt_raise";
@@ -135,6 +143,8 @@ pub const RUNTIME: &[(&str, &str)] = &[
     (RT_RAISE, "viipl"),
     (RT_OWNED_DROP, "vp"),
     ("aether_rt_pool_take", "pp"),
+    ("aether_rt_heap_grow", "ppplll"),
+    ("aether_rt_heap_free", "vppll"),
     ("aether_rt_send", "bpp"),
     ("aether_rt_try_send", "bpp"),
     ("aether_rt_try_recv", "bpp"),

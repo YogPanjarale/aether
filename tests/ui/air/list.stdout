@@ -1,0 +1,116 @@
+
+system list.Store {
+    task t: every 10 ms, deadline 5 ms, priority auto (rank 1), no wcet
+        owns (), state ()
+        setup list.Store.t.setup, init list.Store.t.init, body list.Store.t.body
+}
+
+task setup list.Store.t.setup() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task init list.Store.t.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body list.Store.t.body(_1: &var (), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var ()                    // owns: &var ()
+    let _2: &var ()                    // state: &var ()
+    let _3: List<u32, in main>         // var xs: List<UInt32, in main>
+    let _4: bool                       // drop flag of _3
+    let _5: ()
+    let _6: &var List<u32, in main>
+    let _7: bool
+    let _8: List<u32, in small>        // var ys: List<UInt32, in small>
+    let _9: bool                       // drop flag of _8
+    let _10: Result<(), u32>           // r: Result<(), OutOfMemory<UInt32>>
+    let _11: &var List<u32, in small>
+    let _12: usize
+    let _13: &List<u32, in main>
+    let _14: usize
+    let _15: bool
+    let _16: &u32
+    let _17: &List<u32, in main>
+    let _18: &u32                      // x: &UInt32
+    let _19: &&u32
+    let _20: usize                     // n: Size
+    let _21: &List<u32, in main>
+
+  bb0:
+    _4 = false
+    _9 = false
+    _4 = false
+    _3 = call list_new() -> bb1
+
+  bb1:
+    _4 = true
+    _6 = &var _3
+    _7 = call list_push(copy _6, 1_u32) -> bb2
+
+  bb2:
+    assert(copy _7, MemoryFault.Exhausted) -> [success: bb3, unwind: bb14]
+
+  bb3:
+    _9 = false
+    _8 = call list_new() -> bb4
+
+  bb4:
+    _9 = true
+    _11 = &var _8
+    _10 = call list_try_push(copy _11, 2_u32) -> bb5
+
+  bb5:
+    _13 = &_3
+    _12 = call list_len(copy _13) -> bb6
+
+  bb6:
+    _14 = 0_usize
+    goto bb7
+
+  bb7:
+    _15 = lt(copy _14, copy _12)
+    if copy _15 -> [true: bb10, false: bb9]
+
+  bb8:
+    _14 = add(copy _14, 1_usize)
+    goto bb7
+
+  bb9:
+    _21 = &_3
+    _20 = call list_len(copy _21) -> bb13
+
+  bb10:
+    _5 = call tick() -> [return: bb11, unwind: bb15]
+
+  bb11:
+    _17 = &_3
+    _16 = call list_at(copy _17, copy _14) -> bb12
+
+  bb12:
+    _18 = copy _16
+    _19 = &_18
+    _5 = call log.info["{x}"](copy _19) -> bb8
+
+  bb13:
+    drop(_8) if _9
+    drop(_3) if _4
+    return
+
+  bb14 (cleanup):
+    drop(_3) if _4
+    resume
+
+  bb15 (cleanup):
+    drop(_8) if _9
+    drop(_3) if _4
+    resume
+}

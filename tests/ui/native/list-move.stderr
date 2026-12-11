@@ -1,0 +1,9 @@
+error[E0301]: use of moved value `xs`
+  --> tests/ui/native/list-move.ae:10:17
+   |
+ 9 |         let ys = xs
+   |                  -- value moved here
+10 |         let n = xs.len()
+   |                 ^^ value used after move
+   |
+note: `List<UInt8, in main>` is not `Copy`, so it moves

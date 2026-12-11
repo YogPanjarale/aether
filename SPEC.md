@@ -635,7 +635,7 @@ Each task's total blocking bound is used by the schedule analysis (section 10).
   - With one fault: "fault `F.X` raised by `t` has no handler", labelled at the task's name "may raise F.X (file:line)".
   - With several: "faults raised by `t` have no handler", with a note for each.
   - The help suggests `on fault restart` or `on fault ignore`.
-- **Runtime faults:** the runtime raises `ContractFault` (a failed index or slice check), `ArithmeticFault` (integer overflow or division by zero; always checked in M1) and `TimingFault` (an activation still running at its deadline, in the simulator).
+- **Runtime faults:** the runtime raises `ContractFault` (a failed index or slice check), `ArithmeticFault` (integer overflow or division by zero; always checked in M1) and `TimingFault` (an activation still running at its deadline, in the simulator). From M3, `MemoryFault.Exhausted` too (Appendix E.4).
   - A task with `on fault` handles these too.
   - A task without one **stops the simulation** with a message naming the fault and the task. M1 has no `supervise` yet.
 
@@ -1360,20 +1360,52 @@ system Store {
 - `limit` is a `Bytes` constant of at least 1 byte (`E0201` for another type, `E0102` below 1 byte).
 - `exhausted` says what growing a collection does when the heap is at its limit:
   - `raise` raises `MemoryFault.Exhausted`;
-  - `error` makes growing operations return `Result<_, OutOfMemory>`.
+  - `error` makes growing operations return `Result<(), OutOfMemory<T>>`, with the value back (E.4).
 - Mistakes:
   - another policy is `E0202`;
   - a missing `limit` or `exhausted` is `E0202`;
   - a type other than `Heap` is `E0201`.
 - Heap names share the system's namespace with channels and pools (`E0113`).
 - `aether report memory` lists each heap with its limit and policy. Heaps aren't analysed for a worst case, because their size depends on the data.
-- **Not yet:** the runtime's heaps and the collections that use them (`List`, `Text`, `HashMap`), from sitting 84.
+- **At run time** (from sitting 84), the runtime counts the bytes each heap has given out, and refuses to grow past its limit. A heap's memory comes from the simulator's allocator.
 
 ### E.3 The `alloc` effect
 
 - `uses alloc(h)` names a heap (or a pool) of the program. Heap names are visible in every module's `uses` clauses, though they're declared in a system.
   - An unknown name is `E0111`, with a note listing the heaps.
   - `alloc` without a name is `E0202`.
-- **Inference:** a call to a function that declares `alloc(h)` for a heap counts as `alloc(h)` for the caller, as a declared `block(t)` does. Operations that allocate come with the collections, from sitting 84.
+- **Inference:** a call to a function that declares `alloc(h)` for a heap counts as `alloc(h)` for the caller, as a declared `block(t)` does. So does `push` on a `List<T, in h>` (E.4).
 - Public functions must declare it (`E0401`, as in section 8.1). The suggested clause lists effects in this order: `hw`, `block`, `alloc`, `raise`.
 - A pool's `take` is still not tracked as `alloc(p)` (section 8.1), so declaring `alloc(p)` for a pool is allowed but not required.
+
+### E.4 `List`
+
+From sitting 84. `List<T, in h>` is a growable list whose buffer is in heap `h`.
+
+```aether
+fn record(log: &var List<Reading, in main>, r: Reading) uses alloc(main) {
+    log.push(r)
+}
+```
+
+- **The type:** `in h` names one of the program's heaps.
+  - Without it, `List<T>` is `E0202` ("`List` needs the heap it allocates from"). `@default_alloc` comes in sitting 87.
+  - An unknown heap is `E0111`.
+  - Other generic types don't take `in h` (`E0202`).
+- **Values:** a list owns its buffer, so it moves (section 9.1), is never `Copy`, and frees its buffer when dropped. That includes a raise ending the activation and `on fault restart` resetting a task's `state`.
+- **`List.new()`** takes its element type and heap from the context, like `Vec.new()`. It doesn't allocate. It's allowed as a task's `state` initialiser.
+- **Methods:**
+
+  | Method | Result |
+  | --- | --- |
+  | `push(x)` on `&var self` | `()` with `exhausted = raise`; `Result<(), OutOfMemory<T>>` with `exhausted = error` |
+  | `pop()` on `&var self` | `T?`: the last element, moved out |
+  | `len()` | `Size` |
+  | `get(i)` | `T?`, for `Copy` elements |
+
+- **Iteration:** `for x in &list` gives `&T`, in order.
+- **Growing:** `push` doubles the capacity from 4. If the heap can't give the new buffer, the list is unchanged.
+  - With `exhausted = raise`, `x` is dropped and `push` raises `MemoryFault.Exhausted`.
+  - With `exhausted = error`, it returns `Err(OutOfMemory(x))`. `OutOfMemory(p)` is a pattern, like `Full(p)`.
+- **`MemoryFault.Exhausted`** is a runtime fault, like `ContractFault`: it isn't declared in `raise` clauses, `on fault` handles it, and without a handler it stops the simulation.
+- **Not yet:** indexing with `list[i]`, `with_capacity_in`, iteration with `&var`, and `{list:?}`.

@@ -1,0 +1,12 @@
+//@ check-fail
+// A list owns its buffer, so it moves.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        var xs: List<UInt8, in main> = List.new()
+        let ys = xs
+        let n = xs.len()
+    }
+}

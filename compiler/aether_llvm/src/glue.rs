@@ -12,10 +12,11 @@ use crate::func::{load_value, scalar_binary};
 use crate::{CgError, Codegen, R, RT_OWNED_DROP};
 
 impl<'ctx> Codegen<'ctx, '_> {
-    /// Whether dropping a value can return a pool slot.
+    /// Whether dropping a value can return a pool slot or free a heap
+    /// buffer.
     pub fn needs_drop(&self, t: &Ty) -> bool {
         match t {
-            Ty::Owned(_) => true,
+            Ty::Owned(_) | Ty::List(..) => true,
             Ty::Tuple(ts) => ts.iter().any(|t| self.needs_drop(t)),
             Ty::Array(x, _) | Ty::Option(x) | Ty::Vec(x, _) | Ty::Ring(x, _) => self.needs_drop(x),
             Ty::Result(a, b) => self.needs_drop(a) || self.needs_drop(b),
@@ -66,6 +67,23 @@ impl<'ctx> Codegen<'ctx, '_> {
                 }
                 let free = self.runtime(RT_OWNED_DROP);
                 g.b.build_call(free, &[slot.into()], "")?;
+            }
+            Ty::List(x, h) => {
+                if self.needs_drop(x) {
+                    let st = self.list_ty();
+                    let et = self.llty(x);
+                    let elem = self.drop_glue(x)?;
+                    let lp = g.b.build_struct_gep(st, ptr, 1, "")?;
+                    let len = g.b.build_load(self.size_ty(), lp, "")?.into_int_value();
+                    let bp = g.b.build_struct_gep(st, ptr, 0, "")?;
+                    let buf = g.b.build_load(self.ptr(), bp, "")?.into_pointer_value();
+                    g.count_to(self, len, |b, i| {
+                        let p = unsafe { b.build_in_bounds_gep(et, buf, &[i], "")? };
+                        b.build_call(elem, &[p.into()], "")?;
+                        Ok(())
+                    })?;
+                }
+                self.list_free(&g.b, ptr, x, *h)?;
             }
             Ty::Array(x, n) => {
                 let et = self.llty(x);
