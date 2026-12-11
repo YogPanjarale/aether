@@ -1,8 +1,10 @@
 //! The WebSocket bridge (`--bridge <port>`): the simulator runs in real
 //! time, and every packet the ground side receives goes, as it arrived, to
 //! each WebSocket client on `127.0.0.1:<port>` as a binary message. The
-//! other way, each binary message a client sends goes up `uart2` (SimSat's
-//! uplink), as the ground station would send it.
+//! program's log and fault lines go to them too, as text messages of at
+//! most [`LINE_MAX`] bytes. The other way, each binary message a client
+//! sends goes up `uart2` (SimSat's uplink), as the ground station would
+//! send it.
 //!
 //! The server is small: the RFC 6455 handshake (SHA-1 and base64 below),
 //! unmasked binary frames to clients, and masked frames from them, read
@@ -26,6 +28,10 @@ static INBOX: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 /// The longest message taken from a client: the uplink's buffer. A longer
 /// one closes the connection.
 const MESSAGE_MAX: u64 = crate::link::UP_BUFFER as u64;
+
+/// The longest line sent to clients, in bytes; a longer one is cut at a
+/// character boundary. Pages can receive lines into a buffer this size.
+pub const LINE_MAX: usize = 256;
 
 /// When the simulation started, in wall time: set when the bridge runs.
 static START: OnceLock<Instant> = OnceLock::new();
@@ -66,13 +72,33 @@ pub fn pace(t: i64) {
     }
 }
 
-/// Sends a packet to every client.
+/// Sends a packet to every client, as a binary message.
 pub fn packet(bytes: &[u8]) {
+    send(0x82, bytes);
+}
+
+/// Sends one of the program's log or fault lines to every client, as a
+/// text message.
+pub fn line(text: &str) {
+    send(0x81, cut(text).as_bytes());
+}
+
+/// `text`, cut to at most [`LINE_MAX`] bytes without splitting a character.
+fn cut(text: &str) -> &str {
+    let mut end = text.len().min(LINE_MAX);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// Sends one unmasked frame with the FIN bit and this opcode byte.
+fn send(first: u8, bytes: &[u8]) {
     if !running() {
         return;
     }
     let mut frame = Vec::with_capacity(bytes.len() + 4);
-    frame.push(0x82);
+    frame.push(first);
     if bytes.len() < 126 {
         frame.push(bytes.len() as u8);
     } else {
@@ -249,6 +275,19 @@ fn base64(data: &[u8]) -> std::string::String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_lines_are_cut_between_characters() {
+        assert_eq!(
+            cut("[1 s] info uplink: command: mode Safe"),
+            "[1 s] info uplink: command: mode Safe"
+        );
+        // 255 ASCII bytes and then a 2-byte `°`: the cut comes before it.
+        let long = "x".repeat(255) + "°C and more";
+        assert_eq!(cut(&long).len(), 255);
+        let exact = "y".repeat(LINE_MAX + 10);
+        assert_eq!(cut(&exact).len(), LINE_MAX);
+    }
 
     #[test]
     fn the_handshake_answer_matches_rfc_6455() {

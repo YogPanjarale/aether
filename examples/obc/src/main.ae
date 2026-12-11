@@ -43,10 +43,22 @@ system Obc {
         state window: Ring<Reading, 10> = Ring.new()
         state dropped: UInt32 = 0
         state op_mode: Mode = Mode.Nominal
+        state quiet: UInt8 = 0
         on fault restart
     {
         for r in readings.rx.drain() { window.push_overwrite(r) }
-        for m in modes.rx.drain() { op_mode = m }
+        var changed = false
+        for m in modes.rx.drain() {
+            changed = changed or m != op_mode
+            op_mode = m
+        }
+        // Safe mode saves power: a packet every 5 s instead of every
+        // second, but the first one at once, so the ground sees the change.
+        if op_mode == Mode.Safe and not changed {
+            quiet += 1
+            if quiet < 5 { return }
+        }
+        quiet = 0
         let Some(hk) = summarise(&window, op_mode, fault_log.count()) else { return }
 
         let Some(var frame) = frame_pool.take(TelemetryFrame.empty()) else {

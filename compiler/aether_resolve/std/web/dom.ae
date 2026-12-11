@@ -8,6 +8,7 @@ extern "js" {
     fn dom_create(tag: Str) -> UInt32
     fn dom_body() -> UInt32
     fn dom_set_text(element: UInt32, text: Str)
+    fn dom_set_text_utf8(element: UInt32, bytes: &[UInt8])
     fn dom_set_int(element: UInt32, n: Int64)
     fn dom_set_number(element: UInt32, x: Float64, digits: UInt8)
     fn dom_set_attr(element: UInt32, name: Str, value: Str)
@@ -55,6 +56,12 @@ extend Element {
     /// Replaces the element's contents with text.
     pub fn set_text(&self, text: Str) {
         dom_set_text(self.handle, text)
+    }
+
+    /// Replaces the element's contents with text given as UTF-8 bytes, such
+    /// as a text message from `net.ws`. Invalid bytes show as U+FFFD.
+    pub fn set_text_utf8(&self, bytes: &[UInt8]) {
+        dom_set_text_utf8(self.handle, bytes)
     }
 
     /// Replaces the element's contents with a whole number.

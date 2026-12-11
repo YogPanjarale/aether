@@ -10,6 +10,7 @@
     dd { margin: 0; font-variant-numeric: tabular-nums; }
     .safe, .bad { color: #b00020; font-weight: 600; }
     h2 { font-size: 1.1rem; margin-top: 1.5rem; }
+    #log { font: 13px/1.5 ui-monospace, monospace; padding-left: 1.2rem; }
   </style>
 </head>
 <body>
@@ -35,6 +36,8 @@
     <button id="send">Send</button>
     <span id="sent"></span>
   </p>
+  <h2>Satellite log</h2>
+  <ul id="log"></ul>
   <script type="module">
     import { start } from "../target/wasm32/debug/dashboard.js";
     await start();

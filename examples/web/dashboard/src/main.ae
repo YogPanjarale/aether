@@ -2,7 +2,9 @@
 // over the simulator's WebSocket bridge (`aether sim --bridge 8090` in
 // `examples/obc`), decoded with the satellite's own `Housekeeping`
 // definition and shown on the page. It sends commands back the same way:
-// the satellite's own `SetMode`, which the bridge sends up its uplink.
+// the satellite's own `SetMode`, which the bridge sends up its uplink. The
+// bridge also sends the satellite's log and fault lines, as text; the page
+// shows the last few, so a command's `command: mode Safe` confirms it.
 
 import net.ws
 import web.dom
@@ -25,7 +27,11 @@ struct Panel {
     faults: dom.Element
     packets: dom.Element
     rejected: dom.Element
+    log: dom.Element
 }
+
+/// How many of the satellite's lines the page keeps.
+const LOG_LINES: Size = 5
 
 fn find(selector: Str) -> dom.Element {
     dom.query(selector).or_raise(DashboardFault.MissingElement)
@@ -59,8 +65,13 @@ system Dashboard {
             faults: find("#faults"),
             packets: find("#packets"),
             rejected: find("#rejected"),
+            log: find("#log"),
         }
-        var buf: [UInt8; 64] = [0; 64]
+        // Lines from the bridge are up to 256 bytes.
+        var buf: [UInt8; 256] = [0; 256]
+        // The lines shown, oldest replaced first.
+        var lines: [dom.Element?; LOG_LINES] = [None; LOG_LINES]
+        var next: Size = 0
         var packets: Int64 = 0
         var rejected: Int64 = 0
         loop {
@@ -90,7 +101,14 @@ system Dashboard {
                                 rejected += 1
                                 panel.rejected.set_int(rejected)
                             }
-                            .Text(_) => {}
+                            .Text(n) => {
+                                let line = dom.create("li")
+                                line.set_text_utf8(&buf[0..n as Size])
+                                panel.log.append(line)
+                                if let Some(old) = lines[next] { old.remove() }
+                                lines[next] = Some(line)
+                                next = (next + 1) % LOG_LINES
+                            }
                             .Closed => {
                                 open = false
                             }

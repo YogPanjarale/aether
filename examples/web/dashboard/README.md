@@ -5,7 +5,8 @@ The M1 demo's housekeeping telemetry, live on a web page, and commands back to t
 - `aether.toml` depends on the satellite's project: `obc = { path = "../../obc" }`. So `import obc.telemetry.{Housekeeping}` is `examples/obc/src/telemetry.ae`, the same file the satellite is built from.
 - `Housekeeping.decode(&buf[0..n])` checks the length, the CCSDS header and the CRC, and that the mode is a `Mode`, before the page sees any field. A message that fails counts as rejected.
 - One `async task`, `ground`, connects with `net.ws`, fills in the page with `web.dom`, and reconnects a second after the simulator stops or before it starts.
-- Another, `commands`, waits for the Send button, encodes the satellite's telecommand `SetMode` (`import obc.commands.{SetMode}`) with the chosen mode, and sends it on the connection `ground` hands it through a channel. The satellite's `uplink` task takes it, and the next packet shows the new mode.
+- Another, `commands`, waits for the Send button, encodes the satellite's telecommand `SetMode` (`import obc.commands.{SetMode}`) with the chosen mode, and sends it on the connection `ground` hands it through a channel. The satellite's `uplink` task takes it, and the next packet shows the new mode. In safe mode packets then come every 5 s.
+- The bridge also sends the satellite's log and fault lines, as text messages. `ground` shows the last five under "Satellite log", with `set_text_utf8`, so `info uplink: command: mode Safe` confirms a command as soon as the satellite takes it.
 
 ```sh
 cargo build-browser                       # once, in the repository: the browser runtime

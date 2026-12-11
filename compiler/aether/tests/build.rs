@@ -180,11 +180,24 @@ fn the_ground_commands_the_demo_satellite() {
     };
     let sent = at("ground uart2: sent SetMode seq=0 op_mode=Safe", 0);
     let taken = at("info uplink: command: mode Safe", sent);
+    // The first packet in safe mode comes at once (3 s); then the satellite
+    // saves power and sends nothing more until 8 s, so the next packet is
+    // after the command back to nominal (6 s).
     let safe = at("ground uart1: Housekeeping seq=3 op_mode=Safe ", taken);
     let sent = at("ground uart2: sent SetMode seq=1 op_mode=Nominal", safe);
+    assert!(
+        !lines[safe + 1..sent]
+            .iter()
+            .any(|l| l.starts_with("ground uart1:")),
+        "a packet in safe mode's quiet time:\n{out}"
+    );
     let taken = at("info uplink: command: mode Nominal", sent);
-    at("ground uart1: Housekeeping seq=6 op_mode=Nominal ", taken);
-    assert!(out.contains("expect line 6: met at 2.6 s"), "{out}");
+    at("ground uart1: Housekeeping seq=4 op_mode=Nominal ", taken);
+    assert!(
+        out.contains("[6.001 s] ground uart1: Housekeeping seq=4 "),
+        "{out}"
+    );
+    assert!(out.contains("expect line 7: met at 2.6 s"), "{out}");
 }
 
 /// A bad option for `sim` is a usage error.
@@ -942,7 +955,7 @@ fn the_dashboard_decodes_the_simulators_packets() {
          import { document, element } from \"./fakedom.mjs\";\n\
          globalThis.document = document;\n\
          const e = {};\n\
-         for (const id of [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\", \"command\", \"send\", \"sent\"]) e[id] = element(\"span\", id);\n\
+         for (const id of [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\", \"command\", \"send\", \"sent\", \"log\"]) e[id] = element(\"span\", id);\n\
          const m = await import(\"./main.js\");\n\
          const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)) });\n\
          const done = () => {\n\
@@ -953,8 +966,9 @@ fn the_dashboard_decodes_the_simulators_packets() {
          const t = setInterval(() => { if (Number(e.packets.textContent) >= 2) { clearInterval(t); done(); } }, 20);\n\
          setTimeout(done, 9000);\n",
     );
-    // In the browser, it also sends `SetMode` with the Send button, and the
-    // satellite's next packets say Safe.
+    // In the browser, it also sends `SetMode` with the Send button: the
+    // satellite's next packet says Safe, and its log line confirming the
+    // command arrives over the bridge as text and shows in the page's log.
     let browser = run_in_browser(
         "dashboard-browser",
         "dashboard",
@@ -966,7 +980,8 @@ fn the_dashboard_decodes_the_simulators_packets() {
            const shown = [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"].map(t).join(\"|\");\n\
            document.getElementById(\"send\").click();\n\
            for (let i = 0; i < 30 && t(\"mode\") !== \"Safe\"; i++) await wait(100);\n\
-           return shown + \" / \" + t(\"sent\") + \" / \" + t(\"mode\");\n\
+           const log = [...document.querySelectorAll(\"#log li\")].map((l) => l.textContent);\n\
+           return shown + \" / \" + t(\"sent\") + \" / \" + t(\"mode\") + \" / \" + log.join(\"; \");\n\
          })()",
     );
     let sim = sim.wait_with_output().unwrap();
@@ -975,11 +990,15 @@ fn the_dashboard_decodes_the_simulators_packets() {
     dashboard_shows(out.lines().next().unwrap_or(""), "", &ground);
     if let Some(b) = browser {
         let shown = result_line(&b).trim_matches('"').to_string();
-        let [shown, sent, mode] = shown.split(" / ").collect::<Vec<_>>()[..] else {
+        let [shown, sent, mode, log] = shown.split(" / ").collect::<Vec<_>>()[..] else {
             panic!("{b}\n{ground}");
         };
         dashboard_shows(shown, "0", &ground);
         assert_eq!((sent, mode), ("sent: Safe", "Safe"), "{b}\n{ground}");
+        assert!(
+            log.ends_with("] info uplink: command: mode Safe"),
+            "{b}\n{ground}"
+        );
         assert!(
             ground.contains("ground uart2: sent SetMode seq=0 op_mode=Safe")
                 && ground.contains("info uplink: command: mode Safe"),

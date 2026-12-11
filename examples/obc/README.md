@@ -18,6 +18,6 @@ The ground side prints each housekeeping packet it receives, and the run ends wi
 | `downlink` | every 100 ms, lowest priority | `uart1` | Send queued packets |
 | `uplink` | every 100 ms, lowest priority | `uart2` | Decode `SetMode` commands from the ground and pass the mode to `build_telemetry` |
 
-Commands are `SetMode` telecommands (`src/commands.ae`). The ground sends them up `uart2`: a script's `uart2 send SetMode op_mode=Safe`, or the dashboard's Send button through the simulator's bridge (`examples/web/dashboard`). Each housekeeping packet reports the mode the satellite is in.
+Commands are `SetMode` telecommands (`src/commands.ae`). The ground sends them up `uart2`: a script's `uart2 send SetMode op_mode=Safe`, or the dashboard's Send button through the simulator's bridge (`examples/web/dashboard`). Each housekeeping packet reports the mode the satellite is in. In safe mode the satellite saves power: it sends housekeeping every 5 s instead of every second, the first packet straight after the change.
 
 The four rejections the demo shows are one-line changes to this program. They're kept as tests in `tests/ui/m1/`.

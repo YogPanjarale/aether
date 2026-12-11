@@ -712,6 +712,7 @@ const DOM: &str = r#"  const elements = [null];
     dom_create: (tag) => handle(doc().createElement(tag)),
     dom_body: () => handle(doc().body),
     dom_set_text: (h, text) => { elements[h].textContent = text; },
+    dom_set_text_utf8: (h, bytes) => { elements[h].textContent = decoder.decode(bytes); },
     dom_set_int: (h, n) => { elements[h].textContent = String(n); },
     dom_set_number: (h, x, digits) => { elements[h].textContent = x.toFixed(digits); },
     dom_set_attr: (h, name, value) => { elements[h].setAttribute(name, value); },

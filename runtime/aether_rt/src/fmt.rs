@@ -110,6 +110,8 @@ pub extern "C" fn aether_rt_log_end() {
     crate::emit(s.line.as_str());
     #[cfg(feature = "sim")]
     crate::script::log(crate::now(), s.line.as_str());
+    #[cfg(feature = "sim")]
+    crate::bridge::line(s.line.as_str());
     #[cfg(feature = "rp2040")]
     crate::rp2040::unlock();
 }

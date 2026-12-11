@@ -553,4 +553,6 @@ fn report(task: &Task, what: &str) {
     crate::trace::fault(task.name.as_str(), t, &line.as_str()[name_at..name_end]);
     let _ = write!(line, ", {what}");
     emit(line.as_str());
+    #[cfg(feature = "sim")]
+    crate::bridge::line(line.as_str());
 }
