@@ -811,6 +811,13 @@ impl Validator<'_> {
             Builtin::WaitSignal => ("wait_signal", vec![W::Int], W::T(Ty::Bool)),
             Builtin::FaultLogCount => ("fault_log.count", vec![], W::Int),
             Builtin::Tick => ("tick", vec![], W::T(unit())),
+            Builtin::Par(id) => {
+                match self.m.functions.get(id.0 as usize) {
+                    Some(g) if g.params == 2 && g.ret().is_unit() && g.frame.is_none() => {}
+                    _ => self.problem(format_args!("`par` with a body that isn't `(env, usize) -> ()`")),
+                }
+                ("par", vec![W::AnyRef, W::Int], W::T(unit()))
+            }
             Builtin::Encode(id) => (
                 "encode",
                 vec![W::Ref(false, t(Ty::Adt(*id))), W::Ref(true, Box::new(W::Bytes))],

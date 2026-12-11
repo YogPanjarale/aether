@@ -1392,7 +1392,7 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.expr(value);
                 self.expr(count);
             }
-            ExprKind::Block(b) | ExprKind::Loop(b) => self.block(b),
+            ExprKind::Block(b) | ExprKind::Loop(b) | ExprKind::Par(b) => self.block(b),
             ExprKind::If { cond, then, else_ } => {
                 self.push();
                 self.cond(cond);
@@ -1414,7 +1414,7 @@ impl<'c, 'p> Walker<'c, 'p> {
                     self.pop();
                 }
             }
-            ExprKind::For { pat, iter, body } => {
+            ExprKind::For { pat, iter, body, .. } => {
                 self.expr(iter);
                 self.push();
                 self.bind_pattern(pat, false);

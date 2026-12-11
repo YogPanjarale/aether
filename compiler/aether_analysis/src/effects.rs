@@ -1017,6 +1017,37 @@ struct Body<'f, 'a> {
 }
 
 impl Body<'_, '_> {
+    /// `E1507`: a `par` body that uses hardware, blocks or allocates
+    /// (SPEC E.16). Its threads run at once, and peripherals, channels and
+    /// heaps serve one thread at a time.
+    fn par_effects(&mut self, s: &Summary) {
+        let found = [
+            (s.hw, &s.hw_call, "use hardware", "`hw`"),
+            (s.block_at, &s.block_call, "block", "`block`"),
+            (
+                s.allocs.first().map(|a| a.1),
+                &s.alloc_call,
+                "allocate",
+                "`alloc`",
+            ),
+        ];
+        for (at, call, what, effect) in found {
+            let Some(at) = at else { continue };
+            let (site, label) = match call {
+                Some((c, f)) => (*c, format!("calls `{f}`, which has {effect}")),
+                None => (at, format!("{effect} here")),
+            };
+            let i = self
+                .fx
+                .error(site, "E1507", format!("a `par` body can't {what}"), &label);
+            self.fx.add(i, |d| {
+                d.note("the threads of a `par` run at once; peripherals, channels and heaps serve one thread at a time")
+                    .help(format!("{what} before or after `par`, and pass the threads what they need"))
+            });
+            return;
+        }
+    }
+
     fn site(&self, span: Span) -> Site {
         Site {
             file: self.file,
@@ -1253,6 +1284,11 @@ impl Body<'_, '_> {
             ExprKind::Array(xs) | ExprKind::Tuple(xs) => self.all(xs),
             ExprKind::ArrayRepeat { value, .. } => self.expr(value),
             ExprKind::Block(b) => self.block(b),
+            ExprKind::Par(b) => {
+                let s = self.block(b);
+                self.par_effects(&s);
+                s
+            }
             ExprKind::If { cond, then, else_ } => {
                 let mut s = self.cond(cond);
                 let mut branch = self.block(then);
@@ -1280,10 +1316,13 @@ impl Body<'_, '_> {
                 s.then(branches.unwrap_or_default());
                 s
             }
-            ExprKind::For { iter, body, .. } => {
+            ExprKind::For { iter, body, par, .. } => {
                 let mut s = self.expr(iter);
                 let n = self.for_bound(iter);
                 let b = self.block(body);
+                if *par {
+                    self.par_effects(&b);
+                }
                 s.then(self.repeat(b, n, e.span, None));
                 s
             }

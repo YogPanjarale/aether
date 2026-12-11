@@ -165,6 +165,7 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_try_recv", "bpp"),
     ("aether_rt_recv", "bpp"),
     ("aether_rt_wait_until", "bl"),
+    ("aether_rt_par", "blpp"),
     ("aether_rt_js_raised", "vb"),
     ("aether_rt_wait_signal", "bi"),
     ("aether_rt_take", "vpp"),
@@ -209,7 +210,14 @@ impl Backend for LlvmBackend {
     fn build(&mut self, request: &Request) -> Result<Output, backend::Error> {
         let context = Context::create();
         let machine = machine(request.target, request.opt)?;
-        let module = optimised(&context, request.module, &machine, request.name, request.opt)?;
+        let module = optimised(
+            &context,
+            request.module,
+            &machine,
+            request.name,
+            request.opt,
+            request.target,
+        )?;
         std::fs::create_dir_all(request.out_dir).map_err(|e| {
             backend::Error::new(format!("cannot create `{}`: {e}", request.out_dir.display()))
         })?;
@@ -375,8 +383,9 @@ fn optimised<'ctx>(
     machine: &TargetMachine,
     name: &str,
     opt: OptLevel,
+    target: Target,
 ) -> Result<LlModule<'ctx>, backend::Error> {
-    let module = codegen(context, air, machine, name)?;
+    let module = codegen_for(context, air, machine, name, target)?;
     if opt == OptLevel::Release {
         module
             .run_passes("default<O2>", machine, PassBuilderOptions::create())
@@ -417,8 +426,9 @@ pub fn stack_sizes(
     opt: OptLevel,
 ) -> Result<(Vec<(aether_air::FnId, u64)>, Vec<(aether_air::FnId, u64)>), backend::Error> {
     let context = Context::create();
-    let machine = machine(Target::for_module(air), opt)?;
-    let module = optimised(&context, air, &machine, "main", opt)?;
+    let target = Target::for_module(air);
+    let machine = machine(target, opt)?;
+    let module = optimised(&context, air, &machine, "main", opt, target)?;
     let deepest = stack::measure(&context, &module, || {
         machine
             .write_to_memory_buffer(&module, FileType::Object)
@@ -462,12 +472,38 @@ pub fn machine(target: Target, opt: OptLevel) -> Result<TargetMachine, backend::
         .ok_or_else(|| backend::Error::new(format!("LLVM has no target machine for `{}`", target.name())))
 }
 
-/// Compiles a valid AIR module into a verified LLVM module for `machine`.
+/// Whether any function runs a `par` (SPEC E.16).
+fn uses_par(air: &Module) -> bool {
+    air.functions.iter().flat_map(|f| &f.blocks).any(|b| {
+        matches!(
+            b.term,
+            aether_air::Terminator::Call {
+                callee: aether_air::Callee::Builtin(aether_air::Builtin::Par(_)),
+                ..
+            }
+        )
+    })
+}
+
+/// Compiles a valid AIR module into a verified LLVM module for `machine`,
+/// for the simulator.
 pub fn codegen<'ctx>(
     context: &'ctx Context,
     air: &Module,
     machine: &TargetMachine,
     name: &str,
+) -> Result<LlModule<'ctx>, backend::Error> {
+    codegen_for(context, air, machine, name, Target::SimSat)
+}
+
+/// [`codegen`] for `target`. Only the simulator's time comes from the
+/// cycle count, so code for Linux doesn't count cycles.
+pub fn codegen_for<'ctx>(
+    context: &'ctx Context,
+    air: &Module,
+    machine: &TargetMachine,
+    name: &str,
+    target: Target,
 ) -> Result<LlModule<'ctx>, backend::Error> {
     let module = context.create_module(name);
     module.set_triple(&machine.get_triple());
@@ -488,6 +524,8 @@ pub fn codegen<'ctx>(
         decoders: HashMap::new(),
         debugs: HashMap::new(),
         frames: HashMap::new(),
+        threads: uses_par(air),
+        counts_cycles: target != Target::Host,
     };
     for i in 0..air.adts.len() {
         cg.adt_ty(AdtId(i as u32));
@@ -549,6 +587,12 @@ pub(crate) struct Codegen<'ctx, 'm> {
     pub debugs: HashMap<Ty, FunctionValue<'ctx>>,
     /// The frame of each async function: `{ i32 state, the frame's locals }`.
     pub frames: HashMap<FnId, StructType<'ctx>>,
+    /// The program uses `par`, so threads may add to the cycle count at
+    /// once (see `func.rs`).
+    pub threads: bool,
+    /// Whether blocks add to the cycle count: not on Linux, where the
+    /// clock is real.
+    pub counts_cycles: bool,
 }
 
 impl<'ctx> Codegen<'ctx, '_> {

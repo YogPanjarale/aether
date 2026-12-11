@@ -583,6 +583,7 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::ClockNow => "clock_now".into(),
         Builtin::FaultLogCount => "fault_log_count".into(),
         Builtin::Tick => "tick".into(),
+        Builtin::Par(id) => format!("par[{}]", m.function(*id).name),
         Builtin::Encode(id) => format!("encode[{}]", short(&m.adt(*id).name)),
         Builtin::Decode(id) => format!("decode[{}]", short(&m.adt(*id).name)),
         Builtin::FromCounts => "from_counts".into(),

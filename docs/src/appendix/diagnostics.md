@@ -104,6 +104,8 @@ Every compiler error has a code. Run `aether explain <code>` for a longer explan
 | `E1503` | `unsafe` without a `@safety` note | [Unsafe code, SIMD and layout](../performance/low-level.md#unsafe) |
 | `E1504` | `unsafe` not permitted by the project's policy | [Unsafe code, SIMD and layout](../performance/low-level.md#unsafe) |
 | `E1505` | Write acknowledged before it is durable | [Storage and high-performance I/O](../performance/io.md#durability-as-a-type) |
+| `E1506` | `return`, `break`, `continue` or `?` leaving a `par` body | [Threads and parallelism](../performance/parallelism.md#parallel-iteration) |
+| `E1507` | `par` body that waits, blocks, allocates or uses hardware | [Threads and parallelism](../performance/parallelism.md#parallel-iteration) |
 
 ## Warnings
 

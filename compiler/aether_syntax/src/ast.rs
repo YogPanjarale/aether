@@ -262,11 +262,17 @@ pub enum ExprKind {
         scrutinee: Box<Expr>,
         arms: Vec<Arm>,
     },
+    /// `for`, or with `par`, `par for` (SPEC E.16): the body runs on
+    /// several threads.
     For {
         pat: Box<Pat>,
         iter: Box<Expr>,
         body: Block,
+        par: bool,
     },
+    /// `par { ... }` (SPEC E.16): each statement of the block runs on a
+    /// thread of its own, and the block ends when they all have.
+    Par(Block),
     While {
         cond: Box<Cond>,
         bound: Option<Box<Expr>>,

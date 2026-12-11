@@ -138,12 +138,34 @@ fn can_start_expr(kind: &T) -> bool {
                     | K::Loop
                     | K::While
                     | K::For
+                    | K::Par
                     | K::Return
                     | K::Break
                     | K::Continue
                     | K::Raise
             )
     )
+}
+
+impl Parser<'_> {
+    /// `for pat in iter { ... }`, after `par` if `par`.
+    fn parse_for(&mut self, start: Span, par: bool) -> Expr {
+        self.bump();
+        let pat = self.parse_pattern();
+        self.expect_kw(K::In);
+        let iter = self.with_no_struct(true, |p| p.parse_range_or_expr());
+        let body = self.parse_block();
+        let span = start.to(body.span);
+        Expr {
+            kind: ExprKind::For {
+                pat: Box::new(pat),
+                iter: Box::new(iter),
+                body,
+                par,
+            },
+            span,
+        }
+    }
 }
 
 impl<'a> Parser<'a> {
@@ -957,20 +979,18 @@ impl<'a> Parser<'a> {
             }
             T::Keyword(K::If) => self.parse_if(),
             T::Keyword(K::Match) => self.parse_match(),
-            T::Keyword(K::For) => {
+            T::Keyword(K::For) => self.parse_for(start, false),
+            T::Keyword(K::Par) => {
                 self.bump();
-                let pat = self.parse_pattern();
-                self.expect_kw(K::In);
-                let iter = self.with_no_struct(true, |p| p.parse_range_or_expr());
-                let body = self.parse_block();
-                let span = start.to(body.span);
-                Expr {
-                    kind: ExprKind::For {
-                        pat: Box::new(pat),
-                        iter: Box::new(iter),
-                        body,
-                    },
-                    span,
+                if self.at_kw(K::For) {
+                    self.parse_for(start, true)
+                } else {
+                    let block = self.parse_block();
+                    let span = start.to(block.span);
+                    Expr {
+                        kind: ExprKind::Par(block),
+                        span,
+                    }
                 }
             }
             T::Keyword(K::While) => {

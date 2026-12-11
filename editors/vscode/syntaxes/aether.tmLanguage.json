@@ -319,7 +319,7 @@
       "patterns": [
         {
           "name": "keyword.control.aether",
-          "match": "\\b(?:if|else|match|for|in|while|loop|break|continue|return|raise|bound|select|otherwise)\\b"
+          "match": "\\b(?:if|else|match|for|par|in|while|loop|break|continue|return|raise|bound|select|otherwise)\\b"
         },
         {
           "name": "keyword.other.declaration.aether",

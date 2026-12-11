@@ -1,0 +1,36 @@
+// `par` (SPEC E.16) on threads: eight slots, each summing every eighth
+// number below 2,000,000, then a log line from each index, which the
+// runtime keeps whole. `par_runs_on_threads_on_the_simulator_and_linux` in
+// `build.rs` runs it on both and sorts the lines from the threads.
+
+fn stride_sum(start: Int64, step: Int64, below: Int64) -> Int64 {
+    var s: Int64 = 0
+    var i = start
+    while i < below bound 250000 {
+        s += i
+        i += step
+    }
+    s
+}
+
+@profile(native)
+system Par {
+    async task t {
+        var sums: [Int64; 8] = [0; 8]
+        par for k in 0..8 {
+            let slot = k
+            log.info("thread for slot {slot}")
+        }
+        var starts: [Int64; 8] = [0, 1, 2, 3, 4, 5, 6, 7]
+        par for s in &var starts {
+            *s = stride_sum(*s, 8, 2000000)
+        }
+        sums = starts
+        var total: Int64 = 0
+        for s in &sums {
+            total += *s
+        }
+        let first = sums[0]
+        log.info("total {total}, first slot {first}")
+    }
+}

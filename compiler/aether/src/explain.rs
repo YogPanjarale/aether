@@ -489,14 +489,40 @@ JavaScript functions is a module for a web page.",
     ),
     (
         "E1203",
-        "`net.tcp`, `net.ws_server` or `io.fs` outside a native program",
+        "`net.tcp`, `net.ws_server`, `io.fs` or `par` outside a native program",
         "`net.tcp` and `net.ws_server` open sockets, and `io.fs` files, through
 the operating system, so they're for programs with `@profile(native)`. A
 web page can't open sockets (it talks to servers with `net.ws`) or files,
-and a real-time system has no network stack or file system yet.
+and a real-time system has no network stack or file system yet. `par`
+runs threads, which only native programs have.
 
 Fix: use `@profile(native)` on the system, or, in a web page, use
 `net.ws`.",
+    ),
+    (
+        "E1501",
+        "a value that isn't `Share` used by the threads of `par`",
+        "The threads of `par for` and `par { }` run at once. They may read
+values from outside the body, borrow them, and change the parts no other
+thread touches. Two kinds of value can't be used that way: channels,
+pools, heaps and peripherals, which serve one thread at a time (they
+aren't `Share`); and values moved into the body, which every thread would
+try to take.
+
+Fix: use the channel, pool or peripheral before or after `par`. Borrow a
+value instead of moving it, or make a copy inside the body.",
+    ),
+    (
+        "E1502",
+        "a value mutated from several threads at once",
+        "Every thread of a `par for` runs the same body, so changing a value
+from outside it, or borrowing it with `&var`, would change it from all of
+them at once. In `par { }`, each statement is a thread: one may change a
+value only if no other statement uses it.
+
+Fix: go over `&var xs` so each thread changes its own element, and combine
+the results after `par`; in `par { }`, change each value in one statement
+only.",
     ),
     (
         "E1505",
@@ -510,6 +536,30 @@ a `Durable`. Passing it a `Pending` is this error.
 Fix: sync first. Or, if losing the last writes is acceptable, say so with
 `fs.Durable.by_policy(pending, policy)`; `aether report assumptions` lists
 every place that does.",
+    ),
+    (
+        "E1506",
+        "control leaving a `par` body",
+        "A `par` ends when every one of its threads has finished, so no thread
+can leave it early: `return`, `break`, `continue` and `?` are errors in a
+`par` body (they are fine in a function the body calls). A `let` at the
+top of `par { }` is one too, because its statement is a thread of its own,
+and the binding would end with it.
+
+Fix: set a variable declared before `par`, and look at it afterwards;
+declare values with `var` before `par { }` and assign them in it.",
+    ),
+    (
+        "E1507",
+        "a `par` body that waits, blocks, allocates or uses hardware",
+        "The threads of a `par` run at once and to the end. Peripherals,
+blocking channels and heaps serve one thread at a time, and an `.await`
+would give way to other tasks in the middle of the body. So a `par` body
+can't use `hw`, `block` or `alloc`, directly or through a call, and can't
+`.await`.
+
+Fix: do that work before or after `par`, and pass the threads what they
+need, such as a slice to fill.",
     ),
 ];
 

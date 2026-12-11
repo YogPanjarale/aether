@@ -1,0 +1,53 @@
+//@ check-fail
+// What `par` rejects while type checking (SPEC E.16): leaving the body
+// (`E1506`), a `let` at the top of `par { }`, going over a value rather than
+// a borrow, waiting in the body (`E1507`), and using a channel from its
+// threads (`E1501`).
+
+fn first_over(xs: &[Int64], limit: Int64) -> Int64 {
+    par for x in xs {
+        if *x > limit {
+            return *x
+        }
+        if *x == 0 {
+            break
+        }
+    }
+    0
+}
+
+fn half(x: Int64) -> Result<Int64, Int64> {
+    if x % 2 == 0 { Ok(x / 2) } else { Err(x) }
+}
+
+fn halves(xs: &var [Int64]) -> Result<(), Int64> {
+    par for x in xs {
+        *x = half(*x)?
+    }
+    Ok(())
+}
+
+fn lets() {
+    par {
+        let a = 1
+        log.info("{a}")
+    }
+}
+
+fn by_value() {
+    let xs = [1, 2, 3]
+    par for x in xs {
+        log.info("{x}")
+    }
+}
+
+@profile(native)
+system S {
+    channel c: Channel<Int64, capacity = 4, overflow = reject>
+    async task t {
+        par for i in 0..2 {
+            sleep(1 ms).await
+            let _ = c.tx.send(i)
+        }
+    }
+}

@@ -137,11 +137,12 @@ pub fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &Expr) {
                 v.visit_expr(&arm.body);
             }
         }
-        ExprKind::For { pat, iter, body } => {
+        ExprKind::For { pat, iter, body, .. } => {
             v.visit_pat(pat);
             v.visit_expr(iter);
             v.visit_block(body);
         }
+        ExprKind::Par(b) => v.visit_block(b),
         ExprKind::While { cond, bound, body } => {
             walk_cond(v, cond);
             if let Some(b) = bound {

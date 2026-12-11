@@ -126,6 +126,7 @@ impl Mv<'_> {
             return;
         }
         let Some(p) = self.bplace(e) else { return };
+        self.par_use(&p, kind, strip(e).span);
         let reads = matches!(kind, Access::Read | Access::Shared);
         let Some(b) = self
             .borrows

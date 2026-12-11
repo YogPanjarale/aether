@@ -471,6 +471,16 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let ready = self.rt_int("aether_rt_wait_signal", &[key.into()])?;
                 self.b.build_store(d.ptr, ready)?;
             }
+            Builtin::Par(id) => {
+                let env = self.scalar(&args[0])?;
+                let n = self.scalar(&args[1])?;
+                let body = self.cg.fns[id.0 as usize].as_global_value().as_pointer_value();
+                let r = self.rt_int("aether_rt_par", &[n.into(), body.into(), env.into()])?;
+                let raised = self
+                    .b
+                    .build_int_compare(IntPredicate::NE, r, r.get_type().const_zero(), "")?;
+                return Ok(Some(raised));
+            }
             Builtin::Tick => {
                 let r = self.rt_int(crate::RT_TICK, &[])?;
                 let stop = self

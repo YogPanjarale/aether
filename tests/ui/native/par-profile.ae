@@ -1,0 +1,12 @@
+//@ check-fail
+// `par` needs threads, so native programs only (`E1203`, SPEC E.16).
+
+@profile(realtime)
+system S {
+    task t every 10 ms {
+        var xs: [Int32; 4] = [1, 2, 3, 4]
+        par for x in &var xs {
+            *x = *x + 1
+        }
+    }
+}

@@ -63,7 +63,7 @@ impl Fb<'_, '_> {
         self.pop_scope();
     }
 
-    fn stmt(&mut self, s: &ast::Stmt) {
+    pub(super) fn stmt(&mut self, s: &ast::Stmt) {
         self.push_scope(ScopeKind::Stmt);
         match &s.kind {
             StmtKind::Let {
@@ -173,6 +173,9 @@ impl Fb<'_, '_> {
                     if let Some(v) = self.vars.get(&l) {
                         return Some(Place::local(*v));
                     }
+                    if let Some(p) = self.captured(super::par::Captured::Local(l)) {
+                        return Some(p);
+                    }
                     let task = self.task.as_ref()?;
                     if let Some(i) = task.owns.get(&l) {
                         return Some(Place::local(Local(1)).deref().field(*i));
@@ -180,10 +183,14 @@ impl Fb<'_, '_> {
                     let i = task.state.get(&l)?;
                     Some(Place::local(Local(2)).deref().field(*i))
                 }
-                Res::SelfValue => self.self_local.map(Place::local),
+                Res::SelfValue => self
+                    .captured(super::par::Captured::SelfValue)
+                    .or(self.self_local.map(Place::local)),
                 _ => None,
             },
-            ExprKind::SelfValue => self.self_local.map(Place::local),
+            ExprKind::SelfValue => self
+                .captured(super::par::Captured::SelfValue)
+                .or(self.self_local.map(Place::local)),
             ExprKind::Field { base, name } => {
                 if !self.is_value(base) {
                     return None;
@@ -580,7 +587,14 @@ impl Fb<'_, '_> {
             ExprKind::Block(b) => self.block_into(dest, b),
             ExprKind::If { cond, then, else_ } => self.if_into(dest, cond, then, else_.as_deref()),
             ExprKind::Match { scrutinee, arms } => self.match_into(dest, scrutinee, arms),
-            ExprKind::For { pat, iter, body } => self.for_loop(pat, iter, body),
+            ExprKind::For {
+                pat,
+                iter,
+                body,
+                par: false,
+            } => self.for_loop(pat, iter, body),
+            ExprKind::For { pat, iter, body, .. } => self.par_for(pat, iter, body),
+            ExprKind::Par(b) => self.par_block(b),
             ExprKind::While { cond, bound, body } => self.while_into(dest, cond, bound.as_deref(), body),
             ExprKind::Loop(body) => self.loop_into(dest, body),
             ExprKind::Break(v) => {

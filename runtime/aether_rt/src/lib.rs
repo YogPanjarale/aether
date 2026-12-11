@@ -61,6 +61,7 @@ pub mod map;
 mod net;
 #[cfg(feature = "os")]
 mod os;
+mod par;
 #[cfg(feature = "rp2040")]
 mod rp2040;
 #[cfg(feature = "sim")]
@@ -311,6 +312,11 @@ fn exclusive<R>(f: impl FnOnce() -> R) -> R {
 /// Called by compiled code; `value` points to `size` bytes or is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_raise(kind: u32, variant: u32, _value: *const u8, _size: u64) {
+    // A `par` worker keeps its fault until they have all finished.
+    #[cfg(any(feature = "sim", feature = "os"))]
+    if par::caught(kind, variant) {
+        return;
+    }
     let s = unsafe { state() };
     s.raised = Some((kind, variant));
 }
@@ -463,6 +469,11 @@ pub extern "C" fn aether_rt_clock_now() -> i64 {
 /// has reached its deadline.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_tick() -> u8 {
+    // A `par` worker: its caller checks the deadline at its next tick.
+    #[cfg(any(feature = "sim", feature = "os"))]
+    if par::in_worker() {
+        return 0;
+    }
     #[cfg(feature = "sim")]
     {
         sched::preemption_point();

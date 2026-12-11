@@ -1,0 +1,105 @@
+//@ run-pass
+//@ run-for: 25ms
+// `par for` and `par { }` (SPEC E.16): each element of a `&var` slice
+// changed by its own index, results written to one slot each, a `par { }`
+// whose statements assign different variables, a nested `par`, a method on
+// `self`, and a fault: every index runs, and the lowest index's fault is
+// the one raised. Logging happens after each `par`, so the output doesn't
+// depend on how the threads interleave.
+
+@fault
+enum Shard {
+    Bad(Int64)
+    Worse
+}
+
+struct Grid {
+    cells: [Int64; 8]
+}
+
+extend Grid {
+    fn bump(&var self, by: Int64) {
+        par for c in &var self.cells {
+            *c = *c + by
+        }
+    }
+
+    fn total(&self) -> Int64 {
+        var t: Int64 = 0
+        for c in &self.cells {
+            t += *c
+        }
+        t
+    }
+}
+
+fn square_all(xs: &var [Int64]) {
+    par for x in xs {
+        *x = *x * *x
+    }
+}
+
+fn check(i: Int64) uses raise(Shard) {
+    if i == 5 {
+        raise Shard.Worse
+    }
+    if i == 3 or i == 6 {
+        raise Shard.Bad(i)
+    }
+}
+
+@profile(native)
+system S {
+    task t every 10 ms
+        state round: UInt8 = 0
+        on fault restart
+    {
+        round += 1
+        var xs: [Int64; 6] = [1, 2, 3, 4, 5, 6]
+        square_all(&var xs)
+        let (first, last) = (xs[0], xs[5])
+        log.info("squares {first} .. {last}")
+
+        // One slot per index: reads `xs`, writes only its own element.
+        var sums: [Int64; 4] = [0; 4]
+        par for s in &var sums {
+            var acc: Int64 = 0
+            for x in &xs {
+                acc += *x
+            }
+            *s = acc
+        }
+        let s0 = sums[0]
+        let s3 = sums[3]
+        log.info("sums {s0} {s3}")
+
+        var a: Int64 = 0
+        var b: Int64 = 0
+        var c: Int64 = 0
+        par {
+            a = xs[1] + 1
+            b = xs[2] * 2
+            par for v in &var sums {
+                *v = *v + 1
+            }
+        }
+        c = sums[0]
+        log.info("par block: a = {a}, b = {b}, c = {c}")
+
+        var g = Grid { cells: [10; 8] }
+        g.bump(5)
+        let total = g.total()
+        log.info("grid total {total}")
+
+        var n: Int64 = 0
+        for i in 0..1000 {
+            n += i
+        }
+        if round == 2 {
+            par for i in 0..8 {
+                check(i)
+            }
+        }
+        log.info("round {round} done, {n}")
+    }
+}

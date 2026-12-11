@@ -1,0 +1,61 @@
+error[E1506]: `return` can't leave a `par` body
+  --> tests/ui/native/par-mistakes.ae:10:13
+   |
+10 |             return *x
+   |             ^^^^^^^^^ would leave it here
+   |
+note: the threads of a `par` all run to the end of it, and it ends when they have
+help: set a variable the code after `par` looks at instead
+
+error[E1506]: `break` can't leave a `par` body
+  --> tests/ui/native/par-mistakes.ae:13:13
+   |
+13 |             break
+   |             ^^^^^ would leave it here
+   |
+note: the threads of a `par` all run to the end of it, and it ends when they have
+help: set a variable the code after `par` looks at instead
+
+error[E1506]: `?` can't leave a `par` body
+  --> tests/ui/native/par-mistakes.ae:25:14
+   |
+25 |         *x = half(*x)?
+   |              ^^^^^^^^^ would leave it here
+   |
+note: the threads of a `par` all run to the end of it, and it ends when they have
+help: set a variable the code after `par` looks at instead
+
+error[E1506]: a `let` at the top of `par { }` would end with its thread
+  --> tests/ui/native/par-mistakes.ae:32:13
+   |
+32 |         let a = 1
+   |             ^ bound here
+   |
+note: each statement of `par { }` runs on a thread of its own
+help: declare it with `var` before `par`, and assign it in the block
+
+error[E0201]: `par for` can't go over `[{integer}; 3]`
+  --> tests/ui/native/par-mistakes.ae:39:18
+   |
+39 |     par for x in xs {
+   |                  ^^ not a range, or a borrowed array or slice
+   |
+help: go over a range, or borrow an array or slice: `&xs` or `&var xs`
+
+error[E1507]: a `par` body can't wait
+  --> tests/ui/native/par-mistakes.ae:49:13
+   |
+49 |             sleep(1 ms).await
+   |             ^^^^^^^^^^^^^^^^^ waits here
+   |
+note: the threads of a `par` run to the end without giving way
+help: wait before or after `par`, and pass the threads what they need
+
+error[E1501]: `c` can't be used from the threads of `par`
+  --> tests/ui/native/par-mistakes.ae:50:21
+   |
+50 |             let _ = c.tx.send(i)
+   |                     ^ a channel, which isn't `Share`
+   |
+note: `Share` values can be used from several threads at once: numbers, arrays, structs and borrows of them
+help: use it before or after `par`

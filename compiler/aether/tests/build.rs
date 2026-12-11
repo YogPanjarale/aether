@@ -1883,3 +1883,51 @@ fn the_store_example_acknowledges_only_durable_readings() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn par_runs_on_threads_on_the_simulator_and_linux() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/par.ae");
+    let dir = std::env::temp_dir().join(format!("aether-par-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // The threads' lines come in any order: sorted, they must all be there,
+    // each whole.
+    let messages = |text: &str| -> Vec<String> {
+        let mut m: Vec<String> = text
+            .lines()
+            .filter_map(|l| l.split_once("] ").map(|(_, m)| m.to_string()))
+            .filter(|m| !m.starts_with("finished"))
+            .collect();
+        m.sort();
+        m
+    };
+    let mut want: Vec<String> = (0..8).map(|k| format!("info t: thread for slot {k}")).collect();
+    // The sum of 0..2,000,000, and of every eighth number from 0.
+    want.push("info t: total 1999999000000, first slot 249999000000".into());
+    want.sort();
+    let sim = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["sim", file, "--for", "1s"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(sim.status.success(), "{}", String::from_utf8_lossy(&sim.stderr));
+    assert_eq!(messages(&String::from_utf8_lossy(&sim.stdout)), want);
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir", "out", file])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    for _ in 0..3 {
+        let linux = Command::new(dir.join("out/par"))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert_eq!(linux.status.code(), Some(0));
+        assert_eq!(messages(&String::from_utf8_lossy(&linux.stdout)), want);
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

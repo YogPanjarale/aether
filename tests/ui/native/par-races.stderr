@@ -1,0 +1,48 @@
+error[E1502]: `sum` is mutated from several threads at once
+  --> tests/ui/native/par-races.ae:14:9
+   |
+13 |     par for x in xs {
+   |     ------- body runs on many threads
+14 |         sum += *x
+   |         ^^^ needs `&var sum`, which only one thread may hold
+   |
+help: go over `&var` of the collection to change one element per thread, or give each thread its own value and combine them after `par`
+
+error[E1502]: `xs` is mutated from several threads at once
+  --> tests/ui/native/par-races.ae:23:9
+   |
+22 |         a = xs[0]
+   |             ----- used here, by another thread
+23 |         xs[1] = 7
+   |         ^^^^^ changed here
+   |
+note: each statement of `par { }` runs on a thread of its own
+help: change it in one statement only, and use it after `par`
+
+error[E1502]: `hits` is mutated from several threads at once
+  --> tests/ui/native/par-races.ae:34:19
+   |
+33 |     par for i in 0..4 {
+   |     ------- body runs on many threads
+34 |         bump(&var hits)
+   |                   ^^^^ needs `&var hits`, which only one thread may hold
+   |
+help: go over `&var` of the collection to change one element per thread, or give each thread its own value and combine them after `par`
+
+error[E1501]: cannot move `j` into a thread of `par`
+  --> tests/ui/native/par-races.ae:44:13
+   |
+44 |         run(j)
+   |             ^ moves a `Job` declared outside the `par` body
+   |
+note: every thread of the body would try to take it
+help: borrow it with `&` instead, or make a copy for each thread inside the body
+
+error[E1507]: a `par` body can't allocate
+  --> tests/ui/native/par-races.ae:54:21
+   |
+54 |             let _ = xs.push(i)
+   |                     ^^^^^^^^^^ `alloc` here
+   |
+note: the threads of a `par` run at once; peripherals, channels and heaps serve one thread at a time
+help: allocate before or after `par`, and pass the threads what they need

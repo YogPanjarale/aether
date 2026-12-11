@@ -80,10 +80,10 @@ M1 ended at sitting 57, so M2's sittings are numbered from 58.
 | 3 | OS platform layer on Linux; async executor on `epoll` |
 | 2 | TCP sockets and a server-side WebSocket (was 3: the simulator's bridge already has the handshake, SHA-1 and base64) |
 | 3 | Files and `Durable` tokens |
-| 5 | Scoped threads with `Send` and `Share` checks |
+| 1 | Parallel threads with `Send` and `Share` checks: `par for` and `par { }` (was 5: done in one sitting; the guide's `thread.scope` needs closures, which come after M3) |
 | 3 | Debug information, so native programs work in gdb, lldb and Visual Studio (was 2: types, locals and async frames all need describing) |
 | 4 | Ground-station demo: receive telemetry, store it durably, serve it to the M2 dashboard (was 5: `decode`, the dashboard and the bridge exist) |
-| 5 | Buffer |
+| 9 | Buffer (was 5; 4 more from the threads row) |
 
 **Done when** the three-part demo runs from Aether source that shares one `packet` definition.
 
@@ -285,6 +285,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 93 (TCP row 2 of 2):** `net.ws_server`, the server side of WebSocket over `net.tcp`, written in Aether. The runtime answers the handshake with the bridge's SHA-1 and base64, now shared. Checked with a raw client and with headless Chromium. **The TCP row is done in its 2 sittings (92–93), on plan.** Files and `Durable` tokens are next, from sitting 94.
 - **Sitting 94 (files row 1 of 3):** `io.fs`, files for native programs (`open` to read, write or append, `read`, `read_at`, `write`, `write_str`, `size`, `remove`), written in Aether over the runtime's files, which the simulator shares; the same results on both, in a test. The row is split in `sessions/94-files.md`: files (94), `sync` and `Pending`/`Durable` with `E1505` (95), `Durable.assume`, `aether report assumptions` and an example (96). On plan.
 - **Sittings 95–96 (files row 2–3 of 3, merged at the owner's request):** `Pending` and `Durable`, with `E1505` for acknowledging a write that isn't durable; `fs.Durable.by_policy` (the guide's `Durable.assume`, renamed because `assume` is a keyword) and `aether report assumptions`; a store-and-forward example, `examples/native/store`. **The files row is done in its 3 sittings (94–96), on plan.** Scoped threads are next, from sitting 97.
+- **Sitting 97 (threads row):** `par for` over ranges and borrowed arrays and slices, and `par { }`, on scoped threads in the simulator and on Linux (SPEC E.16). The checks: `E1502` (a value changed from several threads), `E1501` (moving a value into the threads, or using a channel, pool, heap or peripheral from them), `E1506` (leaving the body) and `E1507` (waiting, blocking, allocating or using hardware in it). Linux builds stopped counting simulator cycles, which all threads had been adding to one counter. **The row is done in 1 sitting instead of 5.** The guide's `thread.scope` and `spawn` need closures, which aren't in the language, so they move to after M3 with closures. The 4 sittings saved go to the buffer, now 9, so M3 stays ~31 sittings, ending around 113. Debug information is next, from sitting 98.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

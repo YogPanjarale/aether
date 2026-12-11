@@ -1,0 +1,7 @@
+error[E1203]: `par` is for native programs, but the program's profile is `realtime`
+ --> tests/ui/native/par-profile.ae:8:9
+  |
+8 |         par for x in &var xs {
+  |         ^^^ threads need an operating system
+  |
+help: use `@profile(native)` on the system

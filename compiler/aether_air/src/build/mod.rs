@@ -12,6 +12,7 @@
 
 mod call;
 mod expr;
+mod par;
 mod pat;
 mod system;
 
@@ -610,6 +611,10 @@ pub(crate) struct Fb<'c, 'a> {
     /// Cleanup blocks, by the locals they drop and how many parts each
     /// had then.
     cleanups: HashMap<Vec<(Local, usize)>, BlockId>,
+    /// In a `par` body: its environment (see `par.rs`).
+    par: Option<par::ParEnv>,
+    /// How many `par` bodies this function has, for their names.
+    pars: u32,
 }
 
 impl<'c, 'a> Fb<'c, 'a> {
@@ -637,6 +642,8 @@ impl<'c, 'a> Fb<'c, 'a> {
             unit: None,
             is_async: false,
             cleanups: HashMap::new(),
+            par: None,
+            pars: 0,
         };
         fb.locals.push(LocalDecl {
             ty: ret,

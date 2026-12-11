@@ -819,6 +819,11 @@ pub enum Builtin {
     /// preempted, or stopped (`TimingFault`) in the simulator. It can
     /// raise, so it has an unwind edge. Inserted by lowering.
     Tick,
+    /// `par for` and `par { }` (SPEC E.16): `(env: &T, n: usize) -> ()`,
+    /// calling function `body(env, i)` for each `i` in `0..n`, on several
+    /// threads where there are some. The body takes the environment and
+    /// the index, and returns `()`. It can raise, so it has an unwind edge.
+    Par(FnId),
     /// `(&packet, &var [u8]) -> Result<usize, EncodeError>`.
     Encode(AdtId),
     /// `P.decode(bytes) -> Result<P, DecodeError>` for packet `P`.

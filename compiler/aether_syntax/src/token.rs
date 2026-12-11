@@ -33,7 +33,7 @@ keywords! {
     For = "for", From = "from", If = "if", Impl = "impl", Import = "import",
     In = "in", Initial = "initial", Interrupt = "interrupt", Invariant = "invariant", Let = "let",
     Link = "link", Loop = "loop", Match = "match", Message = "message", Mode = "mode",
-    Not = "not", Or = "or", Otherwise = "otherwise", Owns = "owns", Packet = "packet",
+    Not = "not", Or = "or", Otherwise = "otherwise", Owns = "owns", Packet = "packet", Par = "par",
     Pool = "pool", Protocol = "protocol", Pub = "pub", Quantity = "quantity", Raise = "raise",
     Reg = "reg", Requires = "requires", Return = "return", Schema = "schema", Select = "select",
     SelfType = "Self", SelfValue = "self", Service = "service", Shared = "shared", State = "state",
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn keywords_round_trip() {
-        assert_eq!(Keyword::ALL.len(), 75);
+        assert_eq!(Keyword::ALL.len(), 76);
         for &k in Keyword::ALL {
             assert_eq!(Keyword::lookup(k.as_str()), Some(k));
         }

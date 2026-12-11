@@ -31,7 +31,7 @@ Spaces and tabs separate tokens. **Newlines are tokens** (section 2.6).
 An identifier is a letter or `_` followed by letters, digits or `_`, using ASCII only in M1. Unicode identifiers are not in M1 (`E0101`).
 
 All the guide's reserved keywords are reserved in M1, including those for features M1 lacks, so later milestones cannot break M1 programs. The reserved keywords are:
-`and as assert assume async await board bound break bus channel comptime const continue device dyn else ensures enter enum extend extern false field fn for from if impl import in initial interrupt invariant let link loop match message mode not or otherwise owns packet pool protocol pub quantity raise reg requires return schema select Self self service shared state static struct supervise system task test trait true type unit unsafe uses var where while`
+`and as assert assume async await board bound break bus channel comptime const continue device dyn else ensures enter enum extend extern false field fn for from if impl import in initial interrupt invariant let link loop match message mode not or otherwise owns packet par pool protocol pub quantity raise reg requires return schema select Self self service shared state static struct supervise system task test trait true type unit unsafe uses var where while`
 
 Contextual keywords M1 recognises in their positions: `every deadline priority min_interval on background` (task headers), `fault restart ignore` (after `on` in task headers), `range` (types), `per` (packet fields), `read write read_write write_only` (device declarations), `capacity overflow drop_oldest reject block` (channel types).
 
@@ -1038,8 +1038,12 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0703` | Malformed device declaration |
 | `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
 | `E1202` | `extern "js"` or `@export(js)` in a program whose system isn't for a web page (M2, Appendix D.5) |
-| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs` in a program whose system isn't native (M3, Appendix E.12) |
+| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs`, or `par`, in a program whose system isn't native (M3, Appendix E.12, E.16) |
+| `E1501` | A `par` body uses a value that isn't `Share`, or moves a value from outside into its threads (M3, Appendix E.16) |
+| `E1502` | A value mutated from several threads of a `par` at once (M3, Appendix E.16) |
 | `E1505` | A `Pending` write where a `Durable` one is needed (M3, Appendix E.15) |
+| `E1506` | `return`, `break`, `continue` or `?` leaving a `par` body, or a `let` at the top of `par { }` (M3, Appendix E.16) |
+| `E1507` | A `par` body that waits, blocks, allocates or uses hardware (M3, Appendix E.16) |
 
 ## 15. Open questions
 
@@ -1709,3 +1713,44 @@ From sittings 95–96. A write isn't safe until the storage device has it, and t
 - **The guide's `Durable.assume`** can't be written: `assume` is a keyword (contracts), and keywords are never names. `by_policy` takes its place, after the guide's own wording.
 - **The example,** `examples/native/store`, keeps readings in a file and acknowledges them only after a sync, in fives. It carries on from what an earlier run stored, and sends a trace to a second file by policy. A test runs it twice on the simulator and once on Linux.
 - **Not yet:** `group_commit` (one sync for many writers), and durability on flash in `realtime` programs.
+
+### E.16 Parallel threads: `par`
+
+From sittings 97–101. A native program can run work on several cores at once, with the compiler checking that the threads don't race. Two forms, both expressions of type `()`:
+
+| Form | Runs |
+| --- | --- |
+| `par for x in 0..n { ... }` | The body once for each value of the range, `..` or `..=`, of any integer type |
+| `par for x in &xs { ... }`, `par for x in &var xs { ... }` | The body once for each element of an array or slice, with `x` a `&T` or `&var T`. A slice binding (`s: &var [T]`) works as well as a borrow (`&var xs`, `&var xs[a..b]`) |
+| `par { s1; s2; ... }` | Each statement on a thread of its own |
+
+`par` is a keyword. `par for` goes over a range or a borrow only. Going over an array by value is `E0201`, with help to borrow it. Lists and maps aren't supported yet.
+
+**How it runs.** The body becomes a function of its own. Its environment is a borrow of each local it names, and the runtime calls it once for each index (`aether_rt_par`). On Linux and in the simulator, the indices are shared out among threads, one per core at most, the caller's thread included. `par` returns when every index has run, so the body may borrow the caller's locals. Which thread runs which index, and in what order, isn't defined. The simulator's clock counts the work of every thread, as if one core ran them in turn. Linux builds don't count cycles at all, since their clock is real.
+
+**Faults.** A fault in one index doesn't stop the others: every index runs. Then the fault of the lowest index that raised one is raised where the `par` is, as if from a call. Loop ticks inside the threads neither preempt nor time out; the caller's next tick checks its deadline.
+
+**What the body may do.** The checks treat each index, and each statement of `par { }`, as a thread:
+
+- **Read** anything from outside the body, and borrow it with `&`.
+- **Change** what is its own: locals declared in the body, and in `par for x in &var xs`, the element `x`. Changing a value from outside a `par for` body, borrowing it with `&var`, or calling a `&var self` method on it is `E1502`: "`sum` is mutated from several threads at once". The secondary label at `par for` says "body runs on many threads". Help says to go over `&var` of the collection, or to give each thread its own value and combine them after `par`.
+- **In `par { }`,** a statement may change a value from outside only if no other statement uses it. Otherwise `E1502`, with the other statement's use as the secondary label ("used here, by another thread" or "changed here, by another thread"). As with borrows (9.2), an element counts as the whole array, so `a = xs[0]` and `xs[1] = 7` in two statements conflict.
+- **Not move** a value from outside into the body: `E1501`, "cannot move `j` into a thread of `par`", since every thread would take it. Copies are fine.
+- **Not use** what isn't `Share`, from outside the body: channels and their endpoints, pools, heaps, and peripherals (a task's `owns`, or values of peripheral types). That's `E1501`, "`c` can't be used from the threads of `par`", with the label "a channel, which isn't `Share`".
+- **Not wait, block, allocate or use hardware,** directly or through a call. `.await` is `E1507`, "a `par` body can't wait". The `hw`, `block` and `alloc` effects (8.1, E.3) are `E1507` too: "a `par` body can't use hardware", "... can't block" and "... can't allocate", at the operation or at the call that leads to it.
+- **Log** freely: each line stays whole, but lines from different threads come in any order.
+- **Not leave early:** `return`, `break`, `continue` and `?` in the body (not in functions it calls) are `E1506`, "`return` can't leave a `par` body". A `let` at the top of `par { }` is `E1506` too, since it would end with its statement's thread. Declare the variable with `var` before `par` and assign it inside.
+- **Only native programs:** `par` in a program whose system has another profile is `E1203`. A file with no system is checked on its own.
+
+The guide's `Send` and `Share` traits aren't written in this version: the rules above are what decides them.
+
+- **The tests** are `tests/ui/native/par*.ae`, plus a build test that runs `compiler/aether/tests/par.ae` on the simulator and three times on Linux.
+- **Not yet:**
+  - the guide's `thread.scope` and `spawn`, which need closures;
+  - `par_iter` and `par_fold`;
+  - `ThreadPool` in a system;
+  - multi-core executors for async tasks;
+  - `Atomic<T>` and the `sync` package;
+  - going over lists and maps with `par for`.
+
+  Web pages and the board can't use `par` (`E1203`). If they could, the runtime would run the indices in turn there.

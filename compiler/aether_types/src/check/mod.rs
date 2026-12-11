@@ -157,6 +157,9 @@ enum LoopKind {
     Loop,
     While,
     For,
+    /// A `par for` body or a `par { }` block (SPEC E.16): `break` and
+    /// `continue` can't leave it.
+    Par,
 }
 
 struct LoopCx {
@@ -182,6 +185,9 @@ struct Cx<'a> {
     fn_name: String,
     self_ty: Option<Ty>,
     loops: Vec<LoopCx>,
+    /// How many `par` bodies the expression being checked is in: `return`
+    /// and `?` can't leave one (`E1506`).
+    par_depth: u32,
     /// The divisor's text while checking `(a + b)` in `(a + b) / d`.
     halving: Option<String>,
     /// The type of `board` in a system's `board =` item and `owns` clauses.
@@ -234,6 +240,7 @@ impl<'a> Cx<'a> {
             fn_name: fn_name.to_string(),
             self_ty: None,
             loops: Vec::new(),
+            par_depth: 0,
             halving: None,
             board: None,
             take_allowed: false,
@@ -546,6 +553,7 @@ impl Cx<'_> {
                 | ExprKind::Loop(_)
                 | ExprKind::While { .. }
                 | ExprKind::For { .. }
+                | ExprKind::Par(_)
         ) {
             return;
         }
@@ -1149,16 +1157,53 @@ impl Cx<'_> {
                     (true, None) => Ty::unit(),
                 }
             }
-            ExprKind::For { pat, iter, body } => {
+            ExprKind::For { pat, iter, body, par } => {
                 let elem = self.for_iter(iter);
+                if *par {
+                    self.par_iter(iter);
+                    self.par_profile(e.span);
+                }
                 let p = self.pat(pat, &elem, None);
                 self.irrefutable(pat, p, &elem, "for");
                 self.loops.push(LoopCx {
-                    kind: LoopKind::For,
+                    kind: if *par { LoopKind::Par } else { LoopKind::For },
                     value: None,
                     breaks: false,
                 });
+                self.par_depth += u32::from(*par);
                 self.block(body, None, false);
+                self.par_depth -= u32::from(*par);
+                if *par {
+                    self.par_shares(body, e.span.lo);
+                }
+                self.loops.pop();
+                Ty::unit()
+            }
+            ExprKind::Par(body) => {
+                self.par_profile(e.span);
+                for s in &body.stmts {
+                    if let StmtKind::Let { pat, .. } = &s.kind {
+                        let i = self.error(
+                            pat.span,
+                            "E1506",
+                            "a `let` at the top of `par { }` would end with its thread".into(),
+                            "bound here",
+                        );
+                        self.add(i, |d| {
+                            d.note("each statement of `par { }` runs on a thread of its own")
+                                .help("declare it with `var` before `par`, and assign it in the block")
+                        });
+                    }
+                }
+                self.loops.push(LoopCx {
+                    kind: LoopKind::Par,
+                    value: None,
+                    breaks: false,
+                });
+                self.par_depth += 1;
+                self.block(body, None, false);
+                self.par_depth -= 1;
+                self.par_shares(body, e.span.lo);
                 self.loops.pop();
                 Ty::unit()
             }
@@ -1167,7 +1212,9 @@ impl Cx<'_> {
                 Ty::Never
             }
             ExprKind::Continue => {
-                if self.loops.is_empty() {
+                if self.loops.last().is_some_and(|l| l.kind == LoopKind::Par) {
+                    self.left_par(e.span, "`continue`");
+                } else if self.loops.is_empty() {
                     self.error(
                         e.span,
                         "E0201",
@@ -1178,6 +1225,9 @@ impl Cx<'_> {
                 Ty::Never
             }
             ExprKind::Return(value) => {
+                if self.par_depth > 0 {
+                    self.left_par(e.span, "`return`");
+                }
                 let ret = self.ret.clone();
                 match value {
                     Some(x) => {
@@ -1205,7 +1255,12 @@ impl Cx<'_> {
             ExprKind::MethodCall { receiver, name, args } => {
                 self.method_call(e.span, receiver, name, args, expected)
             }
-            ExprKind::Try(x) => self.try_expr(e.span, x),
+            ExprKind::Try(x) => {
+                if self.par_depth > 0 {
+                    self.left_par(e.span, "`?`");
+                }
+                self.try_expr(e.span, x)
+            }
             ExprKind::Match { scrutinee, arms } => self.match_expr(scrutinee, arms, expected, used),
             ExprKind::Variant(name) => self.dot_variant(e.span, name, None, expected),
             ExprKind::Error => Ty::Error,
@@ -1461,7 +1516,13 @@ impl Cx<'_> {
     /// `e.await`: `e` is a call of an async function, `sleep(d)` or
     /// `ch.rx.recv()`, in an async function or task.
     fn await_(&mut self, span: Span, inner: &Expr, expected: Option<&Ty>) -> Ty {
-        if !self.in_async {
+        if self.par_depth > 0 {
+            let i = self.error(span, "E1507", "a `par` body can't wait".into(), "waits here");
+            self.add(i, |d| {
+                d.note("the threads of a `par` run to the end without giving way")
+                    .help("wait before or after `par`, and pass the threads what they need")
+            });
+        } else if !self.in_async {
             let i = self.error(
                 span,
                 "E0208",
@@ -2170,7 +2231,138 @@ impl Cx<'_> {
         Ty::Error
     }
 
+    /// `E1506`: `what` would leave a `par` body, whose threads must all end
+    /// where it ends.
+    fn left_par(&mut self, span: Span, what: &str) {
+        let i = self.error(
+            span,
+            "E1506",
+            format!("{what} can't leave a `par` body"),
+            "would leave it here",
+        );
+        self.add(i, |d| {
+            d.note("the threads of a `par` all run to the end of it, and it ends when they have")
+                .help("set a variable the code after `par` looks at instead")
+        });
+    }
+
+    /// What `par for` can go over (SPEC E.16): a range, or a borrowed
+    /// array or slice.
+    fn par_iter(&mut self, iter: &Expr) {
+        if matches!(iter.kind, ExprKind::Range { .. }) {
+            return;
+        }
+        let Some(t) = self.exprs.get(&key(self.file, iter.span)).cloned() else {
+            return;
+        };
+        let ok = match self.shallow(&t) {
+            Ty::Error => true,
+            Ty::Ref { inner, .. } => matches!(self.shallow(&inner), Ty::Array(..) | Ty::Slice(_) | Ty::Error),
+            _ => false,
+        };
+        if !ok {
+            let shown = self.show(&t);
+            let i = self.error(
+                iter.span,
+                "E0201",
+                format!("`par for` can't go over `{shown}`"),
+                "not a range, or a borrowed array or slice",
+            );
+            self.add(i, |d| {
+                d.help("go over a range, or borrow an array or slice: `&xs` or `&var xs`")
+            });
+        }
+    }
+
+    /// `E1203`: `par` outside a native program (SPEC E.16).
+    fn par_profile(&mut self, span: Span) {
+        let Some(p) = crate::attrs::program_profile(self.program) else {
+            return;
+        };
+        if p == crate::attrs::Profile::Native {
+            return;
+        }
+        let span = Span::new(span.lo as usize, (span.lo + 3) as usize);
+        let i = self.error(
+            span,
+            "E1203",
+            format!(
+                "`par` is for native programs, but the program's profile is `{}`",
+                p.name()
+            ),
+            "threads need an operating system",
+        );
+        self.add(i, |d| d.help("use `@profile(native)` on the system"));
+    }
+
+    /// `E1501`: a `par` body that uses a value declared outside it that
+    /// several threads can't use at once (one that isn't `Share`).
+    fn par_shares(&mut self, body: &Block, start: u32) {
+        struct Names(Vec<Ident>);
+        impl aether_syntax::visit::Visitor for Names {
+            fn visit_expr(&mut self, e: &Expr) {
+                if let ExprKind::Name(id) = &e.kind {
+                    self.0.push(id.clone());
+                }
+                aether_syntax::visit::walk_expr(self, e);
+            }
+        }
+        let mut names = Names(Vec::new());
+        aether_syntax::visit::Visitor::visit_block(&mut names, body);
+        let mut said: Vec<LocalId> = Vec::new();
+        for id in names.0 {
+            let Some(Res::Local(l)) = self.res.get(self.file, id.span) else {
+                continue;
+            };
+            let local = self.res.local(l);
+            // Channels, pools, heaps and peripherals are always outside.
+            let inside =
+                matches!(local.kind, LocalKind::Binding { .. } | LocalKind::Param) && local.span.lo >= start;
+            if inside || said.contains(&l) {
+                continue;
+            }
+            let what = match local.kind {
+                LocalKind::Channel => Some("a channel"),
+                LocalKind::Pool => Some("a pool"),
+                LocalKind::Heap => Some("a heap"),
+                LocalKind::Owns => Some("a peripheral the task owns"),
+                _ => {
+                    let t = self.locals.get(&l).or_else(|| self.types.locals.get(&l)).cloned();
+                    t.and_then(|t| self.not_share(&t))
+                }
+            };
+            let Some(what) = what else { continue };
+            said.push(l);
+            let i = self.error(
+                id.span,
+                "E1501",
+                format!("`{}` can't be used from the threads of `par`", id.name),
+                &format!("{what}, which isn't `Share`"),
+            );
+            self.add(i, |d| {
+                d.note("`Share` values can be used from several threads at once: numbers, arrays, structs and borrows of them")
+                    .help("use it before or after `par`")
+            });
+        }
+    }
+
+    /// What makes `t` not `Share`, if anything.
+    fn not_share(&mut self, t: &Ty) -> Option<&'static str> {
+        match self.shallow(t) {
+            Ty::Channel { .. } | Ty::Endpoint { .. } | Ty::Drain(_) => Some("a channel"),
+            Ty::Pool(..) => Some("a pool"),
+            Ty::Heap { .. } => Some("a heap"),
+            Ty::Builtin(_) => Some("a peripheral"),
+            Ty::Ref { inner, .. } | Ty::Option(inner) => self.not_share(&inner),
+            Ty::Tuple(ts) => ts.iter().find_map(|t| self.not_share(t)),
+            _ => None,
+        }
+    }
+
     fn break_expr(&mut self, span: Span, value: Option<&Expr>) {
+        if self.loops.last().is_some_and(|l| l.kind == LoopKind::Par) {
+            self.left_par(span, "`break`");
+        }
         let Some(top) = self.loops.len().checked_sub(1) else {
             self.error(span, "E0201", "`break` outside a loop".into(), "not in a loop");
             if let Some(v) = value {

@@ -99,6 +99,9 @@ pub extern "C" fn aether_rt_log_begin(level: u8) {
     // The line is shared: on the board, no preemption until it's emitted.
     #[cfg(feature = "rp2040")]
     crate::rp2040::lock();
+    // `par` workers may log at once (SPEC E.16).
+    #[cfg(any(feature = "sim", feature = "os"))]
+    crate::par::lock_line();
     let now = crate::now();
     let s = unsafe { state() };
     s.line.clear();
@@ -126,6 +129,8 @@ pub extern "C" fn aether_rt_log_end() {
     crate::bridge::line(s.line.as_str());
     #[cfg(feature = "rp2040")]
     crate::rp2040::unlock();
+    #[cfg(any(feature = "sim", feature = "os"))]
+    crate::par::unlock_line();
 }
 
 /// Text, UTF-8.

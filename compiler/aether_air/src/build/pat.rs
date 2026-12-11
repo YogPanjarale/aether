@@ -233,7 +233,7 @@ impl Fb<'_, '_> {
     }
 
     /// Matches an irrefutable pattern (`let`, `for`) and binds it.
-    fn bind_irrefutable(&mut self, pat: &Pat, place: Place) {
+    pub(super) fn bind_irrefutable(&mut self, pat: &Pat, place: Place) {
         let fail = self.new_block();
         let mut binds = Vec::new();
         self.test(pat, place, None, fail, &mut binds);

@@ -967,8 +967,22 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
     /// Counting AIR rather than machine code gives the same time in debug
     /// and release builds.
     fn count_cycles(&self, n: u64) -> R<()> {
+        if !self.cg.counts_cycles {
+            return Ok(());
+        }
         let g = self.cg.cycles();
         let i64t = self.cg.ctx.i64_type();
+        if self.cg.threads {
+            // `par` workers add to it at once: the simulator counts every
+            // thread's work, as if one core ran them in turn.
+            self.b.build_atomicrmw(
+                inkwell::AtomicRMWBinOp::Add,
+                g,
+                i64t.const_int(n, false),
+                inkwell::AtomicOrdering::Monotonic,
+            )?;
+            return Ok(());
+        }
         let c = self.b.build_load(i64t, g, "cycles")?.into_int_value();
         let c = self.b.build_int_add(c, i64t.const_int(n, false), "")?;
         self.b.build_store(g, c)?;

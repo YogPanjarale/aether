@@ -95,6 +95,22 @@ struct Mv<'a> {
     borrows: Vec<Borrow>,
     /// Conflicts reported: the borrow's start and the access.
     conflicts: Vec<(Span, Span)>,
+    /// Each `par` body around the code, innermost last (SPEC E.16).
+    pars: Vec<Par>,
+}
+
+/// A `par` body being checked.
+struct Par {
+    /// `par for` or `par { }`, for the label.
+    start: Span,
+    block: bool,
+    /// The locals declared in it, which its threads may move and change.
+    declared: HashSet<LocalId>,
+    /// In `par { }`: the statement, so the thread, being checked.
+    stmt: usize,
+    /// What it does with places declared outside it: the place, whether
+    /// it changes it, where, and in which statement.
+    uses: Vec<(Place, bool, Span, usize)>,
 }
 
 pub(crate) fn function(
@@ -142,6 +158,7 @@ impl<'a> Mv<'a> {
             task: false,
             borrows: Vec::new(),
             conflicts: Vec::new(),
+            pars: Vec::new(),
         }
     }
 
@@ -342,6 +359,26 @@ impl<'a> Mv<'a> {
                 return;
             }
             let t = t.expect("checked above");
+            let outer = match p.root {
+                Root::Local(l) => self.pars.last().is_some_and(|inner| !inner.declared.contains(&l)),
+                Root::SelfValue => !self.pars.is_empty(),
+            };
+            if outer {
+                let name = self.place_name(&p);
+                if let Some(i) = self.error(
+                    e.span,
+                    "E1501",
+                    format!("cannot move `{name}` into a thread of `par`"),
+                    &format!("moves a `{}` declared outside the `par` body", self.show(&t)),
+                ) {
+                    self.add(i, |d| {
+                        d.note("every thread of the body would try to take it").help(
+                            "borrow it with `&` instead, or make a copy for each thread inside the body",
+                        )
+                    });
+                }
+                return;
+            }
             if self.task
                 && let Root::Local(l) = p.root
                 && let kind @ (LocalKind::Owns | LocalKind::State) = self.res.local(l).kind
@@ -544,6 +581,19 @@ impl<'a> Mv<'a> {
             }
             ExprKind::ArrayRepeat { value, .. } => self.value(value),
             ExprKind::Block(b) => self.block(b),
+            ExprKind::Par(b) => {
+                self.enter_par(e.span, true);
+                for (k, s) in b.stmts.iter().enumerate() {
+                    if let Some(p) = self.pars.last_mut() {
+                        p.stmt = k;
+                    }
+                    self.block(&Block {
+                        stmts: vec![s.clone()],
+                        span: s.span,
+                    });
+                }
+                self.leave_par();
+            }
             ExprKind::If { cond, then, else_ } => {
                 let mark = self.mark();
                 self.cond(cond);
@@ -578,10 +628,13 @@ impl<'a> Mv<'a> {
                 self.state = after;
                 self.release(mark);
             }
-            ExprKind::For { pat, iter, body } => {
+            ExprKind::For { pat, iter, body, par } => {
                 let mark = self.mark();
                 self.value(iter);
                 self.lasting(mark, Lasts::Loop);
+                if *par {
+                    self.enter_par(e.span, false);
+                }
                 self.looping(
                     &|mv: &mut Mv| {
                         mv.declare(pat);
@@ -589,6 +642,9 @@ impl<'a> Mv<'a> {
                     },
                     true,
                 );
+                if *par {
+                    self.leave_par();
+                }
                 self.release(mark);
             }
             ExprKind::While { cond, body, .. } => self.looping(
@@ -724,6 +780,9 @@ impl<'a> Mv<'a> {
     fn declare(&mut self, p: &Pat) {
         let mut locals = Vec::new();
         self.bound(p, &mut locals);
+        if let Some(inner) = self.pars.last_mut() {
+            inner.declared.extend(locals.iter().copied());
+        }
         if let Some(s) = &mut self.state {
             s.retain(|m| !matches!(m.place.root, Root::Local(l) if locals.contains(&l)));
         }
@@ -783,6 +842,110 @@ impl<'a> Mv<'a> {
             }
         }
         self.release(block);
+    }
+
+    /// Adds a secondary label to diagnostic `i`.
+    fn secondary(&mut self, i: usize, span: Span, text: &str) {
+        let source = &self.program.file(self.file).source;
+        let d = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
+        self.diags[i] = source.secondary(d, span, text);
+    }
+
+    fn enter_par(&mut self, span: Span, block: bool) {
+        let n = if block { 3 } else { 7 };
+        self.pars.push(Par {
+            start: Span::new(span.lo as usize, (span.lo + n).min(span.hi) as usize),
+            block,
+            declared: HashSet::new(),
+            stmt: 0,
+            uses: Vec::new(),
+        });
+    }
+
+    /// Records a use of a place inside a `par` body, if it was declared
+    /// outside it.
+    pub(super) fn par_use(&mut self, p: &Place, kind: Access, span: Span) {
+        let Some(inner) = self.pars.last_mut() else { return };
+        if let Root::Local(l) = p.root
+            && inner.declared.contains(&l)
+        {
+            return;
+        }
+        let writes = matches!(kind, Access::Exclusive | Access::Assign);
+        inner.uses.push((p.clone(), writes, span, inner.stmt));
+    }
+
+    /// `E1502`: a place declared outside a `par` body that one thread
+    /// changes while another uses it.
+    fn leave_par(&mut self) {
+        let Some(par) = self.pars.pop() else { return };
+        let mut reported: Vec<Place> = Vec::new();
+        for (i, (p, writes, at, stmt)) in par.uses.iter().enumerate() {
+            if reported.iter().any(|r| p.within(r) || r.within(p)) {
+                continue;
+            }
+            let name = self.place_name(p);
+            if !par.block {
+                if !writes {
+                    continue;
+                }
+                reported.push(p.clone());
+                if let Some(d) = self.error(
+                    *at,
+                    "E1502",
+                    format!("`{name}` is mutated from several threads at once"),
+                    &format!("needs `&var {name}`, which only one thread may hold"),
+                ) {
+                    self.secondary(d, par.start, "body runs on many threads");
+                    self.add(d, |d| {
+                        d.help(
+                            "go over `&var` of the collection to change one element per thread, \
+                             or give each thread its own value and combine them after `par`",
+                        )
+                    });
+                }
+                continue;
+            }
+            // `par { }`: another statement's use of the same place.
+            let other = par.uses[..i]
+                .iter()
+                .find(|(q, w, _, s)| s != stmt && (q.within(p) || p.within(q)) && (*w || *writes));
+            let Some((_, other_writes, other_at, _)) = other else {
+                continue;
+            };
+            reported.push(p.clone());
+            let label = if *writes { "changed here" } else { "used here" };
+            let other_label = if *other_writes {
+                "changed here, by another thread"
+            } else {
+                "used here, by another thread"
+            };
+            let other_at = *other_at;
+            if let Some(d) = self.error(
+                *at,
+                "E1502",
+                format!("`{name}` is mutated from several threads at once"),
+                label,
+            ) {
+                self.secondary(d, other_at, other_label);
+                self.add(d, |d| {
+                    d.note("each statement of `par { }` runs on a thread of its own")
+                        .help("change it in one statement only, and use it after `par`")
+                });
+            }
+        }
+        // Moving out, assigning and borrowing in the body count as uses
+        // where the `par` is, for the code around it.
+        if let Some(outer) = self.pars.last_mut() {
+            for (p, writes, at, _) in par.uses {
+                if let Root::Local(l) = p.root
+                    && outer.declared.contains(&l)
+                {
+                    continue;
+                }
+                outer.uses.push((p, writes, at, outer.stmt));
+            }
+        }
     }
 
     /// Does this value hold a borrow, so a `let` binding it keeps it?

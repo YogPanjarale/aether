@@ -1,0 +1,15 @@
+[630 ns] info t: squares 1 .. 36
+[3.81 us] info t: sums 91 91
+[4.48 us] info t: par block: a = 5, b = 18, c = 92
+[6.15 us] info t: grid total 120
+[106.26 us] info t: round 1 done, 499500
+[10.001 ms] info t: squares 1 .. 36
+[10.004 ms] info t: sums 91 91
+[10.004 ms] info t: par block: a = 5, b = 18, c = 92
+[10.006 ms] info t: grid total 120
+[10.107 ms] fault t: Shard.Bad, restarting
+[20.001 ms] info t: squares 1 .. 36
+[20.004 ms] info t: sums 91 91
+[20.004 ms] info t: par block: a = 5, b = 18, c = 92
+[20.006 ms] info t: grid total 120
+[20.106 ms] info t: round 1 done, 499500

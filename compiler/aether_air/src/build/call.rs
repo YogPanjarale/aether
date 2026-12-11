@@ -79,7 +79,9 @@ impl Fb<'_, '_> {
         // Any user function can raise, if only `ArithmeticFault`; built-in
         // operations don't, apart from `tick` (`TimingFault`).
         let unwind = match callee {
-            Callee::Fn(_) | Callee::Poll(_) | Callee::Builtin(Builtin::Tick) => self.unwind(),
+            Callee::Fn(_) | Callee::Poll(_) | Callee::Builtin(Builtin::Tick | Builtin::Par(_)) => {
+                self.unwind()
+            }
             Callee::Builtin(_) | Callee::Start(_) => Unwind::Continue,
         };
         let diverges = self.place_ty(&dest) == Ty::Never;

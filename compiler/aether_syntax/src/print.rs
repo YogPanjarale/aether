@@ -142,7 +142,19 @@ pub fn expr(e: &Expr) -> String {
             }
             out + ")"
         }
-        ExprKind::For { pat: p, iter, body } => format!("(for {} {} {})", pat(p), expr(iter), block(body)),
+        ExprKind::For {
+            pat: p,
+            iter,
+            body,
+            par,
+        } => format!(
+            "({} {} {} {})",
+            if *par { "par-for" } else { "for" },
+            pat(p),
+            expr(iter),
+            block(body)
+        ),
+        ExprKind::Par(b) => format!("(par {})", block(b)),
         ExprKind::While { cond: c, bound, body } => match bound {
             Some(n) => format!("(while {} bound {} {})", cond(c), expr(n), block(body)),
             None => format!("(while {} {})", cond(c), block(body)),
