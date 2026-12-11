@@ -367,6 +367,10 @@ fn rvalue(m: &Module, f: &Function, r: &Rvalue) -> String {
         Rvalue::Unary(u, x) => {
             let name = match u {
                 UnOp::Neg => "neg",
+                UnOp::Abs => "abs",
+                UnOp::Sqrt => "sqrt",
+                UnOp::Sin => "sin",
+                UnOp::Cos => "cos",
                 UnOp::Not => "not",
                 UnOp::BitNot => "bitnot",
             };

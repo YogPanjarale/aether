@@ -26,14 +26,6 @@ export function held_key(k) {
   return order[k]?.some((c) => held.has(c)) ? 1 : 0;
 }
 
-export function sin(x) {
-  return Math.sin(x);
-}
-
-export function cos(x) {
-  return Math.cos(x);
-}
-
 // The sky and the floor, before the walls.
 export function begin(columns) {
   const w = canvas.width / columns;

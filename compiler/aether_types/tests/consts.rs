@@ -141,7 +141,7 @@ fn errors_in_constants() {
         ),
         (
             "fn f() -> UInt8 { 1 }\nconst A = f()",
-            "E0131: this is not a constant expression @ 2:11 (not allowed in a constant) note: constants can use literals, other constants, arithmetic, comparisons, `and`, `or`, `not`, numeric `as`, and a packet's `WIRE_SIZE` and `DATA_SIZE`",
+            "E0131: this is not a constant expression @ 2:11 (not allowed in a constant) note: constants can use literals, other constants, arithmetic, comparisons, `and`, `or`, `not`, numeric `as`, a packet's `WIRE_SIZE` and `DATA_SIZE`, and arrays and indexes of these",
         ),
         (
             "const A = B\nconst B = A",

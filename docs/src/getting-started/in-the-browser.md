@@ -71,7 +71,7 @@ The `web.dom` module, written in Aether, gives a program handles to the page's e
 
 ## Corridors: a game
 
-A first-person maze. Find the green beacon. Click the view, then use the arrow keys or WASD (or the buttons). Each frame, a task casts one ray per screen column through the map, finds the first wall, and draws a strip whose height shrinks with distance. Aether does all of that; `screen.js` only draws the strips on a canvas, reports the keys held, and lends `sin` and `cos`, which the language doesn't have yet.
+A first-person maze. Find the green beacon. Click the view, then use the arrow keys or WASD (or the buttons). Each frame, a task casts one ray per screen column through the map, finds the first wall, and draws a strip whose height shrinks with distance. Aether does all of that, trigonometry included; `screen.js` only draws the strips on a canvas and reports the keys held.
 
 <iframe class="live-frame" src="../live/corridors/index.html" title="The Corridors game" height="540" loading="lazy"></iframe>
 
@@ -79,7 +79,8 @@ A first-person maze. Find the green beacon. Click the view, then use the arrow k
 {{#include ../../../examples/web/corridors/src/main.ae}}
 ```
 
-- The map is a `match` on the row, each row a binary literal: `1` is wall. Constant arrays aren't in the language yet.
+- The map is an array constant, `WALLS`, one binary literal per row: `1` is wall. Its index is a range type, `Size range 0..16`, so the compiler knows every lookup is in bounds and adds no check.
+- `angle.cos()` and `angle.sin()` give the ray's direction. In a web page they are the browser's own `Math.cos` and `Math.sin`, so they add almost nothing to the download.
 - `while hit == 0 bound 40` is a loop with a bound: the compiler knows it ends, so the frame can't freeze the page.
 - `x.floor() as Int32` turns a float into an integer explicitly; Aether never converts between them silently.
 

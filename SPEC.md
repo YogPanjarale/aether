@@ -121,10 +121,16 @@ The **prelude** is in scope everywhere without imports. It contains:
 ```aether
 const BATTERY_CH: UInt8 = 0
 const FRAME_BYTES = 256
+const GAINS: [UInt8; 4] = [1, 2, 4, 8]
 comptime assert Housekeeping.WIRE_SIZE <= FRAME_BYTES
 ```
 
 The initializer must be a **constant expression**. That means literals, other constants, arithmetic, comparison and boolean operators, `as` between numeric types, and the packet constants `WIRE_SIZE` and `DATA_SIZE`. Anything else is `E0131`. A false `comptime assert` is `E0130`.
+
+- **Array constants.** A constant may be an array, `[a, b, c]` or `[x; n]`, of numbers, quantities, `Bool`, `Char`, `Str` or other such arrays. It needs its type written (`E0131`), and its length must match the type (`E0201`).
+  - Indexing one with a constant index, `GAINS[2]`, is itself a constant expression. An index past the end is `E0801`.
+  - At run time an array constant is a value like an array literal, built where it's used, so `GAINS[i]` and `for g in GAINS` work as on any array.
+  - An array constant can't be a pattern yet (`E0190`).
 
 ### 3.3 `type`
 
@@ -362,6 +368,7 @@ The only generic types in M1 are the built-in ones in the table above. User-writ
 - `as` converts between numeric types only when no value can be lost: widening integer to integer, and integer to float when the float holds every value exactly, so up to 24 bits into `Float32` and 53 into `Float64`.
   - The source's range type counts: a `Size range 0..=10` can be cast `as UInt8`.
   - Float to int is not done with `as`. Use `x.round()`, `x.floor()` or `x.ceil()`, which return `Int`, saturating.
+- Floats also have `x.abs()`, `x.sqrt()`, `x.sin()` and `x.cos()` (radians), each giving the same float type. They follow IEEE 754 where it defines the result (`sqrt` of a negative number is NaN); `sin` and `cos` may differ in the last bit between targets. In a web page they are the browser's `Math.sin` and `Math.cos`.
   - Other uses of `as` are `E0205`.
   - Casting into a range type follows section 5.4.
 - `T.try_from(x) -> Result<T, RangeError>` converts with a runtime check, and `T.clamp(x) -> T` converts to the nearest value of `T`. Both are available for every integer and range type, and take any integer. `RangeError` is a prelude enum with one variant, `OutOfRange`.
@@ -447,7 +454,7 @@ There is no flow sensitivity in M1. A test like `if x < 10` doesn't narrow `x`.
 
 - `a[i]` and `a[lo..hi]` on arrays and slices need `Size` (or range-of-`Size`) indices.
 - If the known interval proves the access is in bounds, no check is generated. Otherwise a runtime check is inserted, and a failure raises `ContractFault` in the current task.
-- This is a deliberate M1 simplification of the guide's `E0801` (section 13).
+- This is a deliberate M1 simplification of the guide's `E0801` (section 13). The compiler reports `E0801` only for a constant index past the end of an array constant inside a constant expression (section 3.2).
 
 ### 5.6 `@derive`
 
@@ -989,7 +996,7 @@ Memory report · system Mem · profile realtime
 
 `aether explain <code>` explains every code the compiler emits; a test checks none is missing.
 
-Codes the guide already defines: `E0110` (from M2: a board module imported in a web page, Appendix D), `E0403` (from M2), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0507` (from M2, Appendix D.9), `E0601`, `E0602`, `E0603`, `E0702`, `E0802`, `E0901`, `E1201` (from M2, Appendix D.5).
+Codes the guide already defines: `E0110` (from M2: a board module imported in a web page, Appendix D), `E0403` (from M2), `E0203`, `E0207`, `E0301`, `E0302`, `E0401`, `E0402`, `E0501`, `E0502`, `E0503`, `E0504`, `E0507` (from M2, Appendix D.9), `E0601`, `E0602`, `E0603`, `E0702`, `E0801` (from sitting 81: a constant index past the end of an array constant, section 3.2), `E0802`, `E0901`, `E1201` (from M2, Appendix D.5).
 
 New codes this spec adds. Except the internal `E0001`, they are listed in the guide's diagnostics index (`docs/src/appendix/diagnostics.md`) too.
 

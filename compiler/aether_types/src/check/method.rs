@@ -577,7 +577,7 @@ impl Cx<'_> {
             Ty::Vec(..) => vec!["push", "len", "get"],
             Ty::Ring(..) => vec!["push_overwrite", "len"],
             Ty::Quantity(_) => vec!["value_in"],
-            Ty::Float(_) => vec!["round", "floor", "ceil"],
+            Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
             Ty::Adt(id) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
             Ty::Result(..) | Ty::Option(_) => vec!["or_raise"],
             Ty::Pool(..) => vec!["take"],
@@ -633,6 +633,10 @@ impl Cx<'_> {
             (Ty::Float(_) | Ty::Var(_, VarKind::Float), "round" | "floor" | "ceil") => {
                 self.arguments(span, &name.name, &[], args);
                 return Ty::Int(IntTy::I32);
+            }
+            (Ty::Float(_) | Ty::Var(_, VarKind::Float), "abs" | "sqrt" | "sin" | "cos") => {
+                self.arguments(span, &name.name, &[], args);
+                return t.clone();
             }
             _ => {}
         }

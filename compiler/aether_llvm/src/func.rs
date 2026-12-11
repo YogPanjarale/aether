@@ -384,6 +384,17 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let r: BasicValueEnum = match op {
                     UnOp::Neg => self.b.build_float_neg(v.into_float_value(), "")?.into(),
                     UnOp::Not | UnOp::BitNot => self.b.build_not(v.into_int_value(), "")?.into(),
+                    UnOp::Abs | UnOp::Sqrt | UnOp::Sin | UnOp::Cos => {
+                        let v = v.into_float_value();
+                        let name = match op {
+                            UnOp::Abs => "llvm.fabs",
+                            UnOp::Sqrt => "llvm.sqrt",
+                            UnOp::Sin => "llvm.sin",
+                            _ => "llvm.cos",
+                        };
+                        let f = self.intrinsic(name, &[v.get_type().into()])?;
+                        basic(self.b.build_call(f, &[v.into()], "")?.try_as_basic_value())
+                    }
                 };
                 self.store(dest.ptr, r, &dest.ty)
             }

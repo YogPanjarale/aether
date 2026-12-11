@@ -211,7 +211,7 @@ impl Validator<'_> {
             Rvalue::Unary(op, x) => {
                 let t = self.operand(x)?;
                 let fits = match op {
-                    UnOp::Neg => matches!(t, Ty::Float(_)),
+                    UnOp::Neg | UnOp::Abs | UnOp::Sqrt | UnOp::Sin | UnOp::Cos => matches!(t, Ty::Float(_)),
                     UnOp::Not => t == Ty::Bool,
                     UnOp::BitNot => is_int(&t),
                 };

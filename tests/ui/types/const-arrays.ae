@@ -1,0 +1,21 @@
+//@ check-fail
+// Mistakes with array constants and the float methods.
+
+const UNTYPED = [1, 2, 3]
+const SHORT: [UInt8; 4] = [1, 2, 3]
+const WIDE: [UInt8; 2] = [1, 300]
+const MIXED: [Volt; 2] = [3.3 V, 5]
+const TABLE: [UInt8; 3] = [1, 2, 3]
+const PAST: UInt8 = TABLE[3]
+const COPY: [UInt16; 3] = TABLE
+
+fn pick(t: [UInt8; 3]) -> UInt8 {
+    match t {
+        TABLE => 1
+        _ => 0
+    }
+}
+
+fn root(n: Int32) -> Int32 {
+    n.sqrt()
+}

@@ -415,6 +415,17 @@ impl Fb<'_, '_> {
                 self.or_raise(dest, receiver, args);
                 return;
             }
+            (SrcTy::Float(_), "abs" | "sqrt" | "sin" | "cos") => {
+                let op = match m {
+                    "abs" => UnOp::Abs,
+                    "sqrt" => UnOp::Sqrt,
+                    "sin" => UnOp::Sin,
+                    _ => UnOp::Cos,
+                };
+                let x = self.operand(receiver);
+                self.assign(dest, Rvalue::Unary(op, x));
+                return;
+            }
             (SrcTy::Quantity(k), "value_in") => {
                 self.value_in(dest, receiver, *k, args);
                 return;

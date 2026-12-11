@@ -1,0 +1,39 @@
+//@ run-pass
+// Array constants and the float methods `abs`, `sqrt`, `sin` and `cos`.
+
+const COUNT: Size = 4
+const POWERS: [UInt8; COUNT] = [1, 2, 4, 8]
+const ZEROS: [Int16; 3] = [0; 3]
+const GRID: [[UInt8; 2]; 2] = [[1, 2], [3, 4]]
+const LIMITS: [Volt; 2] = [3.3 V, 5 V]
+const THIRD: UInt8 = POWERS[2]
+
+fn total() -> Int32 {
+    var sum: Int32 = 0
+    for p in POWERS {
+        sum += p as Int32
+    }
+    sum
+}
+
+@profile(realtime)
+system Tables {
+    task show every 1 s {
+        let i: Size = 3
+        let last = POWERS[i]
+        let corner = GRID[1][0]
+        let zero = ZEROS[0]
+        let sum = total()
+        let third = THIRD
+        let limit = LIMITS[1]
+        log.info("powers {last} {third} {sum}, grid {corner}, zero {zero}, limit {limit}")
+        let x: Float64 = -2.25
+        let a = x.abs()
+        let r = a.sqrt()
+        let s = (0.5 as Float64).sin()
+        let c = (0.0 as Float64).cos()
+        let f: Float32 = 16.0
+        let q = f.sqrt()
+        log.info("abs {a} sqrt {r} sin {s} cos {c} sqrt32 {q}")
+    }
+}

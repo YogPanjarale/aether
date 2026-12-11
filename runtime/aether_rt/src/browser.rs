@@ -28,11 +28,12 @@
 //! happens, in the same loop as the other releases, so a message a
 //! periodic task sends wakes a waiting async task in the same step.
 //!
-//! The module imports two functions from the loader, in the import module
+//! The module imports its functions from the loader, in the import module
 //! `aether`: `now()`, milliseconds since the page started as a `Float64`
-//! (`performance.now()`), and `write(ptr, len)`, a line of output (UTF-8 in
+//! (`performance.now()`); `write(ptr, len)`, a line of output (UTF-8 in
 //! linear memory), which the loader passes to `console.log` or to the
-//! page's own handler.
+//! page's own handler; and `sin(x)` and `cos(x)`, `Math.sin` and
+//! `Math.cos`, imported only by programs that use them.
 
 use core::cell::UnsafeCell;
 use core::fmt::Write as _;
@@ -49,6 +50,40 @@ unsafe extern "C" {
     /// A line of output: `len` bytes of UTF-8 at `ptr`.
     #[link_name = "write"]
     fn js_write(ptr: *const u8, len: usize);
+    /// `Math.sin` and `Math.cos`.
+    #[link_name = "sin"]
+    fn js_sin(x: f64) -> f64;
+    #[link_name = "cos"]
+    fn js_cos(x: f64) -> f64;
+}
+
+// `x.sin()` and `x.cos()` become calls to these. Taking them from the page
+// instead of the Rust math library keeps its argument-reduction tables
+// (about 3 KiB after gzip) out of the download. `sqrt` and `abs` are
+// WebAssembly instructions and need nothing.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sin(x: f64) -> f64 {
+    // SAFETY: the loader always provides `aether.sin`.
+    unsafe { js_sin(x) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cos(x: f64) -> f64 {
+    // SAFETY: the loader always provides `aether.cos`.
+    unsafe { js_cos(x) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sinf(x: f32) -> f32 {
+    // SAFETY: as for `sin`.
+    unsafe { js_sin(f64::from(x)) as f32 }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cosf(x: f32) -> f32 {
+    // SAFETY: as for `cos`.
+    unsafe { js_cos(f64::from(x)) as f32 }
 }
 
 /// The most tasks a system may have in a web page.

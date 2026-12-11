@@ -81,8 +81,9 @@ program is compiled, so the program is rejected until it holds.",
         "Not a constant expression",
         "A constant, an array length, a header clause or a `comptime assert`
 needs a value the compiler can work out: literals, other constants,
-arithmetic, comparisons, `as` between numbers, and `WIRE_SIZE` and
-`DATA_SIZE`.",
+arithmetic, comparisons, `as` between numbers, `WIRE_SIZE` and
+`DATA_SIZE`, and arrays of these. An array constant needs its type
+written: `const GAINS: [UInt8; 4] = [1, 2, 4, 8]`.",
     ),
     (
         "E0190",
@@ -403,6 +404,14 @@ SPEC 3.8 describes device declarations.",
         "Misplaced or missing `board`",
         "A system's `board = SimSat.take()` must be its first item and appear
 once, and it's needed before `owns` can take a peripheral.",
+    ),
+    (
+        "E0801",
+        "Index out of bounds",
+        "A constant index is past the end of an array constant, as in
+`TABLE[3]` when `TABLE` has three values. Indexes start at 0, so the last
+is one less than the length. (An index worked out at run time is checked
+then instead, and raises `ContractFault`.)",
     ),
     (
         "E0802",

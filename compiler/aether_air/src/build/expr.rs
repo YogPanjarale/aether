@@ -348,6 +348,26 @@ impl Fb<'_, '_> {
         })
     }
 
+    /// An array constant, built element by element where it's used.
+    fn const_array(&mut self, dest: Place, v: &Value, ty: &Ty) {
+        let (Value::Array(xs), Ty::Array(elem, _)) = (v, ty) else {
+            return;
+        };
+        let mut ops = Vec::with_capacity(xs.len());
+        for x in xs {
+            let op = match x {
+                Value::Array(_) => {
+                    let t = self.temp((**elem).clone());
+                    self.const_array(Place::local(t), x, elem);
+                    Operand::Copy(Place::local(t))
+                }
+                x => Operand::Const(value(x, elem).unwrap_or(Const::Unit)),
+            };
+            ops.push(op);
+        }
+        self.assign(dest, Rvalue::Aggregate(Aggregate::Array((**elem).clone()), ops));
+    }
+
     // ---- expressions -------------------------------------------------------------
 
     /// Evaluates `e` and writes its value to `dest`.
@@ -359,7 +379,12 @@ impl Fb<'_, '_> {
         }
         match &e.kind {
             ExprKind::Name(id) => {
-                if let Some(p) = self.try_place(e) {
+                if let Some(Res::Def(d)) = self.cx.res.get(self.file, id.span)
+                    && let Some((v @ Value::Array(_), _)) = self.cx.types.consts.consts.get(&d)
+                {
+                    let ty = self.ty_of(e);
+                    self.const_array(dest, v, &ty);
+                } else if let Some(p) = self.try_place(e) {
                     let v = self.use_place(p);
                     self.assign(dest, Rvalue::Use(v));
                 } else if let Some(Res::Prelude(p)) = self.cx.res.get(self.file, id.span) {

@@ -26,7 +26,7 @@
 
 use std::fmt::Write as _;
 
-use aether_air::{FloatTy, FnId, IntTy, Module, Ty};
+use aether_air::{FloatTy, FnId, IntTy, Module, Rvalue, Stmt, Ty, UnOp};
 use inkwell::attributes::AttributeLoc;
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, IntValue};
@@ -413,6 +413,13 @@ pub fn loader(name: &str, m: &Module) -> String {
     for s in &used {
         dom.push_str(s.code);
     }
+    // The browser runtime's `sin` and `cos` call the page's, so only a
+    // program that uses them imports them.
+    let trig = if uses_trig(m) {
+        "      sin: Math.sin,\n      cos: Math.cos,\n"
+    } else {
+        ""
+    };
     let deliver = if !used.is_empty() {
         "    for (const key of pending.splice(0)) instance.exports.aether_js_signal(key);\n"
     } else {
@@ -501,7 +508,7 @@ export async function start(options = {{}}) {{
     aether: {{
       now: () => performance.now(),
       write: (ptr, len) => output(text(ptr, len)),
-    }},
+{trig}    }},
     js: {{
 {imports}    }},
   }};
@@ -600,6 +607,15 @@ fn uses(m: &Module, prefix: &str) -> bool {
     m.js_imports
         .iter()
         .any(|i| m.function(i.function).name.starts_with(prefix))
+}
+
+/// Whether the program calls `x.sin()` or `x.cos()`.
+fn uses_trig(m: &Module) -> bool {
+    m.functions
+        .iter()
+        .flat_map(|f| &f.blocks)
+        .flat_map(|b| &b.stmts)
+        .any(|s| matches!(s, Stmt::Assign(_, Rvalue::Unary(UnOp::Sin | UnOp::Cos, _))))
 }
 
 /// Whether the program uses a standard module that signals tasks from

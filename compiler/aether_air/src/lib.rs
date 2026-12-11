@@ -515,6 +515,11 @@ pub enum UnOp {
     Not,
     /// `~` on integers.
     BitNot,
+    /// Floats only: `x.abs()`, `x.sqrt()`, `x.sin()` and `x.cos()`.
+    Abs,
+    Sqrt,
+    Sin,
+    Cos,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

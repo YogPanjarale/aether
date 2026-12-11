@@ -808,10 +808,12 @@ fn number_functions() {
         first(&format!("{ch}fn f() -> Ch {{ Ch.clamp(true) }}")),
         "E0201: `Ch.clamp` takes an integer, found `Bool` @ 2:25"
     );
+    ok("fn f(x: Float) -> Float { x.sqrt() + x.abs() + x.sin() + x.cos() }");
+    ok("fn f(x: Float64) -> Float64 { x.sin() }");
     assert_eq!(
-        errors("fn f(x: Float) -> Float { x.sqrt() }"),
+        errors("fn f(x: Float) -> Float { x.tan() }"),
         [
-            "E0204: `Float32` has no method `sqrt` @ 1:29 (unknown method) note: its methods are `round`, `floor` and `ceil`"
+            "E0204: `Float32` has no method `tan` @ 1:29 (unknown method) note: its methods are `round`, `floor`, `ceil`, `abs`, `sqrt`, `sin` and `cos`"
         ]
     );
 }

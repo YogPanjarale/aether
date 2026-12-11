@@ -1,0 +1,51 @@
+error[E0131]: an array constant needs its type written
+ --> tests/ui/types/const-arrays.ae:4:17
+  |
+4 | const UNTYPED = [1, 2, 3]
+  |                 ^^^^^^^^^ type not known
+  |
+help: write it, as in `const TABLE: [UInt8; 4] = [1, 2, 4, 8]`
+
+error[E0201]: expected `[UInt8; 4]`, found 3 values
+ --> tests/ui/types/const-arrays.ae:5:27
+  |
+5 | const SHORT: [UInt8; 4] = [1, 2, 3]
+  |                           ^^^^^^^^^ needs 4 values
+
+error[E0102]: 300 doesn't fit `UInt8`
+ --> tests/ui/types/const-arrays.ae:6:30
+  |
+6 | const WIDE: [UInt8; 2] = [1, 300]
+  |                              ^^^ `UInt8` holds 0 to 255
+
+error[E0201]: expected `Volt`, found `Float32`
+ --> tests/ui/types/const-arrays.ae:7:34
+  |
+7 | const MIXED: [Volt; 2] = [3.3 V, 5]
+  |                                  ^ this is `Float32`
+  |
+help: write the unit, as in `5 V`
+
+error[E0801]: index 3 is out of bounds
+ --> tests/ui/types/const-arrays.ae:9:27
+  |
+9 | const PAST: UInt8 = TABLE[3]
+  |                           ^ the array has 3 values
+
+error[E0201]: expected `[UInt16; 3]`, found `[UInt8; 3]`
+  --> tests/ui/types/const-arrays.ae:10:27
+   |
+10 | const COPY: [UInt16; 3] = TABLE
+   |                           ^^^^^ this is `[UInt8; 3]`
+
+error[E0190]: array constants can't be patterns yet
+  --> tests/ui/types/const-arrays.ae:14:9
+   |
+14 |         TABLE => 1
+   |         ^^^^^ an array constant
+
+error[E0204]: `Int32` has no method `sqrt`
+  --> tests/ui/types/const-arrays.ae:20:7
+   |
+20 |     n.sqrt()
+   |       ^^^^ unknown method

@@ -32,6 +32,8 @@ pub enum Value {
     Char(char),
     Str(String),
     Quantity(f64, QuantityKind),
+    /// `[a, b, c]` or `[x; n]`, element by element.
+    Array(Vec<Value>),
 }
 
 impl Value {
@@ -45,6 +47,10 @@ impl Value {
 
     pub fn display(&self) -> String {
         match *self {
+            Value::Array(ref xs) => {
+                let shown: Vec<String> = xs.iter().map(Value::display).collect();
+                format!("[{}]", shown.join(", "))
+            }
             Value::Int(v) => v.to_string(),
             Value::Float(f) => trim(f),
             Value::Bool(b) => b.to_string(),
@@ -623,7 +629,7 @@ impl Eval<'_> {
             "not allowed in a constant",
         );
         self.add(i, |d| {
-            d.note("constants can use literals, other constants, arithmetic, comparisons, `and`, `or`, `not`, numeric `as`, and a packet's `WIRE_SIZE` and `DATA_SIZE`")
+            d.note("constants can use literals, other constants, arithmetic, comparisons, `and`, `or`, `not`, numeric `as`, a packet's `WIRE_SIZE` and `DATA_SIZE`, and arrays and indexes of these")
         });
         None
     }
@@ -725,6 +731,25 @@ impl Eval<'_> {
                 Some((v, vt))
             }
             (Ty::Quantity(k), Value::Quantity(_, vk)) if k == vk => Some((v, vt)),
+            (Ty::Array(elem, n), Value::Array(xs)) => {
+                let want = usize::try_from(self.bound(n)?).ok()?;
+                let same_elem = matches!(&vt, Ty::Array(e, _) if **e == **elem);
+                if !same_elem {
+                    return mismatch(self);
+                }
+                if xs.len() != want {
+                    let shown = self.show(target);
+                    self.error(
+                        file,
+                        span,
+                        "E0201",
+                        format!("expected `{shown}`, found {} values", xs.len()),
+                        &format!("needs {want} values"),
+                    );
+                    return None;
+                }
+                Some((v, Ty::Array(elem.clone(), Const::Value(want as i128))))
+            }
             (
                 Ty::Int(_)
                 | Ty::Range { .. }
@@ -732,7 +757,8 @@ impl Eval<'_> {
                 | Ty::Bool
                 | Ty::Char
                 | Ty::Str
-                | Ty::Quantity(_),
+                | Ty::Quantity(_)
+                | Ty::Array(..),
                 _,
             ) => mismatch(self),
             _ => {
@@ -742,7 +768,7 @@ impl Eval<'_> {
                     span,
                     "E0131",
                     format!("constants of type `{shown}` are not supported"),
-                    "not a number, quantity, Boolean, character or string",
+                    "not a number, quantity, Boolean, character, string or array of those",
                 );
                 None
             }
@@ -852,9 +878,80 @@ impl Eval<'_> {
                 self.fits(file, e.span, r, t)
             }
             ExprKind::Binary { op, lhs, rhs } => self.binary(file, e.span, *op, lhs, rhs, expected),
+            ExprKind::Array(_) | ExprKind::ArrayRepeat { .. } => self.array(file, e, expected),
+            ExprKind::Index { base, index } => self.index(file, e.span, base, index),
             ExprKind::Cast { expr, ty } => self.cast(file, e.span, expr, ty),
             ExprKind::Error => None,
             _ => self.not_constant(file, e.span),
+        }
+    }
+
+    /// `[a, b, c]` or `[x; n]` as a constant. The array's type comes from
+    /// the context, so its elements know their type.
+    fn array(&mut self, file: FileId, e: &Expr, expected: Option<&Ty>) -> Option<(Value, Ty)> {
+        let Some(Ty::Array(elem, _)) = expected else {
+            let i = self.error(
+                file,
+                e.span,
+                "E0131",
+                "an array constant needs its type written".into(),
+                "type not known",
+            );
+            self.add(i, |d| {
+                d.help("write it, as in `const TABLE: [UInt8; 4] = [1, 2, 4, 8]`")
+            });
+            return None;
+        };
+        let elem = (**elem).clone();
+        let one = |this: &mut Self, x: &Expr| {
+            let v = this.eval(file, x, Some(&elem))?;
+            this.coerce(file, x.span, v, &elem).map(|(v, _)| v)
+        };
+        let values = match &e.kind {
+            ExprKind::Array(xs) => {
+                let mut values = Vec::with_capacity(xs.len());
+                let mut ok = true;
+                for x in xs {
+                    match one(self, x) {
+                        Some(v) => values.push(v),
+                        None => ok = false,
+                    }
+                }
+                ok.then_some(values)?
+            }
+            ExprKind::ArrayRepeat { value, count } => {
+                let (n, _) = self.eval(file, count, Some(&Ty::Int(IntTy::Size)))?;
+                let Value::Int(n) = n else {
+                    return self.not_constant(file, count.span);
+                };
+                let v = one(self, value)?;
+                vec![v; usize::try_from(n).ok()?]
+            }
+            _ => return self.not_constant(file, e.span),
+        };
+        let n = values.len() as i128;
+        Some((Value::Array(values), Ty::Array(Box::new(elem), Const::Value(n))))
+    }
+
+    /// `TABLE[i]` with a constant `i`.
+    fn index(&mut self, file: FileId, span: Span, base: &Expr, index: &Expr) -> Option<(Value, Ty)> {
+        let (b, bt) = self.eval(file, base, None)?;
+        let (i, _) = self.eval(file, index, Some(&Ty::Int(IntTy::Size)))?;
+        let (Value::Array(xs), Ty::Array(elem, _), Value::Int(i)) = (b, bt, i) else {
+            return self.not_constant(file, span);
+        };
+        match usize::try_from(i).ok().and_then(|i| xs.get(i)) {
+            Some(v) => Some((v.clone(), *elem)),
+            None => {
+                self.error(
+                    file,
+                    index.span,
+                    "E0801",
+                    format!("index {i} is out of bounds"),
+                    &format!("the array has {} values", xs.len()),
+                );
+                None
+            }
         }
     }
 

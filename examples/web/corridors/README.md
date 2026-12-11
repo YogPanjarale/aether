@@ -2,8 +2,8 @@
 
 A small first-person maze game: find the green beacon in a dark station. The game is an Aether program for a web page; it's on the guide's "Try it in the browser" page too.
 
-- **Ray casting, in Aether.** A periodic task, `frame`, runs about 30 times a second. It moves the player (sliding along walls), then casts one ray per screen column through the map, a grid stepped cell by cell, and draws a strip whose height shrinks with the distance to the wall it hit. The map is a `match` on the row with one binary literal per row.
-- **JavaScript does only what Aether can't yet.** `src/screen.js`, declared with `extern "js"`, draws the strips on a canvas, reports which keys are held, and lends `sin` and `cos`.
+- **Ray casting, in Aether.** A periodic task, `frame`, runs about 30 times a second. It moves the player (sliding along walls), then casts one ray per screen column through the map, a grid stepped cell by cell, and draws a strip whose height shrinks with the distance to the wall it hit. The map is an array constant with one binary literal per row.
+- **JavaScript does only what Aether can't yet.** `src/screen.js`, declared with `extern "js"`, draws the strips on a canvas and reports which keys are held.
 - **The page can't freeze:** the ray's loop is `while … bound 40`, so the compiler knows each frame ends.
 
 ```sh

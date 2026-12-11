@@ -359,6 +359,15 @@ impl Cx<'_> {
                         .get(&d)
                         .map(|c| c.1.clone())
                         .unwrap_or(Ty::Error);
+                    if matches!(ct, Ty::Array(..)) {
+                        self.error(
+                            p.span,
+                            "E0190",
+                            "array constants can't be patterns yet".into(),
+                            "an array constant",
+                        );
+                        return P::Wild;
+                    }
                     if !self.unify(&ops::base(&ct), &ops::base(&t)) {
                         let shown = self.show(&ct);
                         return self.pattern_mismatch(p, &t, &shown);
