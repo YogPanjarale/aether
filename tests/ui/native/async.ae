@@ -1,0 +1,53 @@
+//@ run-pass
+//@ run-for: 120ms
+// Async tasks in a native program (SPEC E.11): `work` waits on a channel
+// and sleeps, in the background; it allocates freely, having no deadline.
+// `flaky` raises on its third job and restarts, its body starting again.
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+    channel jobs: Channel<UInt32, capacity = 4, overflow = reject>
+
+    task make every 10 ms
+        state n: UInt32 = 0
+    {
+        n = n + 1
+        let _ = jobs.tx.try_send(n)
+    }
+
+    async task work {
+        var seen: List<UInt32, in main> = List.new()
+        loop {
+            let j = jobs.rx.recv().await
+            seen.push(j)
+            if seen.len() % 3 == 0 {
+                let k = seen.len()
+                log.info("job {j}, {k} so far")
+            }
+            if seen.len() == 6 {
+                sleep(25 ms).await
+                log.info("rested")
+            }
+        }
+    }
+
+    channel pings: Channel<UInt8, capacity = 2, overflow = drop_oldest>
+
+    task ping every 30 ms {
+        pings.tx.send(1)
+    }
+
+    async task flaky on fault restart {
+        var count: UInt8 = 0
+        loop {
+            let p = pings.rx.recv().await
+            count = count + p
+            log.info("ping {count}")
+            if count == 2 {
+                let zero: UInt8 = 0
+                let boom = count / zero
+            }
+        }
+    }
+}

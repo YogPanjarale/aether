@@ -745,14 +745,21 @@ impl<'a> Fx<'a> {
         let name = &task.name.name;
         if profile == aether_types::attrs::Profile::WasmBrowser {
             self.browser_task(name, &s);
-            self.page_loop(task, &s);
+            self.page_loop(task, &s, true);
             self.handlers(file, task, &s);
             return;
         }
         let deadline = self.deadline(file, task);
         let within = deadline.as_ref().map(|d| format!(" ({d})")).unwrap_or_default();
+        // A native async task runs in the background on the event loop
+        // (SPEC E.11): its loops must wait, as in a web page, and it has no
+        // deadline.
+        let is_async = matches!(task.release, Release::Async);
+        if is_async {
+            self.page_loop(task, &s, false);
+        }
 
-        if let Some(o) = &s.endless {
+        if let Some(o) = s.endless.as_ref().filter(|_| !is_async) {
             let (site, label) = match o.via {
                 None => (o.at, "this loop has no bound".to_string()),
                 Some(call) => (call, format!("`{}` has a loop with no bound", o.path[0])),
@@ -798,10 +805,11 @@ impl<'a> Fx<'a> {
                 None => (o.at, format!("{} uses `block`", o.what)),
                 Some(call) => (call, format!("`{}` may block without a bound", o.path[0])),
             };
+            let kind = if is_async { "async" } else { "real-time" };
             let i = self.error(
                 site,
                 "E0402",
-                format!("real-time task `{name}` calls a function that may block"),
+                format!("{kind} task `{name}` calls a function that may block"),
                 &label,
             );
             match o.via {
@@ -822,11 +830,17 @@ impl<'a> Fx<'a> {
                     self.add(i, |d| d.note(note));
                 }
             }
-            self.add(i, |d| {
-                d.note(format!(
-                    "blocking inside a real-time task can make it miss its deadline{within}"
-                ))
-            });
+            if is_async {
+                self.add(i, |d| {
+                    d.note("async tasks take turns on one event loop: while one blocks, the others wait")
+                });
+            } else {
+                self.add(i, |d| {
+                    d.note(format!(
+                        "blocking inside a real-time task can make it miss its deadline{within}"
+                    ))
+                });
+            }
             if let (None, Some(h)) = (o.via, &o.help) {
                 let h = h.clone();
                 self.add(i, |d| d.help(h));
@@ -926,22 +940,27 @@ impl<'a> Fx<'a> {
 
     /// `E0504` in a web page: a loop with no bound and no `.await` never
     /// gives the page back.
-    fn page_loop(&mut self, task: &TaskDecl, s: &Summary) {
+    /// `E0504` for a loop that never waits, in a task on an event loop: a
+    /// web page's (`page`), or a native async task.
+    fn page_loop(&mut self, task: &TaskDecl, s: &Summary, page: bool) {
         let Some(o) = &s.endless else { return };
         let (site, label) = match o.via {
             None => (o.at, "this loop has no bound and doesn't wait".to_string()),
             Some(call) => (call, format!("`{}` has a loop with no bound", o.path[0])),
         };
         let name = &task.name.name;
-        let i = self.error(
-            site,
-            "E0504",
-            format!("task `{name}` has a loop that never gives the page back"),
-            &label,
-        );
-        self.add(i, |d| {
-            d.note("a web page runs its tasks one at a time on its event loop: while this loop runs, nothing else on the page can")
-        });
+        let message = if page {
+            format!("task `{name}` has a loop that never gives the page back")
+        } else {
+            format!("async task `{name}` has a loop that never gives way")
+        };
+        let i = self.error(site, "E0504", message, &label);
+        let note = if page {
+            "a web page runs its tasks one at a time on its event loop: while this loop runs, nothing else on the page can"
+        } else {
+            "async tasks take turns on one event loop: while this loop runs without waiting, the others can't"
+        };
+        self.add(i, |d| d.note(note));
         let help = if matches!(task.release, Release::Async) {
             "wait in the loop with `.await`, such as `sleep(100 ms).await`, or give it a bound: `while cond bound N { ... }`"
         } else {

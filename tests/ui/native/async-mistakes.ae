@@ -1,0 +1,11 @@
+//@ check-fail
+// Async tasks in a native program run in the background, so they take no
+// `priority`, `deadline` or `@wcet`.
+
+@profile(native)
+system S {
+    async task a priority 3 { }
+    async task b deadline 5 ms { }
+    @wcet(1 ms)
+    async task c { }
+}

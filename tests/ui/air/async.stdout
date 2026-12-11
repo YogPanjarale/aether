@@ -1,7 +1,7 @@
 
 system async.Page {
     channel words: u32, capacity 4, drop_oldest
-    task listener: async, deadline 0, priority auto (rank 1), no wcet
+    task listener: async, deadline 0, priority auto (rank 0), no wcet
         owns (), state (total)
         setup async.Page.listener.setup, init async.Page.listener.init, body async.Page.listener.body
 }

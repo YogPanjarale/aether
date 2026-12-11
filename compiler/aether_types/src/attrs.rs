@@ -403,6 +403,36 @@ impl Attrs<'_> {
         }
     }
 
+    /// An async task in a native program runs in the background, below
+    /// every real-time task, without a deadline (SPEC E.11).
+    fn native_async_task(&mut self, t: &TaskDecl) {
+        let wcet = t
+            .attrs
+            .iter()
+            .find(|a| a.name.name == "wcet")
+            .map(|a| (a.span, "@wcet"));
+        let clauses = [
+            t.priority.as_ref().map(|e| (e.span, "priority")),
+            t.deadline.as_ref().map(|e| (e.span, "deadline")),
+            wcet,
+        ];
+        for (span, what) in clauses.into_iter().flatten() {
+            let i = self.error(
+                span,
+                "E0406",
+                format!(
+                    "`{what}` is for real-time tasks; `{}` is an async task",
+                    t.name.name
+                ),
+                "not on an async task",
+            );
+            self.add(i, |d| {
+                d.note("async tasks run in the background, when no real-time task is ready, so nothing can promise a deadline")
+                    .help(format!("remove `{what}`, or make the task periodic"))
+            });
+        }
+    }
+
     fn derive_names(&mut self, a: &Attribute) {
         let mut seen = Vec::new();
         for arg in &a.args {
@@ -496,6 +526,11 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                                 });
                             }
                             SystemMember::Task(t) if profile == Profile::WasmBrowser => cx.browser_task(t),
+                            SystemMember::Task(t)
+                                if profile == Profile::Native && matches!(t.release, Release::Async) =>
+                            {
+                                cx.native_async_task(t)
+                            }
                             SystemMember::Task(t) if matches!(t.release, Release::Async) => {
                                 let i = cx.error(
                                     t.name.span,
@@ -507,7 +542,7 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                                     "async task",
                                 );
                                 cx.add(i, |d| {
-                                    d.note("async tasks run in web pages, `@profile(wasm_browser)`, so far")
+                                    d.note("async tasks run in web pages and native programs, `@profile(wasm_browser)` and `@profile(native)`")
                                         .help("in a real-time system, use a periodic task at a low priority")
                                 });
                             }

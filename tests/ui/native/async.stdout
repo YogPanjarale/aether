@@ -1,0 +1,11 @@
+[500 ns] info flaky: ping 1
+[20 ms] info work: job 3, 3 so far
+[30 ms] info flaky: ping 2
+[30 ms] fault flaky: ArithmeticFault, restarting
+[50 ms] info work: job 6, 6 so far
+[60 ms] info flaky: ping 1
+[75 ms] info work: rested
+[80 ms] info work: job 9, 9 so far
+[90 ms] info flaky: ping 2
+[90 ms] fault flaky: ArithmeticFault, restarting
+[110 ms] info work: job 12, 12 so far

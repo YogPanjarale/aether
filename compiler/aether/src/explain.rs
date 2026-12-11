@@ -296,7 +296,12 @@ promise about its allocations.",
         "`priority`, `deadline` and `@wcet` describe real-time tasks. In a web
 page (`@profile(wasm_browser)`) tasks run one at a time on the browser's
 event loop, as soon as it gets to them, so nothing can promise a deadline
-and priorities have no meaning. Remove the clause.",
+and priorities have no meaning. Remove the clause.
+
+The same goes for an async task in a native program (`@profile(native)`):
+it runs in the background, when no real-time task is ready, so it takes no
+`priority`, `deadline` or `@wcet`. Make it a periodic task if it needs
+them.",
     ),
     (
         "E0501",

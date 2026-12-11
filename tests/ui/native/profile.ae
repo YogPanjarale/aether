@@ -1,7 +1,0 @@
-//@ check-fail
-// Async tasks in a native system wait for M3's executor.
-
-@profile(native)
-system Server {
-    async task listen { }
-}

@@ -1345,7 +1345,7 @@ From sitting 83. M3 adds the `native` profile, for programs that own a computer 
 
 - `@profile(native)` on a system, and `profile = "native"` in `aether.toml`.
 - Tasks follow the `realtime` rules (section 7), and the schedule is analysed the same way. The schedule report ends with a note that the analysis is advisory, because the operating system can delay any task.
-- Async tasks are `E0190` until M3's executor row.
+- Async tasks are allowed from sitting 90 (E.11); before that they were `E0190`.
 - Heaps are allowed (E.2). From sitting 88 they're allowed in `wasm_browser` too (E.9); in `realtime` a `heap` is `E0403`, with help suggesting a `pool`.
 - From sitting 88, a task with a written `deadline` must not allocate from a heap (`E0405`, E.8).
 
@@ -1529,4 +1529,25 @@ $ build/main --for 250ms
 - **Deadlines:** an activation still running at its deadline raises `TimingFault`, at its next loop iteration or as it ends, as in the simulator (section 7). `on fault` applies as usual.
 - **Heaps** use the system's allocator, with each heap's `limit` counted as in the simulator.
 - **The runtime** is `aether_rt` with the `os` feature, built by `cargo build-os` (DEVELOPING.md). It shares its event loop with the browser runtime.
-- **Not yet:** async tasks (`E0190` on `native` until sitting 90), sockets and files, signals such as Ctrl-C ending the program cleanly, and other operating systems.
+- **Not yet:** sockets and files, signals such as Ctrl-C ending the program cleanly, and other operating systems.
+
+### E.11 Async tasks in native programs
+
+From sitting 90. A native system may have async tasks, written as in a web page (Appendix D.4): `async task name { ... }`, with `.await` on `rx.recv()` and `sleep(d)`.
+
+```aether
+async task work {
+    loop {
+        let j = jobs.rx.recv().await
+        log.info("job {j}")
+    }
+}
+```
+
+- **In the background:** an async task runs when no real-time task is ready. It ranks below every real-time task (rank 0 in `aether debug air`), has no deadline, and isn't in the schedule analysis. A real-time task preempts it on the simulator, at a loop iteration; on Linux nothing preempts (E.10), so it runs until it waits.
+- **Clauses:** `priority`, `deadline` and `@wcet` on an async task are `E0406` "`priority` is for real-time tasks; `a` is an async task", with help to remove the clause or make the task periodic.
+- **Loops** must wait: a loop that never reaches an `.await` is `E0504` "async task `t` has a loop that never gives way", with a note that async tasks take turns on one event loop. A loop with a bound is fine. Blocking without a bound is `E0402`, as for a real-time task.
+- **Allocation:** with no deadline, an async task may allocate from a heap (`E0405` doesn't apply, E.8).
+- **Running:** the body starts when the program starts; each turn polls it until it waits, returns or raises. A task waiting on a channel is polled again when the channel holds a message, and one waiting on `sleep` when its time comes. `on fault restart` makes its state again and starts the body again; without `on fault`, a fault stops the program (`E0901` as for any task).
+- **The same lines on both platforms:** `aether sim` polls it on simulated time, and the Linux program on the real clock, through the same event loop as a web page. A test checks that `tests/ui/native/async.ae` prints the same lines on both.
+- **Not yet:** `priority background` written out, `select`, `with_timeout`, and waiting on file descriptors (sitting 91).

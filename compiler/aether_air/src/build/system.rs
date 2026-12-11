@@ -209,9 +209,12 @@ impl Cx<'_> {
 /// Ranks tasks, higher first (SPEC 7.1): written priorities above assigned
 /// ones, which are deadline-monotonic with ties by declaration order. Each
 /// written priority `p` ranks `1000 + p`; assigned ones rank `1 … n`.
+///
+/// Async tasks rank 0: they run in the background, when no real-time task
+/// is ready (SPEC E.11).
 fn rank(tasks: &mut [Task]) {
     let mut auto: Vec<usize> = (0..tasks.len())
-        .filter(|&i| tasks[i].priority.is_none())
+        .filter(|&i| tasks[i].priority.is_none() && !matches!(tasks[i].release, Release::Async))
         .collect();
     auto.sort_by_key(|&i| (tasks[i].deadline_ns, i));
     let n = auto.len() as u32;
@@ -223,7 +226,7 @@ fn rank(tasks: &mut [Task]) {
     for (i, t) in tasks.iter_mut().enumerate() {
         t.rank = match t.priority {
             Some(p) => 1000 + u32::from(p),
-            None => ranks[&i],
+            None => ranks.get(&i).copied().unwrap_or(0),
         };
     }
 }

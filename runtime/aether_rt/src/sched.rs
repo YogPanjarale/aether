@@ -18,6 +18,14 @@
 //!
 //! Each task's time on the processor is measured, activation by
 //! activation; `--timing` prints the longest ([`print_timing`]).
+//!
+//! Async tasks (native programs, SPEC E.11) have a thread too. Their body
+//! is started at start, and each turn is one poll instead of an
+//! activation: it runs until the body waits, returns or raises. A task
+//! that waits is polled again when its channel holds a message or its
+//! time comes ([`AsyncRun`]). Async tasks rank below every real-time task,
+//! so they run when no real-time task is ready, and are preempted like any
+//! task.
 
 use core::fmt::Write;
 use std::sync::{Condvar, Mutex};
@@ -25,7 +33,7 @@ use std::vec::Vec;
 
 use crate::abi::{self, Program, Task};
 use crate::fmt::{Line, duration};
-use crate::{FAULT_TIMING, emit, now, set_now, state};
+use crate::{FAULT_TIMING, Wait, emit, now, set_now, state};
 
 /// Why the simulation stopped early.
 #[derive(Clone, Copy, Debug)]
@@ -96,6 +104,31 @@ struct Slot {
     /// The longest activation so far, and how many have finished.
     longest: i64,
     activations: u64,
+    /// Where an async task is; `Done` for every other task.
+    run: AsyncRun,
+}
+
+/// Where an async task is.
+#[derive(Clone, Copy)]
+enum AsyncRun {
+    /// To be polled as soon as it's its turn.
+    Ready,
+    Waiting(Wait),
+    /// Its body has returned, or it isn't async.
+    Done,
+}
+
+impl AsyncRun {
+    /// Whether the task is to be polled at `t`.
+    fn ready(self, t: i64) -> bool {
+        match self {
+            AsyncRun::Ready => true,
+            AsyncRun::Done => false,
+            AsyncRun::Waiting(w) => {
+                (!w.channel.is_null() && unsafe { (*w.channel).len } > 0) || w.until.is_some_and(|u| u <= t)
+            }
+        }
+    }
 }
 
 /// The scheduler's state, shared with the running task's preemption
@@ -169,6 +202,7 @@ fn worker(i: usize, task: &'static Task) {
     loop {
         let outcome = match command {
             Command::Start => start(task),
+            Command::Activate if task.release == abi::RELEASE_ASYNC => poll_async(i, task),
             Command::Activate => activate(task),
             Command::Resume => unreachable!("a task is resumed inside its activation"),
         };
@@ -194,10 +228,10 @@ fn should_yield(t: i64) -> bool {
 /// Whether a task is released by `t`.
 fn released(slot: &Slot, t: i64) -> bool {
     let task = unsafe { &*slot.task };
-    if task.release == abi::RELEASE_EVERY {
-        slot.next <= t
-    } else {
-        sporadic_ready(slot, t)
+    match task.release {
+        abi::RELEASE_EVERY => slot.next <= t,
+        abi::RELEASE_ASYNC => slot.run.ready(t),
+        _ => sporadic_ready(slot, t),
     }
 }
 
@@ -332,6 +366,7 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
                 used: 0,
                 longest: 0,
                 activations: 0,
+                run: AsyncRun::Done,
             });
         }
     }
@@ -358,9 +393,12 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
 
     // Start: each task takes its peripherals, then makes its state, in
     // declaration order. It takes no simulated time.
-    for i in 0..tasks.len() {
+    for (i, task) in tasks.iter().enumerate() {
         if let Report::Done(Err(e)) = hand_to(i, Command::Start) {
             return Err(e);
+        }
+        if task.release == abi::RELEASE_ASYNC {
+            sched().slots[i].run = AsyncRun::Ready;
         }
         set_now(0);
     }
@@ -401,7 +439,8 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
             let task = unsafe { &*slot.task };
             let ready = slot.pending
                 || slot.preempted
-                || (task.release == abi::RELEASE_ON && sporadic_ready(slot, t));
+                || (task.release == abi::RELEASE_ON && sporadic_ready(slot, t))
+                || (task.release == abi::RELEASE_ASYNC && slot.run.ready(t));
             if ready && best.is_none_or(|b| unsafe { &*sc.slots[b].task }.rank < task.rank) {
                 best = Some(i);
             }
@@ -412,11 +451,18 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
             let mut next = until_ns.min(crate::board::next_arrival().unwrap_or(until_ns));
             for slot in &sc.slots {
                 let task = unsafe { &*slot.task };
-                if task.release == abi::RELEASE_EVERY {
-                    next = next.min(slot.next);
-                } else if unsafe { &*task.channel }.len > 0 {
-                    let at = slot.last.map_or(t, |l| l + task.interval_ns.max(1));
-                    next = next.min(at.max(t + 1));
+                match task.release {
+                    abi::RELEASE_EVERY => next = next.min(slot.next),
+                    abi::RELEASE_ASYNC => {
+                        if let AsyncRun::Waiting(Wait { until: Some(u), .. }) = slot.run {
+                            next = next.min(u.max(t + 1));
+                        }
+                    }
+                    _ if unsafe { &*task.channel }.len > 0 => {
+                        let at = slot.last.map_or(t, |l| l + task.interval_ns.max(1));
+                        next = next.min(at.max(t + 1));
+                    }
+                    _ => {}
                 }
             }
             set_now(next);
@@ -485,7 +531,7 @@ fn check_stop() -> Result<(), Stopped> {
     Ok(())
 }
 
-/// At start: `owns`, then `state`.
+/// At start: `owns`, then `state`, then an async task's body starts.
 fn start(task: &Task) -> Result<(), Stopped> {
     enter(task);
     unsafe { state() }.raised = None;
@@ -494,7 +540,48 @@ fn start(task: &Task) -> Result<(), Stopped> {
         report(task, "at start; stopping");
         return Err(Stopped::Fault);
     }
+    if task.release == abi::RELEASE_ASYNC {
+        unsafe { (task.body)(task.owns, task.state) };
+    }
     check_stop()
+}
+
+/// One poll of async task `i`: its body runs until it waits, returns or
+/// raises. After a fault that doesn't stop the program, the body starts
+/// again.
+fn poll_async(i: usize, task: &Task) -> Result<(), Stopped> {
+    enter(task);
+    let s = unsafe { state() };
+    s.raised = None;
+    s.wait = Wait::NONE;
+    let Some(poll) = task.poll else {
+        sched().slots[i].run = AsyncRun::Done;
+        return Ok(());
+    };
+    let outcome = unsafe { poll() };
+    check_stop()?;
+    match outcome {
+        abi::POLL_READY => {
+            sched().slots[i].run = AsyncRun::Done;
+            Ok(())
+        }
+        abi::POLL_PENDING => {
+            let w = unsafe { state() }.wait;
+            if w.until.is_none() && w.channel.is_null() {
+                unsafe { state() }.stop =
+                    Some("internal error: an async task suspended without waiting for anything");
+                return check_stop();
+            }
+            sched().slots[i].run = AsyncRun::Waiting(w);
+            Ok(())
+        }
+        _ => {
+            after_fault(task)?;
+            unsafe { (task.body)(task.owns, task.state) };
+            sched().slots[i].run = AsyncRun::Ready;
+            Ok(())
+        }
+    }
 }
 
 /// One activation, and what follows a fault.
@@ -511,6 +598,12 @@ fn activate(task: &Task) -> Result<(), Stopped> {
     if !raised {
         return Ok(());
     }
+    after_fault(task)
+}
+
+/// What follows a fault in `task`: `on fault restart` makes its state
+/// again, `ignore` goes on, and otherwise the simulation stops.
+fn after_fault(task: &Task) -> Result<(), Stopped> {
     match task.on_fault {
         abi::ON_FAULT_RESTART => {
             report(task, "restarting");

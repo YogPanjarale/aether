@@ -77,7 +77,9 @@ impl<'a> Parser<'a> {
             }
             self.after_continuation = false;
         }
-        if !attrs.is_empty() && !self.at_kw(K::Task) {
+        let at_task =
+            self.at_kw(K::Task) || (self.at_kw(K::Async) && matches!(self.nth(1), T::Keyword(K::Task)));
+        if !attrs.is_empty() && !at_task {
             let span = attrs[0].span;
             self.error(
                 "E0101",

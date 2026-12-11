@@ -1407,3 +1407,44 @@ fn native_programs_run_on_linux() {
     assert_eq!(bad.status.code(), Some(2));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Async tasks in a native program (SPEC E.11) print the same lines on
+/// Linux as on the simulator, whose output `tests/ui/native/async.stdout`
+/// records; only the times differ.
+#[test]
+fn native_async_tasks_run_on_linux_as_on_the_simulator() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-os-async-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "tests/ui/native/async.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let out = Command::new(dir.join("async"))
+        .args(["--for", "120ms"])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let messages = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter_map(|l| l.split_once("] ").map(|(_, m)| m.to_string()))
+            .filter(|m| !m.starts_with("finished"))
+            .collect()
+    };
+    let recorded = std::fs::read_to_string(format!("{root}/tests/ui/native/async.stdout")).unwrap();
+    assert_eq!(
+        messages(&String::from_utf8_lossy(&out.stdout)),
+        messages(&recorded)
+    );
+}

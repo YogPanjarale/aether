@@ -1,0 +1,13 @@
+//@ check-fail
+// A loop in a native async task must wait: async tasks take turns on one
+// event loop.
+
+@profile(native)
+system S {
+    async task spin {
+        var n: UInt32 = 0
+        loop {
+            n = n + 1
+        }
+    }
+}

@@ -1,0 +1,26 @@
+error[E0406]: `priority` is for real-time tasks; `a` is an async task
+ --> tests/ui/native/async-mistakes.ae:7:27
+  |
+7 |     async task a priority 3 { }
+  |                           ^ not on an async task
+  |
+note: async tasks run in the background, when no real-time task is ready, so nothing can promise a deadline
+help: remove `priority`, or make the task periodic
+
+error[E0406]: `deadline` is for real-time tasks; `b` is an async task
+ --> tests/ui/native/async-mistakes.ae:8:27
+  |
+8 |     async task b deadline 5 ms { }
+  |                           ^^^^ not on an async task
+  |
+note: async tasks run in the background, when no real-time task is ready, so nothing can promise a deadline
+help: remove `deadline`, or make the task periodic
+
+error[E0406]: `@wcet` is for real-time tasks; `c` is an async task
+ --> tests/ui/native/async-mistakes.ae:9:5
+  |
+9 |     @wcet(1 ms)
+  |     ^^^^^^^^^^^ not on an async task
+  |
+note: async tasks run in the background, when no real-time task is ready, so nothing can promise a deadline
+help: remove `@wcet`, or make the task periodic

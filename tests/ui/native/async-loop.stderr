@@ -1,0 +1,8 @@
+error[E0504]: async task `spin` has a loop that never gives way
+ --> tests/ui/native/async-loop.ae:9:9
+  |
+9 |         loop {
+  |         ^^^^ this loop has no bound and doesn't wait
+  |
+note: async tasks take turns on one event loop: while this loop runs without waiting, the others can't
+help: wait in the loop with `.await`, such as `sleep(100 ms).await`, or give it a bound: `while cond bound N { ... }`
