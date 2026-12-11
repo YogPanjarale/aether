@@ -1812,3 +1812,74 @@ fn files_work_on_the_simulator_and_linux() {
     assert_eq!(left, ["out"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The store-and-forward example (`examples/native/store`, SPEC E.15)
+/// acknowledges readings only once they're synced, carries on from what an
+/// earlier run stored, and does the same on Linux.
+#[test]
+fn the_store_example_acknowledges_only_durable_readings() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/native/store/src/main.ae"
+    );
+    let dir = std::env::temp_dir().join(format!("aether-store-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let messages = |out: &std::process::Output| -> Vec<String> {
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| l.split_once("] ").map(|(_, m)| m.to_string()))
+            .filter(|m| !m.starts_with("finished"))
+            .collect()
+    };
+    let sim = |ms: &str| {
+        Command::new(env!("CARGO_BIN_EXE_aether"))
+            .args(["sim", file, "--for", ms])
+            .current_dir(&dir)
+            .output()
+            .unwrap()
+    };
+    // Readings at 0, 100, ... 1000 ms: 11, acknowledged in fives.
+    assert_eq!(
+        messages(&sim("1050ms")),
+        [
+            "info store: 0 readings already stored",
+            "info store: acknowledged: 5 readings on disk",
+            "info store: acknowledged: 10 readings on disk",
+        ]
+    );
+    assert_eq!(std::fs::metadata(dir.join("readings.log")).unwrap().len(), 44);
+    assert_eq!(
+        messages(&sim("550ms")),
+        [
+            "info store: 11 readings already stored",
+            "info store: acknowledged: 16 readings on disk",
+        ]
+    );
+    // On Linux, from a fresh start.
+    std::fs::remove_file(dir.join("readings.log")).unwrap();
+    std::fs::remove_file(dir.join("trace.log")).unwrap();
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir", "out", file])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let linux = Command::new(dir.join("out/main"))
+        .args(["--for", "650ms"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(
+        messages(&linux),
+        [
+            "info store: 0 readings already stored",
+            "info store: acknowledged: 5 readings on disk",
+        ]
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

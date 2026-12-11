@@ -1,0 +1,13 @@
+//@ check-fail
+// A `Durable` can't be made by hand: its fields are private to `io.fs`.
+
+import io.fs
+
+fn forged() -> fs.Durable {
+    fs.Durable { end: 0, synced: true }
+}
+
+@profile(native)
+system S {
+    task t every 1 s { }
+}

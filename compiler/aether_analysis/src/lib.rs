@@ -12,6 +12,7 @@ use aether_resolve::{DefKind, FileId, Program, Resolution};
 use aether_syntax::ast::{ItemKind, SystemMember};
 use aether_types::Types;
 
+mod assumptions;
 mod effects;
 pub mod layout;
 mod memory;
@@ -96,6 +97,7 @@ pub fn schedule_report(
     }
 }
 
+pub use assumptions::assumptions_report;
 pub use schedule::{ESTIMATE_RUN, Measured};
 
 /// Runs every analysis and returns its errors.

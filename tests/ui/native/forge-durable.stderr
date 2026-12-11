@@ -1,0 +1,11 @@
+error[E0114]: the field `end` of `Durable` is private
+ --> tests/ui/native/forge-durable.ae:7:18
+  |
+7 |     fs.Durable { end: 0, synced: true }
+  |                  ^^^ private field
+
+error[E0114]: the field `synced` of `Durable` is private
+ --> tests/ui/native/forge-durable.ae:7:26
+  |
+7 |     fs.Durable { end: 0, synced: true }
+  |                          ^^^^^^ private field

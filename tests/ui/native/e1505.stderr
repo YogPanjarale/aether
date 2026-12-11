@@ -1,0 +1,8 @@
+error[E1505]: cannot acknowledge a write that is not yet durable
+  --> tests/ui/native/e1505.ae:24:13
+   |
+24 |         ack(pending)
+   |             ^^^^^^^ `Pending`: written, but maybe only to the operating system's cache
+   |
+note: only a sync gives a `Durable`: until then a power cut can lose the write
+help: call `.sync().await` on it first, or write the trade-off down with `fs.Durable.by_policy(pending, policy)`

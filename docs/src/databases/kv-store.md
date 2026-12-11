@@ -175,14 +175,14 @@ extend Aof {
         let pending = self.file.append(&cmd.to_resp()).await?
         match self.policy {
             .Always => self.file.group_commit(pending).await
-            .EverySecond => Ok(Durable.assume(pending, policy: .EverySecond))
-            .No => Ok(Durable.assume(pending, policy: .OsDecides))
+            .EverySecond => Ok(Durable.by_policy(pending, .EverySecond))
+            .No => Ok(Durable.by_policy(pending, .OsDecides))
         }
     }
 }
 ```
 
-`.EverySecond` matches Redis's default: a background task syncs once per second, and a crash can lose up to a second of writes. `Durable.assume` makes that trade explicit, and `aether report assumptions` lists it, so nobody mistakes the default configuration for a fully durable one.
+`.EverySecond` matches Redis's default: a background task syncs once per second, and a crash can lose up to a second of writes. `Durable.by_policy` makes that trade explicit, and `aether report assumptions` lists it, so nobody mistakes the default configuration for a fully durable one.
 
 ## What it takes
 

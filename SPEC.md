@@ -753,6 +753,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether check <file.ae>` | Parse, resolve, type-check and run every analysis except stack. Prints diagnostics to stderr |
 | `aether check --message-format json <file.ae>` | The same check, printing diagnostics to stdout as JSON lines (section 12.1), for editors |
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
+| `aether report assumptions [<file.ae>]` | Check, then list what the program takes on trust: for now each `fs.Durable.by_policy` (E.15). Exit 0 |
 | `aether report size [<file.ae>]` | For a web page: builds the release module in a temporary directory and prints its download size and where the module's bytes go (D.9). Exit 1 with `E0507` after the report if it's over the budget; exit 2 for a program that isn't a web page |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3). For a Shrike-Lite program, times `aether monitor` saved from the board are used instead, when there are any, marked "measured on the board" |
 | `aether build [--release] [--sim] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. From sitting 89, a native program (Appendix E.10) is linked into a Linux program instead, unless `--sim` asks for the simulator. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js` |
@@ -1037,7 +1038,8 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0703` | Malformed device declaration |
 | `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
 | `E1202` | `extern "js"` or `@export(js)` in a program whose system isn't for a web page (M2, Appendix D.5) |
-| `E1203` | `import net.tcp` in a program that isn't native (M3, Appendix E.12) |
+| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs` in a program whose system isn't native (M3, Appendix E.12) |
+| `E1505` | A `Pending` write where a `Durable` one is needed (M3, Appendix E.15) |
 
 ## 15. Open questions
 
@@ -1686,4 +1688,24 @@ passes.close()
   `Error` is `NotFound`, `PermissionDenied` or `Failed` (anything else, or a closed file). `File` is a `Copy` handle, closed only by `close()`.
 - **Blocking, for now:** the functions are `async`, but each call finishes before it returns: a regular file is always ready to `epoll`, and a local read or write is short. The guide's `io_uring` backend, with buffers moved into the operation, is for later.
 - **The same results on both platforms:** a test runs `compiler/aether/tests/files.ae` in a temporary directory on the simulator and on Linux.
-- **Not yet:** durability (`sync`, `Pending` and `Durable`, sitting 95), directories, metadata other than the size, and file names that aren't UTF-8.
+- **Not yet:** directories, metadata other than the size, renaming, and file names that aren't UTF-8. Durability came in sittings 95–96 (E.15).
+
+### E.15 Durability as a type
+
+From sittings 95–96. A write isn't safe until the storage device has it, and the commonest serious bug in storage code is acknowledging one before then. `io.fs` makes durability a value:
+
+| Item | Does |
+| --- | --- |
+| `file.append(bytes).await -> Result<Pending, Error>`, `file.append_str(text).await` | Writes as `write`, and gives a `Pending`: in the operating system's cache, maybe not yet on the device |
+| `pending.sync().await -> Result<Durable, Error>` | `fsync`: the write, and everything written to the file before it, is on the device |
+| `file.sync().await -> Result<(), Error>` | `fsync` without a token |
+| `fs.Durable.by_policy(pending, policy) -> Durable` | Counts a write as durable without a sync, for a reason: `Policy.EverySecond` (something else syncs at least once a second) or `Policy.Expendable` (it can be lost) |
+| `durable.end()`, `pending.end() -> UInt64` | The file's length after the write |
+| `durable.synced() -> Bool` | Whether a sync made it, rather than a policy |
+
+- **Only `sync` and `by_policy` make a `Durable`.** Its fields are private to `io.fs`, so `fs.Durable { ... }` elsewhere is `E0114`. `Pending` and `Durable` are `Copy`.
+- **`E1505`:** a `Pending` where a `Durable` is expected, such as the argument of a function that acknowledges writes, is "cannot acknowledge a write that is not yet durable" instead of `E0201`. The label says the write may only be in the operating system's cache. A note says only a sync gives a `Durable`, and help says to call `.sync().await` first or to use `fs.Durable.by_policy(pending, policy)`.
+- **`aether report assumptions`** lists each `fs.Durable.by_policy` call in the program, in source order, as `file:line:col` and the line's text, under "durability by policy", with a count; with none it says "none: nothing is taken on trust". It's meant to grow: other things a program asks the compiler to trust (developer-written `@wcet`, say) belong in it too.
+- **The guide's `Durable.assume`** can't be written: `assume` is a keyword (contracts), and keywords are never names. `by_policy` takes its place, after the guide's own wording.
+- **The example,** `examples/native/store`, keeps readings in a file and acknowledges them only after a sync, in fives. It carries on from what an earlier run stored, and sends a trace to a second file by policy. A test runs it twice on the simulator and once on Linux.
+- **Not yet:** `group_commit` (one sync for many writers), and durability on flash in `realtime` programs.

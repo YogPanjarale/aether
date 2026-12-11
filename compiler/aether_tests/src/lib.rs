@@ -14,7 +14,7 @@
 //!   the test.
 //! - `//@ build-fail`: `aether build --no-link` must fail with errors (exit
 //!   code 1), for errors found after code generation, such as `E0501`.
-//! - `//@ report: memory` or `//@ report: schedule`: `aether report <kind>`
+//! - `//@ report: memory`, `schedule` or `assumptions`: `aether report <kind>`
 //!   must succeed; its report is compared with `name.stdout`.
 //!
 //! With `check-pass` or `check-fail`, `//@ debug: <stage>` runs `aether
@@ -53,6 +53,7 @@ pub enum Mode {
 pub enum ReportKind {
     Memory,
     Schedule,
+    Assumptions,
 }
 
 impl ReportKind {
@@ -60,6 +61,7 @@ impl ReportKind {
         match self {
             ReportKind::Memory => "memory",
             ReportKind::Schedule => "schedule",
+            ReportKind::Assumptions => "assumptions",
         }
     }
 }
@@ -246,6 +248,7 @@ pub fn parse_directives(source: &str) -> Result<Directives, String> {
             "run-pass" => Mode::RunPass,
             "report: memory" => Mode::Report(ReportKind::Memory),
             "report: schedule" => Mode::Report(ReportKind::Schedule),
+            "report: assumptions" => Mode::Report(ReportKind::Assumptions),
             other => return Err(format!("unknown directive `//@ {other}`")),
         };
         if mode.replace(found).is_some() {

@@ -1,0 +1,33 @@
+//@ report: assumptions
+// `aether report assumptions` (SPEC E.15) lists each write counted as
+// durable by policy instead of by a sync, in source order; the synced one
+// isn't listed.
+
+import io.fs
+
+fn ack(stored: fs.Durable) {
+    let end = stored.end()
+    log.info("stored through {end}")
+}
+
+@profile(native)
+system Store {
+    async task store {
+        let file = match fs.open("data.log", fs.Access.Append).await {
+            Ok(f) => f,
+            Err(_) => return,
+        }
+        let bytes: [UInt8; 2] = [1, 2]
+        if let Ok(p) = file.append(&bytes).await {
+            ack(fs.Durable.by_policy(p, fs.Policy.EverySecond))
+        }
+        if let Ok(p) = file.append(&bytes).await {
+            if let Ok(d) = p.sync().await {
+                ack(d)
+            }
+        }
+        if let Ok(p) = file.append(&bytes).await {
+            let _ = fs.Durable.by_policy(p, fs.Policy.Expendable)
+        }
+    }
+}

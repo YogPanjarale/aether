@@ -1,0 +1,7 @@
+//@ report: assumptions
+// A program that takes nothing on trust.
+
+@profile(native)
+system Quiet {
+    task t every 1 s { }
+}

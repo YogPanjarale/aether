@@ -1,0 +1,26 @@
+//@ check-fail
+// Acknowledging a write that isn't durable yet (SPEC E.15): `append` gives a
+// `Pending`, and only a sync turns it into the `Durable` that `ack` takes.
+
+import io.fs
+
+fn ack(stored: fs.Durable) {
+    let end = stored.end()
+    log.info("stored through {end}")
+}
+
+@profile(native)
+system Store {
+    async task store {
+        let file = match fs.open("data.log", fs.Access.Append).await {
+            Ok(f) => f,
+            Err(_) => return,
+        }
+        let bytes: [UInt8; 2] = [1, 2]
+        let pending = match file.append(&bytes).await {
+            Ok(p) => p,
+            Err(_) => return,
+        }
+        ack(pending)
+    }
+}

@@ -37,6 +37,7 @@ Usage: aether <command> [options]
 Commands:
   new <name>                   Create a project: aether.toml and src/main.ae
   check [file.ae]              Check a program without building it
+  report assumptions [file.ae] Check, then list what the program takes on trust
   report memory [file.ae]      Check, then print the memory report
   report schedule [file.ae]    Check, then print the schedule report
   build [file.ae]              Check, compile, and link a program for its board
@@ -147,6 +148,14 @@ fn main() -> ExitCode {
             Ok(t) => report_size(&t),
             Err(code) => code,
         },
+        ["report", "assumptions"] => match target("report", None) {
+            Ok(t) => report_assumptions(&t),
+            Err(code) => code,
+        },
+        ["report", "assumptions", file] => match target("report", Some(file)) {
+            Ok(t) => report_assumptions(&t),
+            Err(code) => code,
+        },
         ["report", kind @ ("memory" | "schedule")] => match target("report", None) {
             Ok(t) => report(&t, kind),
             Err(code) => code,
@@ -156,7 +165,7 @@ fn main() -> ExitCode {
             Err(code) => code,
         },
         ["report", kind, _] => usage(&format!(
-            "unknown report `{kind}`; reports are `memory`, `schedule` and `size`"
+            "unknown report `{kind}`; reports are `assumptions`, `memory`, `schedule` and `size`"
         )),
         ["report", ..] => usage("`report` needs a kind and a file, e.g. `aether report schedule main.ae`"),
         [other, ..] => usage(&format!("unknown command `{other}`")),
@@ -396,6 +405,17 @@ fn report(t: &Target, kind: &str) -> ExitCode {
         }
     };
     print!("{out}");
+    ExitCode::SUCCESS
+}
+
+/// `aether report assumptions`: what the program takes on trust (SPEC
+/// E.15).
+fn report_assumptions(t: &Target) -> ExitCode {
+    let (program, res, types) = match checked(&t.file) {
+        Ok(c) => c,
+        Err(code) => return code,
+    };
+    print!("{}", aether_analysis::assumptions_report(&program, &res, &types));
     ExitCode::SUCCESS
 }
 

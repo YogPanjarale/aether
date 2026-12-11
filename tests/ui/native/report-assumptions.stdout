@@ -1,0 +1,7 @@
+Assumptions · system Store · profile native
+
+  durability by policy (`fs.Durable.by_policy`): writes counted as durable without a sync
+    tests/ui/native/report-assumptions.ae:22:17  ack(fs.Durable.by_policy(p, fs.Policy.EverySecond))
+    tests/ui/native/report-assumptions.ae:30:21  let _ = fs.Durable.by_policy(p, fs.Policy.Expendable)
+
+  2 assumptions

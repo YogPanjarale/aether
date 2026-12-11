@@ -43,7 +43,7 @@ error[E1505]: cannot acknowledge a write that is not yet durable
 help: call `pending.sync().await?` first, or `log.group_commit(pending).await?` to batch syncs
 ```
 
-Durability policies that trade safety for speed, such as Redis's "sync once per second", are written explicitly: `Durable.assume(pending, policy: .EverySecond)` produces a durable token by policy, and `aether report assumptions` lists every place that does so.
+Durability policies that trade safety for speed, such as Redis's "sync once per second", are written explicitly: `Durable.by_policy(pending, .EverySecond)` produces a durable token by policy, and `aether report assumptions` lists every place that does so.
 
 `log.group_commit(pending)` batches the syncs of many concurrent writers into one, which is how real databases get both durability and throughput.
 

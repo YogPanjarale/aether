@@ -854,7 +854,34 @@ impl Cx<'_> {
         }
     }
 
+    /// Whether `t` is the type `name` of the standard module in `file`.
+    fn standard_type(&self, t: &Ty, file: &str, name: &str) -> bool {
+        let Ty::Adt(id) = t else { return false };
+        let def = self.res.def(*id);
+        def.name == name
+            && def
+                .site
+                .is_some_and(|(f, _)| self.program.file(f).source.name == file)
+    }
+
     fn mismatch(&mut self, e: &Expr, found: &Ty, expected: &Ty) {
+        // A write that isn't durable where one that is is needed (SPEC
+        // E.15): `io.fs`'s `Pending` for its `Durable`.
+        if self.standard_type(expected, "<std>/io/fs.ae", "Durable")
+            && self.standard_type(found, "<std>/io/fs.ae", "Pending")
+        {
+            let i = self.error(
+                e.span,
+                "E1505",
+                "cannot acknowledge a write that is not yet durable".into(),
+                "`Pending`: written, but maybe only to the operating system's cache",
+            );
+            self.add(i, |d| {
+                d.note("only a sync gives a `Durable`: until then a power cut can lose the write")
+                    .help("call `.sync().await` on it first, or write the trade-off down with `fs.Durable.by_policy(pending, policy)`")
+            });
+            return;
+        }
         let (want, got) = (self.show(expected), self.show(found));
         let i = self.error(
             e.span,

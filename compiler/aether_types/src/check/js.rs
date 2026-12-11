@@ -54,12 +54,17 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
             let dotted: Vec<&str> = import.path.iter().map(|s| s.name.as_str()).collect();
             let span = Span::new(first.span.lo as usize, last.span.hi as usize);
             if NATIVE_MODULES.contains(&dotted.as_slice()) {
-                if profile != Some(Profile::Native) && !tcp_said {
+                // A file with no system is checked on its own: nothing
+                // runs it yet.
+                if let Some(p) = profile
+                    && p != Profile::Native
+                    && !tcp_said
+                {
                     tcp_said = true;
-                    let shown = profile.map_or("none".into(), |p| format!("`{}`", p.name()));
                     let d = Diagnostic::error(format!(
-                        "`{}` is for native programs, but the program's profile is {shown}",
-                        dotted.join(".")
+                        "`{}` is for native programs, but the program's profile is `{}`",
+                        dotted.join("."),
+                        p.name()
                     ))
                     .with_code("E1203");
                     let (label, help) = if first.name == "io" {

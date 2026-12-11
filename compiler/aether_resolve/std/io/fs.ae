@@ -1,4 +1,6 @@
-// `io.fs`: files, for native programs (SPEC E.14).
+// `io.fs`: files, for native programs (SPEC E.14), and durability as a
+// type (E.15): `append` gives a `Pending`, and only `sync` (or a written-down
+// `Durable.by_policy`) gives the `Durable` that acknowledges a write.
 //
 // The runtime keeps the open files (`runtime/aether_rt/src/fs.rs`); on
 // the simulator they're the same files as on Linux. The functions are
@@ -12,6 +14,7 @@ extern "rt" {
     fn fs_write(file: Int32, bytes: &[UInt8]) -> Int64
     fn fs_write_str(file: Int32, text: Str) -> Int64
     fn fs_size(file: Int32) -> Int64
+    fn fs_sync(file: Int32) -> Int64
     fn fs_close(file: Int32)
     fn fs_remove(path: Str) -> Int64
 }
@@ -42,6 +45,36 @@ pub enum Access {
 @derive(Copy, Eq)
 pub struct File {
     handle: Int32
+}
+
+/// A write that `append` has made: in the operating system's cache, but
+/// maybe not yet on the storage device, so a power cut could lose it.
+/// `sync` turns it into a `Durable`.
+@derive(Copy, Eq, Debug)
+pub struct Pending {
+    handle: Int32
+    /// The file's length after the write.
+    end: UInt64
+}
+
+/// A write known to be on the storage device: the only thing that can
+/// acknowledge it. Only `sync` and `Durable.by_policy` make one.
+@derive(Copy, Eq, Debug)
+pub struct Durable {
+    end: UInt64
+    /// Whether a sync made it, rather than a policy.
+    synced: Bool
+}
+
+/// Why a write may be counted as durable without a sync, for
+/// `Durable.by_policy`. `aether report assumptions` lists each use.
+@derive(Copy, Eq, Debug)
+pub enum Policy {
+    /// Something else syncs the file at least once a second, so a power
+    /// cut loses at most the last second (Redis's `everysec`).
+    EverySecond
+    /// The data can be lost: it can be made again, or doesn't matter.
+    Expendable
 }
 
 fn error(code: Int64) -> Error {
@@ -107,6 +140,37 @@ extend File {
         count(fs_write_str(self.handle, text))
     }
 
+    /// Writes all of `bytes`, as `write`, and says so with a `Pending`:
+    /// written, but not yet durable.
+    pub async fn append(&self, bytes: &[UInt8]) -> Result<Pending, Error> {
+        let n = fs_write(self.handle, bytes)
+        if n < 0 {
+            return Err(error(n))
+        }
+        let end = self.size().await?
+        Ok(Pending { handle: self.handle, end: end })
+    }
+
+    /// `append` for text, as UTF-8.
+    pub async fn append_str(&self, text: Str) -> Result<Pending, Error> {
+        let n = fs_write_str(self.handle, text)
+        if n < 0 {
+            return Err(error(n))
+        }
+        let end = self.size().await?
+        Ok(Pending { handle: self.handle, end: end })
+    }
+
+    /// Waits until everything written to the file is on the storage device
+    /// (`fsync`).
+    pub async fn sync(&self) -> Result<(), Error> {
+        let r = fs_sync(self.handle)
+        if r < 0 {
+            return Err(error(r))
+        }
+        Ok(())
+    }
+
     /// The file's length in bytes.
     pub async fn size(&self) -> Result<UInt64, Error> {
         let n = fs_size(self.handle)
@@ -119,5 +183,40 @@ extend File {
     /// Closes the file.
     pub fn close(&self) {
         fs_close(self.handle)
+    }
+}
+
+extend Pending {
+    /// Waits until the write is on the storage device, with everything
+    /// written to the file before it.
+    pub async fn sync(&self) -> Result<Durable, Error> {
+        let r = fs_sync(self.handle)
+        if r < 0 {
+            return Err(error(r))
+        }
+        Ok(Durable { end: self.end, synced: true })
+    }
+
+    /// The file's length after the write.
+    pub fn end(&self) -> UInt64 {
+        self.end
+    }
+}
+
+extend Durable {
+    /// Counts `pending` as durable without a sync, because of `policy`.
+    /// `aether report assumptions` lists every place that does this.
+    pub fn by_policy(pending: Pending, policy: Policy) -> Durable {
+        Durable { end: pending.end, synced: false }
+    }
+
+    /// The file is durable up to this length, in bytes.
+    pub fn end(&self) -> UInt64 {
+        self.end
+    }
+
+    /// Whether a sync made it, rather than a policy (`Durable.by_policy`).
+    pub fn synced(&self) -> Bool {
+        self.synced
     }
 }

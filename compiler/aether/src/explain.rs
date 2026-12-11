@@ -498,6 +498,19 @@ and a real-time system has no network stack or file system yet.
 Fix: use `@profile(native)` on the system, or, in a web page, use
 `net.ws`.",
     ),
+    (
+        "E1505",
+        "a write acknowledged before it's durable",
+        "`io.fs`'s `append` gives a `Pending`: the data has reached the
+operating system, which may keep it in memory for a while, so a power cut
+can still lose it. Only a sync (`pending.sync().await`) gives a `Durable`,
+and a function that acknowledges a write, telling someone it's safe, takes
+a `Durable`. Passing it a `Pending` is this error.
+
+Fix: sync first. Or, if losing the last writes is acceptable, say so with
+`fs.Durable.by_policy(pending, policy)`; `aether report assumptions` lists
+every place that does.",
+    ),
 ];
 
 /// The text `aether explain <code>` prints.

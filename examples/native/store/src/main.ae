@@ -1,0 +1,85 @@
+// Store and forward: a ground station keeps every reading it receives in
+// `readings.log`, and acknowledges them only once they're on disk.
+//
+// `sample` stands in for the radio, with a reading every 100 ms. `store`
+// appends each one as 4 bytes, and syncs after every 5: only then does it
+// acknowledge them, because `acknowledge` takes an `fs.Durable`, which only
+// a sync makes. Passing it the `Pending` that `append` gives is E1505.
+// A trace of the same readings goes to `trace.log` with no sync at all,
+// written down as `fs.Durable.by_policy(.., fs.Policy.Expendable)`;
+// `aether report assumptions` lists it.
+//
+// Run it in an empty directory: `aether sim src/main.ae --for 1s`, or
+// build it for Linux with `aether build`. Run it again and it carries on
+// from the readings already stored.
+
+import io.fs
+
+/// Says that everything up to `stored` is safe to delete upstream.
+fn acknowledge(stored: fs.Durable) {
+    let records = stored.end() / 4
+    log.info("acknowledged: {records} readings on disk")
+}
+
+/// A reading as 4 bytes, most significant first.
+fn bytes(r: UInt32) -> [UInt8; 4] {
+    [UInt8.clamp(r >> 24), UInt8.clamp((r >> 16) & 255), UInt8.clamp((r >> 8) & 255), UInt8.clamp(r & 255)]
+}
+
+@profile(native)
+system Store {
+    channel readings: Channel<UInt32, capacity = 16, overflow = drop_oldest>
+
+    task sample every 100 ms
+        state n: UInt32 = 0
+    {
+        n = n + 1
+        readings.tx.send(1000 + n)
+    }
+
+    async task store {
+        let file = match fs.open("readings.log", fs.Access.Append).await {
+            Ok(f) => f,
+            Err(e) => {
+                log.error("can't open readings.log: {e:?}")
+                return
+            }
+        }
+        let trace = match fs.open("trace.log", fs.Access.Append).await {
+            Ok(f) => f,
+            Err(e) => {
+                log.error("can't open trace.log: {e:?}")
+                return
+            }
+        }
+        let before = match file.size().await {
+            Ok(n) => n / 4,
+            Err(_) => 0,
+        }
+        log.info("{before} readings already stored")
+        var unsynced: UInt32 = 0
+        loop {
+            let r = readings.rx.recv().await
+            let record = bytes(r)
+            let pending = match file.append(&record).await {
+                Ok(p) => p,
+                Err(e) => {
+                    log.error("append: {e:?}")
+                    return
+                }
+            }
+            if let Ok(t) = trace.append(&record).await {
+                // The trace can be lost: it's only for looking at.
+                let _ = fs.Durable.by_policy(t, fs.Policy.Expendable)
+            }
+            unsynced = unsynced + 1
+            if unsynced == 5 {
+                match pending.sync().await {
+                    Ok(stored) => acknowledge(stored),
+                    Err(e) => log.error("sync: {e:?}"),
+                }
+                unsynced = 0
+            }
+        }
+    }
+}
