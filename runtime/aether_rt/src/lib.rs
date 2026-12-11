@@ -47,6 +47,8 @@ mod fmt;
 pub mod heap;
 #[cfg(not(any(feature = "rp2040", feature = "browser")))]
 mod link;
+#[cfg(feature = "sim")]
+pub mod map;
 #[cfg(feature = "rp2040")]
 mod rp2040;
 #[cfg(feature = "sim")]

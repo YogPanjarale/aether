@@ -1370,7 +1370,7 @@ impl Subst<'_> {
             | Ty::Owned(e)
             | Ty::List(e, _)
             | Ty::Ref { inner: e, .. } => self.ty(e),
-            Ty::Result(a, b) => {
+            Ty::Result(a, b) | Ty::Map(a, b, _) => {
                 self.ty(a);
                 self.ty(b);
             }

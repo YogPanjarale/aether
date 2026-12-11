@@ -1272,6 +1272,7 @@ impl Body<'_, '_> {
         match t {
             // Growing a list allocates from its heap (SPEC E.4).
             Some(Ty::List(_, h)) if name == "push" => s.allocs.push((h.clone(), site)),
+            Some(Ty::Map(_, _, h)) if name == "insert" => s.allocs.push((h.clone(), site)),
             Some(Ty::Text(h)) if matches!(name, "write" | "push_str" | "push") => {
                 s.allocs.push((h.clone(), site))
             }

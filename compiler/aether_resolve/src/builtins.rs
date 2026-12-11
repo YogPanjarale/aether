@@ -52,6 +52,7 @@ const TYPES: &[&str] = &[
     "Heap",
     "List",
     "Text",
+    "HashMap",
     "Owned",
     "RangeError",
     "EncodeError",

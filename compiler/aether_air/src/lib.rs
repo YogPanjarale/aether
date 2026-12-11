@@ -232,6 +232,9 @@ pub enum Ty {
     List(Box<Ty>, HeapId),
     /// `Text<in h>`: UTF-8 bytes in heap `h`, laid out like a list of `u8`.
     Text(HeapId),
+    /// `HashMap<K, V, in h>`: its entries `(K, V)` in insertion order, and
+    /// an index from hashes to them, in heap `h`.
+    Map(Box<Ty>, Box<Ty>, HeapId),
     /// A struct, enum or packet, including the built-in error enums.
     Adt(AdtId),
     /// A SimSat peripheral handle: `Adc`, `Uart`, `Pin`, `OutputPin`, `Gpio`.
@@ -762,6 +765,24 @@ pub enum Builtin {
     TextLen,
     /// `(&var t)`: empties it, keeping the buffer.
     TextClear,
+    /// `HashMap.new()`.
+    MapNew,
+    /// `(&var m, k, v, &var V?) -> Bool`: the old value goes to the last
+    /// argument. False, with `k` and `v` dropped, if the heap couldn't
+    /// grow the map. For `exhausted = raise`.
+    MapInsert,
+    /// `(&var m, k, v) -> Result<V?, (K, V)>`. For `exhausted = error`.
+    MapTryInsert,
+    /// `(&m, &k) -> V?`.
+    MapGet,
+    /// `(&m, &k) -> Bool`.
+    MapContains,
+    /// `(&var m, &k) -> V?`: the stored key is dropped.
+    MapRemove,
+    /// `(&m) -> usize`.
+    MapLen,
+    /// `(&m, i) -> &(K, V)`, with `i < len`: one step of `for e in &m`.
+    MapAt,
     /// A peripheral moved out of the board: `board.adc1`, `board.pins.pa5`.
     Peripheral(Vec<String>),
     /// `(&var adc, ch: u8) -> Result<u16, AdcError>`.

@@ -103,6 +103,8 @@ pub enum Trait {
     Copy,
     Eq,
     Debug,
+    /// For `HashMap` keys (SPEC E.6).
+    Hash,
 }
 
 impl Trait {
@@ -111,6 +113,7 @@ impl Trait {
             Trait::Copy => "Copy",
             Trait::Eq => "Eq",
             Trait::Debug => "Debug",
+            Trait::Hash => "Hash",
         }
     }
 
@@ -119,6 +122,7 @@ impl Trait {
             "Copy" => Trait::Copy,
             "Eq" => Trait::Eq,
             "Debug" => Trait::Debug,
+            "Hash" => Trait::Hash,
             _ => return None,
         })
     }
@@ -351,7 +355,7 @@ impl Attrs<'_> {
                     format!("deriving `{}` is not supported yet", id.name),
                     "not in M1",
                 );
-                self.add(i, |d| d.note("M1 can derive `Copy`, `Eq` and `Debug`"));
+                self.add(i, |d| d.note("M1 can derive `Copy`, `Eq`, `Debug` and `Hash`"));
             } else if seen.contains(&id.name) {
                 self.error(
                     id.span,
@@ -516,10 +520,12 @@ pub fn derives(program: &Program, res: &Resolution) -> HashMap<DefId, Derives> {
     out
 }
 
-/// Does a type support `Copy`, `Eq` or `Debug` (SPEC 5.6)?
+/// Does a type support `Copy`, `Eq`, `Debug` or `Hash` (SPEC 5.6, E.6)?
 pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
     let all = |ts: &[Ty]| ts.iter().all(|t| supports(types, res, t, tr));
     match t {
+        // Floats aren't keys: `NaN` isn't equal to itself.
+        Ty::Float(_) | Ty::Quantity(_) if tr == Trait::Hash => false,
         Ty::Int(_)
         | Ty::Float(_)
         | Ty::Bool
@@ -551,7 +557,8 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         Ty::Builtin(id) => matches!(res.def(*id).name.as_str(), "AdcError" | "UartError"),
         Ty::Channel { .. } | Ty::Pool(..) | Ty::Heap { .. } | Ty::Endpoint { .. } | Ty::Drain(_) => false,
         // A list owns its buffer, so it moves; printing one comes later.
-        Ty::List(..) | Ty::Text(_) => false,
+        Ty::Text(_) => matches!(tr, Trait::Eq | Trait::Hash),
+        Ty::List(..) | Ty::Map(..) => false,
     }
 }
 

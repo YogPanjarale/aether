@@ -188,7 +188,7 @@ impl Cx<'_> {
             ExprKind::MethodCall { receiver, args, .. } => {
                 let typed = self.named_type(self.target(receiver)).is_some()
                     || matches!(self.target(receiver),
-                        Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text"));
+                        Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text" | "HashMap"));
                 typed && all(&mut args.iter().map(|a| &a.value))
             }
             _ => false,

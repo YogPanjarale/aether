@@ -1,0 +1,64 @@
+//@ run-pass
+//@ run-for: 15ms
+// HashMap: struct and text keys, insert (with the old value back), get,
+// remove, contains_key and iteration in insertion order; a full
+// `exhausted = error` heap gives the entry back.
+
+@derive(Hash, Eq, Copy)
+struct Sku { shop: UInt16; item: UInt32 }
+
+@profile(native)
+system Shop {
+    heap main: Heap<limit = 64 KiB, exhausted = raise>
+    heap small: Heap<limit = 256 B, exhausted = error>
+
+    task t every 10 ms deadline 5 ms {
+        var stock: HashMap<Sku, UInt32, in main> = HashMap.new()
+        for i in 0..100 {
+            let sku = Sku { shop: 1, item: i }
+            let _ = stock.insert(sku, i * 2)
+        }
+        let old = stock.insert(Sku { shop: 1, item: 7 }, 70)
+        log.info("old {old:?}")
+        let k = Sku { shop: 1, item: 7 }
+        let got = stock.get(&k)
+        log.info("got {got:?}")
+        for i in 0..50 {
+            let s = Sku { shop: 1, item: i * 2 }
+            let r = stock.remove(&s)
+        }
+        let n = stock.len()
+        var total: UInt32 = 0
+        for e in &stock {
+            let (_, v) = *e
+            total = total + v
+        }
+        let gone = stock.contains_key(&Sku { shop: 1, item: 4 })
+        let here = stock.contains_key(&Sku { shop: 1, item: 5 })
+        log.info("{n} left, total {total}, 4: {gone}, 5: {here}")
+        var words: HashMap<Text<in main>, UInt32, in main> = HashMap.new()
+        for i in 0..3 {
+            var w: Text<in main> = Text.new()
+            w.write("word{i}")
+            let _ = words.insert(w, i)
+            var again: Text<in main> = Text.new()
+            again.write("word0")
+            let c = words.get(&again)
+            log.info("word0 -> {c:?}")
+        }
+        var tiny: HashMap<UInt64, UInt64, in small> = HashMap.new()
+        var kept: UInt32 = 0
+        for i in 0..100 {
+            let w: UInt64 = i
+            match tiny.insert(w, w) {
+                Ok(_) => { kept = kept + 1 },
+                Err(OutOfMemory(e)) => {
+                    let (k, _) = e
+                    log.info("full at {k}")
+                    break
+                },
+            }
+        }
+        log.info("kept {kept}")
+    }
+}

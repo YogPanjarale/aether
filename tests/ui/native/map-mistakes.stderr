@@ -1,0 +1,41 @@
+error[E0304]: `Reading` derives `Hash`, but its field `volts` is `Float32`
+ --> tests/ui/native/map-mistakes.ae:9:25
+  |
+8 | @derive(Hash)
+  |         ---- `Hash` derived here
+9 | struct Reading { volts: Float32 }
+  |                         ^^^^^^^ `Float32` is not `Hash`
+  |
+note: every field of a type that derives `Hash` must be `Hash` too
+
+error[E0201]: a `HashMap` key needs `Float32` to be `Hash`
+  --> tests/ui/native/map-mistakes.ae:16:19
+   |
+16 |         let _ = a.insert(1.5, 1)
+   |                   ^^^^^^ `Float32` is not `Hash`
+   |
+note: `Float32` is never `Hash`
+
+error[E0201]: a `HashMap` key needs `Point` to be `Hash`
+  --> tests/ui/native/map-mistakes.ae:19:19
+   |
+19 |         let _ = b.contains_key(&p)
+   |                   ^^^^^^^^^^^^ `Point` is not `Hash`
+   |
+help: add `@derive(Hash)` to `Point`
+
+error[E0201]: `get` needs `Text<in main>` to be `Copy`
+  --> tests/ui/native/map-mistakes.ae:21:19
+   |
+21 |         let v = c.get(&1)
+   |                   ^^^ `Text<in main>` is not `Copy`
+   |
+note: every part of `Text<in main>` must be `Copy`
+
+error[E0201]: the key, value and heap of `HashMap.new()` aren't known here
+  --> tests/ui/native/map-mistakes.ae:22:17
+   |
+22 |         var d = HashMap.new()
+   |                 ^^^^^^^^^^^^^ the type isn't known
+   |
+help: write the type on the binding, as in `let v: HashMap<UInt32, UInt8, in main> = HashMap.new()`

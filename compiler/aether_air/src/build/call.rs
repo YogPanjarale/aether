@@ -419,6 +419,38 @@ impl Fb<'_, '_> {
                 return;
             }
             (SrcTy::Text(_), "len") => (Builtin::TextLen, Recv::Ref),
+            (SrcTy::Map(_, _, h), "insert") => {
+                if self.cx.types.heaps.get(h) == Some(&aether_types::Exhausted::Error) {
+                    (Builtin::MapTryInsert, Recv::RefVar)
+                } else {
+                    // The old value comes back through a temporary; a
+                    // failed insert raises `MemoryFault.Exhausted`.
+                    let ops = values(self);
+                    let r = self.receiver(receiver, Recv::RefVar);
+                    let old_ty = self.ty_of(e);
+                    let old = self.temp(old_ty.clone());
+                    let out = self.temp(Ty::reference(true, old_ty));
+                    self.assign(
+                        Place::local(out),
+                        Rvalue::Ref {
+                            mutable: true,
+                            place: Place::local(old),
+                        },
+                    );
+                    let mut all = vec![r];
+                    all.extend(ops);
+                    all.push(Operand::Copy(Place::local(out)));
+                    let ok = self.temp(Ty::Bool);
+                    self.builtin_into(Place::local(ok), Builtin::MapInsert, all);
+                    self.assert(Operand::Copy(Place::local(ok)), RuntimeFault::Memory);
+                    self.assign(dest, Rvalue::Use(Operand::Move(Place::local(old))));
+                    return;
+                }
+            }
+            (SrcTy::Map(..), "get") => (Builtin::MapGet, Recv::Ref),
+            (SrcTy::Map(..), "contains_key") => (Builtin::MapContains, Recv::Ref),
+            (SrcTy::Map(..), "remove") => (Builtin::MapRemove, Recv::RefVar),
+            (SrcTy::Map(..), "len") => (Builtin::MapLen, Recv::Ref),
             (SrcTy::Text(_), "clear") => (Builtin::TextClear, Recv::RefVar),
             (SrcTy::List(..), "len") => (Builtin::ListLen, Recv::Ref),
             (SrcTy::List(..), "pop") => (Builtin::ListPop, Recv::RefVar),
@@ -506,6 +538,9 @@ impl Fb<'_, '_> {
             }
             Some(Res::Prelude(p)) if p.name == "Text" => {
                 self.builtin_into(dest, Builtin::TextNew, Vec::new())
+            }
+            Some(Res::Prelude(p)) if p.name == "HashMap" => {
+                self.builtin_into(dest, Builtin::MapNew, Vec::new())
             }
             _ => {
                 let ty = self.ty_of(e);

@@ -1063,9 +1063,9 @@ fn attributes() {
         ]
     );
     assert_eq!(
-        errors("@derive(Copy, Hash)\nstruct S { pub x: UInt8 }"),
+        errors("@derive(Copy, Ord)\nstruct S { pub x: UInt8 }"),
         [
-            "E0190: deriving `Hash` is not supported yet @ 1:15 (not in M1) note: M1 can derive `Copy`, `Eq` and `Debug`"
+            "E0190: deriving `Ord` is not supported yet @ 1:15 (not in M1) note: M1 can derive `Copy`, `Eq`, `Debug` and `Hash`"
         ]
     );
     // An attribute mistake doesn't hide the type errors after it.

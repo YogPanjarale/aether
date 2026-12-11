@@ -338,6 +338,7 @@ impl Cx<'_> {
             Ty::Full(e) => Ty::Full(r(&e)),
             Ty::OutOfMemory(e) => Ty::OutOfMemory(r(&e)),
             Ty::List(e, h) => Ty::List(r(&e), h),
+            Ty::Map(k, v, h) => Ty::Map(r(&k), r(&v), h),
             Ty::Owned(e) => Ty::Owned(r(&e)),
             t => t,
         }
@@ -385,6 +386,9 @@ impl Cx<'_> {
             | (Ty::Vec(x, n), Ty::Vec(y, m))
             | (Ty::Ring(x, n), Ty::Ring(y, m))
             | (Ty::Pool(x, n), Ty::Pool(y, m)) => n == m && self.unify(x, y),
+            (Ty::List(x, h), Ty::List(y, g)) => h == g && self.unify(x, y),
+            (Ty::Text(h), Ty::Text(g)) => h == g,
+            (Ty::Map(k, v, h), Ty::Map(l, w, g)) => h == g && self.unify(k, l) && self.unify(v, w),
             (Ty::Slice(x), Ty::Slice(y))
             | (Ty::Option(x), Ty::Option(y))
             | (Ty::Full(x), Ty::Full(y))
@@ -1929,6 +1933,7 @@ impl Cx<'_> {
             | Ty::OutOfMemory(_)
             | Ty::List(..)
             | Ty::Text(_)
+            | Ty::Map(..)
             | Ty::Vec(..)
             | Ty::Ring(..)
             | Ty::Owned(_)
@@ -2206,6 +2211,11 @@ impl Cx<'_> {
                 Ty::Array(e, _) | Ty::Slice(e) | Ty::Vec(e, _) | Ty::Ring(e, _) | Ty::List(e, _) => {
                     Ty::Ref { mutable, inner: e }
                 }
+                // A map's entries, in the order they were inserted.
+                Ty::Map(k, v, _) => Ty::Ref {
+                    mutable: false,
+                    inner: Box::new(Ty::Tuple(vec![*k, *v])),
+                },
                 Ty::Error => Ty::Error,
                 _ => self.not_iterable(iter, &t),
             },
@@ -2223,7 +2233,9 @@ impl Cx<'_> {
             &format!("this is `{shown}`"),
         );
         let note = match self.shallow(t) {
-            Ty::Vec(..) | Ty::Ring(..) | Ty::List(..) => "iterate over a borrow of it: `for x in &c`",
+            Ty::Vec(..) | Ty::Ring(..) | Ty::List(..) | Ty::Map(..) => {
+                "iterate over a borrow of it: `for x in &c`"
+            }
             _ => {
                 "`for` works on integer ranges, arrays, and borrowed arrays, slices, `Vec`, `Ring` and `List`"
             }

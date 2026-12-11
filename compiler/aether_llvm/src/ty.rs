@@ -102,6 +102,7 @@ impl<'ctx> Codegen<'ctx, '_> {
                 .into(),
             Ty::Owned(_) => self.ptr().into(),
             Ty::List(..) | Ty::Text(_) => self.list_ty().into(),
+            Ty::Map(..) => self.map_ty().into(),
             Ty::Peripheral(_) => ctx.i64_type().into(),
             Ty::Adt(id) => self.adts[id].into(),
             Ty::Frame(id) => self.frames[id].into(),

@@ -97,6 +97,7 @@ mod glue;
 pub mod js;
 mod link;
 mod list;
+mod map;
 mod stack;
 mod system;
 mod ty;
@@ -150,6 +151,11 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_heap_free", "vppll"),
     ("aether_rt_text_begin", "vpp"),
     ("aether_rt_text_end", "b"),
+    ("aether_rt_map_find", "pppp"),
+    ("aether_rt_map_entry", "pppppp"),
+    ("aether_rt_map_remove", "bpppp"),
+    ("aether_rt_map_free", "vppp"),
+    ("aether_rt_hash_bytes", "lpl"),
     ("aether_rt_send", "bpp"),
     ("aether_rt_try_send", "bpp"),
     ("aether_rt_try_recv", "bpp"),

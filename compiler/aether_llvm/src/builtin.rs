@@ -299,6 +299,21 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.text_write(pieces, args, d.ptr, &t)?;
             }
             Builtin::TextLen => self.text_len(args, d.ptr)?,
+            Builtin::MapNew => self.map_new(d.ptr)?,
+            Builtin::MapInsert | Builtin::MapTryInsert => {
+                let t = d.ty.clone();
+                self.map_insert(args, d.ptr, &t, matches!(b, Builtin::MapTryInsert))?;
+            }
+            Builtin::MapGet | Builtin::MapContains => {
+                let t = d.ty.clone();
+                self.map_lookup(args, d.ptr, &t)?;
+            }
+            Builtin::MapRemove => {
+                let t = d.ty.clone();
+                self.map_remove(args, d.ptr, &t)?;
+            }
+            Builtin::MapLen => self.map_len(args, d.ptr)?,
+            Builtin::MapAt => self.map_at(args, d.ptr)?,
             Builtin::TextClear => self.text_clear(args)?,
             Builtin::VecLen => {
                 let (v, elem, n, _) = self.collection(&args[0])?;

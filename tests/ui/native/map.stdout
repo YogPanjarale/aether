@@ -1,0 +1,16 @@
+[16.21 us] info t: old Some(14)
+[16.27 us] info t: got Some(70)
+[30.04 us] info t: 50 left, total 5056, 4: false, 5: true
+[30.38 us] info t: word0 -> Some(0)
+[30.71 us] info t: word0 -> Some(0)
+[31.04 us] info t: word0 -> Some(0)
+[32.61 us] info t: full at 8
+[32.63 us] info t: kept 8
+[10.016 ms] info t: old Some(14)
+[10.016 ms] info t: got Some(70)
+[10.03 ms] info t: 50 left, total 5056, 4: false, 5: true
+[10.03 ms] info t: word0 -> Some(0)
+[10.031 ms] info t: word0 -> Some(0)
+[10.031 ms] info t: word0 -> Some(0)
+[10.033 ms] info t: full at 8
+[10.033 ms] info t: kept 8

@@ -1,0 +1,7 @@
+error[E0401]: public function `count` performs effects not declared in its signature
+  --> tests/ui/native/map-effects.ae:11:8
+   |
+11 | pub fn count(m: &var HashMap<UInt32, UInt32, in main>, k: UInt32) {
+   |        ^^^^^ inferred: `uses alloc(main)`
+   |
+help: add the effects to the signature: `pub fn count(m: &var HashMap<UInt32, UInt32, in main>, k: UInt32) uses alloc(main)`

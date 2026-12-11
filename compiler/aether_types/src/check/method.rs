@@ -167,7 +167,7 @@ impl Cx<'_> {
             Some(Res::Prelude(p)) if p.kind == PreludeKind::Service => {
                 return self.service(span, p.name, name, args);
             }
-            Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text") => {
+            Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text" | "HashMap") => {
                 return self.collection_new(span, p.name, name, args, expected);
             }
             _ => {}
@@ -305,12 +305,15 @@ impl Cx<'_> {
             Some(t @ Ty::Ring(..)) if ty == "Ring" => t,
             Some(t @ Ty::List(..)) if ty == "List" => t,
             Some(t @ Ty::Text(_)) if ty == "Text" => t,
+            Some(t @ Ty::Map(..)) if ty == "HashMap" => t,
             Some(Ty::Error) => Ty::Error,
             _ => {
                 let i = self.error(
                     span,
                     "E0201",
-                    if ty == "Text" {
+                    if ty == "HashMap" {
+                        "the key, value and heap of `HashMap.new()` aren't known here".to_string()
+                    } else if ty == "Text" {
                         "the heap of `Text.new()` isn't known here".to_string()
                     } else if ty == "List" {
                         "the element type and heap of `List.new()` aren't known here".to_string()
@@ -322,6 +325,7 @@ impl Cx<'_> {
                 let example = match ty {
                     "List" => "List<UInt8, in main>",
                     "Text" => "Text<in main>",
+                    "HashMap" => "HashMap<UInt32, UInt8, in main>",
                     _ => &format!("{ty}<UInt8, 8>"),
                 };
                 let help = format!("write the type on the binding, as in `let v: {example} = {ty}.new()`");
@@ -539,6 +543,35 @@ impl Cx<'_> {
                 method(Recv::RefVar, params, ret)
             }
             (Ty::Text(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            // With `exhausted = error`, the entry comes back when the heap
+            // is full (SPEC E.6).
+            (Ty::Map(k, v, h), "insert") => {
+                let old = Ty::Option(v.clone());
+                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
+                    let entry = Ty::Tuple(vec![(**k).clone(), (**v).clone()]);
+                    Ty::Result(Box::new(old), Box::new(Ty::OutOfMemory(Box::new(entry))))
+                } else {
+                    old
+                };
+                method(
+                    Recv::RefVar,
+                    &[("key", (**k).clone()), ("value", (**v).clone())],
+                    ret,
+                )
+            }
+            (Ty::Map(k, v, _), "get" | "remove" | "contains_key") => {
+                let key = Ty::Ref {
+                    mutable: false,
+                    inner: k.clone(),
+                };
+                let (recv, ret) = match name {
+                    "contains_key" => (Recv::Ref, Ty::Bool),
+                    "get" => (Recv::Ref, Ty::Option(v.clone())),
+                    _ => (Recv::RefVar, Ty::Option(v.clone())),
+                };
+                method(recv, &[("key", key)], ret)
+            }
+            (Ty::Map(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
             (Ty::Text(_), "clear") => method(Recv::RefVar, &[], unit),
             (Ty::List(x, _), "pop") => method(Recv::RefVar, &[], Ty::Option(x.clone())),
             (Ty::List(x, _), "get") => {
@@ -623,6 +656,7 @@ impl Cx<'_> {
             Ty::Vec(..) => vec!["push", "len", "get"],
             Ty::List(..) => vec!["push", "pop", "len", "get"],
             Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
+            Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len"],
             Ty::Ring(..) => vec!["push_overwrite", "len"],
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
@@ -741,8 +775,15 @@ impl Cx<'_> {
                 }
             },
         };
-        if let (Ty::Vec(x, _) | Ty::List(x, _), "get") = (&t, name.name.as_str()) {
+        if let (Ty::Vec(x, _) | Ty::List(x, _) | Ty::Map(_, x, _), "get") = (&t, name.name.as_str()) {
             self.require(name.span, x, crate::attrs::Trait::Copy, "`get` needs");
+        }
+        // A map's key is hashed and compared.
+        if let Ty::Map(k, ..) = &t
+            && matches!(name.name.as_str(), "insert" | "get" | "remove" | "contains_key")
+            && self.require(name.span, k, crate::attrs::Trait::Hash, "a `HashMap` key needs")
+        {
+            self.require(name.span, k, crate::attrs::Trait::Eq, "a `HashMap` key needs");
         }
         if m.recv == Recv::Value {
             self.consumes.push(super::key(self.file, span));

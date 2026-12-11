@@ -16,7 +16,7 @@ impl<'ctx> Codegen<'ctx, '_> {
     /// buffer.
     pub fn needs_drop(&self, t: &Ty) -> bool {
         match t {
-            Ty::Owned(_) | Ty::List(..) | Ty::Text(_) => true,
+            Ty::Owned(_) | Ty::List(..) | Ty::Text(_) | Ty::Map(..) => true,
             Ty::Tuple(ts) => ts.iter().any(|t| self.needs_drop(t)),
             Ty::Array(x, _) | Ty::Option(x) | Ty::Vec(x, _) | Ty::Ring(x, _) => self.needs_drop(x),
             Ty::Result(a, b) => self.needs_drop(a) || self.needs_drop(b),
@@ -32,7 +32,7 @@ impl<'ctx> Codegen<'ctx, '_> {
     }
 
     /// The fields of a record type.
-    fn record_fields(&self, t: &Ty) -> Option<Vec<Ty>> {
+    pub(crate) fn record_fields(&self, t: &Ty) -> Option<Vec<Ty>> {
         match t {
             Ty::Tuple(ts) => Some(ts.clone()),
             Ty::Adt(id) => match &self.air.adt(*id).kind {
@@ -69,6 +69,7 @@ impl<'ctx> Codegen<'ctx, '_> {
                 g.b.build_call(free, &[slot.into()], "")?;
             }
             Ty::Text(h) => self.list_free(&g.b, ptr, &Ty::Int(aether_air::IntTy::U8), *h)?,
+            Ty::Map(k, v, h) => self.map_drop(&g, ptr, k, v, *h)?,
             Ty::List(x, h) => {
                 if self.needs_drop(x) {
                     let st = self.list_ty();
@@ -201,8 +202,12 @@ impl<'ctx> Codegen<'ctx, '_> {
                 let r = scalar_binary(self, &g.b, BinOp::Eq, t, x, y)?.into_int_value();
                 and(self, &g.b, r)?;
             }
-            Ty::Str => {
-                let fat = self.fat();
+            Ty::Str | Ty::Text(_) => {
+                // A text starts with the same pointer and length.
+                let fat = match t {
+                    Ty::Str => self.fat(),
+                    _ => self.list_ty(),
+                };
                 let load = |p: PointerValue<'ctx>| -> R<(PointerValue<'ctx>, IntValue<'ctx>)> {
                     let v = g.b.build_load(fat, p, "")?.into_struct_value();
                     Ok((
@@ -319,7 +324,7 @@ impl<'ctx> Codegen<'ctx, '_> {
     }
 }
 
-fn basic_int(cs: inkwell::values::CallSiteValue) -> IntValue {
+pub(crate) fn basic_int(cs: inkwell::values::CallSiteValue) -> IntValue {
     match cs.try_as_basic_value() {
         inkwell::values::ValueKind::Basic(v) => v.into_int_value(),
         inkwell::values::ValueKind::Instruction(_) => unreachable!("a void call"),

@@ -534,6 +534,7 @@ impl Fb<'_, '_> {
             Ty::Vec(..) => Some((Builtin::VecLen, Builtin::VecAt)),
             Ty::Ring(..) => Some((Builtin::RingLen, Builtin::RingAt)),
             Ty::List(..) => Some((Builtin::ListLen, Builtin::ListAt)),
+            Ty::Map(..) => Some((Builtin::MapLen, Builtin::MapAt)),
             _ => None,
         };
         let coll_ref = |fb: &mut Self| {
@@ -583,6 +584,7 @@ impl Fb<'_, '_> {
                 Some((_, at)) => {
                     let elem_ty = match &ty {
                         Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::List(x, _) => (**x).clone(),
+                        Ty::Map(k, v, _) => Ty::Tuple(vec![(**k).clone(), (**v).clone()]),
                         _ => Ty::unit(),
                     };
                     let e = fb.temp(Ty::reference(false, elem_ty));

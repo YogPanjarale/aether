@@ -1,0 +1,17 @@
+//@ check-fail
+// `insert` allocates: a public function that inserts must say
+// `uses alloc(main)`.
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms { }
+}
+
+pub fn count(m: &var HashMap<UInt32, UInt32, in main>, k: UInt32) {
+    let n = match m.get(&k) {
+        Some(n) => n,
+        None => 0,
+    }
+    let _ = m.insert(k, n + 1)
+}

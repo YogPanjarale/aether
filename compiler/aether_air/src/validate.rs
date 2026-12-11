@@ -525,6 +525,7 @@ enum W {
     Ring,
     List,
     Text,
+    Map,
     /// Bytes to write: `[u8]` or `[u8; N]`.
     Bytes,
     Either(Box<W>, Box<W>),
@@ -545,7 +546,8 @@ impl W {
             (W::Vec, Ty::Vec(..))
             | (W::Ring, Ty::Ring(..))
             | (W::List, Ty::List(..))
-            | (W::Text, Ty::Text(_)) => true,
+            | (W::Text, Ty::Text(_))
+            | (W::Map, Ty::Map(..)) => true,
             (W::Bytes, Ty::Slice(e) | Ty::Array(e, _)) => **e == Ty::Int(IntTy::U8),
             (W::Either(a, b), t) => a.fits(t) || b.fits(t),
             _ => false,
@@ -569,6 +571,7 @@ impl W {
             W::Ring => "Ring".into(),
             W::List => "List".into(),
             W::Text => "Text".into(),
+            W::Map => "HashMap".into(),
             W::Bytes => "bytes".into(),
             W::Either(a, b) => format!("{} or {}", a.show(v), b.show(v)),
         }
@@ -591,6 +594,14 @@ impl Validator<'_> {
                 _ => Ty::Never,
             },
             _ => Ty::Never,
+        };
+        // The key and value types of the map the first argument refers to.
+        let kv = || match args.first() {
+            Some(Ty::Ref { inner, .. }) => match &**inner {
+                Ty::Map(k, v, _) => ((**k).clone(), (**v).clone()),
+                _ => (Ty::Never, Ty::Never),
+            },
+            _ => (Ty::Never, Ty::Never),
         };
         let m = self.m;
         let channel = |c: &ChannelId| {
@@ -681,6 +692,40 @@ impl Validator<'_> {
                 ("write", want, ret)
             }
             Builtin::TextLen => ("len", vec![W::Ref(false, Box::new(W::Text))], W::Int),
+            Builtin::MapNew => ("HashMap.new", vec![], W::Map),
+            Builtin::MapInsert | Builtin::MapTryInsert => {
+                let (k, v) = kv();
+                let mut want = vec![W::Ref(true, Box::new(W::Map)), W::T(k.clone()), W::T(v.clone())];
+                let ret = if *b == Builtin::MapInsert {
+                    want.push(W::Ref(true, t(Ty::Option(Box::new(v)))));
+                    W::T(Ty::Bool)
+                } else {
+                    W::Result(t(Ty::Option(Box::new(v.clone()))), t(Ty::Tuple(vec![k, v])))
+                };
+                ("insert", want, ret)
+            }
+            Builtin::MapGet | Builtin::MapContains | Builtin::MapRemove => {
+                let (k, v) = kv();
+                let ret = match b {
+                    Builtin::MapContains => W::T(Ty::Bool),
+                    _ => W::Option(t(v)),
+                };
+                let mutable = *b == Builtin::MapRemove;
+                (
+                    "map lookup",
+                    vec![W::Ref(mutable, Box::new(W::Map)), W::Ref(false, t(k))],
+                    ret,
+                )
+            }
+            Builtin::MapLen => ("len", vec![W::Ref(false, Box::new(W::Map))], W::Int),
+            Builtin::MapAt => {
+                let (k, v) = kv();
+                (
+                    "at",
+                    vec![W::Ref(false, Box::new(W::Map)), W::Int],
+                    W::Ref(false, t(Ty::Tuple(vec![k, v]))),
+                )
+            }
             Builtin::TextClear => ("clear", vec![W::Ref(true, Box::new(W::Text))], W::T(unit())),
             Builtin::ListPush => {
                 let e = elem();

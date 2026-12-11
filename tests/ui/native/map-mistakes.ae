@@ -1,0 +1,24 @@
+//@ check-fail
+// A map's key must be `Hash` and `Eq`: floats aren't, and a struct needs
+// `@derive(Hash, Eq)`. `get` copies the value out, so it needs `Copy`.
+
+@derive(Eq)
+struct Point { x: Int32; y: Int32 }
+
+@derive(Hash)
+struct Reading { volts: Float32 }
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        var a: HashMap<Float32, UInt8, in main> = HashMap.new()
+        let _ = a.insert(1.5, 1)
+        var b: HashMap<Point, UInt8, in main> = HashMap.new()
+        let p = Point { x: 1, y: 2 }
+        let _ = b.contains_key(&p)
+        var c: HashMap<UInt8, Text<in main>, in main> = HashMap.new()
+        let v = c.get(&1)
+        var d = HashMap.new()
+    }
+}

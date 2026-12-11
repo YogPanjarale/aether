@@ -1440,4 +1440,33 @@ log.info("{line}")
   - A text written into itself (`t.write("{t}")`) reads it as it was before the write.
   - The resolver runs before types are known, so it reads the string literal of any `value.write("...")` call as a format string, whatever the value's type.
 - **Printing:** `{t}` prints a text in `log` and in `write`, as does `{r}` with `r: &Text`.
-- **Not yet:** using text in web pages (`web.dom`, `net.ws`), comparing it with `==`, and taking a `Str` from it, which needs borrowed strings.
+- **Not yet:** using text in web pages (`web.dom`, `net.ws`) and taking a `Str` from it, which needs borrowed strings. From sitting 86, `Text` is `Eq` and `Hash`, so `==` compares two texts.
+
+### E.6 `HashMap`
+
+From sitting 86. `HashMap<K, V, in h>` maps keys to values, in heap `h`.
+
+```aether
+@derive(Hash, Eq, Copy)
+struct Sku { shop: UInt16; item: UInt32 }
+
+var stock: HashMap<Sku, UInt32, in main> = HashMap.new()
+let _ = stock.insert(Sku { shop: 1, item: 42 }, 10)
+```
+
+- **The type:** it needs `in h` like `List` (E.4), moves, is never `Copy`, and frees its memory when dropped. `HashMap.new()` takes its types from the context.
+- **Keys** must be `Hash` and `Eq` (`E0201` at the method that hashes them, with help to derive them). `@derive(Hash)` is new: integers, `Bool`, `Char`, `Str`, `Text`, and tuples, arrays, structs and enums of them are `Hash`; floats and quantities aren't (`NaN` isn't equal to itself). A derive on a type with a field that isn't `Hash` is `E0304`.
+- **Methods:**
+
+  | Method | Result |
+  | --- | --- |
+  | `insert(key, value)` on `&var self` | `V?`, the old value, with `exhausted = raise`; `Result<V?, OutOfMemory<(K, V)>>` with `exhausted = error`. Replacing a value keeps the stored key |
+  | `get(&key)` | `V?`, for `Copy` values |
+  | `contains_key(&key)` | `Bool` |
+  | `remove(&key)` on `&var self` | `V?` |
+  | `len()` | `Size` |
+
+- **Iteration:** `for e in &map` gives `&(K, V)`, in insertion order. Removing an entry moves the last one into its place.
+- **Growing:** `insert` produces `alloc(h)`. When the heap can't grow the map, the map is unchanged, and the entry is dropped (`raise`, then `MemoryFault.Exhausted`) or given back (`error`).
+- **The table:** entries are kept in insertion order, with an index probed linearly from the key's hash and at most 7/8 full. This isn't the guide's Swiss table. The hash is fixed (not seeded), so a program that takes keys from untrusted input can be slowed by keys chosen to collide.
+- **Not yet:** `HashSet`, `entry()`, `clear()`, `get` for values that aren't `Copy`, `new_in`, and a seeded hash.
