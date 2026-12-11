@@ -1525,11 +1525,12 @@ $ build/main --for 250ms
 
 - **The command line:** `program [--for <duration>]`. Without `--for` the program runs until it's stopped, or until nothing can run again. A bad command line exits with 2, a fault that stops the program with 1, and otherwise the exit code is 0.
 - **Time** is the system's monotonic clock, from when the program started. Log and fault lines are as in the simulator (section 11), with real times.
-- **Scheduling:** one thread runs every task. Released tasks run one at a time to completion: the highest priority first, then the earliest release, then declaration order. Nothing preempts a running activation, so the schedule report's analysis, which assumes preemption, is advisory (E.1). A release the program was too busy to run is skipped. Between releases the program sleeps.
+- **Scheduling:** one thread runs every task. Released tasks run one at a time to completion: the highest priority first, then the earliest release, then declaration order. Nothing preempts a running activation, so the schedule report's analysis, which assumes preemption, is advisory (E.1). A release the program was too busy to run is skipped. Between releases the program waits in `epoll_wait`, on a `timerfd` set to the next release (from sitting 91).
+- **Signals** (from sitting 91): SIGINT (Ctrl-C) and SIGTERM end the program between steps, after the running activation or poll finishes. It prints `[t] stopped by SIGINT` (or `SIGTERM`) and exits with 128 plus the signal's number: 130 or 143. A long activation delays the signal until it ends, which its deadline bounds; SIGKILL and SIGQUIT end the program at once, without the line.
 - **Deadlines:** an activation still running at its deadline raises `TimingFault`, at its next loop iteration or as it ends, as in the simulator (section 7). `on fault` applies as usual.
 - **Heaps** use the system's allocator, with each heap's `limit` counted as in the simulator.
 - **The runtime** is `aether_rt` with the `os` feature, built by `cargo build-os` (DEVELOPING.md). It shares its event loop with the browser runtime.
-- **Not yet:** sockets and files, signals such as Ctrl-C ending the program cleanly, and other operating systems.
+- **Not yet:** sockets and files (they'll join the same `epoll` instance), and other operating systems.
 
 ### E.11 Async tasks in native programs
 

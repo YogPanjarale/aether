@@ -3,7 +3,8 @@
 //! with `cargo build-os`).
 //!
 //! One thread runs the event loop ([`crate::events`]): it runs the tasks
-//! released by now, then sleeps until the next release. Nothing preempts a
+//! released by now, then waits in `epoll_wait` until the next release
+//! (a `timerfd`) or a signal (a `signalfd`, [`Waiter`]). Nothing preempts a
 //! running activation, so the schedule report's analysis, which assumes
 //! preemption, is advisory here as SPEC E.1 says; deadlines are still
 //! checked, and an activation still running at its deadline raises
@@ -22,7 +23,14 @@
 //! Log and fault lines go to stdout, with times since the program started.
 //! The exit code is 0 when it ends normally, 1 when a fault stops it and 2
 //! for a bad command line.
+//!
+//! SIGINT (Ctrl-C) and SIGTERM end the program between steps: the running
+//! activation or poll finishes first. The program prints `[t] stopped by
+//! SIGINT` and exits with 128 plus the signal's number, as a shell expects.
+//! While a step runs the signals wait, so a long activation delays them
+//! (its deadline still bounds it); SIGKILL and SIGQUIT (`Ctrl-\`) don't wait.
 
+use core::fmt::Write as _;
 use std::io::Write;
 use std::string::String;
 use std::sync::OnceLock;
@@ -32,6 +40,170 @@ use std::{eprintln, writeln};
 
 use crate::abi::Program;
 use crate::events::{self, Next};
+use crate::fmt::{Line, duration};
+
+/// The Linux calls the loop needs (x86-64, glibc), declared here: the
+/// runtime has no dependencies.
+mod sys {
+    pub const EPOLL_CLOEXEC: i32 = 0o2000000;
+    pub const EPOLL_CTL_ADD: i32 = 1;
+    pub const EPOLLIN: u32 = 1;
+    pub const CLOCK_MONOTONIC: i32 = 1;
+    pub const TFD_CLOEXEC: i32 = 0o2000000;
+    pub const SFD_CLOEXEC: i32 = 0o2000000;
+    pub const SIG_BLOCK: i32 = 0;
+    pub const SIGINT: i32 = 2;
+    pub const SIGTERM: i32 = 15;
+
+    /// `struct epoll_event`, which is packed on x86-64.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy)]
+    pub struct EpollEvent {
+        pub events: u32,
+        pub data: u64,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct Timespec {
+        pub sec: i64,
+        pub nsec: i64,
+    }
+
+    #[repr(C)]
+    pub struct Itimerspec {
+        pub interval: Timespec,
+        pub value: Timespec,
+    }
+
+    /// glibc's `sigset_t`.
+    #[repr(C)]
+    pub struct SigSet([u64; 16]);
+
+    impl SigSet {
+        pub const EMPTY: SigSet = SigSet([0; 16]);
+    }
+
+    unsafe extern "C" {
+        pub fn epoll_create1(flags: i32) -> i32;
+        pub fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32;
+        pub fn epoll_wait(epfd: i32, events: *mut EpollEvent, max: i32, timeout: i32) -> i32;
+        pub fn timerfd_create(clock: i32, flags: i32) -> i32;
+        pub fn timerfd_settime(fd: i32, flags: i32, new: *const Itimerspec, old: *mut Itimerspec) -> i32;
+        pub fn signalfd(fd: i32, mask: *const SigSet, flags: i32) -> i32;
+        pub fn sigaddset(set: *mut SigSet, signo: i32) -> i32;
+        pub fn pthread_sigmask(how: i32, set: *const SigSet, old: *mut SigSet) -> i32;
+        pub fn read(fd: i32, buf: *mut core::ffi::c_void, count: usize) -> isize;
+    }
+}
+
+/// What the loop waits on: an `epoll` instance watching a `timerfd`, for
+/// the next release, and a `signalfd`, for SIGINT and SIGTERM. Later rows
+/// add sockets and files to the same instance.
+struct Waiter {
+    epoll: i32,
+    timer: i32,
+    signals: i32,
+}
+
+/// Each watched descriptor's token in `epoll`.
+const TIMER: u64 = 1;
+const SIGNALS: u64 = 2;
+
+impl Waiter {
+    /// Blocks SIGINT and SIGTERM, so that they arrive through the
+    /// `signalfd`, and sets up the descriptors. `None` if Linux refuses.
+    fn new() -> Option<Waiter> {
+        let mut set = sys::SigSet::EMPTY;
+        unsafe {
+            sys::sigaddset(&mut set, sys::SIGINT);
+            sys::sigaddset(&mut set, sys::SIGTERM);
+            if sys::pthread_sigmask(sys::SIG_BLOCK, &set, core::ptr::null_mut()) != 0 {
+                return None;
+            }
+            let epoll = sys::epoll_create1(sys::EPOLL_CLOEXEC);
+            let timer = sys::timerfd_create(sys::CLOCK_MONOTONIC, sys::TFD_CLOEXEC);
+            let signals = sys::signalfd(-1, &set, sys::SFD_CLOEXEC);
+            if epoll < 0 || timer < 0 || signals < 0 {
+                return None;
+            }
+            for (fd, token) in [(timer, TIMER), (signals, SIGNALS)] {
+                let mut e = sys::EpollEvent {
+                    events: sys::EPOLLIN,
+                    data: token,
+                };
+                if sys::epoll_ctl(epoll, sys::EPOLL_CTL_ADD, fd, &mut e) != 0 {
+                    return None;
+                }
+            }
+            Some(Waiter {
+                epoll,
+                timer,
+                signals,
+            })
+        }
+    }
+
+    /// Waits `ns` nanoseconds, or forever for `None`, unless a signal comes
+    /// first: then returns its number.
+    fn wait(&self, ns: Option<i64>) -> Option<i32> {
+        let value = match ns {
+            Some(ns) if ns <= 0 => return None,
+            Some(ns) => sys::Timespec {
+                sec: ns / 1_000_000_000,
+                nsec: ns % 1_000_000_000,
+            },
+            // A zero time disarms the timer.
+            None => sys::Timespec { sec: 0, nsec: 0 },
+        };
+        let spec = sys::Itimerspec {
+            interval: sys::Timespec { sec: 0, nsec: 0 },
+            value,
+        };
+        unsafe { sys::timerfd_settime(self.timer, 0, &spec, core::ptr::null_mut()) };
+        let mut events = [sys::EpollEvent { events: 0, data: 0 }; 4];
+        loop {
+            let n = unsafe { sys::epoll_wait(self.epoll, events.as_mut_ptr(), events.len() as i32, -1) };
+            if n < 0 {
+                // Interrupted (by SIGQUIT's handler, say): wait again.
+                continue;
+            }
+            let mut timed_out = false;
+            for e in &events[..n as usize] {
+                let token = e.data;
+                if token == SIGNALS {
+                    // `struct signalfd_siginfo` starts with the number.
+                    let mut info = [0u8; 128];
+                    if unsafe { sys::read(self.signals, info.as_mut_ptr().cast(), info.len()) } > 0 {
+                        return Some(i32::from_ne_bytes([info[0], info[1], info[2], info[3]]));
+                    }
+                } else if token == TIMER {
+                    let mut expirations = [0u8; 8];
+                    unsafe { sys::read(self.timer, expirations.as_mut_ptr().cast(), 8) };
+                    timed_out = true;
+                }
+            }
+            if timed_out {
+                return None;
+            }
+        }
+    }
+}
+
+/// `[t] stopped by SIGINT`, and the exit code for the signal.
+fn stopped_by(signo: i32) -> i32 {
+    let name = match signo {
+        sys::SIGINT => "SIGINT",
+        sys::SIGTERM => "SIGTERM",
+        _ => "a signal",
+    };
+    let mut line = Line::new();
+    let _ = line.write_str("[");
+    duration(&mut line, events::now());
+    let _ = write!(line, "] stopped by {name}");
+    emit(line.as_str());
+    128 + signo
+}
 
 /// A line of output, to stdout.
 pub fn emit(line: &str) {
@@ -99,6 +271,9 @@ pub unsafe extern "C" fn aether_rt_main(
             return 2;
         }
     }
+    // Without it (Linux refusing), the loop sleeps instead, and signals
+    // act as they do by default.
+    let waiter = Waiter::new();
     if !unsafe { events::start(program) } {
         return 1;
     }
@@ -115,8 +290,14 @@ pub unsafe extern "C" fn aether_rt_main(
             Some(end) => wait.min(end - events::now()),
             None => wait,
         };
-        if wait > 0 {
-            std::thread::sleep(Duration::from_nanos(wait as u64));
+        match &waiter {
+            Some(w) => {
+                if let Some(signo) = w.wait(Some(wait)) {
+                    return stopped_by(signo);
+                }
+            }
+            None if wait > 0 => std::thread::sleep(Duration::from_nanos(wait as u64)),
+            None => {}
         }
     }
 }

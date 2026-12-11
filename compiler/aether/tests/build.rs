@@ -1448,3 +1448,54 @@ fn native_async_tasks_run_on_linux_as_on_the_simulator() {
         messages(&recorded)
     );
 }
+
+/// The batcher example (`examples/native/batcher`) gives the same batches
+/// on the simulator and on Linux, and Ctrl-C (SIGINT) ends the Linux
+/// program between steps, with `stopped by SIGINT` and exit code 130.
+#[test]
+fn the_batcher_runs_and_stops_on_sigint() {
+    let file = "examples/native/batcher/src/main.ae";
+    let batches = [
+        "info summarise: batch 1: low 101, high 105, mean 103",
+        "info summarise: batch 2: low 103, high 108, mean 105",
+    ];
+    let sim = aether(&["sim", file, "--for", "205ms"]);
+    let sim_out = String::from_utf8_lossy(&sim.stdout);
+    assert!(sim.status.success(), "{sim_out}");
+    for b in batches {
+        assert!(sim_out.contains(b), "{sim_out}");
+    }
+
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-batcher-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir", dir.to_str().unwrap(), file])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let child = Command::new(dir.join("main"))
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    let kill = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    let out = child.wait_with_output().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let messages: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    assert_eq!(out.status.code(), Some(130), "{text}");
+    assert_eq!(&messages[..2], batches, "{text}");
+    assert_eq!(messages.last(), Some(&"stopped by SIGINT"), "{text}");
+}

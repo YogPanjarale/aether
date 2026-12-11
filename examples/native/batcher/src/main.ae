@@ -1,0 +1,50 @@
+// Batcher: a periodic task samples a reading every 10 ms; an async task,
+// in the background, collects them in batches of 10 and writes a summary
+// of each into a Text. Build it for Linux with `aether build` and stop it
+// with Ctrl-C, or run it on the simulator with `aether sim`.
+@default_alloc(main)
+
+@profile(native)
+system Batcher {
+    heap main: Heap<limit = 16 KiB, exhausted = raise>
+    channel readings: Channel<UInt32, capacity = 8, overflow = drop_oldest>
+
+    task sample every 10 ms
+        state tick: UInt32 = 0
+    {
+        tick = tick + 1
+        // A made-up signal: a slow ramp with a wobble.
+        let wobble = (tick * 7) % 5
+        readings.tx.send(100 + tick / 4 + wobble)
+    }
+
+    async task summarise {
+        var batch: List<UInt32> = List.new()
+        var batches: UInt32 = 0
+        loop {
+            let r = readings.rx.recv().await
+            batch.push(r)
+            if batch.len() == 10 {
+                batches = batches + 1
+                report(&batch, batches)
+                batch.clear()
+            }
+        }
+    }
+}
+
+fn report(batch: &List<UInt32>, n: UInt32) uses alloc(main) {
+    var low: UInt32 = 4294967295
+    var high: UInt32 = 0
+    var total: UInt32 = 0
+    for r in batch {
+        let v = *r
+        total = total + v
+        if v < low { low = v }
+        if v > high { high = v }
+    }
+    let mean = total / 10
+    var line: Text = Text.new()
+    line.write("batch {n}: low {low}, high {high}, mean {mean}")
+    log.info("{line}")
+}
