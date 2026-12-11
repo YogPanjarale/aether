@@ -230,6 +230,8 @@ pub enum Ty {
     Owned(Box<Ty>),
     /// `List<T, in h>`: a buffer in heap `h`, its length and its capacity.
     List(Box<Ty>, HeapId),
+    /// `Text<in h>`: UTF-8 bytes in heap `h`, laid out like a list of `u8`.
+    Text(HeapId),
     /// A struct, enum or packet, including the built-in error enums.
     Adt(AdtId),
     /// A SimSat peripheral handle: `Adc`, `Uart`, `Pin`, `OutputPin`, `Gpio`.
@@ -744,6 +746,22 @@ pub enum Builtin {
     ListGet,
     /// `(&l, i) -> &T`, with `i < len`.
     ListAt,
+    /// `Text.new()`.
+    TextNew,
+    /// `(&var t, refs to the placeholders' values...) -> Bool`: appends
+    /// the formatted pieces, as `Log` prints them. False, with the text
+    /// unchanged, if the heap couldn't grow it. For `exhausted = raise`.
+    TextWrite {
+        pieces: Vec<LogPiece>,
+    },
+    /// As `TextWrite`, but `-> Result<(), ()>`. For `exhausted = error`.
+    TextTryWrite {
+        pieces: Vec<LogPiece>,
+    },
+    /// `(&t) -> usize`: the length in bytes.
+    TextLen,
+    /// `(&var t)`: empties it, keeping the buffer.
+    TextClear,
     /// A peripheral moved out of the board: `board.adc1`, `board.pins.pa5`.
     Peripheral(Vec<String>),
     /// `(&var adc, ch: u8) -> Result<u16, AdcError>`.

@@ -1,0 +1,17 @@
+error[E0305]: cannot assign to `xs`: it's a `let` binding
+  --> tests/ui/native/index-mistakes.ae:10:9
+   |
+ 9 |         let xs: List<UInt8, in main> = List.new()
+   |             -- declared here
+10 |         xs[0] = 1
+   |         ^^ not mutable
+   |
+help: declare it with `var xs`
+
+error[E0190]: slicing a list is not supported yet
+  --> tests/ui/native/index-mistakes.ae:11:24
+   |
+11 |         let part = &xs[0..2]
+   |                        ^^^^ a range
+   |
+help: index one element at a time: `list[i]`

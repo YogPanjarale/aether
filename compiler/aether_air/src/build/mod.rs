@@ -360,6 +360,7 @@ impl<'a> Cx<'a> {
             T::Ring(x, n) => Ty::Ring(Box::new(self.ty(x)), self.constant(n)),
             T::Owned(x) => Ty::Owned(Box::new(self.ty(x))),
             T::List(x, h) => Ty::List(Box::new(self.ty(x)), self.heap(h)),
+            T::Text(h) => Ty::Text(self.heap(h)),
             T::Adt(d) => match self.adts.get(d) {
                 Some(id) => Ty::Adt(*id),
                 None => Ty::unit(),
@@ -407,6 +408,7 @@ impl<'a> Cx<'a> {
             | Ty::Ring(..)
             | Ty::Owned(_)
             | Ty::List(..)
+            | Ty::Text(_)
             | Ty::Peripheral(_)
             | Ty::Frame(_) => false,
         }
@@ -416,7 +418,7 @@ impl<'a> Cx<'a> {
     /// buffer.
     fn needs_drop(&self, t: &Ty) -> bool {
         match t {
-            Ty::Owned(_) | Ty::List(..) => true,
+            Ty::Owned(_) | Ty::List(..) | Ty::Text(_) => true,
             Ty::Tuple(ts) => ts.iter().any(|t| self.needs_drop(t)),
             Ty::Array(x, _) | Ty::Option(x) | Ty::Vec(x, _) | Ty::Ring(x, _) => self.needs_drop(x),
             Ty::Result(a, b) => self.needs_drop(a) || self.needs_drop(b),

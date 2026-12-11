@@ -524,6 +524,7 @@ enum W {
     Vec,
     Ring,
     List,
+    Text,
     /// Bytes to write: `[u8]` or `[u8; N]`.
     Bytes,
     Either(Box<W>, Box<W>),
@@ -541,7 +542,10 @@ impl W {
             (W::Result(a, b), Ty::Result(x, y)) => a.fits(x) && b.fits(y),
             (W::Peripheral(n), Ty::Peripheral(m)) => n == m,
             (W::AnyPeripheral, Ty::Peripheral(_)) => true,
-            (W::Vec, Ty::Vec(..)) | (W::Ring, Ty::Ring(..)) | (W::List, Ty::List(..)) => true,
+            (W::Vec, Ty::Vec(..))
+            | (W::Ring, Ty::Ring(..))
+            | (W::List, Ty::List(..))
+            | (W::Text, Ty::Text(_)) => true,
             (W::Bytes, Ty::Slice(e) | Ty::Array(e, _)) => **e == Ty::Int(IntTy::U8),
             (W::Either(a, b), t) => a.fits(t) || b.fits(t),
             _ => false,
@@ -564,6 +568,7 @@ impl W {
             W::Vec => "Vec".into(),
             W::Ring => "Ring".into(),
             W::List => "List".into(),
+            W::Text => "Text".into(),
             W::Bytes => "bytes".into(),
             W::Either(a, b) => format!("{} or {}", a.show(v), b.show(v)),
         }
@@ -660,6 +665,23 @@ impl Validator<'_> {
                 W::Ref(false, t(elem())),
             ),
             Builtin::ListNew => ("List.new", vec![], W::List),
+            Builtin::TextNew => ("Text.new", vec![], W::Text),
+            // The text, then a reference per placeholder, as for `Log`.
+            Builtin::TextWrite { pieces } | Builtin::TextTryWrite { pieces } => {
+                let n = pieces
+                    .iter()
+                    .filter(|p| matches!(p, LogPiece::Arg { .. }))
+                    .count();
+                let mut want = vec![W::Ref(true, Box::new(W::Text))];
+                want.extend((0..n).map(|_| W::AnyRef));
+                let ret = match b {
+                    Builtin::TextWrite { .. } => W::T(Ty::Bool),
+                    _ => W::Result(t(unit()), t(unit())),
+                };
+                ("write", want, ret)
+            }
+            Builtin::TextLen => ("len", vec![W::Ref(false, Box::new(W::Text))], W::Int),
+            Builtin::TextClear => ("clear", vec![W::Ref(true, Box::new(W::Text))], W::T(unit())),
             Builtin::ListPush => {
                 let e = elem();
                 (

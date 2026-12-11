@@ -84,6 +84,9 @@ struct State {
     /// What the async task being polled waits for, when it suspends.
     wait: Wait,
     line: fmt::Line,
+    /// A `Text.write` in progress: the pieces go here instead of `line`.
+    #[cfg(feature = "sim")]
+    capture: Option<heap::Capture>,
     #[cfg(not(any(feature = "rp2040", feature = "browser")))]
     board: board::Board,
     sequences: [u16; 2048],
@@ -105,6 +108,8 @@ static STATE: Global = Global(UnsafeCell::new(State {
     stop: None,
     wait: Wait::NONE,
     line: fmt::Line::new(),
+    #[cfg(feature = "sim")]
+    capture: None,
     #[cfg(not(any(feature = "rp2040", feature = "browser")))]
     board: board::Board::new(),
     sequences: [0; 2048],

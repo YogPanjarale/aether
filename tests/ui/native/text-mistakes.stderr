@@ -1,0 +1,39 @@
+error[E0202]: `write` takes one string literal
+  --> tests/ui/native/text-mistakes.ae:12:9
+   |
+12 |         t.write(s)
+   |         ^^^^^^^^^^ needs a string literal
+
+error[E0190]: the placeholder `{1 + 2}` is not supported
+  --> tests/ui/native/text-mistakes.ae:13:18
+   |
+13 |         t.write("{1 + 2}")
+   |                  ^^^^^^^ not `{name}` or `{name:?}`
+   |
+note: M1 formats a name or a field path: `{x}`, `{r.temp}` or `{e:?}`
+
+error[E0201]: `List<UInt8, in main>` can't be formatted with `{xs}`
+  --> tests/ui/native/text-mistakes.ae:15:19
+   |
+15 |         t.write("{xs}")
+   |                   ^^ this is `List<UInt8, in main>`
+
+error[E0201]: expected `Str`, found `{integer}`
+  --> tests/ui/native/text-mistakes.ae:16:20
+   |
+16 |         t.push_str(5)
+   |                    ^ this is `{integer}`
+
+error[E0201]: expected `Char`, found `Str`
+  --> tests/ui/native/text-mistakes.ae:17:16
+   |
+17 |         t.push("ab")
+   |                ^^^^ this is `Str`
+
+error[E0201]: the heap of `Text.new()` isn't known here
+  --> tests/ui/native/text-mistakes.ae:18:17
+   |
+18 |         var u = Text.new()
+   |                 ^^^^^^^^^^ the type isn't known
+   |
+help: write the type on the binding, as in `let v: Text<in main> = Text.new()`

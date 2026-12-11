@@ -1,0 +1,68 @@
+//@ run-pass
+//@ run-for: 30ms
+// Text in a heap: built with `write`, `push_str` and `push`, printed in
+// log lines and in other text, cleared and freed. A write is all or
+// nothing. Lists are indexed with `list[i]`.
+
+@profile(native)
+system Shop {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    heap small: Heap<limit = 16 B, exhausted = error>
+    heap notes: Heap<limit = 32 B, exhausted = raise>
+
+    task orders every 30 ms deadline 5 ms priority 3 {
+        var line: Text<in main> = Text.new()
+        let id: UInt32 = 42
+        let price = 3.25
+        line.write("order {id}: 2 x {price}")
+        line.push_str(", paid")
+        line.push('!')
+        let n = line.len()
+        log.info("{line} ({n} bytes)")
+        // A text written into itself reads it as it was.
+        line.write(" / {line}")
+        log.info("{line}")
+        line.clear()
+        line.write("café")
+        let m = line.len()
+        log.info("{line} is {m} bytes")
+    }
+
+    task small_writes every 30 ms deadline 5 ms priority 2 {
+        var s: Text<in small> = Text.new()
+        for i in 0..3 {
+            match s.write("0123456789") {
+                Ok(()) => log.info("write {i} fits"),
+                Err(OutOfMemory(())) => log.info("write {i}: no room"),
+            }
+        }
+        log.info("s = {s}")
+    }
+
+    task indexing every 30 ms deadline 5 ms priority 1 on fault ignore {
+        var xs: List<UInt32, in main> = List.new()
+        for i in 0..5 { xs.push(i * 10) }
+        xs[2] = 7
+        xs[3] += 1
+        let a = xs[2]
+        let b = xs[3]
+        log.info("xs[2] = {a}, xs[3] = {b}")
+        var names: List<Text<in main>, in main> = List.new()
+        var n: Text<in main> = Text.new()
+        n.write("ada")
+        names.push(n)
+        names[0].push_str(" lovelace")
+        let first = &names[0]
+        log.info("{first}")
+        let c = xs[5]
+        log.info("not reached {c}")
+    }
+
+    // Grows a note each activation until `notes` is full at the fifth;
+    // `restart` frees it with the old state, and the next starts over.
+    task journal every 5 ms deadline 2 ms priority 4 on fault restart state note: Text<in notes> = Text.new() {
+        note.write("entry. ")
+        let n = note.len()
+        log.info("journal {n}")
+    }
+}

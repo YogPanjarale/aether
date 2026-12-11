@@ -7,7 +7,7 @@
 //! the heap would pass its limit, in which case the old buffer stays.
 //! `aether_rt_heap_free(heap, buffer, size, align)` gives one back.
 
-use aether_air::{HeapId, Operand, Ty};
+use aether_air::{HeapId, LogPiece, Operand, Ty};
 use inkwell::IntPredicate;
 use inkwell::builder::Builder;
 use inkwell::types::{BasicType, StructType};
@@ -297,6 +297,61 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         let i = self.scalar(&args[1])?.into_int_value();
         let p = self.list_at(list, &elem, i)?;
         self.b.build_store(dest, p)?;
+        Ok(())
+    }
+
+    /// The text a reference operand points to, and its heap.
+    fn text(&mut self, o: &Operand) -> R<(PointerValue<'ctx>, HeapId)> {
+        let Ty::Ref { inner, .. } = self.operand_ty(o) else {
+            unreachable!("a text is passed by reference")
+        };
+        let Ty::Text(h) = *inner else {
+            unreachable!("not a text")
+        };
+        Ok((self.scalar(o)?.into_pointer_value(), h))
+    }
+
+    /// `t.write(...)`: the runtime formats the pieces into the text, as it
+    /// would into a log line. The result is a `Bool`, or `Result<(), ()>`.
+    pub fn text_write(
+        &mut self,
+        pieces: &[LogPiece],
+        args: &[Operand],
+        dest: PointerValue<'ctx>,
+        dest_ty: &Ty,
+    ) -> R<()> {
+        let (text, h) = self.text(&args[0])?;
+        let heap = self.cg.heap(h);
+        self.rt("aether_rt_text_begin", &[text.into(), heap.into()])?;
+        self.pieces(pieces, &args[1..])?;
+        let ok = self.rt("aether_rt_text_end", &[])?.unwrap().into_int_value();
+        if *dest_ty == Ty::Bool {
+            self.b.build_store(dest, ok)?;
+            return Ok(());
+        }
+        let failed = self
+            .b
+            .build_int_compare(IntPredicate::EQ, ok, ok.get_type().const_zero(), "")?;
+        let tag = self.b.build_int_z_extend(failed, self.cg.ctx.i8_type(), "")?;
+        let st = self.cg.llty(dest_ty).into_struct_type();
+        self.b
+            .build_store(self.b.build_struct_gep(st, dest, 0, "")?, tag)?;
+        Ok(())
+    }
+
+    /// `t.len()`, in bytes.
+    pub fn text_len(&mut self, args: &[Operand], dest: PointerValue<'ctx>) -> R<()> {
+        let (text, _) = self.text(&args[0])?;
+        let len = self.list_len(text)?;
+        self.b.build_store(dest, len)?;
+        Ok(())
+    }
+
+    /// `t.clear()`: the length goes to 0; the buffer stays.
+    pub fn text_clear(&mut self, args: &[Operand]) -> R<()> {
+        let (text, _) = self.text(&args[0])?;
+        let p = self.list_field(text, 1)?;
+        self.b.build_store(p, self.cg.size_ty().const_zero())?;
         Ok(())
     }
 }

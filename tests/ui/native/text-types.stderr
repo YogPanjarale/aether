@@ -1,0 +1,15 @@
+error[E0202]: `Text` needs the heap it allocates from
+ --> tests/ui/native/text-types.ae:8:16
+  |
+8 |         var a: Text = Text.new()
+  |                ^^^^ no heap
+  |
+help: name it: `Text<in main>`
+
+error[E0111]: there is no heap `nope`
+ --> tests/ui/native/text-types.ae:9:24
+  |
+9 |         var b: Text<in nope> = Text.new()
+  |                        ^^^^ not a heap
+  |
+help: declare it in the system: `heap main: Heap<limit = 64 MiB, exhausted = raise>`

@@ -1,0 +1,20 @@
+//@ check-fail
+// `write` takes a string literal with the placeholders `log` accepts; a
+// list isn't printable; `push_str` takes a `Str` and `push` a `Char`;
+// `Text.new()` needs its type.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        var t: Text<in main> = Text.new()
+        let s = "x"
+        t.write(s)
+        t.write("{1 + 2}")
+        let xs: List<UInt8, in main> = List.new()
+        t.write("{xs}")
+        t.push_str(5)
+        t.push("ab")
+        var u = Text.new()
+    }
+}

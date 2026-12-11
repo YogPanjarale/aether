@@ -167,7 +167,7 @@ impl Cx<'_> {
             Some(Res::Prelude(p)) if p.kind == PreludeKind::Service => {
                 return self.service(span, p.name, name, args);
             }
-            Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List") => {
+            Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text") => {
                 return self.collection_new(span, p.name, name, args, expected);
             }
             _ => {}
@@ -304,22 +304,25 @@ impl Cx<'_> {
             Some(t @ Ty::Vec(..)) if ty == "Vec" => t,
             Some(t @ Ty::Ring(..)) if ty == "Ring" => t,
             Some(t @ Ty::List(..)) if ty == "List" => t,
+            Some(t @ Ty::Text(_)) if ty == "Text" => t,
             Some(Ty::Error) => Ty::Error,
             _ => {
                 let i = self.error(
                     span,
                     "E0201",
-                    if ty == "List" {
+                    if ty == "Text" {
+                        "the heap of `Text.new()` isn't known here".to_string()
+                    } else if ty == "List" {
                         "the element type and heap of `List.new()` aren't known here".to_string()
                     } else {
                         format!("the element type and capacity of `{ty}.new()` aren't known here")
                     },
                     "the type isn't known",
                 );
-                let example = if ty == "List" {
-                    "List<UInt8, in main>"
-                } else {
-                    &format!("{ty}<UInt8, 8>")
+                let example = match ty {
+                    "List" => "List<UInt8, in main>",
+                    "Text" => "Text<in main>",
+                    _ => &format!("{ty}<UInt8, 8>"),
                 };
                 let help = format!("write the type on the binding, as in `let v: {example} = {ty}.new()`");
                 self.add(i, |d| d.help(help));
@@ -516,6 +519,27 @@ impl Cx<'_> {
                 method(Recv::RefVar, &[("x", (**x).clone())], ret)
             }
             (Ty::List(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            // Growing a text works as growing a list, with nothing to give
+            // back but `()` (SPEC E.5).
+            (Ty::Text(h), "write" | "push_str" | "push") => {
+                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
+                    Ty::Result(
+                        Box::new(Ty::unit()),
+                        Box::new(Ty::OutOfMemory(Box::new(Ty::unit()))),
+                    )
+                } else {
+                    unit.clone()
+                };
+                let params: &[(&str, Ty)] = match name {
+                    "push_str" => &[("s", Ty::Str)],
+                    "push" => &[("c", Ty::Char)],
+                    // The format string is checked separately.
+                    _ => &[],
+                };
+                method(Recv::RefVar, params, ret)
+            }
+            (Ty::Text(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            (Ty::Text(_), "clear") => method(Recv::RefVar, &[], unit),
             (Ty::List(x, _), "pop") => method(Recv::RefVar, &[], Ty::Option(x.clone())),
             (Ty::List(x, _), "get") => {
                 method(Recv::Ref, &[("i", Ty::Int(IntTy::Size))], Ty::Option(x.clone()))
@@ -598,6 +622,7 @@ impl Cx<'_> {
         match t {
             Ty::Vec(..) => vec!["push", "len", "get"],
             Ty::List(..) => vec!["push", "pop", "len", "get"],
+            Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
             Ty::Ring(..) => vec!["push_overwrite", "len"],
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
@@ -725,6 +750,24 @@ impl Cx<'_> {
         if m.recv == Recv::RefVar {
             self.mutates.push(super::key(self.file, span));
             self.mutable_receiver(receiver, rt, &name.name);
+        }
+        // `t.write("...")` takes a format string, as `log` does.
+        if let (Ty::Text(_), "write") = (&t, name.name.as_str()) {
+            match args {
+                [Arg { name: None, value }] if matches!(strip(value).kind, ExprKind::Str(_)) => {
+                    self.log_format(strip(value).span);
+                }
+                _ => {
+                    self.error(
+                        span,
+                        "E0202",
+                        "`write` takes one string literal".into(),
+                        "needs a string literal",
+                    );
+                    self.skip_args(args);
+                }
+            }
+            return m.ret;
         }
         self.arguments(span, &name.name, &m.params, args);
         m.ret

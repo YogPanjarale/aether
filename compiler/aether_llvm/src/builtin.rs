@@ -293,6 +293,13 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.list_get(args, d.ptr, &t)?;
             }
             Builtin::ListAt => self.list_element(args, d.ptr)?,
+            Builtin::TextNew => self.list_new(d.ptr, &Ty::Int(aether_air::IntTy::U8))?,
+            Builtin::TextWrite { pieces } | Builtin::TextTryWrite { pieces } => {
+                let t = d.ty.clone();
+                self.text_write(pieces, args, d.ptr, &t)?;
+            }
+            Builtin::TextLen => self.text_len(args, d.ptr)?,
+            Builtin::TextClear => self.text_clear(args)?,
             Builtin::VecLen => {
                 let (v, elem, n, _) = self.collection(&args[0])?;
                 let (lp, it) = self.coll_field(v, &Ty::Vec(Box::new(elem), n), 1)?;
@@ -526,6 +533,15 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
             "aether_rt_log_begin",
             &[ctx.i8_type().const_int(level, false).into()],
         )?;
+        self.pieces(pieces, args)?;
+        self.rt("aether_rt_log_end", &[])?;
+        Ok(())
+    }
+
+    /// Formats the pieces of a log line or text write, one runtime call
+    /// each; `args` are references to the placeholders' values.
+    pub fn pieces(&mut self, pieces: &[LogPiece], args: &[Operand]) -> R<()> {
+        let ctx = self.cg.ctx;
         let mut args = args.iter();
         for piece in pieces {
             match piece {
@@ -561,7 +577,6 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 }
             }
         }
-        self.rt("aether_rt_log_end", &[])?;
         Ok(())
     }
 
@@ -637,7 +652,7 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
 }
 
 /// Logs a printable value at `p` (SPEC 9.4): integers, floats, `Bool`,
-/// `Char` and `Str`, or a reference to one.
+/// `Char`, `Str` and `Text`, or a reference to one.
 pub fn log_plain<'ctx>(
     cg: &crate::Codegen<'ctx, '_>,
     b: &inkwell::builder::Builder<'ctx>,
@@ -682,6 +697,12 @@ pub fn log_plain<'ctx>(
             let v = b.build_load(cg.fat(), p, "")?.into_struct_value();
             let ptr = b.build_extract_value(v, 0, "")?;
             let len = b.build_extract_value(v, 1, "")?;
+            call("aether_rt_log_text", &[ptr.into(), len.into()])
+        }
+        Ty::Text(_) => {
+            let st = cg.list_ty();
+            let ptr = b.build_load(cg.ptr(), b.build_struct_gep(st, p, 0, "")?, "")?;
+            let len = b.build_load(cg.size_ty(), b.build_struct_gep(st, p, 1, "")?, "")?;
             call("aether_rt_log_text", &[ptr.into(), len.into()])
         }
         // `{x}` with `x: &T` prints the `T`, as in `for x in &v`.

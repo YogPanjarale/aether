@@ -49,6 +49,7 @@ pub fn ty(m: &Module, t: &Ty) -> String {
         Ty::Ring(x, n) => format!("Ring<{}, {n}>", ty(m, x)),
         Ty::Owned(x) => format!("Owned<{}>", ty(m, x)),
         Ty::List(x, h) => format!("List<{}, in {}>", ty(m, x), heap_name(m, *h)),
+        Ty::Text(h) => format!("Text<in {}>", heap_name(m, *h)),
         Ty::Adt(id) => short(&m.adt(*id).name).into(),
         Ty::Peripheral(p) => (*p).into(),
         Ty::Frame(id) => format!("frame<{}>", m.function(*id).name),
@@ -505,6 +506,23 @@ fn terminator(m: &Module, f: &Function, t: &Terminator) -> String {
     }
 }
 
+/// A format string's pieces, written back as a quoted string.
+fn format_text(pieces: &[LogPiece]) -> String {
+    let mut fmt = String::new();
+    for p in pieces {
+        match p {
+            LogPiece::Text(t) => fmt.push_str(&t.replace('{', "{{").replace('}', "}}")),
+            LogPiece::Arg { path, format } => {
+                let _ = match format {
+                    LogFormat::Debug => write!(fmt, "{{{path}:?}}"),
+                    _ => write!(fmt, "{{{path}}}"),
+                };
+            }
+        }
+    }
+    format!("{fmt:?}")
+}
+
 fn heap_name(m: &Module, h: HeapId) -> &str {
     m.heaps.get(h.0 as usize).map_or("?", |h| h.name.as_str())
 }
@@ -536,6 +554,11 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::ListLen => "list_len".into(),
         Builtin::ListGet => "list_get".into(),
         Builtin::ListAt => "list_at".into(),
+        Builtin::TextNew => "text_new".into(),
+        Builtin::TextWrite { pieces } => format!("text_write[{}]", format_text(pieces)),
+        Builtin::TextTryWrite { pieces } => format!("text_try_write[{}]", format_text(pieces)),
+        Builtin::TextLen => "text_len".into(),
+        Builtin::TextClear => "text_clear".into(),
         Builtin::Peripheral(path) => format!("peripheral[board.{}]", path.join(".")),
         Builtin::AdcRead => "adc_read".into(),
         Builtin::UartRead => "uart_read".into(),
@@ -544,21 +567,7 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::PinSetHigh => "pin_set_high".into(),
         Builtin::PinSetLow => "pin_set_low".into(),
         Builtin::PinToggle => "pin_toggle".into(),
-        Builtin::Log { level, pieces } => {
-            let mut fmt = String::new();
-            for p in pieces {
-                match p {
-                    LogPiece::Text(t) => fmt.push_str(&t.replace('{', "{{").replace('}', "}}")),
-                    LogPiece::Arg { path, format } => {
-                        let _ = match format {
-                            LogFormat::Debug => write!(fmt, "{{{path}:?}}"),
-                            _ => write!(fmt, "{{{path}}}"),
-                        };
-                    }
-                }
-            }
-            format!("log.{level}[{fmt:?}]")
-        }
+        Builtin::Log { level, pieces } => format!("log.{level}[{}]", format_text(pieces)),
         Builtin::ClockNow => "clock_now".into(),
         Builtin::FaultLogCount => "fault_log_count".into(),
         Builtin::Tick => "tick".into(),

@@ -209,6 +209,8 @@ pub enum Ty {
     Pool(Box<Ty>, Const),
     /// `List<T, in h>`: a growable list in heap `h` (SPEC E.4).
     List(Box<Ty>, String),
+    /// `Text<in h>`: UTF-8 text in heap `h` (SPEC E.5).
+    Text(String),
     /// `Heap<limit = 64 MiB, exhausted = raise>`; `limit` is the source
     /// text, and its value is in `Values::heaps`.
     Heap {
@@ -292,6 +294,7 @@ impl Ty {
             ),
             Ty::Pool(t, n) => format!("Pool<{}, {}>", show(t), n.text()),
             Ty::List(t, h) => format!("List<{}, in {h}>", show(t)),
+            Ty::Text(h) => format!("Text<in {h}>"),
             Ty::Heap { limit, exhausted } => {
                 format!("Heap<limit = {limit}, exhausted = {}>", exhausted.name())
             }

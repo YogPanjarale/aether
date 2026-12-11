@@ -1,0 +1,134 @@
+
+system text.Shop {
+    task t: every 10 ms, deadline 5 ms, priority auto (rank 1), no wcet
+        owns (), state ()
+        setup text.Shop.t.setup, init text.Shop.t.init, body text.Shop.t.body
+}
+
+task setup text.Shop.t.setup() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task init text.Shop.t.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body text.Shop.t.body(_1: &var (), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var ()                   // owns: &var ()
+    let _2: &var ()                   // state: &var ()
+    let _3: Text<in main>             // var line: Text<in main>
+    let _4: bool                      // drop flag of _3
+    let _5: u32                       // id: UInt32
+    let _6: ()
+    let _7: &u32
+    let _8: &var Text<in main>
+    let _9: bool
+    let _10: char
+    let _11: &char
+    let _12: &var Text<in main>
+    let _13: bool
+    let _14: Text<in small>           // var s: Text<in small>
+    let _15: bool                     // drop flag of _14
+    let _16: Result<(), ()>           // r: Result<(), OutOfMemory<()>>
+    let _17: str
+    let _18: &str
+    let _19: &var Text<in small>
+    let _20: List<u32, in main>       // var xs: List<UInt32, in main>
+    let _21: bool                     // drop flag of _20
+    let _22: &var List<u32, in main>
+    let _23: bool
+    let _24: usize
+    let _25: usize
+    let _26: &List<u32, in main>
+    let _27: bool
+    let _28: &u32
+    let _29: &List<u32, in main>
+
+  bb0:
+    _4 = false
+    _15 = false
+    _21 = false
+    _4 = false
+    _3 = call text_new() -> bb1
+
+  bb1:
+    _4 = true
+    _5 = 7_u32
+    _7 = &_5
+    _8 = &var _3
+    _9 = call text_write["order {id}"](copy _8, copy _7) -> bb2
+
+  bb2:
+    assert(copy _9, MemoryFault.Exhausted) -> [success: bb3, unwind: bb14]
+
+  bb3:
+    _10 = '!'
+    _11 = &_10
+    _12 = &var _3
+    _13 = call text_write["{c}"](copy _12, copy _11) -> bb4
+
+  bb4:
+    assert(copy _13, MemoryFault.Exhausted) -> [success: bb5, unwind: bb14]
+
+  bb5:
+    _15 = false
+    _14 = call text_new() -> bb6
+
+  bb6:
+    _15 = true
+    _17 = "x"
+    _18 = &_17
+    _19 = &var _14
+    _16 = call text_try_write["{s}"](copy _19, copy _18) -> bb7
+
+  bb7:
+    _21 = false
+    _20 = call list_new() -> bb8
+
+  bb8:
+    _21 = true
+    _22 = &var _20
+    _23 = call list_push(copy _22, 1_u32) -> bb9
+
+  bb9:
+    assert(copy _23, MemoryFault.Exhausted) -> [success: bb10, unwind: bb15]
+
+  bb10:
+    _24 = 0_usize
+    _26 = &_20
+    _25 = call list_len(copy _26) -> bb11
+
+  bb11:
+    _27 = lt(copy _24, copy _25)
+    assert(copy _27, ContractFault) -> [success: bb12, unwind: bb15]
+
+  bb12:
+    _29 = &_20
+    _28 = call list_at(copy _29, copy _24) -> bb13
+
+  bb13:
+    (*_28) = 2_u32
+    drop(_20) if _21
+    drop(_14) if _15
+    drop(_3) if _4
+    return
+
+  bb14 (cleanup):
+    drop(_3) if _4
+    resume
+
+  bb15 (cleanup):
+    drop(_20) if _21
+    drop(_14) if _15
+    drop(_3) if _4
+    resume
+}

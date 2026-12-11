@@ -110,7 +110,7 @@ impl<'a> Layouts<'a> {
             }
             Ty::Owned(_) => Layout::new(8, 8),
             // A pointer to the buffer, the length and the capacity.
-            Ty::List(..) => Layout::new(24, 8),
+            Ty::List(..) | Ty::Text(_) => Layout::new(24, 8),
             // Peripherals are handles to the simulated hardware.
             Ty::Builtin(_) => Layout::new(8, 8),
             Ty::Std(_) => Layout::new(1, 1),

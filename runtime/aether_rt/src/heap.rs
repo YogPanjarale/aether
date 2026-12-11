@@ -87,3 +87,66 @@ pub unsafe extern "C" fn aether_rt_heap_free(heap: *const Heap, p: *mut u8, size
     };
     heap.used.fetch_sub(size, Ordering::AcqRel);
 }
+
+/// A `Text` as the compiler lays it out: like a `List<u8>`.
+#[repr(C)]
+pub struct Text {
+    pub ptr: *mut u8,
+    pub len: usize,
+    pub cap: usize,
+}
+
+/// A text write in progress. The pieces are collected apart from the text,
+/// so `t.write("{t}")` reads the text as it was, and a write that can't
+/// grow the text leaves it unchanged.
+pub struct Capture {
+    text: *mut Text,
+    heap: *const Heap,
+    bytes: std::vec::Vec<u8>,
+}
+
+impl core::fmt::Write for Capture {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.bytes.extend_from_slice(s.as_bytes());
+        Ok(())
+    }
+}
+
+/// Starts a text write: the log piece functions append to it until
+/// [`aether_rt_text_end`].
+///
+/// # Safety
+///
+/// `text` is a live `Text` in `heap`, one of the program's heaps.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_text_begin(text: *mut Text, heap: *const Heap) {
+    unsafe { crate::state() }.capture = Some(Capture {
+        text,
+        heap,
+        bytes: std::vec::Vec::new(),
+    });
+}
+
+/// Ends a text write: 1 if the pieces were appended, 0 if the heap
+/// couldn't grow the text, which is then unchanged.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_text_end() -> u8 {
+    let Some(c) = unsafe { crate::state() }.capture.take() else {
+        return 0;
+    };
+    let text = unsafe { &mut *c.text };
+    let need = text.len + c.bytes.len();
+    if need > text.cap {
+        // Double, from 8 bytes, or straight to what's needed.
+        let cap = need.max(text.cap.saturating_mul(2)).max(8);
+        let p = unsafe { aether_rt_heap_grow(c.heap, text.ptr, text.cap as u64, cap as u64, 1) };
+        if p.is_null() {
+            return 0;
+        }
+        text.ptr = p;
+        text.cap = cap;
+    }
+    unsafe { core::ptr::copy_nonoverlapping(c.bytes.as_ptr(), text.ptr.add(text.len), c.bytes.len()) };
+    text.len = need;
+    1
+}

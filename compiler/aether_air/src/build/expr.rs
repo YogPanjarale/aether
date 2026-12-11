@@ -203,6 +203,9 @@ impl Fb<'_, '_> {
                 }
                 let p = self.place(base);
                 let p = self.deref_all(p);
+                if let Ty::List(elem, _) = self.place_ty(&p) {
+                    return Some(self.list_index(p, *elem, index));
+                }
                 let i = self.index(&p, index);
                 Some(p.project(Proj::Index(i)))
             }
@@ -215,6 +218,53 @@ impl Fb<'_, '_> {
             }
             _ => None,
         }
+    }
+
+    /// `list[i]`: checked against the length, then the element through
+    /// the reference `list_at` gives.
+    fn list_index(&mut self, list: Place, elem: Ty, index: &Expr) -> Place {
+        let i = self.operand(index);
+        let i = match i {
+            Operand::Copy(Place { local, proj }) if proj.is_empty() => local,
+            other => {
+                let t = self.temp(Ty::Int(IntTy::Size));
+                self.assign(Place::local(t), Rvalue::Use(other));
+                t
+            }
+        };
+        let lt = self.place_ty(&list);
+        let shared = |fb: &mut Self| {
+            let r = fb.temp(Ty::reference(false, lt.clone()));
+            fb.assign(
+                Place::local(r),
+                Rvalue::Ref {
+                    mutable: false,
+                    place: list.clone(),
+                },
+            );
+            Operand::Copy(Place::local(r))
+        };
+        let len = self.temp(Ty::Int(IntTy::Size));
+        let r = shared(self);
+        self.builtin_into(Place::local(len), Builtin::ListLen, vec![r]);
+        let ok = self.temp(Ty::Bool);
+        self.assign(
+            Place::local(ok),
+            Rvalue::Binary(
+                BinOp::Lt,
+                Operand::Copy(Place::local(i)),
+                Operand::Copy(Place::local(len)),
+            ),
+        );
+        self.assert(Operand::Copy(Place::local(ok)), RuntimeFault::Contract);
+        let at = self.temp(Ty::reference(false, elem));
+        let r = shared(self);
+        self.builtin_into(
+            Place::local(at),
+            Builtin::ListAt,
+            vec![r, Operand::Copy(Place::local(i))],
+        );
+        Place::local(at).deref()
     }
 
     /// An index into the array or slice at `base`, checked unless its known

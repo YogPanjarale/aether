@@ -20,7 +20,7 @@ error[E0201]: `Reading` can't be formatted with `{r}`
 36 |         log.info("volts: {r}")
    |                           ^ this is `Reading`
    |
-help: print it with `{r:?}`, which uses `Debug`
+help: add `@derive(Debug)` to `Reading`, then print it with `{r:?}`
 
 error[E0201]: `raise` needs a fault value, found `Status`
   --> tests/ui/types/tasks.ae:37:15

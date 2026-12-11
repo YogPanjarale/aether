@@ -413,6 +413,13 @@ impl Fb<'_, '_> {
                     return;
                 }
             }
+            (SrcTy::Text(h), "write" | "push_str" | "push") => {
+                let raise = self.cx.types.heaps.get(h) != Some(&aether_types::Exhausted::Error);
+                self.text_write(dest, receiver, m, args, raise);
+                return;
+            }
+            (SrcTy::Text(_), "len") => (Builtin::TextLen, Recv::Ref),
+            (SrcTy::Text(_), "clear") => (Builtin::TextClear, Recv::RefVar),
             (SrcTy::List(..), "len") => (Builtin::ListLen, Recv::Ref),
             (SrcTy::List(..), "pop") => (Builtin::ListPop, Recv::RefVar),
             (SrcTy::List(..), "get") => (Builtin::ListGet, Recv::Ref),
@@ -496,6 +503,9 @@ impl Fb<'_, '_> {
             }
             Some(Res::Prelude(p)) if p.name == "List" => {
                 self.builtin_into(dest, Builtin::ListNew, Vec::new())
+            }
+            Some(Res::Prelude(p)) if p.name == "Text" => {
+                self.builtin_into(dest, Builtin::TextNew, Vec::new())
             }
             _ => {
                 let ty = self.ty_of(e);
@@ -660,6 +670,52 @@ impl Fb<'_, '_> {
             "warn" => "warn",
             _ => "error",
         };
+        let (pieces, args) = self.format(fmt);
+        self.builtin_into(dest, Builtin::Log { level, pieces }, args);
+    }
+
+    /// `t.write("...")`, `t.push_str(s)`, `t.push(c)`: one formatted write.
+    /// With `exhausted = raise` a failure raises `MemoryFault.Exhausted`.
+    fn text_write(&mut self, dest: Place, receiver: &Expr, m: &str, args: &[Arg], raise: bool) {
+        let Some(a) = args.first() else { return };
+        let (pieces, refs) = if m == "write" {
+            self.format(&a.value)
+        } else {
+            // `push_str(s)` and `push(c)` write one placeholder.
+            let v = self.operand(&a.value);
+            let t = self.ty_of(&a.value);
+            let x = self.temp(t.clone());
+            self.assign(Place::local(x), Rvalue::Use(v));
+            let r = self.temp(Ty::reference(false, t));
+            self.assign(
+                Place::local(r),
+                Rvalue::Ref {
+                    mutable: false,
+                    place: Place::local(x),
+                },
+            );
+            let piece = LogPiece::Arg {
+                path: if m == "push" { "c" } else { "s" }.into(),
+                format: LogFormat::Plain,
+            };
+            (vec![piece], vec![Operand::Copy(Place::local(r))])
+        };
+        let t = self.receiver(receiver, Recv::RefVar);
+        let mut all = vec![t];
+        all.extend(refs);
+        if raise {
+            let ok = self.temp(Ty::Bool);
+            self.builtin_into(Place::local(ok), Builtin::TextWrite { pieces }, all);
+            self.assert(Operand::Copy(Place::local(ok)), RuntimeFault::Memory);
+            self.assign(dest, Rvalue::Use(Operand::Const(Const::Unit)));
+        } else {
+            self.builtin_into(dest, Builtin::TextTryWrite { pieces }, all);
+        }
+    }
+
+    /// A format string literal's pieces, and a reference to each
+    /// placeholder's value (SPEC 9.4).
+    fn format(&mut self, fmt: &Expr) -> (Vec<LogPiece>, Vec<Operand>) {
         let fmt = strip(fmt);
         let source = &self.cx.program.file(self.file).source;
         let raw = source.text[fmt.span.lo as usize..fmt.span.hi as usize].to_string();
@@ -740,7 +796,7 @@ impl Fb<'_, '_> {
         if !text.is_empty() {
             pieces.push(LogPiece::Text(text));
         }
-        self.builtin_into(dest, Builtin::Log { level, pieces }, args);
+        (pieces, args)
     }
 }
 

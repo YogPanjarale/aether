@@ -1767,8 +1767,9 @@ impl Cx<'_> {
         while let Ty::Ref { inner: x, .. } | Ty::Owned(x) = t {
             t = self.shallow(&x);
         }
+        let is_list = matches!(t, Ty::List(..));
         let elem = match t {
-            Ty::Array(e, _) | Ty::Slice(e) => Some(*e),
+            Ty::Array(e, _) | Ty::Slice(e) | Ty::List(e, _) => Some(*e),
             Ty::Error => None,
             other => {
                 let shown = self.show(&other);
@@ -1778,7 +1779,7 @@ impl Cx<'_> {
                     format!("`{shown}` can't be indexed"),
                     &format!("this is `{shown}`"),
                 );
-                self.add(i, |d| d.note("indexing works on arrays and slices"));
+                self.add(i, |d| d.note("indexing works on arrays, slices and lists"));
                 None
             }
         };
@@ -1795,6 +1796,16 @@ impl Cx<'_> {
             false
         };
         match elem {
+            Some(_) if slice && is_list => {
+                let i = self.error(
+                    index.span,
+                    "E0190",
+                    "slicing a list is not supported yet".into(),
+                    "a range",
+                );
+                self.add(i, |d| d.help("index one element at a time: `list[i]`"));
+                Ty::Error
+            }
             Some(e) if slice => Ty::Slice(Box::new(e)),
             Some(e) => e,
             None => Ty::Error,
@@ -1917,6 +1928,7 @@ impl Cx<'_> {
             | Ty::Full(_)
             | Ty::OutOfMemory(_)
             | Ty::List(..)
+            | Ty::Text(_)
             | Ty::Vec(..)
             | Ty::Ring(..)
             | Ty::Owned(_)

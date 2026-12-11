@@ -1,0 +1,22 @@
+//@ check-fail
+// A text moves: logging or writing it after the move is an error, and so
+// is moving an element out of a list.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        var t: Text<in main> = Text.new()
+        let u = t
+        log.info("{t}")
+        var v: Text<in main> = Text.new()
+        v.write("{t}")
+        var names: List<Text<in main>, in main> = List.new()
+        names.push(u)
+        let first = names[0]
+    }
+}
+
+pub fn greet(t: &var Text<in main>) {
+    t.write("hello")
+}

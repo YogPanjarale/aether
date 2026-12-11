@@ -688,6 +688,8 @@ Taking the same peripheral path twice, or a path and its parent (`board.pins` af
 
 - `log.debug(fmt)`, `log.info(fmt)`, `log.warn(fmt)` and `log.error(fmt)` take a string literal.
   - `{path}` interpolates a local, a field path or a `state` name. `{path:?}` uses `Debug`. Other placeholder forms are `E0190`; an unclosed `{` is `E0102`, and `{{` is a literal brace.
+  - A placeholder reads what it names, so a moved value is `E0301` there as anywhere else (from sitting 85).
+  - `{x}` on a type that isn't printable is `E0201`. The help suggests `{x:?}` if the type is `Debug`, or deriving `Debug` for a struct or enum.
   - Printable without `:?` are integers (range types included), floats, `Bool`, `Char`, `Str` and quantities. Anything else is `E0201`, with help to use `:?`.
   - **Quantities** print in their base unit with up to 3 decimals, trailing zeros trimmed, and a space before the symbol: `3.95 V`, `21.48 °C`, `100 ms`. Durations use the largest of `ns`, `us`, `ms`, `s` that gives a value of at least 1. A zero duration prints as `0`.
   - **`{x:?}`** prints like Rust's `{:?}`: `Point { x: 5, y: -2 }`, `Rect(2, 5)`, `Some(8)`, `Err(TooBig)`, `(1, "two")`, `[1, 2, 3]`, `"obc"`, `Ok(())`. Floats inside print as with `{x}` (`2`, not `2.0`). Quantities inside data types print as plain numbers in their base unit, without the symbol, and `Instant` as nanoseconds.
@@ -1408,4 +1410,34 @@ fn record(log: &var List<Reading, in main>, r: Reading) uses alloc(main) {
   - With `exhausted = raise`, `x` is dropped and `push` raises `MemoryFault.Exhausted`.
   - With `exhausted = error`, it returns `Err(OutOfMemory(x))`. `OutOfMemory(p)` is a pattern, like `Full(p)`.
 - **`MemoryFault.Exhausted`** is a runtime fault, like `ContractFault`: it isn't declared in `raise` clauses, `on fault` handles it, and without a handler it stops the simulation.
-- **Not yet:** indexing with `list[i]`, `with_capacity_in`, iteration with `&var`, and `{list:?}`.
+- **Indexing** (from sitting 85): `list[i]` reads or assigns an element, or calls a method on it, after a check that `i < len()`: otherwise `ContractFault`. Moving a non-`Copy` element out is `E0306` ("cannot move ... out of a list element"); borrow it with `&list[i]`. Slicing a list (`list[a..b]`) is `E0190`.
+- **Not yet:** `with_capacity_in`, iteration with `&var`, and `{list:?}`.
+
+### E.5 `Text`
+
+From sitting 85. `Text<in h>` is UTF-8 text in heap `h`.
+
+```aether
+var line: Text<in main> = Text.new()
+line.write("order {id}: {qty} x {price}")
+line.push_str(", paid")
+log.info("{line}")
+```
+
+- **The type:** it needs `in h` like `List` (E.4), moves, is never `Copy`, and frees its buffer when dropped. `Text.new()` takes its heap from the context; it's allowed as a task's `state` initialiser.
+- **Methods:**
+
+  | Method | Result |
+  | --- | --- |
+  | `write("...")` on `&var self` | Appends a format string, with the placeholders `log` takes (section 9.4) |
+  | `push_str(s: Str)` on `&var self` | Appends `s` |
+  | `push(c: Char)` on `&var self` | Appends `c` |
+  | `len()` | `Size`: the length in bytes |
+  | `clear()` on `&var self` | Empties it, keeping its buffer |
+
+- **Growing:** `write`, `push_str` and `push` produce `alloc(h)`, and return `()` with `exhausted = raise` (raising `MemoryFault.Exhausted` when the heap is full) or `Result<(), OutOfMemory<()>>` with `exhausted = error`. A write is all or nothing: when it fails, the text is unchanged.
+  - `write`'s argument must be one string literal (`E0202`).
+  - A text written into itself (`t.write("{t}")`) reads it as it was before the write.
+  - The resolver runs before types are known, so it reads the string literal of any `value.write("...")` call as a format string, whatever the value's type.
+- **Printing:** `{t}` prints a text in `log` and in `write`, as does `{r}` with `r: &Text`.
+- **Not yet:** using text in web pages (`web.dom`, `net.ws`), comparing it with `==`, and taking a `Str` from it, which needs borrowed strings.

@@ -272,6 +272,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 83 (M3, native row 1 of 6):** the row is split in `sessions/83-native-heaps.md`: profile and heaps (83), runtime heaps and `List` (84), `Text` and text formatting (85), `HashMap` (86), `@default_alloc`, `E0405` and an example (87), and one spare (88).
   - **Done:** `@profile(native)`, `heap` declarations with `limit` and `exhausted`, the `alloc(h)` effect checked and carried through calls, and heaps in the memory report. On plan.
 - **Sitting 84 (native row 2 of 6):** the runtime's heaps (a limit counted over the simulator's allocator) and `List<T, in h>` with `new`, `push`, `pop`, `len`, `get`, `for` and drop, for both `exhausted` policies (`MemoryFault.Exhausted`, `OutOfMemory(x)`). `push` produces `alloc(h)`. On plan; indexing with `list[i]` moves to sitting 85.
+- **Sitting 85 (native row 3 of 6):** `Text<in h>` with `write("...")` (log's format strings), `push_str`, `push`, `len`, `clear` and `{t}`, both policies, all-or-nothing writes; `list[i]`; placeholders now count as reads for the move checker. On plan.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

@@ -68,6 +68,9 @@
 //!   `aether_rt_heap_free(heap, buffer, size, align)` manage a list's
 //!   buffer in a heap (`list.rs`). A heap at its limit raises
 //!   [`FAULT_MEMORY`], or gives the value back.
+//! - `aether_rt_text_begin(text, heap)`, then the log piece calls, then
+//!   `u8 aether_rt_text_end()` append formatted text to a `Text`; the end
+//!   gives 0, with the text unchanged, if the heap couldn't grow it.
 //! - Channels and pools are passed as pointers to their entries in the
 //!   system tables; peripherals are `i64` handles. A status of 0 means
 //!   success, and `k` means the error enum's variant `k - 1`.
@@ -145,6 +148,8 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_pool_take", "pp"),
     ("aether_rt_heap_grow", "ppplll"),
     ("aether_rt_heap_free", "vppll"),
+    ("aether_rt_text_begin", "vpp"),
+    ("aether_rt_text_end", "b"),
     ("aether_rt_send", "bpp"),
     ("aether_rt_try_send", "bpp"),
     ("aether_rt_try_recv", "bpp"),

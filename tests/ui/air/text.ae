@@ -1,0 +1,22 @@
+//@ check-pass
+//@ debug: air
+// Text: a write is one built-in with the format's pieces, then an assert
+// with `MemoryFault.Exhausted` (or a `Result` with `exhausted = error`).
+// `list[i]` is a length check, then the element through `list_at`.
+
+@profile(native)
+system Shop {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    heap small: Heap<limit = 16 B, exhausted = error>
+    task t every 10 ms deadline 5 ms {
+        var line: Text<in main> = Text.new()
+        let id: UInt32 = 7
+        line.write("order {id}")
+        line.push('!')
+        var s: Text<in small> = Text.new()
+        let r = s.push_str("x")
+        var xs: List<UInt32, in main> = List.new()
+        xs.push(1)
+        xs[0] = 2
+    }
+}

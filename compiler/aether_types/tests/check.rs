@@ -1003,7 +1003,7 @@ fn log_formats() {
     assert_eq!(
         errors("struct P { pub x: Volt }\nfn f(p: P) { log.info(\"p = {p}\") }"),
         [
-            "E0201: `P` can't be formatted with `{p}` @ 2:29 (this is `P`) help: print it with `{p:?}`, which uses `Debug`"
+            "E0201: `P` can't be formatted with `{p}` @ 2:29 (this is `P`) help: add `@derive(Debug)` to `P`, then print it with `{p:?}`"
         ]
     );
     assert_eq!(

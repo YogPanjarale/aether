@@ -235,11 +235,20 @@ impl<'a> Mv<'a> {
     }
 
     /// What a value is reached through, if it can't be moved out of it: a
-    /// borrow, `Owned<T>`, or an array element.
+    /// borrow, `Owned<T>`, or an array or list element.
     fn behind(&self, e: &Expr) -> Option<String> {
         match &strip(e).kind {
             ExprKind::Unary { op: UnOp::Deref, .. } => Some("a borrow".into()),
-            ExprKind::Index { .. } => Some("an array element".into()),
+            ExprKind::Index { base, .. } => {
+                let mut t = self.ty(base);
+                while let Some(Ty::Ref { inner, .. }) = t {
+                    t = Some(*inner);
+                }
+                Some(match t {
+                    Some(Ty::List(..)) => "a list element".into(),
+                    _ => "an array element".into(),
+                })
+            }
             ExprKind::Field { base, name } if self.res.get(self.file, name.span).is_none() => {
                 match self.ty(base) {
                     Some(t @ Ty::Ref { .. }) => Some(format!("a borrow (`{}`)", self.show(&t))),
@@ -382,6 +391,21 @@ impl<'a> Mv<'a> {
         self.walk(e);
     }
 
+    /// Whether `receiver.name(...)` takes a format string: `log.info`, or
+    /// `write` on a text.
+    fn formats(&self, receiver: &Expr, name: &str) -> bool {
+        if let ExprKind::Name(id) = &strip(receiver).kind
+            && let Some(Res::Prelude(p)) = self.res.get(self.file, id.span)
+        {
+            return p.name == "log";
+        }
+        let mut t = self.ty(receiver);
+        while let Some(Ty::Ref { inner, .. }) = t {
+            t = Some(*inner);
+        }
+        name == "write" && matches!(t, Some(Ty::Text(_)))
+    }
+
     /// An expression read without moving: a borrow, a receiver taken by
     /// reference, a comparison operand.
     fn read(&mut self, e: &Expr) {
@@ -460,6 +484,19 @@ impl<'a> Mv<'a> {
                         None => self.arg(&a.value),
                     }
                     self.lasting(mark, Lasts::Call);
+                }
+                // `log.info("{x}")` and `t.write("{x}")` read what their
+                // placeholders name.
+                if let [Arg { name: None, value }] = args.as_slice()
+                    && let ExprKind::Str(_) = &strip(value).kind
+                    && self.formats(receiver, &name.name)
+                {
+                    let span = strip(value).span;
+                    let raw = self.text(span);
+                    for p in aether_types::format::placeholders(&raw, span.lo as usize) {
+                        self.read(&p);
+                        self.lasting(mark, Lasts::Call);
+                    }
                 }
                 // `&var self` borrows the receiver for the call, after the
                 // arguments are worked out, so `v.push(v.len())` is fine.

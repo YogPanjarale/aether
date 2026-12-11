@@ -1321,8 +1321,15 @@ impl<'c, 'p> Walker<'c, 'p> {
                     let r = self.cx.member(self.file, self.module, m, name);
                     self.record(name.span, r);
                 }
-                if let Some(Res::Prelude(p)) = recv
-                    && p.name == "log"
+                // `log.info("{x}")`, and `t.write("{x}")` on a value: the
+                // types aren't known yet, so every `write` with one string
+                // literal takes a format string (SPEC E.5).
+                let formats = match recv {
+                    Some(Res::Prelude(p)) => p.name == "log",
+                    Some(Res::Local(_) | Res::SelfValue) | None => name.name == "write" && args.len() == 1,
+                    _ => false,
+                };
+                if formats
                     && let Some(Arg { name: None, value }) = args.first()
                     && matches!(value.kind, ExprKind::Str(_))
                 {

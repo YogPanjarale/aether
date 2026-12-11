@@ -1,0 +1,13 @@
+//@ check-fail
+// A list's elements: an immutable list can't be changed through an
+// index, and slices of lists come later.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        let xs: List<UInt8, in main> = List.new()
+        xs[0] = 1
+        let part = &xs[0..2]
+    }
+}

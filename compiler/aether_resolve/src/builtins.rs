@@ -51,6 +51,7 @@ const TYPES: &[&str] = &[
     "Pool",
     "Heap",
     "List",
+    "Text",
     "Owned",
     "RangeError",
     "EncodeError",

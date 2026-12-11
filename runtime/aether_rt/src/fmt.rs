@@ -2,7 +2,9 @@
 //!
 //! Compiled code builds a line piece by piece: `aether_rt_log_begin`, then
 //! one call per piece of text or value, then `aether_rt_log_end`, which
-//! prints it as `[time] level task: message`.
+//! prints it as `[time] level task: message`. Between
+//! `aether_rt_text_begin` and `aether_rt_text_end` (native programs, in
+//! [`crate::heap`]), the same pieces go to a `Text` instead.
 
 use core::fmt::Write;
 
@@ -45,7 +47,7 @@ impl Write for Line {
 }
 
 /// A number with up to 3 decimals, trailing zeros trimmed.
-pub fn decimals(w: &mut impl Write, v: f64) {
+pub fn decimals(w: &mut (impl Write + ?Sized), v: f64) {
     let mut tmp = Line::new();
     let _ = write!(tmp, "{v:.3}");
     let s = tmp.as_str();
@@ -60,7 +62,7 @@ pub fn decimals(w: &mut impl Write, v: f64) {
 
 /// A duration in the largest of `ns`, `us`, `ms` and `s` that gives at
 /// least 1; zero is `0`.
-pub fn duration(w: &mut impl Write, ns: i64) {
+pub fn duration(w: &mut (impl Write + ?Sized), ns: i64) {
     if ns == 0 {
         let _ = w.write_str("0");
         return;
@@ -77,6 +79,16 @@ pub fn duration(w: &mut impl Write, ns: i64) {
     };
     decimals(w, ns as f64 / scale);
     let _ = write!(w, " {unit}");
+}
+
+/// Where the pieces go: the log line, or a text being written.
+fn out() -> &'static mut dyn Write {
+    let s = unsafe { state() };
+    #[cfg(feature = "sim")]
+    if let Some(c) = s.capture.as_mut() {
+        return c;
+    }
+    &mut s.line
 }
 
 const LEVELS: [&str; 4] = ["debug", "info", "warn", "error"];
@@ -123,43 +135,38 @@ pub extern "C" fn aether_rt_log_end() {
 /// `ptr` points to `len` bytes of UTF-8.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_log_text(ptr: *const u8, len: u64) {
-    let s = unsafe { state() };
     let bytes = unsafe { core::slice::from_raw_parts(ptr, len as usize) };
-    let _ = s.line.write_str(core::str::from_utf8(bytes).unwrap_or("?"));
+    let _ = out().write_str(core::str::from_utf8(bytes).unwrap_or("?"));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_i64(v: i64) {
-    let _ = write!(unsafe { state() }.line, "{v}");
+    let _ = write!(out(), "{v}");
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_u64(v: u64) {
-    let _ = write!(unsafe { state() }.line, "{v}");
+    let _ = write!(out(), "{v}");
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_f32(v: f32) {
-    let _ = write!(unsafe { state() }.line, "{v}");
+    let _ = write!(out(), "{v}");
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_f64(v: f64) {
-    let _ = write!(unsafe { state() }.line, "{v}");
+    let _ = write!(out(), "{v}");
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_bool(v: u8) {
-    let _ = unsafe { state() }
-        .line
-        .write_str(if v != 0 { "true" } else { "false" });
+    let _ = out().write_str(if v != 0 { "true" } else { "false" });
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_char(c: u32) {
-    let _ = unsafe { state() }
-        .line
-        .write_char(char::from_u32(c).unwrap_or('\u{FFFD}'));
+    let _ = out().write_char(char::from_u32(c).unwrap_or('\u{FFFD}'));
 }
 
 /// A quantity in its base unit: `3.95 V`.
@@ -169,16 +176,16 @@ pub extern "C" fn aether_rt_log_char(c: u32) {
 /// `unit` points to `len` bytes of UTF-8.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_log_quantity(v: f64, unit: *const u8, len: u64) {
-    let s = unsafe { state() };
-    decimals(&mut s.line, v);
+    let w = out();
+    decimals(w, v);
     let unit = unsafe { core::slice::from_raw_parts(unit, len as usize) };
-    let _ = write!(s.line, " {}", core::str::from_utf8(unit).unwrap_or("?"));
+    let _ = write!(w, " {}", core::str::from_utf8(unit).unwrap_or("?"));
 }
 
 /// A `Duration` or `Instant`, in nanoseconds.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_log_duration(ns: i64) {
-    duration(&mut unsafe { state() }.line, ns);
+    duration(out(), ns);
 }
 
 #[cfg(test)]

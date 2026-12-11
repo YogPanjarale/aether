@@ -1,0 +1,16 @@
+[70 ns] info journal: journal 7
+[340 ns] info orders: order 42: 2 x 3.25, paid! (25 bytes)
+[400 ns] info orders: order 42: 2 x 3.25, paid! / order 42: 2 x 3.25, paid!
+[500 ns] info orders: café is 5 bytes
+[690 ns] info small_writes: write 0 fits
+[830 ns] info small_writes: write 1: no room
+[970 ns] info small_writes: write 2: no room
+[1.03 us] info small_writes: s = 0123456789
+[2.13 us] info indexing: xs[2] = 7, xs[3] = 31
+[2.48 us] info indexing: ada lovelace
+[2.57 us] fault indexing: ContractFault, ignored
+[5 ms] info journal: journal 14
+[10 ms] info journal: journal 21
+[15 ms] info journal: journal 28
+[20 ms] fault journal: MemoryFault.Exhausted, restarting
+[25 ms] info journal: journal 7

@@ -551,7 +551,7 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         Ty::Builtin(id) => matches!(res.def(*id).name.as_str(), "AdcError" | "UartError"),
         Ty::Channel { .. } | Ty::Pool(..) | Ty::Heap { .. } | Ty::Endpoint { .. } | Ty::Drain(_) => false,
         // A list owns its buffer, so it moves; printing one comes later.
-        Ty::List(..) => false,
+        Ty::List(..) | Ty::Text(_) => false,
     }
 }
 

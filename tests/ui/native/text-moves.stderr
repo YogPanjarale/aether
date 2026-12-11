@@ -1,0 +1,36 @@
+error[E0301]: use of moved value `t`
+  --> tests/ui/native/text-moves.ae:11:20
+   |
+10 |         let u = t
+   |                 - value moved here
+11 |         log.info("{t}")
+   |                    ^ value used after move
+   |
+note: `Text<in main>` is not `Copy`, so it moves
+
+error[E0301]: use of moved value `t`
+  --> tests/ui/native/text-moves.ae:13:19
+   |
+10 |         let u = t
+   |                 - value moved here
+...
+13 |         v.write("{t}")
+   |                   ^ value used after move
+   |
+note: `Text<in main>` is not `Copy`, so it moves
+
+error[E0306]: cannot move `names[0]` out of a list element
+  --> tests/ui/native/text-moves.ae:16:21
+   |
+16 |         let first = names[0]
+   |                     ^^^^^^^^ moves a `Text<in main>`, which is not `Copy`
+   |
+help: borrow it with `&` instead
+
+error[E0401]: public function `greet` performs effects not declared in its signature
+  --> tests/ui/native/text-moves.ae:20:8
+   |
+20 | pub fn greet(t: &var Text<in main>) {
+   |        ^^^^^ inferred: `uses alloc(main)`
+   |
+help: add the effects to the signature: `pub fn greet(t: &var Text<in main>) uses alloc(main)`

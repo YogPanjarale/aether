@@ -223,6 +223,7 @@ fn shape(name: &str) -> Option<Shape> {
         "Ring" => s(1, 1, &[], "Ring<T, N>"),
         "Pool" => s(1, 1, &[], "Pool<T, N>"),
         "List" => s(1, 0, &[], "List<T, in main>"),
+        "Text" => s(0, 0, &[], "Text<in main>"),
         "Heap" => s(
             0,
             0,
@@ -606,7 +607,7 @@ impl Lower<'_> {
             _ => None,
         });
         let heap = match (heap, name) {
-            (Some(h), "List") => {
+            (Some(h), "List" | "Text") => {
                 if !self.heaps.contains_key(&h.name) {
                     let i = self.error(
                         file,
@@ -624,7 +625,7 @@ impl Lower<'_> {
                 }
                 Some(h.name.clone())
             }
-            (None, "List") => {
+            (None, "List" | "Text") => {
                 let i = self.error(
                     file,
                     span,
@@ -754,6 +755,7 @@ impl Lower<'_> {
             "Ring" => Ty::Ring(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "Pool" => Ty::Pool(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "List" => Ty::List(next_ty(), heap.unwrap_or_default()),
+            "Text" => Ty::Text(heap.unwrap_or_default()),
             "Heap" => {
                 let limit = self
                     .program

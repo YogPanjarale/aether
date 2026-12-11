@@ -1,0 +1,11 @@
+//@ check-fail
+// A text needs a declared heap.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        var a: Text = Text.new()
+        var b: Text<in nope> = Text.new()
+    }
+}

@@ -188,7 +188,7 @@ impl Cx<'_> {
             ExprKind::MethodCall { receiver, args, .. } => {
                 let typed = self.named_type(self.target(receiver)).is_some()
                     || matches!(self.target(receiver),
-                        Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List"));
+                        Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text"));
                 typed && all(&mut args.iter().map(|a| &a.value))
             }
             _ => false,
@@ -510,6 +510,7 @@ impl Cx<'_> {
                 | Ty::Bool
                 | Ty::Char
                 | Ty::Str
+                | Ty::Text(_)
                 | Ty::Quantity(_)
                 | Ty::Range { .. }
                 | Ty::Var(..)
@@ -523,9 +524,19 @@ impl Cx<'_> {
                 format!("`{shown}` can't be formatted with `{{{path}}}`"),
                 &format!("this is `{shown}`"),
             );
-            self.add(i, |d| {
-                d.help(format!("print it with `{{{path}:?}}`, which uses `Debug`"))
-            });
+            let resolved = self.resolve(&t);
+            if crate::attrs::supports(self.types, self.res, &resolved, crate::attrs::Trait::Debug) {
+                self.add(i, |d| {
+                    d.help(format!("print it with `{{{path}:?}}`, which uses `Debug`"))
+                });
+            } else if let Ty::Adt(id) = resolved {
+                let name = self.res.def(id).name.clone();
+                self.add(i, |d| {
+                    d.help(format!(
+                        "add `@derive(Debug)` to `{name}`, then print it with `{{{path}:?}}`"
+                    ))
+                });
+            }
         }
     }
 }
