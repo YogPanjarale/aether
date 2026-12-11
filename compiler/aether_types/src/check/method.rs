@@ -523,6 +523,7 @@ impl Cx<'_> {
                 method(Recv::RefVar, &[("x", (**x).clone())], ret)
             }
             (Ty::List(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            (Ty::Array(..) | Ty::Slice(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
             (Ty::List(..) | Ty::Map(..), "clear") => method(Recv::RefVar, &[], unit),
             // Growing a text works as growing a list, with nothing to give
             // back but `()` (SPEC E.5).
@@ -659,6 +660,7 @@ impl Cx<'_> {
             Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
             Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear"],
             Ty::Ring(..) => vec!["push_overwrite", "len"],
+            Ty::Array(..) | Ty::Slice(_) => vec!["len"],
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
             Ty::Adt(id) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],

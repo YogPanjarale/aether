@@ -1,0 +1,13 @@
+//@ check-fail
+// The runtime's functions are for standard modules such as `net.tcp`.
+
+extern "rt" {
+    fn tcp_close(fd: Int32)
+}
+
+@profile(native)
+system S {
+    task t every 1 s {
+        tcp_close(3)
+    }
+}

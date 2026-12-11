@@ -31,6 +31,7 @@
 //! (its deadline still bounds it); SIGKILL and SIGQUIT (`Ctrl-\`) don't wait.
 
 use core::fmt::Write as _;
+use core::sync::atomic::Ordering;
 use std::io::Write;
 use std::string::String;
 use std::sync::OnceLock;
@@ -41,6 +42,7 @@ use std::{eprintln, writeln};
 use crate::abi::Program;
 use crate::events::{self, Next};
 use crate::fmt::{Line, duration};
+use crate::net::os as net;
 
 /// The Linux calls the loop needs (x86-64, glibc), declared here: the
 /// runtime has no dependencies.
@@ -98,8 +100,8 @@ mod sys {
 }
 
 /// What the loop waits on: an `epoll` instance watching a `timerfd`, for
-/// the next release, and a `signalfd`, for SIGINT and SIGTERM. Later rows
-/// add sockets and files to the same instance.
+/// the next release, a `signalfd`, for SIGINT and SIGTERM, and the sockets
+/// `net.tcp` opens ([`crate::net`]), each under its key.
 struct Waiter {
     epoll: i32,
     timer: i32,
@@ -136,6 +138,7 @@ impl Waiter {
                     return None;
                 }
             }
+            net::EPOLL.store(epoll, Ordering::Relaxed);
             Some(Waiter {
                 epoll,
                 timer,
@@ -144,11 +147,14 @@ impl Waiter {
         }
     }
 
-    /// Waits `ns` nanoseconds, or forever for `None`, unless a signal comes
-    /// first: then returns its number.
+    /// Waits `ns` nanoseconds, or forever for `None`, unless a socket
+    /// changes first (its key is signalled to the tasks waiting for it) or
+    /// a signal comes (its number is returned). With no time to wait, it
+    /// only takes what has already happened.
     fn wait(&self, ns: Option<i64>) -> Option<i32> {
+        let now_only = ns.is_some_and(|ns| ns <= 0);
         let value = match ns {
-            Some(ns) if ns <= 0 => return None,
+            Some(_) if now_only => sys::Timespec { sec: 0, nsec: 0 },
             Some(ns) => sys::Timespec {
                 sec: ns / 1_000_000_000,
                 nsec: ns % 1_000_000_000,
@@ -160,15 +166,18 @@ impl Waiter {
             interval: sys::Timespec { sec: 0, nsec: 0 },
             value,
         };
-        unsafe { sys::timerfd_settime(self.timer, 0, &spec, core::ptr::null_mut()) };
-        let mut events = [sys::EpollEvent { events: 0, data: 0 }; 4];
+        if !now_only {
+            unsafe { sys::timerfd_settime(self.timer, 0, &spec, core::ptr::null_mut()) };
+        }
+        let mut events = [sys::EpollEvent { events: 0, data: 0 }; 16];
+        let timeout = if now_only { 0 } else { -1 };
         loop {
-            let n = unsafe { sys::epoll_wait(self.epoll, events.as_mut_ptr(), events.len() as i32, -1) };
+            let n = unsafe { sys::epoll_wait(self.epoll, events.as_mut_ptr(), events.len() as i32, timeout) };
             if n < 0 {
                 // Interrupted (by SIGQUIT's handler, say): wait again.
                 continue;
             }
-            let mut timed_out = false;
+            let mut woken = false;
             for e in &events[..n as usize] {
                 let token = e.data;
                 if token == SIGNALS {
@@ -180,10 +189,13 @@ impl Waiter {
                 } else if token == TIMER {
                     let mut expirations = [0u8; 8];
                     unsafe { sys::read(self.timer, expirations.as_mut_ptr().cast(), 8) };
-                    timed_out = true;
+                    woken = true;
+                } else {
+                    events::signal(token as u32);
+                    woken = true;
                 }
             }
-            if timed_out {
+            if woken || now_only {
                 return None;
             }
         }
@@ -283,21 +295,27 @@ pub unsafe extern "C" fn aether_rt_main(
         }
         let wait = match events::step() {
             Next::Stopped => return 1,
+            // Nothing scheduled, but an open socket can still wake a task.
+            Next::Idle if waiter.is_some() && net::OPEN.load(Ordering::Relaxed) > 0 => None,
             Next::Idle => return 0,
-            Next::In(ns) => ns,
+            Next::In(ns) => Some(ns),
         };
-        let wait = match until {
-            Some(end) => wait.min(end - events::now()),
-            None => wait,
+        let wait = match (wait, until) {
+            (Some(w), Some(end)) => Some(w.min(end - events::now())),
+            (None, Some(end)) => Some(end - events::now()),
+            (w, None) => w,
         };
         match &waiter {
             Some(w) => {
-                if let Some(signo) = w.wait(Some(wait)) {
+                if let Some(signo) = w.wait(wait) {
                     return stopped_by(signo);
                 }
             }
-            None if wait > 0 => std::thread::sleep(Duration::from_nanos(wait as u64)),
-            None => {}
+            None => {
+                if let Some(ns) = wait.filter(|&ns| ns > 0) {
+                    std::thread::sleep(Duration::from_nanos(ns as u64));
+                }
+            }
         }
     }
 }

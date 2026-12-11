@@ -31,7 +31,7 @@ mod alloc;
 use core::cell::UnsafeCell;
 
 use crate::abi::{Program, Task};
-use crate::events::{self, Next, Run, sched};
+use crate::events::{self, Next};
 use crate::fmt::Line;
 use crate::state;
 
@@ -113,52 +113,11 @@ pub extern "C" fn aether_step() -> f64 {
 
 // ---- signals from JavaScript (SPEC D.6) --------------------------------------
 
-/// One try of `js_event(key).await`: 1 if JavaScript signalled `key` since
-/// the polled task began waiting for it, taking one signal; otherwise 0,
-/// and the task waits.
-#[unsafe(no_mangle)]
-pub extern "C" fn aether_rt_wait_signal(key: u32) -> u8 {
-    let sc = sched();
-    let s = unsafe { state() };
-    let Some(i) = sc.tasks.iter().position(|t| core::ptr::eq(t, s.task)) else {
-        return 0;
-    };
-    match sc.fired[i] {
-        (k, n) if k == key && key != 0 && n > 0 => {
-            sc.fired[i] = (k, n - 1);
-            1
-        }
-        (k, _) => {
-            // Signals for something it no longer waits for are missed.
-            if k != key {
-                sc.fired[i] = (0, 0);
-            }
-            s.wait.signal = key;
-            0
-        }
-    }
-}
-
-/// JavaScript signals `key`: each task waiting for it is polled at the next
-/// step. A task already woken by `key` counts it, so signals that come
-/// together aren't lost. Called by the loader between steps, never while a
-/// task runs.
+/// JavaScript signals `key` (SPEC D.6): see [`events::signal`]. Called by
+/// the loader between steps, never while a task runs.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_js_signal(key: u32) {
-    if key == 0 {
-        return;
-    }
-    let sc = sched();
-    for i in 0..sc.tasks.len() {
-        match sc.run[i] {
-            Run::Waiting(w) if w.signal == key => {
-                sc.fired[i] = (key, 1);
-                sc.run[i] = Run::Ready;
-            }
-            Run::Ready | Run::Restarted(_) if sc.fired[i].0 == key => sc.fired[i].1 += 1,
-            _ => {}
-        }
-    }
+    events::signal(key);
 }
 
 // ---- calls from JavaScript (SPEC D.5) ----------------------------------------

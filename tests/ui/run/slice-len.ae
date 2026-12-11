@@ -1,0 +1,19 @@
+//@ run-pass
+//@ run-for: 1ms
+// `len()` of an array and of a slice, whole or cut.
+
+fn total(xs: &[UInt8]) -> Size {
+    xs.len()
+}
+
+@profile(native)
+system S {
+    task t every 1 s {
+        let a: [UInt8; 5] = [1, 2, 3, 4, 5]
+        let whole = total(&a)
+        let tail = total(&a[1..])
+        let none = total(&a[5..])
+        let m = a.len()
+        log.info("{whole}, {tail}, {none}, {m}")
+    }
+}

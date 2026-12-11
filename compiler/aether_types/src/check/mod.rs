@@ -95,8 +95,8 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
             _ => item,
         };
         let ItemKind::Fn(decl) = &item.kind else { continue };
-        // Implemented in JavaScript: there is no body to check.
-        if decl.extern_js {
+        // Implemented in JavaScript or the runtime: there is no body to check.
+        if decl.extern_js || decl.extern_rt {
             continue;
         }
         let Some(ItemSig::Fn(sig)) = types.items.get(&id) else {
@@ -1519,9 +1519,12 @@ impl Cx<'_> {
                 self.arguments(span, &name, &sig.params, args);
                 sig.ret.clone()
             }
-            Some(Res::Prelude(p)) if p.kind == PreludeKind::Fn && p.name == "js_event" => {
-                // `js_event(key)`, in standard sources (`web.dom`).
-                self.awaited(span, "`js_event`");
+            Some(Res::Prelude(p))
+                if p.kind == PreludeKind::Fn && matches!(p.name, "js_event" | "io_event") =>
+            {
+                // `js_event(key)` and `io_event(key)`, in standard sources
+                // (`web.dom`, `net.tcp`).
+                self.awaited(span, &format!("`{}`", p.name));
                 self.arguments(span, p.name, &[("key".into(), Ty::Int(IntTy::U32))], args);
                 Ty::unit()
             }

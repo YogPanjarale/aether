@@ -98,6 +98,7 @@ pub mod js;
 mod link;
 mod list;
 mod map;
+mod rt;
 mod stack;
 mod system;
 mod ty;
@@ -495,10 +496,10 @@ pub fn codegen<'ctx>(
     cg.declare_functions();
     cg.declare_systems().map_err(|e| backend::Error::new(e.0))?;
     for (i, f) in air.functions.iter().enumerate() {
-        let done = if f.kind == aether_air::FnKind::ExternJs {
-            cg.define_import(i)
-        } else {
-            func::define(&mut cg, i)
+        let done = match f.kind {
+            aether_air::FnKind::ExternJs => cg.define_import(i),
+            aether_air::FnKind::ExternRt => cg.define_rt_import(i),
+            _ => func::define(&mut cg, i),
         };
         done.map_err(|e| backend::Error::new(format!("in `{}`: {}", f.name, e.0)))?;
     }

@@ -77,12 +77,14 @@ const VALUES: &[&str] = &["Some", "None", "Ok", "Err", "Full", "OutOfMemory"];
 
 const SERVICES: &[&str] = &["log", "clock", "fault_log"];
 
-/// `sleep`, and `js_event(key)`, which waits for JavaScript to signal `key`
-/// and is visible only in standard sources (see [`prelude_in`]).
-const FUNCTIONS: &[&str] = &["sleep", "js_event"];
+/// `sleep`; `js_event(key)`, which waits for JavaScript to signal `key`;
+/// and `io_event(key)`, which waits for the runtime to signal that the
+/// socket with `key` changed. The last two are visible only in standard
+/// sources (see [`prelude_in`]).
+const FUNCTIONS: &[&str] = &["sleep", "js_event", "io_event"];
 
 /// Prelude names only the standard sources may use.
-const STANDARD_ONLY: &[&str] = &["js_event"];
+const STANDARD_ONLY: &[&str] = &["js_event", "io_event"];
 
 /// [`prelude`], for a name used in the file `file_name`.
 pub fn prelude_in(name: &str, file_name: &str) -> Option<Prelude> {
@@ -130,7 +132,8 @@ pub fn prelude_value(name: &str) -> Option<Prelude> {
     })
 }
 
-/// Every prelude name, for "did you mean" suggestions.
+/// Every prelude name a program may use, for "did you mean" suggestions:
+/// not those only the standard sources see.
 pub fn prelude_names() -> impl Iterator<Item = &'static str> {
     TYPES
         .iter()
@@ -138,7 +141,7 @@ pub fn prelude_names() -> impl Iterator<Item = &'static str> {
         .chain(QUANTITIES.iter().map(|q| q.name()))
         .chain(VALUES.iter().copied())
         .chain(SERVICES.iter().copied())
-        .chain(FUNCTIONS.iter().copied())
+        .chain(FUNCTIONS.iter().copied().filter(|f| !STANDARD_ONLY.contains(f)))
 }
 
 /// What a member of a built-in module is.
@@ -203,6 +206,7 @@ pub const STANDARD_ROOTS: &[&str] = &["core", "boards", "web", "net"];
 pub const STANDARD_SOURCES: &[(&str, &str, &str)] = &[
     ("web.dom", "<std>/web/dom.ae", include_str!("../std/web/dom.ae")),
     ("net.ws", "<std>/net/ws.ae", include_str!("../std/net/ws.ae")),
+    ("net.tcp", "<std>/net/tcp.ae", include_str!("../std/net/tcp.ae")),
 ];
 
 /// Whether a file is one of [`STANDARD_SOURCES`].

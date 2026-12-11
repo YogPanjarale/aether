@@ -1499,3 +1499,82 @@ fn the_batcher_runs_and_stops_on_sigint() {
     assert_eq!(&messages[..2], batches, "{text}");
     assert_eq!(messages.last(), Some(&"stopped by SIGINT"), "{text}");
 }
+
+/// `net.tcp` on Linux (SPEC E.12): `tests/ui/native/tcp.ae` listens on a
+/// port the system chooses and says which; this connects, sends more than
+/// one read's worth, gets it all back, and closes. SIGINT then ends it.
+#[test]
+fn native_tcp_echoes_on_linux() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-tcp-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "tests/ui/native/tcp.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let mut child = Command::new(dir.join("tcp"))
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = lines.next().unwrap().unwrap();
+    let port: u16 = first
+        .rsplit(' ')
+        .next()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(|| panic!("no port in {first:?}"));
+
+    let mut conn = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    conn.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let sent: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+    conn.write_all(&sent).unwrap();
+    let mut got = vec![0u8; sent.len()];
+    conn.read_exact(&mut got).unwrap();
+    assert_eq!(got, sent);
+    drop(conn);
+
+    // The server logs the connection and its end; then SIGINT.
+    let mut rest = Vec::new();
+    for line in lines.by_ref() {
+        let line = line.unwrap();
+        let closed = line.ends_with("closed");
+        rest.push(line);
+        if closed {
+            break;
+        }
+    }
+    let kill = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    rest.extend(lines.map(|l| l.unwrap()));
+    let status = child.wait().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let messages: Vec<&str> = rest
+        .iter()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "info serve: a connection",
+            "info serve: closed",
+            "stopped by SIGINT"
+        ],
+        "{first}\n{rest:?}"
+    );
+    assert_eq!(status.code(), Some(130));
+}

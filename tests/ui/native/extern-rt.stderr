@@ -1,0 +1,7 @@
+error[E0190]: `tcp_close` is in an `extern "rt"` block, which only the standard library may have
+ --> tests/ui/native/extern-rt.ae:5:8
+  |
+5 |     fn tcp_close(fd: Int32)
+  |        ^^^^^^^^^ a runtime function
+  |
+help: the runtime's functions are reached through standard modules, such as `net.tcp`

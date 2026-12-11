@@ -507,9 +507,13 @@ impl<'a> Cx<'a> {
             }
         }
         fb.track_params();
-        if decl.extern_js {
+        if decl.extern_js || decl.extern_rt {
             let mut f = fb.finish();
-            f.kind = FnKind::ExternJs;
+            f.kind = if decl.extern_js {
+                FnKind::ExternJs
+            } else {
+                FnKind::ExternRt
+            };
             f.blocks.clear();
             return f;
         }

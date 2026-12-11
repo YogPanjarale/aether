@@ -6,6 +6,10 @@
 //!   meaning would be lost (a quantity, whose unit must be written).
 //! - `E1202`: JavaScript in a program that isn't for a web page.
 //! - `E0190`: types that will cross later (structs, enums, `Option`, ...).
+//!
+//! Also `extern "rt"`, the runtime's functions: only standard modules may
+//! declare them (`E0190` elsewhere), and `net.tcp`, which has them, is for
+//! native programs (`E1203`, SPEC E.12).
 
 use std::collections::HashMap;
 
@@ -34,24 +38,41 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
     let mut exported: HashMap<String, (FileId, Span)> = HashMap::new();
     let mut wrong_profile = false;
     // `import web.dom` outside a web page: said at the import rather than in
-    // the module's own `extern "js"` block.
-    if let Some(p) = profile
-        && p != Profile::WasmBrowser
-    {
-        for file in &program.files {
-            if is_standard_source(&file.source.name) {
+    // the module's own `extern "js"` block. `net.tcp` is the other way round.
+    let mut tcp_said = false;
+    for file in &program.files {
+        if is_standard_source(&file.source.name) {
+            continue;
+        }
+        for import in &file.ast.imports {
+            let (Some(first), Some(last)) = (import.path.first(), import.path.last()) else {
+                continue;
+            };
+            let dotted: Vec<&str> = import.path.iter().map(|s| s.name.as_str()).collect();
+            let span = Span::new(first.span.lo as usize, last.span.hi as usize);
+            if dotted.starts_with(&["net", "tcp"]) {
+                if profile != Some(Profile::Native) && !tcp_said {
+                    tcp_said = true;
+                    let shown = profile.map_or("none".into(), |p| format!("`{}`", p.name()));
+                    let d = Diagnostic::error(format!(
+                        "`net.tcp` is for native programs, but the program's profile is {shown}"
+                    ))
+                    .with_code("E1203");
+                    diags.push(
+                        file.source
+                            .primary(d, span, "sockets need an operating system")
+                            .help("use `@profile(native)` on the system; a web page talks to servers with `net.ws`"),
+                    );
+                }
                 continue;
             }
-            for import in &file.ast.imports {
-                let (Some(first), Some(last)) = (import.path.first(), import.path.last()) else {
-                    continue;
-                };
+            if let Some(p) = profile
+                && p != Profile::WasmBrowser
+            {
                 if !matches!(first.name.as_str(), "web" | "net") || wrong_profile {
                     continue;
                 }
                 wrong_profile = true;
-                let dotted: Vec<&str> = import.path.iter().map(|s| s.name.as_str()).collect();
-                let span = Span::new(first.span.lo as usize, last.span.hi as usize);
                 let d = Diagnostic::error(format!(
                     "`{}` is for web pages, but the program is for profile `{}`",
                     dotted.join("."),
@@ -80,6 +101,22 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
             _ => item,
         };
         let ItemKind::Fn(decl) = &item.kind else { continue };
+        if decl.extern_rt {
+            let source = &program.file(file).source;
+            if !is_standard_source(&source.name) {
+                let d = Diagnostic::error(format!(
+                    "`{}` is in an `extern \"rt\"` block, which only the standard library may have",
+                    decl.name.name
+                ))
+                .with_code("E0190");
+                diags.push(
+                    source.primary(d, decl.name.span, "a runtime function").help(
+                        "the runtime's functions are reached through standard modules, such as `net.tcp`",
+                    ),
+                );
+            }
+            continue;
+        }
         let export = item.attrs.iter().find(|a| a.name.name == "export");
         let side = match (decl.extern_js, export) {
             (true, _) => Side::Import,

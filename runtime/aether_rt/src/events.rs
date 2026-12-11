@@ -24,7 +24,8 @@
 //! a poll runs the body until it returns, raises or suspends at an
 //! `.await` that can't finish yet. The waiting operation has said what it
 //! waits for, in [`crate::Wait`]: a time, a message on a channel or (in a
-//! page) a signal from JavaScript. The task is polled again when that
+//! page) a signal from JavaScript, or (on Linux) from `epoll` that a socket
+//! is ready. The task is polled again when that
 //! happens, in the same loop as the other releases.
 
 use core::cell::UnsafeCell;
@@ -46,9 +47,8 @@ pub(crate) struct Sched {
     /// Each async task: polled next as soon as possible (just started), or
     /// what it waits for, or finished.
     pub run: [Run; MAX_TASKS],
-    /// Each async task: the signal from JavaScript that woke it (0 for
-    /// none), and how many times it came before the task took them.
-    #[cfg_attr(not(feature = "browser"), allow(dead_code))]
+    /// Each async task: the signal that woke it (0 for none), and how many
+    /// times it came before the task took them.
     pub fired: [(u32, u32); MAX_TASKS],
     /// The platform's clock when the program started: time 0.
     start_ns: i64,
@@ -385,4 +385,53 @@ fn report(task: &Task, what: &str) {
     crate::fault_name(&mut line, s.raised);
     let _ = write!(line, ", {what}");
     emit(line.as_str());
+}
+
+// ---- signals: from JavaScript in a page (SPEC D.6), from `epoll` on Linux ---
+
+/// One try of `js_event(key).await` or `io_event(key).await`: 1 if `key`
+/// was signalled since the polled task began waiting for it, taking one
+/// signal; otherwise 0, and the task waits.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_wait_signal(key: u32) -> u8 {
+    let sc = sched();
+    let s = unsafe { state() };
+    let Some(i) = sc.tasks.iter().position(|t| core::ptr::eq(t, s.task)) else {
+        return 0;
+    };
+    match sc.fired[i] {
+        (k, n) if k == key && key != 0 && n > 0 => {
+            sc.fired[i] = (k, n - 1);
+            1
+        }
+        (k, _) => {
+            // Signals for something it no longer waits for are missed.
+            if k != key {
+                sc.fired[i] = (0, 0);
+            }
+            s.wait.signal = key;
+            0
+        }
+    }
+}
+
+/// `key` is signalled (by JavaScript in a page, by `epoll` on Linux): each
+/// task waiting for it is polled at the next step. A task already woken by
+/// `key` counts it, so signals that come together aren't lost. Called
+/// between steps, never while a task runs.
+pub(crate) fn signal(key: u32) {
+    if key == 0 {
+        return;
+    }
+    let sc = sched();
+    for i in 0..sc.tasks.len() {
+        match sc.run[i] {
+            Run::Waiting(w) if w.signal == key => {
+                sc.fired[i] = (key, 1);
+                sc.run[i] = Run::Ready;
+            }
+            Run::Ready | Run::Restarted(_) if sc.fired[i].0 == key => sc.fired[i].1 += 1,
+            _ => {}
+        }
+    }
 }

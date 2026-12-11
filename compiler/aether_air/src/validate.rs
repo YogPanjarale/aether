@@ -58,16 +58,18 @@ impl Validator<'_> {
 
     fn function(&mut self) {
         let f = self.f;
-        if f.kind == crate::FnKind::ExternJs {
+        if matches!(f.kind, crate::FnKind::ExternJs | crate::FnKind::ExternRt) {
             if !f.blocks.is_empty() {
-                self.problem("an `extern \"js\"` function with blocks");
+                self.problem("an `extern` function with blocks");
             }
-            if !self.m.js_imports.iter().any(|i| {
-                self.m
-                    .functions
-                    .get(i.function.0 as usize)
-                    .is_some_and(|g| std::ptr::eq(g, f))
-            }) {
+            if f.kind == crate::FnKind::ExternJs
+                && !self.m.js_imports.iter().any(|i| {
+                    self.m
+                        .functions
+                        .get(i.function.0 as usize)
+                        .is_some_and(|g| std::ptr::eq(g, f))
+                })
+            {
                 self.problem("an `extern \"js\"` function that isn't imported");
             }
             return;

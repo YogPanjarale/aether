@@ -453,6 +453,7 @@ There is no flow sensitivity in M1. A test like `if x < 10` doesn't narrow `x`.
 ### 5.5 Indexing and slicing
 
 - `a[i]` and `a[lo..hi]` on arrays and slices need `Size` (or range-of-`Size`) indices.
+- `a.len()` is the length of an array or slice, as `Size` (from sitting 92).
 - If the known interval proves the access is in bounds, no check is generated. Otherwise a runtime check is inserted, and a failure raises `ContractFault` in the current task.
 - This is a deliberate M1 simplification of the guide's `E0801` (section 13). The compiler reports `E0801` only for a constant index past the end of an array constant inside a constant expression (section 3.2).
 
@@ -1036,6 +1037,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0703` | Malformed device declaration |
 | `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
 | `E1202` | `extern "js"` or `@export(js)` in a program whose system isn't for a web page (M2, Appendix D.5) |
+| `E1203` | `import net.tcp` in a program that isn't native (M3, Appendix E.12) |
 
 ## 15. Open questions
 
@@ -1530,7 +1532,7 @@ $ build/main --for 250ms
 - **Deadlines:** an activation still running at its deadline raises `TimingFault`, at its next loop iteration or as it ends, as in the simulator (section 7). `on fault` applies as usual.
 - **Heaps** use the system's allocator, with each heap's `limit` counted as in the simulator.
 - **The runtime** is `aether_rt` with the `os` feature, built by `cargo build-os` (DEVELOPING.md). It shares its event loop with the browser runtime.
-- **Not yet:** sockets and files (they'll join the same `epoll` instance), and other operating systems.
+- **Not yet:** files, and other operating systems. Sockets joined the `epoll` instance in sitting 92 (E.12).
 
 ### E.11 Async tasks in native programs
 
@@ -1551,4 +1553,63 @@ async task work {
 - **Allocation:** with no deadline, an async task may allocate from a heap (`E0405` doesn't apply, E.8).
 - **Running:** the body starts when the program starts; each turn polls it until it waits, returns or raises. A task waiting on a channel is polled again when the channel holds a message, and one waiting on `sleep` when its time comes. `on fault restart` makes its state again and starts the body again; without `on fault`, a fault stops the program (`E0901` as for any task).
 - **The same lines on both platforms:** `aether sim` polls it on simulated time, and the Linux program on the real clock, through the same event loop as a web page. A test checks that `tests/ui/native/async.ae` prints the same lines on both.
-- **Not yet:** `priority background` written out, `select`, `with_timeout`, and waiting on file descriptors (sitting 91).
+- **Not yet:** `priority background` written out, `select` and `with_timeout`. Waiting on sockets came in sitting 92 (E.12).
+
+### E.12 TCP sockets: `net.tcp`
+
+From sitting 92. `import net.tcp` gives a TCP server in a native program. Its functions are written in Aether, in the standard module, over the runtime's sockets (below).
+
+```aether
+import net.tcp
+
+@profile(native)
+system Echo {
+    async task serve {
+        let listener = match tcp.listen(7007) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("can't listen: {e:?}")
+                return
+            }
+        }
+        var buf: [UInt8; 1024] = [0; 1024]
+        loop {
+            let conn = match listener.accept().await {
+                Ok(c) => c,
+                Err(_) => return,
+            }
+            loop {
+                let n = match conn.read(&var buf).await {
+                    Ok(n) => n,
+                    Err(_) => 0,
+                }
+                if n == 0 {
+                    break
+                }
+                let _ = conn.write_all(&buf[0..n]).await
+            }
+            conn.close()
+        }
+    }
+}
+```
+
+- **The module:**
+
+  | Item | Does |
+  | --- | --- |
+  | `tcp.listen(port: UInt16) -> Result<Listener, Error>` | Listens on every IPv4 address; port 0 lets the system choose |
+  | `listener.port() -> UInt16` | The port it listens on |
+  | `listener.accept().await -> Result<Stream, Error>` | The next connection |
+  | `stream.read(&var buf).await -> Result<Size, Error>` | Waits until something arrives and copies it to the start of `buf`: the count, or 0 once the other side has finished sending |
+  | `stream.write_all(bytes).await -> Result<(), Error>` | Sends all of `bytes`, waiting while the connection's buffer is full |
+  | `listener.close()`, `stream.close()` | Closes it |
+
+  `Error` is `AddressInUse`, `Closed` (reset or closed by the other side), `Unsupported` (the simulator) or `Failed`. `Listener` and `Stream` are `Copy` handles; nothing closes them but `close()`.
+- **Native only:** `import net.tcp` in a program for another profile is `E1203` "`net.tcp` is for native programs, but the program's profile is `wasm-browser`", with help to use `@profile(native)`, or `net.ws` in a web page.
+- **On Linux,** each socket is non-blocking and in the event loop's `epoll` instance (E.10), edge-triggered, under a key of its own. An operation that would block waits for the key and tries again; the loop signals the key when `epoll` reports the socket. With nothing scheduled but sockets open, the loop waits for them instead of ending.
+- **On the simulator** there are no sockets: `listen` returns `Err(Error.Unsupported)`, and the program goes on.
+- **How it's built:** two things only standard modules may use.
+  - `extern "rt" { fn name(...) -> T }` declares the runtime's C function `aether_rt_<name>`. Integers narrower than 32 bits and `Bool` cross as 32-bit integers, `Str` and slices as a pointer and a 64-bit length. Elsewhere it's `E0190` "`f` is in an `extern "rt"` block, which only the standard library may have".
+  - `io_event(key).await` waits until the runtime signals `key`, as `js_event` does in a web page (D.6).
+- **Not yet:** one task serves one connection at a time (there's no way to start a task per connection), connecting out (`connect`), addresses other than "every IPv4 address", IPv6, timeouts (`with_timeout`), and UDP. The server-side WebSocket is sitting 93.

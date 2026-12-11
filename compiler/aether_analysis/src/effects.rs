@@ -573,7 +573,7 @@ impl<'a> Fx<'a> {
                 }
                 // JavaScript can do anything; `io` says it talks to the
                 // world. It isn't tracked further yet.
-                "io" if decl.extern_js => {}
+                "io" if decl.extern_js || decl.extern_rt => {}
                 "alloc" => match args {
                     None | Some([]) => {
                         let i = self.error(site, "E0202", "`alloc` needs a heap".into(), "no heap");

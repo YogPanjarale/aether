@@ -379,6 +379,9 @@ pub enum FnKind {
     TaskBody,
     /// Implemented in JavaScript (see [`JsImport`]): it has no blocks.
     ExternJs,
+    /// Implemented in the runtime as `aether_rt_<name>`, with the C ABI
+    /// (`extern "rt"` in a standard module): it has no blocks.
+    ExternRt,
 }
 
 #[derive(Clone, Debug, PartialEq)]

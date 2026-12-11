@@ -401,9 +401,10 @@ pub fn item(it: &Item) -> String {
             s + ")"
         }
         ItemKind::Fn(f) => {
-            let kind = match (f.is_async, f.extern_js) {
-                (true, _) => "async fn",
-                (_, true) => "extern-js fn",
+            let kind = match (f.is_async, f.extern_js, f.extern_rt) {
+                (true, ..) => "async fn",
+                (_, true, _) => "extern-js fn",
+                (.., true) => "extern-rt fn",
                 _ => "fn",
             };
             let mut s = format!("({kind} {}", f.name.name);

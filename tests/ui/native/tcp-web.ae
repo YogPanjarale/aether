@@ -1,0 +1,9 @@
+//@ check-fail
+// `net.tcp` needs an operating system: it's for native programs only.
+
+import net.tcp
+
+@profile(wasm_browser)
+system Page {
+    async task t { }
+}

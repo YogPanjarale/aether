@@ -464,6 +464,9 @@ pub struct FnDecl {
     /// Declared in `extern "js" { }`: implemented in JavaScript, with an
     /// empty body here. Its attributes are the block's (`@js(module = ...)`).
     pub extern_js: bool,
+    /// Declared in `extern "rt" { }`: implemented in the runtime, as
+    /// `aether_rt_<name>`. Only standard modules may declare one (`net.tcp`).
+    pub extern_rt: bool,
     pub name: Ident,
     pub self_param: Option<SelfParam>,
     pub params: Vec<Param>,

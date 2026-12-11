@@ -1,0 +1,47 @@
+// Echo: a TCP server on port 7007 that sends back whatever it's sent, one
+// connection at a time. Build it for Linux with `aether build`, run it,
+// and try it with `nc localhost 7007`; Ctrl-C stops it. On the simulator
+// (`aether sim`) there are no sockets, so it says so and does nothing.
+
+import net.tcp
+
+@profile(native)
+system Echo {
+    async task serve {
+        let listener = match tcp.listen(7007) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("can't listen on port 7007: {e:?}")
+                return
+            }
+        }
+        log.info("listening on port 7007")
+        var buf: [UInt8; 1024] = [0; 1024]
+        loop {
+            let conn = match listener.accept().await {
+                Ok(c) => c,
+                Err(e) => {
+                    log.error("accept: {e:?}")
+                    return
+                }
+            }
+            log.info("a connection")
+            var total: Size = 0
+            loop {
+                let n = match conn.read(&var buf).await {
+                    Ok(n) => n,
+                    Err(_) => 0,
+                }
+                if n == 0 {
+                    break
+                }
+                total = total + n
+                if let Err(_) = conn.write_all(&buf[0..n]).await {
+                    break
+                }
+            }
+            conn.close()
+            log.info("closed after {total} bytes")
+        }
+    }
+}

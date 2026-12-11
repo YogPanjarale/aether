@@ -231,6 +231,7 @@ pub fn function(m: &Module, f: &Function) -> String {
         FnKind::TaskInit => "task init",
         FnKind::TaskBody => "task body",
         FnKind::ExternJs => "extern js fn",
+        FnKind::ExternRt => "extern rt fn",
     };
     let kind = if f.frame.is_some() {
         format!("async {kind}")

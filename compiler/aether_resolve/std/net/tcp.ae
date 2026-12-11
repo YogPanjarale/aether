@@ -1,0 +1,137 @@
+// `net.tcp`: TCP sockets, for native programs (SPEC E.12).
+//
+// The runtime keeps each socket non-blocking and watches it with the event
+// loop's `epoll`. An operation that would block waits for the socket's key
+// with `io_event`, which the loop signals when the socket changes, and then
+// tries again. On the simulator there are no sockets: `listen` returns
+// `Err(Error.Unsupported)`.
+
+extern "rt" {
+    fn tcp_listen(port: UInt32) -> Int32
+    fn tcp_port(socket: Int32) -> UInt32
+    fn tcp_accept(listener: Int32) -> Int32
+    fn tcp_read(socket: Int32, buf: &var [UInt8]) -> Int64
+    fn tcp_write(socket: Int32, bytes: &[UInt8]) -> Int64
+    fn tcp_close(socket: Int32)
+    fn tcp_key(socket: Int32) -> UInt32
+}
+
+/// Why a socket operation failed.
+@derive(Copy, Eq, Debug)
+pub enum Error {
+    /// Another program listens on the port.
+    AddressInUse
+    /// The other side reset or closed the connection.
+    Closed
+    /// No sockets here: the program runs on the simulator.
+    Unsupported
+    /// Anything else the operating system refused.
+    Failed
+}
+
+/// A socket listening for connections.
+@derive(Copy, Eq)
+pub struct Listener {
+    fd: Int32
+    key: UInt32
+}
+
+/// A connection.
+@derive(Copy, Eq)
+pub struct Stream {
+    fd: Int32
+    key: UInt32
+}
+
+/// The runtime's result codes (`runtime/aether_rt/src/net.rs`); -1, "would
+/// block", never gets here.
+fn error(code: Int64) -> Error {
+    if code == -2 {
+        return Error.Closed
+    }
+    if code == -3 {
+        return Error.AddressInUse
+    }
+    if code == -4 {
+        return Error.Unsupported
+    }
+    Error.Failed
+}
+
+/// Listens on `port` on every IPv4 address of the machine. Port 0 lets the
+/// operating system choose one; `port()` says which.
+pub fn listen(port: UInt16) -> Result<Listener, Error> {
+    let fd = tcp_listen(port as UInt32)
+    if fd < 0 {
+        return Err(error(fd as Int64))
+    }
+    Ok(Listener { fd: fd, key: tcp_key(fd) })
+}
+
+extend Listener {
+    /// The port it listens on.
+    pub fn port(&self) -> UInt16 {
+        UInt16.clamp(tcp_port(self.fd))
+    }
+
+    /// Waits for the next connection.
+    pub async fn accept(&self) -> Result<Stream, Error> {
+        loop {
+            let fd = tcp_accept(self.fd)
+            if fd >= 0 {
+                return Ok(Stream { fd: fd, key: tcp_key(fd) })
+            }
+            if fd != -1 {
+                return Err(error(fd as Int64))
+            }
+            io_event(self.key).await
+        }
+    }
+
+    /// Stops listening.
+    pub fn close(&self) {
+        tcp_close(self.fd)
+    }
+}
+
+extend Stream {
+    /// Waits until something has arrived and copies it to the start of
+    /// `buf`: how many bytes, or 0 once the other side has finished
+    /// sending.
+    pub async fn read(&self, buf: &var [UInt8]) -> Result<Size, Error> {
+        loop {
+            let n = tcp_read(self.fd, buf)
+            if n >= 0 {
+                return Ok(Size.clamp(n))
+            }
+            if n != -1 {
+                return Err(error(n))
+            }
+            io_event(self.key).await
+        }
+    }
+
+    /// Sends all of `bytes`, waiting while the connection's buffer is
+    /// full.
+    pub async fn write_all(&self, bytes: &[UInt8]) -> Result<(), Error> {
+        var done: Size = 0
+        loop {
+            if done == bytes.len() {
+                return Ok(())
+            }
+            let n = tcp_write(self.fd, &bytes[done..])
+            if n >= 0 {
+                done = done + Size.clamp(n)
+            } else if n != -1 {
+                return Err(error(n))
+            } else {
+                io_event(self.key).await
+            }
+        }
+    }
+
+    /// Closes the connection.
+    pub fn close(&self) {
+        tcp_close(self.fd)
+    }
+}

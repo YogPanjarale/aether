@@ -1,0 +1,7 @@
+error[E1203]: `net.tcp` is for native programs, but the program's profile is `wasm-browser`
+ --> tests/ui/native/tcp-web.ae:4:8
+  |
+4 | import net.tcp
+  |        ^^^^^^^ sockets need an operating system
+  |
+help: use `@profile(native)` on the system; a web page talks to servers with `net.ws`

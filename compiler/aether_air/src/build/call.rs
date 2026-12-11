@@ -187,7 +187,8 @@ impl Fb<'_, '_> {
         self.assign(dest, Rvalue::Use(Operand::Const(Const::Unit)));
     }
 
-    /// `js_event(key).await`: waits for JavaScript to signal `key`.
+    /// `js_event(key).await` and `io_event(key).await`: wait for JavaScript
+    /// or the runtime to signal `key`.
     fn js_event(&mut self, dest: Place, key: &Expr) {
         let key = self.operand(key);
         let head = self.new_block();
@@ -222,7 +223,7 @@ impl Fb<'_, '_> {
                     }
                     Some(Res::Prelude(p)) if p.kind == PreludeKind::Fn => {
                         if let [a] = args.as_slice() {
-                            if p.name == "js_event" {
+                            if matches!(p.name, "js_event" | "io_event") {
                                 self.js_event(dest, &a.value);
                             } else {
                                 self.sleep(dest, &a.value);
@@ -390,6 +391,13 @@ impl Fb<'_, '_> {
         let mut t = self.src(receiver);
         while let SrcTy::Ref { inner, .. } | SrcTy::Owned(inner) = t {
             t = *inner;
+        }
+        // An array or slice's length.
+        if matches!(t, SrcTy::Array(..) | SrcTy::Slice(_)) && m == "len" {
+            let place = self.place(receiver);
+            let place = self.deref_all(place);
+            self.assign(dest, Rvalue::Len(place));
+            return;
         }
         let (b, how) = match (&t, m) {
             (SrcTy::Vec(..), "push") => (Builtin::VecPush, Recv::RefVar),

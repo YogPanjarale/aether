@@ -55,6 +55,8 @@ pub mod heap;
 mod link;
 #[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
 pub mod map;
+#[cfg(any(feature = "sim", feature = "os"))]
+mod net;
 #[cfg(feature = "os")]
 mod os;
 #[cfg(feature = "rp2040")]
@@ -137,8 +139,8 @@ static STATE: Global = Global(UnsafeCell::new(State {
 pub(crate) struct Wait {
     pub until: Option<i64>,
     pub channel: *const abi::Channel,
-    /// A key JavaScript signals; 0 for none.
-    #[cfg_attr(not(feature = "browser"), allow(dead_code))]
+    /// A key JavaScript or `epoll` signals; 0 for none.
+    #[cfg_attr(not(any(feature = "browser", feature = "os")), allow(dead_code))]
     pub signal: u32,
 }
 

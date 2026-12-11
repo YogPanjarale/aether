@@ -606,13 +606,17 @@ impl<'a> Parser<'a> {
 
     /// `extern "js" { fn f(...) -> T uses ... }`: each function becomes an
     /// item of its own, with the block's attributes. The first is returned;
-    /// the rest wait in `extra_items`.
+    /// the rest wait in `extra_items`. `extern "rt"` is the same for the
+    /// runtime's functions; the type checker allows it only in standard
+    /// modules.
     fn parse_extern(&mut self, attrs: &[Attribute], is_pub: bool, start: Span) -> Option<ItemKind> {
         self.bump();
         let abi_span = self.peek_span();
-        match self.peek() {
-            T::Str(s) if s == "js" => {
+        let runtime = match self.peek() {
+            T::Str(s) if s == "js" || s == "rt" => {
+                let rt = s == "rt";
                 self.bump();
+                rt
             }
             T::Str(s) => {
                 let s = s.clone();
@@ -630,7 +634,7 @@ impl<'a> Parser<'a> {
                 self.error_expected("the foreign language, as in `extern \"js\"`");
                 return None;
             }
-        }
+        };
         let mut fns = Vec::new();
         self.member_list(|p| {
             let fstart = p.peek_span();
@@ -667,7 +671,8 @@ impl<'a> Parser<'a> {
                 is_pub,
                 kind: ItemKind::Fn(FnDecl {
                     is_async: false,
-                    extern_js: true,
+                    extern_js: !runtime,
+                    extern_rt: runtime,
                     name,
                     self_param: None,
                     params,
@@ -752,6 +757,7 @@ impl<'a> Parser<'a> {
         Some(FnDecl {
             is_async: false,
             extern_js: false,
+            extern_rt: false,
             name: name?,
             self_param,
             params,
