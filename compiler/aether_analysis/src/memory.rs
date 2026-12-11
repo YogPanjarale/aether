@@ -52,6 +52,8 @@ pub(crate) struct Memory {
     profile: aether_types::attrs::Profile,
     file: FileId,
     pools: Vec<PoolRow>,
+    /// Each heap: its name, its limit in bytes and its `exhausted` policy.
+    heaps: Vec<(String, u64, &'static str)>,
     statics: Vec<StaticRow>,
     /// Every task, for the stack table.
     tasks: Vec<(String, Span)>,
@@ -100,6 +102,7 @@ fn system(
 ) -> Memory {
     let ty = |span: Span| local_at(res, file, span).and_then(|l| types.locals.get(&l));
     let mut pools = Vec::new();
+    let mut heaps = Vec::new();
     let mut statics = Vec::new();
     let tasks = members
         .iter()
@@ -135,6 +138,13 @@ fn system(
                     });
                 }
             }
+            SystemMember::Heap { name, .. } => {
+                if let Some(Ty::Heap { exhausted, .. }) = ty(name.span)
+                    && let Some(&limit) = types.consts.heaps.get(&(file, name.span.lo))
+                {
+                    heaps.push((name.name.clone(), limit, exhausted.name()));
+                }
+            }
             SystemMember::Task(task) if !task.state.is_empty() => {
                 // A task's state is laid out like a struct of its names.
                 let state: Option<Vec<Ty>> = task.state.iter().map(|s| ty(s.name.span).cloned()).collect();
@@ -158,6 +168,7 @@ fn system(
         profile: aether_types::attrs::Profile::of(&item.attrs),
         file,
         pools,
+        heaps,
         statics,
         tasks,
         stacks: None,
@@ -281,6 +292,19 @@ impl Memory {
             ]);
             out.push('\n');
             out.push_str(&table(&rows, 2));
+        }
+        if !self.heaps.is_empty() {
+            let mut rows = vec![["heaps", "limit", "when full"].map(String::from).to_vec()];
+            for (name, limit, exhausted) in &self.heaps {
+                rows.push(vec![
+                    name.clone(),
+                    bytes(*limit),
+                    format!("exhausted = {exhausted}"),
+                ]);
+            }
+            out.push('\n');
+            out.push_str(&table(&rows, 2));
+            out.push_str("  (heaps aren't analysed for a worst case: their size depends on the data)\n");
         }
         if !self.statics.is_empty() {
             let mut rows = self.static_rows(true);

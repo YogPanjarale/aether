@@ -264,7 +264,11 @@ Example:
     jobs.tx.send(1)                    // error, in a wasm_browser task
 
 Use `try_send`, or declare the channel with `overflow = drop_oldest` or
-`overflow = reject`.",
+`overflow = reject`.
+
+Heaps are the other case. A `heap` can grow without a fixed bound, so it's
+only for native programs (`@profile(native)`); a real-time system uses a
+`pool`, with a fixed number of slots.",
     ),
     (
         "E0406",

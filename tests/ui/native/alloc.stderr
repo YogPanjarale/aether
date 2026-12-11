@@ -1,0 +1,31 @@
+error[E0401]: public function `add` performs effects not declared in its signature
+  --> tests/ui/native/alloc.ae:25:8
+   |
+25 | pub fn add(n: UInt32) {
+   |        ^^^ inferred: `uses alloc(main), alloc(cache)`
+   |
+help: add the effects to the signature: `pub fn add(n: UInt32) uses alloc(main), alloc(cache)`
+
+error[E0401]: public function `too_little` performs effects not declared in its signature
+  --> tests/ui/native/alloc.ae:33:8
+   |
+33 | pub fn too_little(n: UInt32) uses alloc(cache) {
+   |        ^^^^^^^^^^ inferred: `uses alloc(cache), alloc(main)`
+   |
+help: change the clause to `uses alloc(cache), alloc(main)`
+
+error[E0111]: there is no heap or pool `heap`
+  --> tests/ui/native/alloc.ae:40:25
+   |
+40 | fn unknown() uses alloc(heap) { }
+   |                         ^^^^ not a heap or pool
+   |
+note: the heaps are `main`, `cache`
+
+error[E0202]: `alloc` needs a heap
+  --> tests/ui/native/alloc.ae:41:19
+   |
+41 | fn unnamed() uses alloc { }
+   |                   ^^^^^ no heap
+   |
+help: name the heap: `alloc(main)`

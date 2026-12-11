@@ -1,0 +1,12 @@
+//@ report: schedule
+// The native profile's schedule is analysed as on `realtime`, and the
+// report says it's advisory.
+
+@profile(native)
+system Server {
+    @wcet(1 ms)
+    task poll every 10 ms deadline 5 ms priority 2 { }
+
+    @wcet(2 ms)
+    task flush every 100 ms priority 1 { }
+}

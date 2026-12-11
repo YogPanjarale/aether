@@ -137,6 +137,7 @@ impl<'a> Layouts<'a> {
             },
             Ty::Channel { .. }
             | Ty::Pool(..)
+            | Ty::Heap { .. }
             | Ty::Endpoint { .. }
             | Ty::Drain(_)
             | Ty::Var(..)

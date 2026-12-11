@@ -18,6 +18,10 @@ pub enum Profile {
     Realtime,
     /// A web page: tasks run on the browser's event loop.
     WasmBrowser,
+    /// A program that owns a computer, or a share of one: servers,
+    /// databases, tools. Real-time tasks are allowed, but their timing is
+    /// advisory; it adds declared heaps (from M3, sitting 83).
+    Native,
 }
 
 impl Profile {
@@ -26,6 +30,7 @@ impl Profile {
         match self {
             Profile::Realtime => "realtime",
             Profile::WasmBrowser => "wasm_browser",
+            Profile::Native => "native",
         }
     }
 
@@ -34,6 +39,7 @@ impl Profile {
         match self {
             Profile::Realtime => "realtime",
             Profile::WasmBrowser => "wasm-browser",
+            Profile::Native => "native",
         }
     }
 
@@ -41,6 +47,7 @@ impl Profile {
         match name {
             "realtime" => Some(Profile::Realtime),
             "wasm_browser" => Some(Profile::WasmBrowser),
+            "native" => Some(Profile::Native),
             _ => None,
         }
     }
@@ -248,7 +255,9 @@ impl Attrs<'_> {
                     format!("the profile `{}` is not supported yet", id.name),
                     "not supported",
                 );
-                self.add(i, |d| d.note("the profiles are `realtime` and `wasm_browser`"));
+                self.add(i, |d| {
+                    d.note("the profiles are `realtime`, `wasm_browser` and `native`")
+                });
             }
             None => {
                 self.error(
@@ -402,12 +411,27 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                     }
                     for m in members {
                         match m {
+                            SystemMember::Heap { name, .. } if profile != Profile::Native => {
+                                let i = cx.error(
+                                    name.span,
+                                    "E0403",
+                                    format!("heaps aren't available in profile `{}`", profile.name()),
+                                    "a heap",
+                                );
+                                cx.add(i, |d| {
+                                    d.note("heaps can grow without a fixed bound, so they're for `@profile(native)`")
+                                        .help("in a real-time system, use a `pool` with a fixed number of slots")
+                                });
+                            }
                             SystemMember::Task(t) if profile == Profile::WasmBrowser => cx.browser_task(t),
                             SystemMember::Task(t) if matches!(t.release, Release::Async) => {
                                 let i = cx.error(
                                     t.name.span,
                                     "E0190",
-                                    "async tasks are not supported in profile `realtime` yet".into(),
+                                    format!(
+                                        "async tasks are not supported in profile `{}` yet",
+                                        profile.name()
+                                    ),
                                     "async task",
                                 );
                                 cx.add(i, |d| {
@@ -525,7 +549,7 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         // The SimSat error enums derive all three (Appendix B); peripherals
         // and the board derive nothing.
         Ty::Builtin(id) => matches!(res.def(*id).name.as_str(), "AdcError" | "UartError"),
-        Ty::Channel { .. } | Ty::Pool(..) | Ty::Endpoint { .. } | Ty::Drain(_) => false,
+        Ty::Channel { .. } | Ty::Pool(..) | Ty::Heap { .. } | Ty::Endpoint { .. } | Ty::Drain(_) => false,
     }
 }
 

@@ -1,0 +1,15 @@
+Memory report · system Store · profile native
+
+  stack  size
+  serve  64 B
+  total  64 B
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
+
+  heaps  limit      when full
+  main   64.0 MiB   exhausted = raise
+  cache  512.0 KiB  exhausted = error
+  (heaps aren't analysed for a worst case: their size depends on the data)
+
+  static   item      size
+  channel  requests  48 B
+  total              48 B

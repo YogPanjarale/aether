@@ -14,7 +14,7 @@ use aether_syntax::ast::{self, Expr, ExprKind, GenericArg, Item, ItemKind, SelfP
 use aether_syntax::units::QuantityKind;
 use aether_syntax::visit::{Visitor, walk_expr};
 
-use crate::ty::{Const, FloatTy, IntTy, Overflow, Ty};
+use crate::ty::{Const, Exhausted, FloatTy, IntTy, Overflow, Ty};
 
 #[derive(Clone, Debug)]
 pub struct FieldSig {
@@ -213,6 +213,12 @@ fn shape(name: &str) -> Option<Shape> {
         "Vec" => s(1, 1, &[], "Vec<T, N>"),
         "Ring" => s(1, 1, &[], "Ring<T, N>"),
         "Pool" => s(1, 1, &[], "Pool<T, N>"),
+        "Heap" => s(
+            0,
+            0,
+            &["limit", "exhausted"],
+            "Heap<limit = 64 MiB, exhausted = raise>",
+        ),
         "Channel" => s(
             1,
             0,
@@ -369,7 +375,8 @@ impl Lower<'_> {
                 for m in members {
                     match m {
                         ast::SystemMember::Channel { name, ty, .. }
-                        | ast::SystemMember::Pool { name, ty, .. } => {
+                        | ast::SystemMember::Pool { name, ty, .. }
+                        | ast::SystemMember::Heap { name, ty, .. } => {
                             let t = self.ty(file, ty);
                             if let Some(Res::Local(l)) = self.res.get(file, name.span) {
                                 types.locals.insert(l, t);
@@ -655,6 +662,18 @@ impl Lower<'_> {
             "Vec" => Ty::Vec(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "Ring" => Ty::Ring(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "Pool" => Ty::Pool(next_ty(), consts.next().unwrap_or(Const::Value(0))),
+            "Heap" => {
+                let limit = self
+                    .program
+                    .file(file)
+                    .source
+                    .slice(named["limit"].span)
+                    .to_string();
+                match self.exhausted(file, named["exhausted"]) {
+                    Some(exhausted) => Ty::Heap { limit, exhausted },
+                    None => Ty::Error,
+                }
+            }
             "Channel" => {
                 let elem = next_ty();
                 let capacity = self.constant(file, named["capacity"], SIZE);
@@ -705,6 +724,27 @@ impl Lower<'_> {
             }
             GenericArg::Named { .. } => None,
         }
+    }
+
+    fn exhausted(&mut self, file: FileId, value: &Expr) -> Option<Exhausted> {
+        if let ExprKind::Name(id) = &value.kind
+            && let Some(e) = Exhausted::from_name(&id.name)
+        {
+            return Some(e);
+        }
+        let shown = self.program.file(file).source.slice(value.span).to_string();
+        let i = self.error(
+            file,
+            value.span,
+            "E0202",
+            format!("unknown `exhausted` policy `{shown}`"),
+            "not a policy",
+        );
+        self.help(
+            i,
+            "the policies are `raise` (raise `MemoryFault.Exhausted`) and `error` (return `Err(OutOfMemory)`)".into(),
+        );
+        None
     }
 
     fn overflow(&mut self, file: FileId, value: &Expr) -> Option<Overflow> {

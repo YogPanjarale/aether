@@ -1,0 +1,8 @@
+//@ check-fail
+// Heaps are for native programs; a real-time system uses pools.
+
+@profile(realtime)
+system Controller {
+    heap main: Heap<limit = 1 MiB, exhausted = raise>
+    task t every 1 s { }
+}

@@ -1,0 +1,9 @@
+//@ check-fail
+// A heap needs both `limit` and a known `exhausted` policy.
+
+@profile(native)
+system Store {
+    heap a: Heap<limit = 1 MiB, exhausted = panic>
+    heap b: Heap<limit = 1 MiB>
+    task t every 1 s { }
+}

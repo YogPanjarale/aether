@@ -269,6 +269,8 @@ AIR stays in every case: every target depends on it.
   - **The satellite's log on the page:** the bridge sends the program's log and fault lines as text messages, and the dashboard shows the last five, using a new `web.dom` method, `set_text_utf8`. So a command is confirmed as soon as the satellite takes it. The guide's replay now includes the eclipse run's lines, re-recorded with a monotonic clock.
   - The `Housekeeping` packet is unchanged, so the M1 demo's story and the recorded packets stay as they were; its reports moved by a few bytes and lines.
   - **M2 is finished,** with all six buffer sittings used. M3 starts at sitting 83.
+- **Sitting 83 (M3, native row 1 of 6):** the row is split in `sessions/83-native-heaps.md`: profile and heaps (83), runtime heaps and `List` (84), `Text` and text formatting (85), `HashMap` (86), `@default_alloc`, `E0405` and an example (87), and one spare (88).
+  - **Done:** `@profile(native)`, `heap` declarations with `limit` and `exhausted`, the `alloc(h)` effect checked and carried through calls, and heaps in the memory report. On plan.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

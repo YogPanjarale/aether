@@ -110,7 +110,7 @@ pub(crate) fn analyse<'a>(program: &'a Program, res: &Resolution, types: &Types)
                 continue;
             };
             let profile = aether_types::attrs::Profile::of(&item.attrs);
-            if profile != aether_types::attrs::Profile::Realtime {
+            if profile == aether_types::attrs::Profile::WasmBrowser {
                 systems.push(System {
                     name: name.name.clone(),
                     profile,
@@ -494,6 +494,11 @@ impl Schedules<'_> {
                             "  (~: measured on the board, not a bound; add @wcet for a proof)\n"
                         }
                     });
+                }
+                if sys.profile == aether_types::attrs::Profile::Native {
+                    out.push_str(
+                        "  (advisory: on a general-purpose operating system, other programs and the kernel can delay any task)\n",
+                    );
                 }
             }
             reports.push(out);

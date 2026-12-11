@@ -144,7 +144,7 @@ pub fn read_manifest(text: &str, file: &str) -> Result<(Manifest, Vec<Diagnostic
                 // The source's `import boards.X` decides the target; these
                 // only have to name one this compiler has.
                 let wants: &[&str] = match key {
-                    "profile" => &["realtime", "wasm-browser"],
+                    "profile" => &["realtime", "wasm-browser", "native"],
                     "arch" => &["host", "rp2040", "wasm32"],
                     _ => &["SimSat", "ShrikeLite"],
                 };

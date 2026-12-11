@@ -103,15 +103,16 @@ fn blocking_adds_up() {
 #[test]
 fn uses_clauses_are_checked() {
     assert_eq!(
-        errors("fn f() uses hw(1), nope, alloc(x), raise(UInt8) { }")
+        errors("fn f() uses hw(1), nope, alloc(x), io, raise(UInt8) { }")
             .iter()
             .map(|e| e.split(" (").next().unwrap().to_string())
             .collect::<Vec<_>>(),
         [
             "E0202: `hw` takes no arguments @ 1:13",
             "E0111: there is no effect `nope` @ 1:20",
-            "E0190: the `alloc` effect is not supported yet @ 1:26",
-            "E0201: `UInt8` is not a fault type @ 1:42",
+            "E0111: there is no heap or pool `x` @ 1:32",
+            "E0190: the `io` effect is not supported yet @ 1:36",
+            "E0201: `UInt8` is not a fault type @ 1:46",
         ]
     );
 }

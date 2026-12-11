@@ -48,6 +48,7 @@ const TYPES: &[&str] = &[
     "Ring",
     "Channel",
     "Pool",
+    "Heap",
     "Owned",
     "RangeError",
     "EncodeError",

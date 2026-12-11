@@ -168,7 +168,7 @@ fn error_messages() {
         (
             "system S { x = 1 }",
             &[
-                "error[E0101]: expected a system item: `board`, `channel`, `pool` or `task`, found identifier `x`",
+                "error[E0101]: expected a system item: `board`, `channel`, `pool`, `heap` or `task`, found identifier `x`",
             ],
         ),
         (

@@ -1,0 +1,12 @@
+Schedule report · system Server · profile native
+
+  task   prio  period  deadline  wcet  blocking  response  slack
+  poll   2     10 ms   5 ms      1 ms  0         1 ms      4 ms
+  flush  1     100 ms  100 ms    2 ms  0         3 ms      97 ms
+
+  utilisation 12.0 % · all deadlines met
+
+  assumptions (2):
+    poll   @wcet(1 ms)  tests/ui/native/schedule.ae:7
+    flush  @wcet(2 ms)  tests/ui/native/schedule.ae:10
+  (advisory: on a general-purpose operating system, other programs and the kernel can delay any task)

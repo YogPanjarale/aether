@@ -345,9 +345,13 @@ impl<'a> Cx<'a> {
             T::Never => Ty::Never,
             // Channels, pools and endpoints aren't values; type variables
             // and errors don't survive a successful check.
-            T::Channel { .. } | T::Pool(..) | T::Endpoint { .. } | T::Drain(_) | T::Var(..) | T::Error => {
-                Ty::unit()
-            }
+            T::Channel { .. }
+            | T::Pool(..)
+            | T::Heap { .. }
+            | T::Endpoint { .. }
+            | T::Drain(_)
+            | T::Var(..)
+            | T::Error => Ty::unit(),
         }
     }
 

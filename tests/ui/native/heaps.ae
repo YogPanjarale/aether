@@ -1,0 +1,14 @@
+//@ report: memory
+// A native system with two heaps: the memory report lists each one with
+// its limit and what happens when it's full.
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 64 MiB, exhausted = raise>
+    heap cache: Heap<limit = 512 KiB, exhausted = error>
+    channel requests: Channel<UInt32, capacity = 8, overflow = reject>
+
+    task serve every 10 ms deadline 5 ms priority 2 {
+        for r in requests.rx.drain() { log.info("request {r}") }
+    }
+}

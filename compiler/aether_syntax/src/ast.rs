@@ -609,6 +609,13 @@ pub enum SystemMember {
         ty: Type,
         span: Span,
     },
+    /// `heap main: Heap<limit = 64 MiB, exhausted = raise>`; `heap` is a
+    /// keyword only here.
+    Heap {
+        name: Ident,
+        ty: Type,
+        span: Span,
+    },
     Task(Box<TaskDecl>),
 }
 

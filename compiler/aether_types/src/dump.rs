@@ -64,6 +64,10 @@ pub fn dump(program: &Program, res: &Resolution, types: &Types) -> String {
                                 let t = local(name.span).unwrap_or_default();
                                 let _ = writeln!(out, "    pool {}: {t}", name.name);
                             }
+                            SystemMember::Heap { name, .. } => {
+                                let t = local(name.span).unwrap_or_default();
+                                let _ = writeln!(out, "    heap {}: {t}", name.name);
+                            }
                             SystemMember::Task(task) => {
                                 if let Some(c) = types.consts.tasks.get(&(fid, task.name.span.lo)) {
                                     let ns =

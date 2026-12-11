@@ -76,6 +76,9 @@ struct Summary {
     hw_call: Option<(Site, String)>,
     block_call: Option<(Site, String)>,
     raises: Vec<Raise>,
+    /// The heaps it allocates from (`alloc(h)`), by name, with where each
+    /// comes from.
+    allocs: Vec<(String, Site)>,
     endless: Option<Box<Origin>>,
     /// The code has an `.await`: a loop that has one gives the page back
     /// each time round, so it isn't endless for a web page.
@@ -114,6 +117,11 @@ impl Summary {
         for r in other.raises {
             if !self.raises.iter().any(|x| x.text == r.text) {
                 self.raises.push(r);
+            }
+        }
+        for a in other.allocs {
+            if !self.allocs.iter().any(|x| x.0 == a.0) {
+                self.allocs.push(a);
             }
         }
         if self.endless.is_none() {
@@ -163,6 +171,26 @@ fn keyword(span: Span, word: &str) -> Span {
     }
 }
 
+/// The names of the program's heaps (`heaps`) or pools.
+fn names(program: &Program, heaps: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for file in &program.files {
+        for item in &file.ast.items {
+            let ItemKind::System { members, .. } = &item.kind else {
+                continue;
+            };
+            for m in members {
+                match m {
+                    SystemMember::Heap { name, .. } if heaps => out.push(name.name.clone()),
+                    SystemMember::Pool { name, .. } if !heaps => out.push(name.name.clone()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
+}
+
 /// What a function declares in `uses`.
 #[derive(Default)]
 struct Declared {
@@ -170,6 +198,8 @@ struct Declared {
     /// `None`: no `block`. `Some(None)`: `block` without a bound.
     block: Option<Option<i64>>,
     raises: Vec<DefId>,
+    /// `alloc(h)`: the heaps and pools named.
+    allocs: Vec<String>,
 }
 
 struct Fx<'a> {
@@ -182,6 +212,9 @@ struct Fx<'a> {
     /// first: a call to one of them closes a cycle (`E0503`).
     active: Vec<DefId>,
     diags: Vec<Diagnostic>,
+    /// The program's heaps and pools, by name: what `alloc(h)` can name.
+    heaps: Vec<String>,
+    pools: Vec<String>,
 }
 
 pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
@@ -192,6 +225,8 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
         memo: HashMap::new(),
         active: Vec::new(),
         diags: Vec::new(),
+        heaps: names(program, true),
+        pools: names(program, false),
     };
     for id in 0..res.defs.len() {
         let d = DefId(id as u32);
@@ -232,6 +267,8 @@ pub(crate) fn task_blocking(
         memo: HashMap::new(),
         active: Vec::new(),
         diags: Vec::new(),
+        heaps: names(program, true),
+        pools: names(program, false),
     };
     let mut out = HashMap::new();
     for (f, file) in program.files.iter().enumerate() {
@@ -349,6 +386,13 @@ impl<'a> Fx<'a> {
                     d.raises
                         .extend(args.iter().filter_map(|a| self.named_type(file, a)));
                 }
+                ("alloc", Some(args)) => {
+                    for a in args {
+                        if let ExprKind::Name(id) = &strip(a).kind {
+                            d.allocs.push(id.name.clone());
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -413,7 +457,19 @@ impl<'a> Fx<'a> {
         let mut s = self.summary(d);
         if let Some((file, _, decl)) = self.function(d) {
             let name = self.res.def(d).name.clone();
-            let declared_block = self.declared(file, decl).block;
+            let declared = self.declared(file, decl);
+            for h in declared.allocs.into_iter().filter(|h| self.heaps.contains(h)) {
+                if !s.allocs.iter().any(|x| x.0 == h) {
+                    s.allocs.push((
+                        h,
+                        Site {
+                            file,
+                            span: decl.name.span,
+                        },
+                    ));
+                }
+            }
+            let declared_block = declared.block;
             if declared_block.is_some() && s.block_at.is_none() {
                 s.block_at = Some(Site {
                     file,
@@ -507,7 +563,45 @@ impl<'a> Fx<'a> {
                 // JavaScript can do anything; `io` says it talks to the
                 // world. It isn't tracked further yet.
                 "io" if decl.extern_js => {}
-                other @ ("alloc" | "io" | "net") => {
+                "alloc" => match args {
+                    None | Some([]) => {
+                        let i = self.error(site, "E0202", "`alloc` needs a heap".into(), "no heap");
+                        self.add(i, |d| d.help("name the heap: `alloc(main)`"));
+                    }
+                    Some(args) => {
+                        for a in args {
+                            let at = Site { file, span: a.span };
+                            let name = match &strip(a).kind {
+                                ExprKind::Name(id) => Some(id.name.clone()),
+                                _ => None,
+                            };
+                            let known = name
+                                .as_ref()
+                                .is_some_and(|n| self.heaps.contains(n) || self.pools.contains(n));
+                            if !known {
+                                let text = self.text(at);
+                                let i = self.error(
+                                    at,
+                                    "E0111",
+                                    format!("there is no heap or pool `{text}`"),
+                                    "not a heap or pool",
+                                );
+                                let heaps = self.heaps.clone();
+                                self.add(i, |d| {
+                                    if heaps.is_empty() {
+                                        d.note("`alloc(h)` names a `heap` declared in a system with `@profile(native)`")
+                                    } else {
+                                        d.note(format!(
+                                            "the heaps are {}",
+                                            heaps.iter().map(|h| format!("`{h}`")).collect::<Vec<_>>().join(", ")
+                                        ))
+                                    }
+                                });
+                            }
+                        }
+                    }
+                },
+                other @ ("io" | "net") => {
                     self.error(
                         site,
                         "E0190",
@@ -523,7 +617,7 @@ impl<'a> Fx<'a> {
                         "unknown effect",
                     );
                     self.add(i, |d| {
-                        d.help("M1's effects are `hw`, `block`, `block(t)` and `raise(F)`")
+                        d.help("the effects are `hw`, `block`, `block(t)`, `alloc(h)` and `raise(F)`")
                     });
                 }
             }
@@ -564,6 +658,9 @@ impl<'a> Fx<'a> {
         if faults.iter().any(|f| !declared.raises.contains(f)) {
             missing = true;
         }
+        if s.allocs.iter().any(|(h, _)| !declared.allocs.contains(h)) {
+            missing = true;
+        }
         if !missing {
             return;
         }
@@ -579,6 +676,12 @@ impl<'a> Fx<'a> {
             }
             (Blocking::None, Some(Some(d))) => clause.push(format!("block({})", ns_text(d))),
             (Blocking::None, None) => {}
+        }
+        for h in declared.allocs.iter().chain(s.allocs.iter().map(|(h, _)| h)) {
+            let a = format!("alloc({h})");
+            if !clause.contains(&a) {
+                clause.push(a);
+            }
         }
         for f in declared.raises.iter().chain(&faults) {
             let r = format!("raise({})", self.res.def(*f).name);

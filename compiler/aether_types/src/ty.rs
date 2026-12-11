@@ -62,6 +62,32 @@ impl FloatTy {
     }
 }
 
+/// What growing a collection does when its heap is at its limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Exhausted {
+    /// Raise `MemoryFault.Exhausted`.
+    Raise,
+    /// Return `Err(OutOfMemory)`.
+    Error,
+}
+
+impl Exhausted {
+    pub fn from_name(name: &str) -> Option<Exhausted> {
+        match name {
+            "raise" => Some(Exhausted::Raise),
+            "error" => Some(Exhausted::Error),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Exhausted::Raise => "raise",
+            Exhausted::Error => "error",
+        }
+    }
+}
+
 /// A channel's overflow policy (SPEC 7.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Overflow {
@@ -178,6 +204,12 @@ pub enum Ty {
         overflow: Overflow,
     },
     Pool(Box<Ty>, Const),
+    /// `Heap<limit = 64 MiB, exhausted = raise>`; `limit` is the source
+    /// text, and its value is in `Values::heaps`.
+    Heap {
+        limit: String,
+        exhausted: Exhausted,
+    },
     Owned(Box<Ty>),
     /// `ch.tx` (`rx: false`) or `ch.rx` of a channel; `channel` is the
     /// `Channel` type (SPEC 7.2).
@@ -253,6 +285,9 @@ impl Ty {
                 overflow.name()
             ),
             Ty::Pool(t, n) => format!("Pool<{}, {}>", show(t), n.text()),
+            Ty::Heap { limit, exhausted } => {
+                format!("Heap<limit = {limit}, exhausted = {}>", exhausted.name())
+            }
             Ty::Owned(t) => format!("Owned<{}>", show(t)),
             Ty::Endpoint { rx, channel } => format!("{}.{}", show(channel), if *rx { "rx" } else { "tx" }),
             Ty::Drain(t) => format!("Drain<{}>", show(t)),

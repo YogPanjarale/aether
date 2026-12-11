@@ -1599,10 +1599,21 @@ impl<'a> Parser<'a> {
             let arg = if matches!(self.peek(), T::Ident(_)) && *self.nth(1) == T::Eq {
                 let name = self.ident("a name").expect("checked");
                 self.bump();
-                GenericArg::Named {
-                    name,
-                    value: self.parse_prefix(),
-                }
+                // `exhausted = raise`: the keyword, as a policy's name.
+                let value = if self.at_kw(K::Raise) && matches!(self.nth(1), T::Comma | T::Gt | T::Shr) {
+                    let span = self.peek_span();
+                    self.bump();
+                    Expr {
+                        kind: ExprKind::Name(Ident {
+                            name: "raise".into(),
+                            span,
+                        }),
+                        span,
+                    }
+                } else {
+                    self.parse_prefix()
+                };
+                GenericArg::Named { name, value }
             } else if matches!(self.peek(), T::Number(_) | T::Quantity(..) | T::LBrace | T::Minus) {
                 GenericArg::Const(self.parse_prefix())
             } else {

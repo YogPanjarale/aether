@@ -109,6 +109,8 @@ pub enum LocalKind {
     /// A system's channel or pool.
     Channel,
     Pool,
+    /// A system's heap (profile `native`).
+    Heap,
     /// A task's `owns` or `state` name. Both are mutable in the body.
     Owns,
     State,
@@ -122,6 +124,7 @@ impl LocalKind {
             LocalKind::Param => "parameter",
             LocalKind::Channel => "channel",
             LocalKind::Pool => "pool",
+            LocalKind::Heap => "heap",
             LocalKind::Owns => "owns",
             LocalKind::State => "state",
         }
@@ -1006,6 +1009,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             match m {
                 SystemMember::Channel { name, .. } => names.push((name, LocalKind::Channel)),
                 SystemMember::Pool { name, .. } => names.push((name, LocalKind::Pool)),
+                SystemMember::Heap { name, .. } => names.push((name, LocalKind::Heap)),
                 _ => {}
             }
         }
@@ -1054,7 +1058,9 @@ impl<'c, 'p> Walker<'c, 'p> {
                     self.expr(value);
                     self.board = BoardUse::Outside;
                 }
-                SystemMember::Channel { ty, .. } | SystemMember::Pool { ty, .. } => self.ty(ty),
+                SystemMember::Channel { ty, .. }
+                | SystemMember::Pool { ty, .. }
+                | SystemMember::Heap { ty, .. } => self.ty(ty),
                 SystemMember::Task(task) => {
                     if !task.name.name.is_empty() {
                         match tasks.get(task.name.name.as_str()) {
@@ -1182,7 +1188,8 @@ impl<'c, 'p> Walker<'c, 'p> {
                         }
                         // `overflow = drop_oldest` names a policy, which the
                         // type checker validates.
-                        GenericArg::Named { name, .. } if name.name == "overflow" => {}
+                        GenericArg::Named { name, .. }
+                            if name.name == "overflow" || name.name == "exhausted" => {}
                         GenericArg::Named { value, .. } => {
                             self.expr(value);
                         }

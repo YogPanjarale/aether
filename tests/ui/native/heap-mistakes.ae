@@ -1,0 +1,10 @@
+//@ check-fail
+// Mistakes in heap declarations.
+
+@profile(native)
+system Store {
+    heap empty: Heap<limit = 0 B, exhausted = raise>
+    heap unitless: Heap<limit = 64, exhausted = raise>
+    heap pooled: Pool<UInt8, 4>
+    task t every 1 s { }
+}

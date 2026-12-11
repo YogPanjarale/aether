@@ -1,0 +1,21 @@
+error[E0102]: a heap's limit must be at least 1 byte
+ --> tests/ui/native/heap-mistakes.ae:6:30
+  |
+6 |     heap empty: Heap<limit = 0 B, exhausted = raise>
+  |                              ^^^ too small
+
+error[E0201]: expected `Bytes`, found `Float32`
+ --> tests/ui/native/heap-mistakes.ae:7:33
+  |
+7 |     heap unitless: Heap<limit = 64, exhausted = raise>
+  |                                 ^^ this is `Float32`
+  |
+help: write the unit, as in `64 B`
+
+error[E0201]: a heap's type is `Heap`, not `Pool<UInt8, 4>`
+ --> tests/ui/native/heap-mistakes.ae:8:18
+  |
+8 |     heap pooled: Pool<UInt8, 4>
+  |                  ^^^^^^^^^^^^^^ not a heap
+  |
+help: write it as `Heap<limit = 64 MiB, exhausted = raise>`

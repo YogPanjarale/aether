@@ -14,7 +14,10 @@ use std::collections::{HashMap, HashSet};
 
 use aether_diag::Diagnostic;
 use aether_resolve::{DefId, DefKind, FileId, Program, Res, Resolution};
-use aether_syntax::ast::{Attribute, BinOp, Expr, ExprKind, ItemKind, Release, SystemMember, TypeKind, UnOp};
+use aether_syntax::ast::{
+    Attribute, BinOp, Expr, ExprKind, GenericArg, Ident, ItemKind, Release, SystemMember, Type, TypeKind,
+    UnOp,
+};
 use aether_syntax::units::QuantityKind;
 use aether_syntax::{Number, Span};
 
@@ -126,6 +129,8 @@ pub struct Values {
     /// `block(t)` in `uses` clauses, in nanoseconds, by file and the span
     /// of `t`.
     pub blocks: HashMap<(FileId, u32, u32), i64>,
+    /// Each heap's `limit` in bytes, by file and the start of its name.
+    pub heaps: HashMap<(FileId, u32), u64>,
 }
 
 /// The full range of an integer type.
@@ -276,8 +281,10 @@ impl Eval<'_> {
                             self.budget(fid, id, &item.attrs);
                         }
                         for m in members {
-                            if let SystemMember::Task(task) = m {
-                                self.task(fid, task);
+                            match m {
+                                SystemMember::Task(task) => self.task(fid, task),
+                                SystemMember::Heap { name, ty, .. } => self.heap(fid, name, ty),
+                                _ => {}
                             }
                         }
                     }
@@ -543,6 +550,64 @@ impl Eval<'_> {
             c.wcet_ns = self.duration(file, &arg.value);
         }
         self.values.tasks.insert((file, task.name.span.lo), c);
+    }
+
+    /// A heap's type, and its `limit` (SPEC 7.6): a positive `Bytes`
+    /// constant.
+    fn heap(&mut self, file: FileId, name: &Ident, ty: &Type) {
+        let declared = match self.res.get(file, name.span) {
+            Some(Res::Local(l)) => self.types.locals.get(&l).cloned(),
+            _ => None,
+        };
+        match declared {
+            Some(Ty::Heap { .. }) => {}
+            Some(t) if t.is_error() => return,
+            Some(t) => {
+                let shown = self.show(&t);
+                let i = self.error(
+                    file,
+                    ty.span,
+                    "E0201",
+                    format!("a heap's type is `Heap`, not `{shown}`"),
+                    "not a heap",
+                );
+                self.add(i, |d| {
+                    d.help("write it as `Heap<limit = 64 MiB, exhausted = raise>`")
+                });
+                return;
+            }
+            None => return,
+        }
+        let TypeKind::Path { args, .. } = &ty.kind else {
+            return;
+        };
+        let Some(limit) = args.iter().find_map(|a| match a {
+            GenericArg::Named { name, value } if name.name == "limit" => Some(value),
+            _ => None,
+        }) else {
+            return;
+        };
+        let t = Ty::Quantity(QuantityKind::Bytes);
+        let Some((v, _)) = self
+            .eval(file, limit, Some(&t))
+            .and_then(|v| self.coerce(file, limit.span, v, &t))
+        else {
+            return;
+        };
+        match v {
+            Value::Quantity(b, _) if b >= 1.0 => {
+                self.values.heaps.insert((file, name.span.lo), b.round() as u64);
+            }
+            _ => {
+                self.error(
+                    file,
+                    limit.span,
+                    "E0102",
+                    "a heap's limit must be at least 1 byte".into(),
+                    "too small",
+                );
+            }
+        }
     }
 
     fn budget(&mut self, file: FileId, id: DefId, attrs: &[Attribute]) {

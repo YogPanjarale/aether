@@ -1,0 +1,13 @@
+error[E0202]: unknown `exhausted` policy `panic`
+ --> tests/ui/native/heap-policy.ae:6:45
+  |
+6 |     heap a: Heap<limit = 1 MiB, exhausted = panic>
+  |                                             ^^^^^ not a policy
+  |
+help: the policies are `raise` (raise `MemoryFault.Exhausted`) and `error` (return `Err(OutOfMemory)`)
+
+error[E0202]: `Heap` needs `exhausted`
+ --> tests/ui/native/heap-policy.ae:7:13
+  |
+7 |     heap b: Heap<limit = 1 MiB>
+  |             ^^^^^^^^^^^^^^^^^^^ expected `Heap<limit = 64 MiB, exhausted = raise>`

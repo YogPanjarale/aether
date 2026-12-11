@@ -5,7 +5,7 @@ use crate::ast::*;
 use crate::source::Span;
 use crate::token::{Keyword as K, TokenKind as T};
 
-const SYSTEM_ITEMS: &str = "a system item: `board`, `channel`, `pool` or `task`";
+const SYSTEM_ITEMS: &str = "a system item: `board`, `channel`, `pool`, `heap` or `task`";
 
 /// System items from the guide that M1 leaves out (`E0190`), with help.
 fn not_in_m1(kind: &T) -> Option<(&'static str, &'static str)> {
@@ -129,6 +129,19 @@ impl<'a> Parser<'a> {
                     SystemMember::Channel { name, ty, span }
                 } else {
                     SystemMember::Pool { name, ty, span }
+                })
+            }
+            T::Ident(w) if w == "heap" && matches!(self.nth(1), T::Ident(_)) => {
+                self.bump();
+                let name = self.ident("a heap name")?;
+                if !self.expect(&T::Colon) {
+                    return None;
+                }
+                let ty = self.parse_type();
+                Some(SystemMember::Heap {
+                    name,
+                    ty,
+                    span: start.to(self.prev_span),
                 })
             }
             T::Keyword(K::Task) => self
