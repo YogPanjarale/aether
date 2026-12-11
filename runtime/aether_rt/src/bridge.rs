@@ -6,7 +6,7 @@
 //! sends goes up `uart2` (SimSat's uplink), as the ground station would
 //! send it.
 //!
-//! The server is small: the RFC 6455 handshake (SHA-1 and base64 below),
+//! The server is small: the RFC 6455 handshake ([`crate::ws`]),
 //! unmasked binary frames to clients, and masked frames from them, read
 //! whole. Text messages, pings and fragmented messages are ignored. A client
 //! that goes away is dropped at the next packet.
@@ -183,93 +183,13 @@ fn handshake(mut s: TcpStream) -> Option<TcpStream> {
         }
         req.extend_from_slice(&buf[..n]);
     }
-    let text = core::str::from_utf8(&req).ok()?;
-    let key = text.lines().find_map(|l| {
-        let (name, value) = l.split_once(':')?;
-        name.trim()
-            .eq_ignore_ascii_case("sec-websocket-key")
-            .then(|| value.trim())
-    });
-    let Some(key) = key else {
-        let _ = s.write_all(b"HTTP/1.1 426 Upgrade Required\r\nContent-Length: 0\r\n\r\n");
-        return None;
-    };
-    let mut input = Vec::from(key.as_bytes());
-    input.extend_from_slice(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-    let accept = base64(&sha1(&input));
-    let reply = std::format!(
-        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
-    );
+    let (reply, upgraded) = crate::ws::reply(&req);
     s.write_all(reply.as_bytes()).ok()?;
+    if !upgraded {
+        return None;
+    }
     s.set_read_timeout(None).ok()?;
     Some(s)
-}
-
-/// SHA-1 (FIPS 180-4), for the handshake only.
-fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-    let mut msg = Vec::from(data);
-    let bits = (data.len() as u64) * 8;
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bits.to_be_bytes());
-    for chunk in msg.chunks(64) {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([chunk[4 * i], chunk[4 * i + 1], chunk[4 * i + 2], chunk[4 * i + 3]]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = h;
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | (!b & d), 0x5A827999),
-                20..=39 => (b ^ c ^ d, 0x6ED9EBA1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
-                _ => (b ^ c ^ d, 0xCA62C1D6),
-            };
-            let t = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = t;
-        }
-        for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
-            *x = x.wrapping_add(y);
-        }
-    }
-    let mut out = [0u8; 20];
-    for (i, x) in h.iter().enumerate() {
-        out[4 * i..4 * i + 4].copy_from_slice(&x.to_be_bytes());
-    }
-    out
-}
-
-/// Standard base64 with padding.
-fn base64(data: &[u8]) -> std::string::String {
-    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = std::string::String::new();
-    for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for k in 0..4 {
-            if k <= chunk.len() {
-                out.push(ABC[((n >> (18 - 6 * k)) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -287,20 +207,5 @@ mod tests {
         assert_eq!(cut(&long).len(), 255);
         let exact = "y".repeat(LINE_MAX + 10);
         assert_eq!(cut(&exact).len(), LINE_MAX);
-    }
-
-    #[test]
-    fn the_handshake_answer_matches_rfc_6455() {
-        // The example in RFC 6455, section 1.3.
-        let mut input = Vec::from(&b"dGhlIHNhbXBsZSBub25jZQ=="[..]);
-        input.extend_from_slice(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-        assert_eq!(base64(&sha1(&input)), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
-    }
-
-    #[test]
-    fn sha1_and_base64_of_known_values() {
-        assert_eq!(base64(&sha1(b"abc")), "qZk+NkcGgWq6PiVxeFDCbJzQ2J0=");
-        assert_eq!(base64(b"ab"), "YWI=");
-        assert_eq!(base64(b"a"), "YQ==");
     }
 }

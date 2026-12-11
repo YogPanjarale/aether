@@ -207,6 +207,11 @@ pub const STANDARD_SOURCES: &[(&str, &str, &str)] = &[
     ("web.dom", "<std>/web/dom.ae", include_str!("../std/web/dom.ae")),
     ("net.ws", "<std>/net/ws.ae", include_str!("../std/net/ws.ae")),
     ("net.tcp", "<std>/net/tcp.ae", include_str!("../std/net/tcp.ae")),
+    (
+        "net.ws_server",
+        "<std>/net/ws_server.ae",
+        include_str!("../std/net/ws_server.ae"),
+    ),
 ];
 
 /// Whether a file is one of [`STANDARD_SOURCES`].

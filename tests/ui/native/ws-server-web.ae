@@ -1,0 +1,10 @@
+//@ check-fail
+// `net.ws_server` is for native programs; a web page is a WebSocket client
+// (`net.ws`).
+
+import net.ws_server
+
+@profile(wasm_browser)
+system Page {
+    async task t { }
+}

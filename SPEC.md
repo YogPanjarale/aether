@@ -1603,13 +1603,55 @@ system Echo {
   | `listener.accept().await -> Result<Stream, Error>` | The next connection |
   | `stream.read(&var buf).await -> Result<Size, Error>` | Waits until something arrives and copies it to the start of `buf`: the count, or 0 once the other side has finished sending |
   | `stream.write_all(bytes).await -> Result<(), Error>` | Sends all of `bytes`, waiting while the connection's buffer is full |
+  | `stream.write_str(text).await -> Result<(), Error>` | Sends all of a `Str`, as UTF-8 (from sitting 93) |
   | `listener.close()`, `stream.close()` | Closes it |
 
   `Error` is `AddressInUse`, `Closed` (reset or closed by the other side), `Unsupported` (the simulator) or `Failed`. `Listener` and `Stream` are `Copy` handles; nothing closes them but `close()`.
-- **Native only:** `import net.tcp` in a program for another profile is `E1203` "`net.tcp` is for native programs, but the program's profile is `wasm-browser`", with help to use `@profile(native)`, or `net.ws` in a web page.
+- **Native only:** `import net.tcp` (or `net.ws_server`, E.13) in a program for another profile is `E1203` "`net.tcp` is for native programs, but the program's profile is `wasm-browser`", with help to use `@profile(native)`, or `net.ws` in a web page.
 - **On Linux,** each socket is non-blocking and in the event loop's `epoll` instance (E.10), edge-triggered, under a key of its own. An operation that would block waits for the key and tries again; the loop signals the key when `epoll` reports the socket. With nothing scheduled but sockets open, the loop waits for them instead of ending.
 - **On the simulator** there are no sockets: `listen` returns `Err(Error.Unsupported)`, and the program goes on.
 - **How it's built:** two things only standard modules may use.
   - `extern "rt" { fn name(...) -> T }` declares the runtime's C function `aether_rt_<name>`. Integers narrower than 32 bits and `Bool` cross as 32-bit integers, `Str` and slices as a pointer and a 64-bit length. Elsewhere it's `E0190` "`f` is in an `extern "rt"` block, which only the standard library may have".
   - `io_event(key).await` waits until the runtime signals `key`, as `js_event` does in a web page (D.6).
-- **Not yet:** one task serves one connection at a time (there's no way to start a task per connection), connecting out (`connect`), addresses other than "every IPv4 address", IPv6, timeouts (`with_timeout`), and UDP. The server-side WebSocket is sitting 93.
+- **Not yet:** one task serves one connection at a time (there's no way to start a task per connection), connecting out (`connect`), addresses other than "every IPv4 address", IPv6, timeouts (`with_timeout`), and UDP.
+
+### E.13 WebSocket servers: `net.ws_server`
+
+From sitting 93. `import net.ws_server` turns a `net.tcp` connection into a WebSocket (RFC 6455), server side, for native programs. It's written in Aether over `net.tcp`; the runtime only works out the handshake's answer (with the SHA-1 and base64 the simulator's bridge uses).
+
+```aether
+async fn serve(conn: tcp.Stream) {
+    let ws = match ws_server.accept(conn).await {
+        Ok(s) => s,
+        Err(_) => return,
+    }
+    let _ = ws.send_text("hello").await
+    var buf: [UInt8; 1024] = [0; 1024]
+    loop {
+        match ws.recv(&var buf).await {
+            ws_server.Message.Text(n) => log.info("{n} bytes of text"),
+            ws_server.Message.Binary(n) => {
+                let _ = ws.send_binary(&buf[0..n]).await
+            }
+            ws_server.Message.TooBig(n) => log.warn("dropped {n} bytes"),
+            ws_server.Message.Closed => break,
+        }
+    }
+}
+```
+
+- **The module:**
+
+  | Item | Does |
+  | --- | --- |
+  | `ws_server.accept(stream).await -> Result<Socket, Error>` | Reads the HTTP upgrade request and answers `101 Switching Protocols`. Anything else is answered `426 Upgrade Required` and closed: `Err(NotWebSocket)`, as is a request over 4 KiB |
+  | `ws.send_text(text: Str).await`, `ws.send_binary(bytes).await` | One unmasked frame each, any length; `Err(Closed)` if the connection has gone |
+  | `ws.recv(&var buf).await -> Message` | The next message, unmasked into the start of `buf`: `Text(n)`, `Binary(n)`, `TooBig(n)` (longer than `buf`: read and dropped) or `Closed` |
+  | `ws.close()` | Closes the connection, without the closing handshake |
+
+- **On the way, `recv`:**
+  - answers a ping with a pong of the same payload, and drops pongs;
+  - answers a close with a close, then returns `Closed`;
+  - treats a fragmented or unmasked frame, or one with an opcode it doesn't know, as the end of the connection: it closes it and returns `Closed`.
+- **Checked** with a raw client (handshake, greeting, echo, ping, a message too big for the buffer, close, a plain HTTP request) and with headless Chromium's `WebSocket`, which the test runs when there is one.
+- **Not yet:** fragmented messages, close codes and reasons, more than one client at a time per task (as E.12), `wss://` (TLS), and receiving text into a `Str` or `Text`: messages arrive as bytes.

@@ -1,0 +1,7 @@
+error[E1203]: `net.ws_server` is for native programs, but the program's profile is `wasm-browser`
+ --> tests/ui/native/ws-server-web.ae:5:8
+  |
+5 | import net.ws_server
+  |        ^^^^^^^^^^^^^ sockets need an operating system
+  |
+help: use `@profile(native)` on the system; a web page talks to servers with `net.ws`

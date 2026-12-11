@@ -1,0 +1,54 @@
+//@ run-pass
+//@ run-for: 10ms
+// A WebSocket echo server (SPEC E.13): it greets each client, sends text
+// back as binary, and logs what it drops. On the simulator there are no
+// sockets; `native_websocket_server_on_linux` in
+// `compiler/aether/tests/build.rs` builds it for Linux and talks to it.
+
+import net.tcp
+import net.ws_server
+
+@profile(native)
+system Echo {
+    async task serve {
+        let listener = match tcp.listen(0) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("can't listen: {e:?}")
+                return
+            }
+        }
+        let port = listener.port()
+        log.info("listening on {port}")
+        var buf: [UInt8; 1024] = [0; 1024]
+        loop {
+            let conn = match listener.accept().await {
+                Ok(c) => c,
+                Err(_) => return,
+            }
+            let ws = match ws_server.accept(conn).await {
+                Ok(s) => s,
+                Err(e) => {
+                    log.warn("not a WebSocket: {e:?}")
+                    continue
+                }
+            }
+            log.info("a client")
+            let _ = ws.send_text("hello").await
+            loop {
+                match ws.recv(&var buf).await {
+                    ws_server.Message.Text(n) => {
+                        log.info("text of {n} bytes")
+                        let _ = ws.send_binary(&buf[0..n]).await
+                    }
+                    ws_server.Message.Binary(n) => {
+                        let _ = ws.send_binary(&buf[0..n]).await
+                    }
+                    ws_server.Message.TooBig(n) => log.warn("dropped {n} bytes"),
+                    ws_server.Message.Closed => break,
+                }
+            }
+            log.info("closed")
+        }
+    }
+}

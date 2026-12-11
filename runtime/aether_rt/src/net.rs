@@ -209,6 +209,14 @@ pub mod os {
         if n < 0 { failure() } else { n as i64 }
     }
 
+    /// Writes `text` (`len` bytes) from byte `from` on: as
+    /// [`aether_rt_tcp_write`].
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_tcp_write_str(fd: i32, text: *const u8, len: i64, from: i64) -> i64 {
+        let from = from.clamp(0, len);
+        aether_rt_tcp_write(fd, unsafe { text.add(from as usize) }, len - from)
+    }
+
     /// Closes `fd`, which leaves `epoll` with it.
     #[unsafe(no_mangle)]
     pub extern "C" fn aether_rt_tcp_close(fd: i32) {
@@ -251,6 +259,11 @@ mod sim {
 
     #[unsafe(no_mangle)]
     pub extern "C" fn aether_rt_tcp_write(_fd: i32, _bytes: *const u8, _len: i64) -> i64 {
+        UNSUPPORTED
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_tcp_write_str(_fd: i32, _text: *const u8, _len: i64, _from: i64) -> i64 {
         UNSUPPORTED
     }
 

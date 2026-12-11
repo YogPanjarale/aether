@@ -1,0 +1,252 @@
+// `net.ws_server`: the server side of WebSocket (RFC 6455), over `net.tcp`,
+// for native programs (SPEC E.13).
+//
+// `accept` answers the HTTP upgrade request on a connection; the runtime
+// works out the answer (`ws_upgrade`), with the SHA-1 and base64 the
+// simulator's bridge uses. The frames are read and written here: whole
+// messages only, text and binary, pings answered, close echoed.
+
+import net.tcp
+
+extern "rt" {
+    fn ws_upgrade(request: &[UInt8], reply: &var [UInt8]) -> Int64
+    fn str_len(text: Str) -> Int64
+}
+
+/// Why `accept` or a send failed.
+@derive(Copy, Eq, Debug)
+pub enum Error {
+    /// The request wasn't a WebSocket upgrade, or was too long; it has
+    /// been answered `426 Upgrade Required` and closed.
+    NotWebSocket
+    /// The connection closed.
+    Closed
+}
+
+/// What `recv` received. The lengths are in bytes, at the start of the
+/// buffer given to `recv`.
+@derive(Copy, Eq, Debug)
+pub enum Message {
+    /// Text, as UTF-8.
+    Text(Size)
+    Binary(Size)
+    /// A message longer than the buffer, of this length: dropped.
+    TooBig(Size)
+    /// The connection closed, or broke the protocol (it's closed now).
+    Closed
+}
+
+/// A WebSocket connection, server side.
+@derive(Copy, Eq)
+pub struct Socket {
+    stream: tcp.Stream
+}
+
+/// Reads exactly `buf.len()` bytes into `buf`; false if the connection
+/// ends first.
+async fn fill(stream: tcp.Stream, buf: &var [UInt8]) -> Bool {
+    var got: Size = 0
+    loop {
+        if got == buf.len() {
+            return true
+        }
+        let n = match stream.read(&var buf[got..]).await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        if n == 0 {
+            return false
+        }
+        got = got + n
+    }
+}
+
+/// Reads and drops `count` bytes; false if the connection ends first.
+async fn skip(stream: tcp.Stream, count: Size) -> Bool {
+    var junk: [UInt8; 256] = [0; 256]
+    var left = count
+    loop {
+        if left == 0 {
+            return true
+        }
+        var take = left
+        if take > 256 {
+            take = 256
+        }
+        if not fill(stream, &var junk[0..take]).await {
+            return false
+        }
+        left = left - take
+    }
+}
+
+/// Answers the WebSocket upgrade request on `stream`. Anything else is
+/// answered `426 Upgrade Required` and the connection is closed.
+pub async fn accept(stream: tcp.Stream) -> Result<Socket, Error> {
+    var request: [UInt8; 4096] = [0; 4096]
+    var reply: [UInt8; 512] = [0; 512]
+    var got: Size = 0
+    loop {
+        if got == request.len() {
+            stream.close()
+            return Err(Error.NotWebSocket)
+        }
+        let n = match stream.read(&var request[got..]).await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        if n == 0 {
+            stream.close()
+            return Err(Error.Closed)
+        }
+        got = got + n
+        let r = ws_upgrade(&request[0..got], &var reply)
+        if r > 0 {
+            if let Err(_) = stream.write_all(&reply[0..Size.clamp(r)]).await {
+                stream.close()
+                return Err(Error.Closed)
+            }
+            return Ok(Socket { stream: stream })
+        }
+        if r < 0 {
+            let _ = stream.write_all(&reply[0..Size.clamp(0 - r)]).await
+            stream.close()
+            return Err(Error.NotWebSocket)
+        }
+    }
+}
+
+extend Socket {
+    /// Sends a frame's header: `FIN`, the opcode, and the payload's length,
+    /// unmasked as a server's frames are.
+    async fn header(&self, op: UInt8, length: Size) -> Result<(), Error> {
+        var head: [UInt8; 10] = [0; 10]
+        head[0] = 128 | op
+        var used: Size = 2
+        if length < 126 {
+            head[1] = UInt8.clamp(length)
+        } else if length < 65536 {
+            head[1] = 126
+            head[2] = UInt8.clamp(length >> 8)
+            head[3] = UInt8.clamp(length & 255)
+            used = 4
+        } else {
+            head[1] = 127
+            var i: Size = 0
+            while i < 8 bound 8 {
+                head[2 + i] = UInt8.clamp((length >> (56 - 8 * i)) & 255)
+                i = i + 1
+            }
+            used = 10
+        }
+        match self.stream.write_all(&head[0..used]).await {
+            Ok(_) => Ok(()),
+            Err(_) => Err(Error.Closed),
+        }
+    }
+
+    /// Sends a binary message.
+    pub async fn send_binary(&self, bytes: &[UInt8]) -> Result<(), Error> {
+        self.header(2, bytes.len()).await?
+        match self.stream.write_all(bytes).await {
+            Ok(_) => Ok(()),
+            Err(_) => Err(Error.Closed),
+        }
+    }
+
+    /// Sends a text message.
+    pub async fn send_text(&self, text: Str) -> Result<(), Error> {
+        self.header(1, Size.clamp(str_len(text))).await?
+        match self.stream.write_str(text).await {
+            Ok(_) => Ok(()),
+            Err(_) => Err(Error.Closed),
+        }
+    }
+
+    /// Waits for the next message and copies it to the start of `buf`.
+    /// Pings are answered on the way; a close is answered and ends the
+    /// connection, as does a fragmented or unmasked frame.
+    pub async fn recv(&self, buf: &var [UInt8]) -> Message {
+        loop {
+            var head: [UInt8; 2] = [0; 2]
+            if not fill(self.stream, &var head).await {
+                return self.gone()
+            }
+            let fin = (head[0] & 128) != 0
+            let op = head[0] & 15
+            let masked = (head[1] & 128) != 0
+            var length: Size = (head[1] & 127) as Size
+            if length == 126 {
+                var ext: [UInt8; 2] = [0; 2]
+                if not fill(self.stream, &var ext).await {
+                    return self.gone()
+                }
+                length = ((ext[0] as Size) << 8) | (ext[1] as Size)
+            } else if length == 127 {
+                var ext: [UInt8; 8] = [0; 8]
+                if not fill(self.stream, &var ext).await {
+                    return self.gone()
+                }
+                length = 0
+                for b in &ext {
+                    length = (length << 8) | (*b as Size)
+                }
+            }
+            var mask: [UInt8; 4] = [0; 4]
+            if not masked or not fin or op == 0 or not fill(self.stream, &var mask).await {
+                return self.gone()
+            }
+            if op == 8 {
+                // Close: answered with a close, then the connection ends.
+                let _ = self.header(8, 0).await
+                return self.gone()
+            }
+            if op == 9 or op == 10 {
+                // A ping is answered with a pong of the same payload; a
+                // pong is dropped.
+                var small: [UInt8; 125] = [0; 125]
+                if length > 125 or not fill(self.stream, &var small[0..length]).await {
+                    return self.gone()
+                }
+                if op == 9 {
+                    var i: Size = 0
+                    while i < length bound 125 {
+                        small[i] = small[i] ^ mask[i % 4]
+                        i = i + 1
+                    }
+                    let _ = self.header(10, length).await
+                    let _ = self.stream.write_all(&small[0..length]).await
+                }
+            } else if length > buf.len() {
+                if not skip(self.stream, length).await {
+                    return self.gone()
+                }
+                return Message.TooBig(length)
+            } else {
+                if not fill(self.stream, &var buf[0..length]).await {
+                    return self.gone()
+                }
+                var i: Size = 0
+                while i < length bound 1_000_000_000 {
+                    buf[i] = buf[i] ^ mask[i % 4]
+                    i = i + 1
+                }
+                if op == 1 {
+                    return Message.Text(length)
+                }
+                return Message.Binary(length)
+            }
+        }
+    }
+
+    /// Closes the connection and says so.
+    fn gone(&self) -> Message {
+        self.stream.close()
+        Message.Closed
+    }
+
+    /// Closes the connection, without a closing handshake.
+    pub fn close(&self) {
+        self.stream.close()
+    }
+}

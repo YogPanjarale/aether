@@ -32,6 +32,9 @@ enum Side {
     Export,
 }
 
+/// The standard modules for native programs only (`E1203`).
+const NATIVE_MODULES: &[&[&str]] = &[&["net", "tcp"], &["net", "ws_server"]];
+
 pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     let profile = program_profile(program);
@@ -50,12 +53,13 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
             };
             let dotted: Vec<&str> = import.path.iter().map(|s| s.name.as_str()).collect();
             let span = Span::new(first.span.lo as usize, last.span.hi as usize);
-            if dotted.starts_with(&["net", "tcp"]) {
+            if NATIVE_MODULES.contains(&dotted.as_slice()) {
                 if profile != Some(Profile::Native) && !tcp_said {
                     tcp_said = true;
                     let shown = profile.map_or("none".into(), |p| format!("`{}`", p.name()));
                     let d = Diagnostic::error(format!(
-                        "`net.tcp` is for native programs, but the program's profile is {shown}"
+                        "`{}` is for native programs, but the program's profile is {shown}",
+                        dotted.join(".")
                     ))
                     .with_code("E1203");
                     diags.push(

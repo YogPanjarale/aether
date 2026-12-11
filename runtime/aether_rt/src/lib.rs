@@ -69,6 +69,8 @@ mod script;
 pub mod sim;
 #[cfg(feature = "sim")]
 mod trace;
+#[cfg(any(feature = "sim", feature = "os"))]
+mod ws;
 
 use core::cell::UnsafeCell;
 

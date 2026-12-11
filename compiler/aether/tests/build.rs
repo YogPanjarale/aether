@@ -1578,3 +1578,181 @@ fn native_tcp_echoes_on_linux() {
     );
     assert_eq!(status.code(), Some(130));
 }
+
+/// `net.ws_server` on Linux (SPEC E.13), with `tests/ui/native/ws-server.ae`:
+/// a raw client checks the handshake, a greeting, text echoed as binary, a
+/// ping, a message too big for the server's buffer, the closing handshake
+/// and a request that isn't a WebSocket one; then, if there's a headless
+/// Chromium, a browser connects too.
+#[test]
+fn native_websocket_server_on_linux() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-ws-server-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "tests/ui/native/ws-server.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let mut child = Command::new(dir.join("ws-server"))
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = lines.next().unwrap().unwrap();
+    let port: u16 = first
+        .rsplit(' ')
+        .next()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(|| panic!("no port in {first:?}"));
+
+    // The handshake, with RFC 6455's example key.
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    s.write_all(
+        b"GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+    )
+    .unwrap();
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"\r\n\r\n") {
+        let mut b = [0u8; 1];
+        s.read_exact(&mut b).unwrap();
+        answer.push(b[0]);
+    }
+    let answer = String::from_utf8(answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 101"), "{answer}");
+    assert!(
+        answer.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
+        "{answer}"
+    );
+
+    let frame = |s: &mut std::net::TcpStream| -> (u8, Vec<u8>) {
+        let mut h = [0u8; 2];
+        s.read_exact(&mut h).unwrap();
+        let n = match h[1] & 127 {
+            126 => {
+                let mut b = [0u8; 2];
+                s.read_exact(&mut b).unwrap();
+                u16::from_be_bytes(b) as usize
+            }
+            n => n as usize,
+        };
+        let mut data = vec![0u8; n];
+        s.read_exact(&mut data).unwrap();
+        (h[0], data)
+    };
+    let send = |s: &mut std::net::TcpStream, op: u8, data: &[u8]| {
+        let mask = [0x12u8, 0x34, 0x56, 0x78];
+        let mut f = vec![0x80 | op];
+        if data.len() < 126 {
+            f.push(0x80 | data.len() as u8);
+        } else {
+            f.push(0x80 | 126);
+            f.extend_from_slice(&(data.len() as u16).to_be_bytes());
+        }
+        f.extend_from_slice(&mask);
+        f.extend(data.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
+        s.write_all(&f).unwrap();
+    };
+    assert_eq!(frame(&mut s), (0x81, b"hello".to_vec()));
+    send(&mut s, 1, b"hi there");
+    assert_eq!(frame(&mut s), (0x82, b"hi there".to_vec()));
+    send(&mut s, 9, b"png");
+    assert_eq!(frame(&mut s), (0x8A, b"png".to_vec()));
+    let long: Vec<u8> = (0..300u32).map(|i| i as u8).collect();
+    send(&mut s, 2, &long);
+    assert_eq!(frame(&mut s), (0x82, long));
+    send(&mut s, 2, &[7u8; 3000]);
+    send(&mut s, 8, b"");
+    assert_eq!(frame(&mut s), (0x88, Vec::new()));
+    drop(s);
+
+    // Not a WebSocket request: `426`, and closed.
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    s.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    let mut answer = String::new();
+    s.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 426"), "{answer}");
+
+    // A browser, if there is one.
+    let mut browser_said = None;
+    if let Some(browser) = headless_browser() {
+        let page_dir = dir.join("page");
+        std::fs::create_dir_all(&page_dir).unwrap();
+        std::fs::write(
+            page_dir.join("index.html"),
+            format!(
+                r#"<!doctype html><script>
+window.got = [];
+const ws = new WebSocket("ws://127.0.0.1:{port}");
+ws.binaryType = "arraybuffer";
+ws.onmessage = (e) => window.got.push(typeof e.data === "string" ? "text:" + e.data : "binary:" + new TextDecoder().decode(e.data));
+ws.onopen = () => {{ ws.send("from the browser"); setTimeout(() => ws.close(), 300); }};
+ws.onclose = () => window.got.push("closed");
+</script>"#
+            ),
+        )
+        .unwrap();
+        let out = Command::new("node")
+            .args([
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/browser.mjs"),
+                browser.to_str().unwrap(),
+                page_dir.to_str().unwrap(),
+                "/index.html",
+                "100",
+                // Once the page has seen the connection close.
+                "new Promise((done) => { const look = () => window.got.includes(\"closed\") ? done(window.got) : setTimeout(look, 50); look(); })",
+            ])
+            .output()
+            .unwrap();
+        browser_said = Some(String::from_utf8_lossy(&out.stdout).into_owned());
+    }
+
+    let kill = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    let rest: Vec<String> = lines.map(|l| l.unwrap()).collect();
+    let status = child.wait().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let messages: Vec<&str> = rest
+        .iter()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    let mut expected = vec![
+        "info serve: a client",
+        "info serve: text of 8 bytes",
+        "warn serve: dropped 3000 bytes",
+        "info serve: closed",
+        "warn serve: not a WebSocket: NotWebSocket",
+    ];
+    if let Some(said) = &browser_said {
+        assert!(
+            said.contains(r#"result: ["text:hello","binary:from the browser","closed"]"#),
+            "{said}"
+        );
+        expected.extend([
+            "info serve: a client",
+            "info serve: text of 16 bytes",
+            "info serve: closed",
+        ]);
+    }
+    expected.push("stopped by SIGINT");
+    assert_eq!(messages, expected, "{rest:?}");
+    assert_eq!(status.code(), Some(130));
+}

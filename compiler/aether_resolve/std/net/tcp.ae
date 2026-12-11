@@ -12,6 +12,7 @@ extern "rt" {
     fn tcp_accept(listener: Int32) -> Int32
     fn tcp_read(socket: Int32, buf: &var [UInt8]) -> Int64
     fn tcp_write(socket: Int32, bytes: &[UInt8]) -> Int64
+    fn tcp_write_str(socket: Int32, text: Str, start: Int64) -> Int64
     fn tcp_close(socket: Int32)
     fn tcp_key(socket: Int32) -> UInt32
 }
@@ -122,6 +123,24 @@ extend Stream {
             let n = tcp_write(self.fd, &bytes[done..])
             if n >= 0 {
                 done = done + Size.clamp(n)
+            } else if n != -1 {
+                return Err(error(n))
+            } else {
+                io_event(self.key).await
+            }
+        }
+    }
+
+    /// Sends all of `text`, as UTF-8.
+    pub async fn write_str(&self, text: Str) -> Result<(), Error> {
+        var done: Int64 = 0
+        loop {
+            let n = tcp_write_str(self.fd, text, done)
+            if n == 0 {
+                return Ok(())
+            }
+            if n > 0 {
+                done = done + n
             } else if n != -1 {
                 return Err(error(n))
             } else {
