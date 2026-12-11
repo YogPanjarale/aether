@@ -49,6 +49,8 @@ mod channel;
 #[cfg(any(feature = "browser", feature = "os"))]
 mod events;
 mod fmt;
+#[cfg(any(feature = "sim", feature = "os"))]
+mod fs;
 #[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
 pub mod heap;
 #[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]

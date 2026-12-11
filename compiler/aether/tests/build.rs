@@ -1756,3 +1756,59 @@ ws.onclose = () => window.got.push("closed");
     assert_eq!(messages, expected, "{rest:?}");
     assert_eq!(status.code(), Some(130));
 }
+
+/// `io.fs` (SPEC E.14): `tests/files.ae` writes, appends, reads and
+/// removes a file, in a temporary directory, with the same results on the
+/// simulator and on Linux, and leaves nothing behind.
+#[test]
+fn files_work_on_the_simulator_and_linux() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/files.ae");
+    let dir = std::env::temp_dir().join(format!("aether-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let messages = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter_map(|l| l.split_once("] ").map(|(_, m)| m.to_string()))
+            .filter(|m| !m.starts_with("finished"))
+            .collect()
+    };
+    let sim = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["sim", file, "--for", "1ms"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(sim.status.success(), "{}", String::from_utf8_lossy(&sim.stderr));
+    let on_sim = messages(&String::from_utf8_lossy(&sim.stdout));
+    assert_eq!(
+        on_sim,
+        [
+            "info t: 10 bytes",
+            "info t: read 10: first 112, last 66",
+            "info t: from 7: 3",
+            "info t: missing: NotFound",
+            "info t: removed: Ok(())",
+        ]
+    );
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir", "out", file])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let linux = Command::new(dir.join("out/files"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(linux.status.code(), Some(0));
+    assert_eq!(messages(&String::from_utf8_lossy(&linux.stdout)), on_sim);
+    // Only the build's output is left.
+    let left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(left, ["out"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

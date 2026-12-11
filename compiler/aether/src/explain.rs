@@ -489,11 +489,11 @@ JavaScript functions is a module for a web page.",
     ),
     (
         "E1203",
-        "`net.tcp` or `net.ws_server` outside a native program",
-        "`net.tcp` and `net.ws_server` open sockets through the operating
-system, so they're for programs with `@profile(native)`. A web page can't
-open sockets (it talks to servers with `net.ws`), and a real-time system
-has no network stack yet.
+        "`net.tcp`, `net.ws_server` or `io.fs` outside a native program",
+        "`net.tcp` and `net.ws_server` open sockets, and `io.fs` files, through
+the operating system, so they're for programs with `@profile(native)`. A
+web page can't open sockets (it talks to servers with `net.ws`) or files,
+and a real-time system has no network stack or file system yet.
 
 Fix: use `@profile(native)` on the system, or, in a web page, use
 `net.ws`.",

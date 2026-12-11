@@ -1,0 +1,56 @@
+// Files (SPEC E.14): write, append, size, read, read at an offset, a file
+// that is missing, and remove. `files_work_on_the_simulator_and_linux` in
+// `build.rs` runs it in a temporary directory on both.
+
+import io.fs
+
+@profile(native)
+system Files {
+    async task t {
+        let f = match fs.open("notes.txt", fs.Access.Write).await {
+            Ok(f) => f,
+            Err(e) => {
+                log.error("open: {e:?}")
+                return
+            }
+        }
+        let _ = f.write_str("pass 1\n").await
+        f.close()
+        let a = match fs.open("notes.txt", fs.Access.Append).await {
+            Ok(f) => f,
+            Err(_) => return,
+        }
+        let bytes: [UInt8; 3] = [65, 66, 10]
+        let _ = a.write(&bytes).await
+        let size = match a.size().await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        a.close()
+        log.info("{size} bytes")
+        let r = match fs.open("notes.txt", fs.Access.Read).await {
+            Ok(f) => f,
+            Err(_) => return,
+        }
+        var buf: [UInt8; 64] = [0; 64]
+        let n = match r.read(&var buf).await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        let first = buf[0]
+        let last = buf[n - 2]
+        log.info("read {n}: first {first}, last {last}")
+        let tail = match r.read_at(&var buf, 7).await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        log.info("from 7: {tail}")
+        r.close()
+        match fs.open("missing.txt", fs.Access.Read).await {
+            Ok(_) => log.info("found?"),
+            Err(e) => log.info("missing: {e:?}"),
+        }
+        let gone = fs.remove("notes.txt").await
+        log.info("removed: {gone:?}")
+    }
+}

@@ -199,7 +199,7 @@ pub const STANDARD_MODULES: &[BuiltinModule] = &[
 pub const BOARDS: &[&str] = &["SimSat", "ShrikeLite"];
 
 /// The first segments reserved for standard modules (SPEC 1).
-pub const STANDARD_ROOTS: &[&str] = &["core", "boards", "web", "net"];
+pub const STANDARD_ROOTS: &[&str] = &["core", "boards", "web", "net", "io"];
 
 /// The standard modules written in Aether, which ship inside the compiler:
 /// each one's import path, the file name diagnostics print, and its text.
@@ -212,6 +212,7 @@ pub const STANDARD_SOURCES: &[(&str, &str, &str)] = &[
         "<std>/net/ws_server.ae",
         include_str!("../std/net/ws_server.ae"),
     ),
+    ("io.fs", "<std>/io/fs.ae", include_str!("../std/io/fs.ae")),
 ];
 
 /// Whether a file is one of [`STANDARD_SOURCES`].

@@ -1,0 +1,123 @@
+// `io.fs`: files, for native programs (SPEC E.14).
+//
+// The runtime keeps the open files (`runtime/aether_rt/src/fs.rs`); on
+// the simulator they're the same files as on Linux. The functions are
+// `async` so that a later runtime can do the work in the background; today
+// each call finishes before it returns.
+
+extern "rt" {
+    fn fs_open(path: Str, access: UInt32) -> Int32
+    fn fs_read(file: Int32, buf: &var [UInt8]) -> Int64
+    fn fs_read_at(file: Int32, buf: &var [UInt8], offset: UInt64) -> Int64
+    fn fs_write(file: Int32, bytes: &[UInt8]) -> Int64
+    fn fs_write_str(file: Int32, text: Str) -> Int64
+    fn fs_size(file: Int32) -> Int64
+    fn fs_close(file: Int32)
+    fn fs_remove(path: Str) -> Int64
+}
+
+/// Why a file operation failed.
+@derive(Copy, Eq, Debug)
+pub enum Error {
+    NotFound
+    PermissionDenied
+    /// Anything else the operating system refused, or a closed file.
+    Failed
+}
+
+/// What `open` is for.
+@derive(Copy, Eq, Debug)
+pub enum Access {
+    /// Reading only; the file must exist.
+    Read
+    /// Writing from the start: the file is created, or emptied if it
+    /// exists. It can be read too.
+    Write
+    /// Writing at the end: the file is created if it doesn't exist. It can
+    /// be read too.
+    Append
+}
+
+/// An open file.
+@derive(Copy, Eq)
+pub struct File {
+    handle: Int32
+}
+
+fn error(code: Int64) -> Error {
+    if code == -2 {
+        return Error.NotFound
+    }
+    if code == -3 {
+        return Error.PermissionDenied
+    }
+    Error.Failed
+}
+
+fn count(n: Int64) -> Result<Size, Error> {
+    if n < 0 {
+        return Err(error(n))
+    }
+    Ok(Size.clamp(n))
+}
+
+/// Opens the file at `path`, relative to where the program runs.
+pub async fn open(path: Str, access: Access) -> Result<File, Error> {
+    let how: UInt32 = match access {
+        Access.Read => 0,
+        Access.Write => 1,
+        Access.Append => 2,
+    }
+    let handle = fs_open(path, how)
+    if handle < 0 {
+        return Err(error(handle as Int64))
+    }
+    Ok(File { handle: handle })
+}
+
+/// Removes the file at `path`.
+pub async fn remove(path: Str) -> Result<(), Error> {
+    let r = fs_remove(path)
+    if r < 0 {
+        return Err(error(r))
+    }
+    Ok(())
+}
+
+extend File {
+    /// Reads into the start of `buf` from where the last read ended: how
+    /// many bytes, 0 at the end of the file.
+    pub async fn read(&self, buf: &var [UInt8]) -> Result<Size, Error> {
+        count(fs_read(self.handle, buf))
+    }
+
+    /// Reads into the start of `buf` from byte `offset`.
+    pub async fn read_at(&self, buf: &var [UInt8], offset: UInt64) -> Result<Size, Error> {
+        count(fs_read_at(self.handle, buf, offset))
+    }
+
+    /// Writes all of `bytes`: at the end for `Append`, otherwise where the
+    /// last write ended.
+    pub async fn write(&self, bytes: &[UInt8]) -> Result<Size, Error> {
+        count(fs_write(self.handle, bytes))
+    }
+
+    /// Writes all of `text`, as UTF-8.
+    pub async fn write_str(&self, text: Str) -> Result<Size, Error> {
+        count(fs_write_str(self.handle, text))
+    }
+
+    /// The file's length in bytes.
+    pub async fn size(&self) -> Result<UInt64, Error> {
+        let n = fs_size(self.handle)
+        if n < 0 {
+            return Err(error(n))
+        }
+        Ok(UInt64.clamp(n))
+    }
+
+    /// Closes the file.
+    pub fn close(&self) {
+        fs_close(self.handle)
+    }
+}

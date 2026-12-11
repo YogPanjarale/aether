@@ -1,0 +1,7 @@
+error[E1203]: `io.fs` is for native programs, but the program's profile is `realtime`
+ --> tests/ui/native/fs-realtime.ae:4:8
+  |
+4 | import io.fs
+  |        ^^^^^ files need an operating system
+  |
+help: use `@profile(native)` on the system

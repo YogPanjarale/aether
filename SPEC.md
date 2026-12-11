@@ -1532,7 +1532,7 @@ $ build/main --for 250ms
 - **Deadlines:** an activation still running at its deadline raises `TimingFault`, at its next loop iteration or as it ends, as in the simulator (section 7). `on fault` applies as usual.
 - **Heaps** use the system's allocator, with each heap's `limit` counted as in the simulator.
 - **The runtime** is `aether_rt` with the `os` feature, built by `cargo build-os` (DEVELOPING.md). It shares its event loop with the browser runtime.
-- **Not yet:** files, and other operating systems. Sockets joined the `epoll` instance in sitting 92 (E.12).
+- **Not yet:** other operating systems. Sockets joined the `epoll` instance in sitting 92 (E.12), and files came in sitting 94 (E.14).
 
 ### E.11 Async tasks in native programs
 
@@ -1607,7 +1607,7 @@ system Echo {
   | `listener.close()`, `stream.close()` | Closes it |
 
   `Error` is `AddressInUse`, `Closed` (reset or closed by the other side), `Unsupported` (the simulator) or `Failed`. `Listener` and `Stream` are `Copy` handles; nothing closes them but `close()`.
-- **Native only:** `import net.tcp` (or `net.ws_server`, E.13) in a program for another profile is `E1203` "`net.tcp` is for native programs, but the program's profile is `wasm-browser`", with help to use `@profile(native)`, or `net.ws` in a web page.
+- **Native only:** `import net.tcp` (or `net.ws_server`, E.13, or `io.fs`, E.14) in a program for another profile is `E1203` "`net.tcp` is for native programs, but the program's profile is `wasm-browser`", with help to use `@profile(native)`, or `net.ws` in a web page.
 - **On Linux,** each socket is non-blocking and in the event loop's `epoll` instance (E.10), edge-triggered, under a key of its own. An operation that would block waits for the key and tries again; the loop signals the key when `epoll` reports the socket. With nothing scheduled but sockets open, the loop waits for them instead of ending.
 - **On the simulator** there are no sockets: `listen` returns `Err(Error.Unsupported)`, and the program goes on.
 - **How it's built:** two things only standard modules may use.
@@ -1655,3 +1655,35 @@ async fn serve(conn: tcp.Stream) {
   - treats a fragmented or unmasked frame, or one with an opcode it doesn't know, as the end of the connection: it closes it and returns `Closed`.
 - **Checked** with a raw client (handshake, greeting, echo, ping, a message too big for the buffer, close, a plain HTTP request) and with headless Chromium's `WebSocket`, which the test runs when there is one.
 - **Not yet:** fragmented messages, close codes and reasons, more than one client at a time per task (as E.12), `wss://` (TLS), and receiving text into a `Str` or `Text`: messages arrive as bytes.
+
+### E.14 Files: `io.fs`
+
+From sitting 94. `import io.fs` opens files, in native programs. Like `net.tcp` it's written in Aether over a few runtime calls; on the simulator the files are the same as on Linux. `io` is now a standard root, as `net` is: a project's own module can't be called `io`.
+
+```aether
+let passes = match fs.open("passes.log", fs.Access.Append).await {
+    Ok(f) => f,
+    Err(e) => {
+        log.error("can't open the log: {e:?}")
+        return
+    }
+}
+let _ = passes.write_str("pass 12 received\n").await
+passes.close()
+```
+
+- **The module:**
+
+  | Item | Does |
+  | --- | --- |
+  | `fs.open(path: Str, access: Access).await -> Result<File, Error>` | `Access.Read` (it must exist), `Write` (created, or emptied) or `Append` (created if missing, written at the end). The path is relative to where the program runs |
+  | `file.read(&var buf).await -> Result<Size, Error>` | Reads from where the last read ended: the count, 0 at the end |
+  | `file.read_at(&var buf, offset: UInt64).await` | Reads from byte `offset` |
+  | `file.write(bytes).await`, `file.write_str(text).await` | Writes all of it, at the end for `Append`: the count |
+  | `file.size().await -> Result<UInt64, Error>` | The length in bytes |
+  | `file.close()`, `fs.remove(path).await` | Closes it; removes a file |
+
+  `Error` is `NotFound`, `PermissionDenied` or `Failed` (anything else, or a closed file). `File` is a `Copy` handle, closed only by `close()`.
+- **Blocking, for now:** the functions are `async`, but each call finishes before it returns: a regular file is always ready to `epoll`, and a local read or write is short. The guide's `io_uring` backend, with buffers moved into the operation, is for later.
+- **The same results on both platforms:** a test runs `compiler/aether/tests/files.ae` in a temporary directory on the simulator and on Linux.
+- **Not yet:** durability (`sync`, `Pending` and `Durable`, sitting 95), directories, metadata other than the size, and file names that aren't UTF-8.

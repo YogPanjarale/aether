@@ -1,0 +1,9 @@
+//@ check-fail
+// `io.fs` needs an operating system: it's for native programs only.
+
+import io.fs
+
+@profile(realtime)
+system Sat {
+    task t every 1 s { }
+}

@@ -33,7 +33,7 @@ enum Side {
 }
 
 /// The standard modules for native programs only (`E1203`).
-const NATIVE_MODULES: &[&[&str]] = &[&["net", "tcp"], &["net", "ws_server"]];
+const NATIVE_MODULES: &[&[&str]] = &[&["net", "tcp"], &["net", "ws_server"], &["io", "fs"]];
 
 pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
@@ -62,11 +62,18 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
                         dotted.join(".")
                     ))
                     .with_code("E1203");
-                    diags.push(
-                        file.source
-                            .primary(d, span, "sockets need an operating system")
-                            .help("use `@profile(native)` on the system; a web page talks to servers with `net.ws`"),
-                    );
+                    let (label, help) = if first.name == "io" {
+                        (
+                            "files need an operating system",
+                            "use `@profile(native)` on the system",
+                        )
+                    } else {
+                        (
+                            "sockets need an operating system",
+                            "use `@profile(native)` on the system; a web page talks to servers with `net.ws`",
+                        )
+                    };
+                    diags.push(file.source.primary(d, span, label).help(help));
                 }
                 continue;
             }
