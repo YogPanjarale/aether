@@ -192,11 +192,78 @@ impl Attrs<'_> {
         self.diags[index] = f(d);
     }
 
+    /// `@default_alloc(h)` (SPEC E.7): once, before the file's first item,
+    /// naming a heap.
+    fn default_alloc(&mut self, attrs: &[Attribute], first: bool) {
+        let mut given = false;
+        for a in attrs.iter().filter(|a| a.name.name == "default_alloc") {
+            if !first {
+                let i = self.error(
+                    a.span,
+                    "E0115",
+                    "`@default_alloc` goes at the top of the file".into(),
+                    "not at the top",
+                );
+                self.add(i, |d| {
+                    d.note("it applies to the whole file, so it comes before the first item")
+                });
+                continue;
+            }
+            if given {
+                self.error(
+                    a.span,
+                    "E0115",
+                    "`@default_alloc` is given twice".into(),
+                    "given again here",
+                );
+                continue;
+            }
+            given = true;
+            let heap = match &a.args[..] {
+                [Arg { name: None, value }] => match &value.kind {
+                    ExprKind::Name(id) => Some(id),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match heap {
+                Some(h) if crate::lower::heap_policies(self.program).contains_key(&h.name) => {}
+                Some(h) => {
+                    let i = self.error(
+                        h.span,
+                        "E0111",
+                        format!("there is no heap `{}`", h.name),
+                        "not a heap",
+                    );
+                    self.add(i, |d| {
+                        d.help(
+                            "declare it in the system: `heap main: Heap<limit = 64 MiB, exhausted = raise>`",
+                        )
+                    });
+                }
+                None => {
+                    let i = self.error(
+                        a.span,
+                        "E0202",
+                        "`@default_alloc` takes the name of a heap".into(),
+                        "expected one heap",
+                    );
+                    self.add(i, |d| d.help("write it as `@default_alloc(main)`"));
+                }
+            }
+        }
+    }
+
     /// Checks the attributes on one item or task, `what` being its kind.
     fn place(&mut self, attrs: &[Attribute], what: &str) {
         let mut seen: Vec<&str> = Vec::new();
         for a in attrs {
             let name = a.name.name.as_str();
+            // It's about the file, not the item it's written before; it's
+            // checked in `check_attributes`.
+            if name == "default_alloc" {
+                continue;
+            }
             let Some((_, places)) = PLACES.iter().find(|p| p.0 == name) else {
                 let i = self.error(
                     a.name.span,
@@ -205,7 +272,7 @@ impl Attrs<'_> {
                     "not an attribute yet",
                 );
                 self.add(i, |d| {
-                    d.note("the attributes are `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@js` and `@export`")
+                    d.note("the attributes are `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@js`, `@export` and `@default_alloc`")
                 });
                 continue;
             };
@@ -381,7 +448,8 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
             file: FileId(f as u32),
             diags: Vec::new(),
         };
-        for item in &file.ast.items {
+        for (n, item) in file.ast.items.iter().enumerate() {
+            cx.default_alloc(&item.attrs, n == 0);
             cx.place(&item.attrs, kind_name(&item.kind));
             match &item.kind {
                 ItemKind::Extend { items, .. } => {

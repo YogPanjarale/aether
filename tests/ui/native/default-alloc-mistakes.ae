@@ -1,0 +1,12 @@
+//@ check-fail
+// `@default_alloc` names one declared heap, once, at the top of the file.
+@default_alloc(nowhere)
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms { }
+}
+
+@default_alloc(main)
+fn f() { }

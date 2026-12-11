@@ -1470,3 +1470,16 @@ let _ = stock.insert(Sku { shop: 1, item: 42 }, 10)
 - **Growing:** `insert` produces `alloc(h)`. When the heap can't grow the map, the map is unchanged, and the entry is dropped (`raise`, then `MemoryFault.Exhausted`) or given back (`error`).
 - **The table:** entries are kept in insertion order, with an index probed linearly from the key's hash and at most 7/8 full. This isn't the guide's Swiss table. The hash is fixed (not seeded), so a program that takes keys from untrusted input can be slowed by keys chosen to collide.
 - **Not yet:** `HashSet`, `entry()`, `clear()`, `get` for values that aren't `Copy`, `new_in`, and a seeded hash.
+
+### E.7 `@default_alloc`
+
+From sitting 87. `@default_alloc(h)`, written before a file's first item, makes `List<T>`, `Text` and `HashMap<K, V>` without `in ...` mean `in h` within that file.
+
+```aether
+@default_alloc(main)
+
+fn total(xs: &List<UInt32>) -> UInt32 { ... }
+```
+
+- It covers only types written in that file. Signatures still declare `uses alloc(main)` (E.3).
+- **Mistakes:** an unknown heap is `E0111`; anything but one heap's name is `E0202`; writing it after the first item, or twice, is `E0115`. Without it, a collection with no heap is `E0202`, and the help now mentions `@default_alloc`.

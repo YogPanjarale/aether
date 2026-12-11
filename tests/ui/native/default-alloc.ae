@@ -1,0 +1,28 @@
+//@ run-pass
+//@ run-for: 5ms
+// `@default_alloc(main)` before a file's first item: collections in the
+// file without `in h` use `main`.
+@default_alloc(main)
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        var xs: List<UInt32> = List.new()
+        xs.push(3)
+        xs.push(4)
+        var name: Text = Text.new()
+        let n = xs.len()
+        name.write("n{n}")
+        var m: HashMap<UInt32, UInt32> = HashMap.new()
+        let _ = m.insert(1, sum(&xs))
+        let k = m.len()
+        log.info("{name} {k}")
+    }
+}
+
+fn sum(xs: &List<UInt32>) -> UInt32 {
+    var s: UInt32 = 0
+    for x in xs { s = s + *x }
+    s
+}

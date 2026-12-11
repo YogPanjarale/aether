@@ -274,6 +274,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 84 (native row 2 of 6):** the runtime's heaps (a limit counted over the simulator's allocator) and `List<T, in h>` with `new`, `push`, `pop`, `len`, `get`, `for` and drop, for both `exhausted` policies (`MemoryFault.Exhausted`, `OutOfMemory(x)`). `push` produces `alloc(h)`. On plan; indexing with `list[i]` moves to sitting 85.
 - **Sitting 85 (native row 3 of 6):** `Text<in h>` with `write("...")` (log's format strings), `push_str`, `push`, `len`, `clear` and `{t}`, both policies, all-or-nothing writes; `list[i]`; placeholders now count as reads for the move checker. On plan.
 - **Sitting 86 (native row 4 of 6):** `HashMap<K, V, in h>` with `insert`, `get`, `contains_key`, `remove`, `len` and `for`, for both policies; `@derive(Hash)`; `Text` is `Eq` and `Hash`. On plan.
+- **Sitting 87 (native row 5 of 6):** `@default_alloc(h)`. `E0405`, heaps in `wasm_browser` and a native example move to sitting 88 (see `sessions/87-default-alloc.md`); the row uses its spare.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

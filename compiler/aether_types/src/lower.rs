@@ -114,7 +114,9 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
         aliases: HashMap::new(),
         pending: HashMap::new(),
         heaps: heap_policies(program),
+        defaults: HashMap::new(),
     };
+    cx.defaults = default_heaps(program, &cx.heaps);
     let mut types = Types {
         heaps: heap_policies(program),
         ..Types::default()
@@ -303,12 +305,34 @@ struct Lower<'a> {
     pending: HashMap<(FileId, u32, u32), (Expr, Ty)>,
     /// The program's heaps and their `exhausted` policies, for `in h`.
     heaps: HashMap<String, Exhausted>,
+    /// Each file's `@default_alloc` heap, for collections without `in h`.
+    defaults: HashMap<FileId, String>,
+}
+
+/// The heap each file names with `@default_alloc(h)` before its first item
+/// (SPEC E.7). Mistakes are reported by the attribute checks.
+fn default_heaps(program: &Program, heaps: &HashMap<String, Exhausted>) -> HashMap<FileId, String> {
+    let mut out = HashMap::new();
+    for (f, file) in program.files.iter().enumerate() {
+        let Some(item) = file.ast.items.first() else {
+            continue;
+        };
+        for a in item.attrs.iter().filter(|a| a.name.name == "default_alloc") {
+            if let [aether_syntax::ast::Arg { name: None, value }] = &a.args[..]
+                && let ExprKind::Name(id) = &value.kind
+                && heaps.contains_key(&id.name)
+            {
+                out.entry(FileId(f as u32)).or_insert_with(|| id.name.clone());
+            }
+        }
+    }
+    out
 }
 
 /// Each heap's name and policy, read from the declarations (SPEC E.2). A
 /// missing or unknown policy counts as `raise`; it's reported where the
 /// heap's own type is lowered.
-fn heap_policies(program: &Program) -> HashMap<String, Exhausted> {
+pub(crate) fn heap_policies(program: &Program) -> HashMap<String, Exhausted> {
     let mut out = HashMap::new();
     for file in &program.files {
         for item in &file.ast.items {
@@ -626,6 +650,9 @@ impl Lower<'_> {
                 }
                 Some(h.name.clone())
             }
+            (None, "List" | "Text" | "HashMap") if self.defaults.contains_key(&file) => {
+                self.defaults.get(&file).cloned()
+            }
             (None, "List" | "Text" | "HashMap") => {
                 let i = self.error(
                     file,
@@ -634,7 +661,13 @@ impl Lower<'_> {
                     format!("`{name}` needs the heap it allocates from"),
                     "no heap",
                 );
-                self.help(i, format!("name it: `{}`", shape.written));
+                self.help(
+                    i,
+                    format!(
+                        "name it: `{}`, or set the file's default with `@default_alloc(main)`",
+                        shape.written
+                    ),
+                );
                 return Ty::Error;
             }
             (Some(h), _) => {

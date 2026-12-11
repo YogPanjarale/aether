@@ -1,0 +1,15 @@
+error[E0111]: there is no heap `nowhere`
+ --> tests/ui/native/default-alloc-mistakes.ae:3:16
+  |
+3 | @default_alloc(nowhere)
+  |                ^^^^^^^ not a heap
+  |
+help: declare it in the system: `heap main: Heap<limit = 64 MiB, exhausted = raise>`
+
+error[E0115]: `@default_alloc` goes at the top of the file
+  --> tests/ui/native/default-alloc-mistakes.ae:11:1
+   |
+11 | @default_alloc(main)
+   | ^^^^^^^^^^^^^^^^^^^^ not at the top
+   |
+note: it applies to the whole file, so it comes before the first item

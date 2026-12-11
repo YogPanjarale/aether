@@ -1037,7 +1037,7 @@ fn attributes() {
     assert_eq!(
         errors("@inline\nfn f() { }"),
         [
-            "E0190: the attribute `@inline` is not supported yet @ 1:2 (not an attribute yet) note: the attributes are `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@js` and `@export`"
+            "E0190: the attribute `@inline` is not supported yet @ 1:2 (not an attribute yet) note: the attributes are `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@js`, `@export` and `@default_alloc`"
         ]
     );
     assert_eq!(
