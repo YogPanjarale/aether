@@ -1291,3 +1291,25 @@ fn a_release_build_over_its_download_budget_fails() {
     assert!(String::from_utf8_lossy(&r.stderr).starts_with("error[E0507]"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The native example (`examples/native/tally`) counts with a `HashMap`
+/// and reports through a `Text`, from its heap.
+#[test]
+fn the_native_example_runs() {
+    let out = aether(&["sim", "examples/native/tally/src/main.ae", "--for", "205ms"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("info count: after 10: Boot=1 Sample=8 Error=1"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("info count: after 20: Boot=1 Sample=17 Error=2"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("0 deadline misses · 0 faults"), "{stdout}");
+}

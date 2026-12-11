@@ -1,0 +1,50 @@
+// Tally: a native program that counts events by name in a HashMap and
+// writes a report into a Text every 100 ms. Its memory comes from one
+// declared heap with a limit; `@default_alloc` names it for the file.
+@default_alloc(main)
+
+@derive(Hash, Eq, Copy, Debug)
+enum Kind { Boot; Sample; Error }
+
+@profile(native)
+system Tally {
+    heap main: Heap<limit = 16 KiB, exhausted = raise>
+
+    task count every 10 ms deadline 5 ms
+        state tick: UInt32 = 0
+        state seen: HashMap<Text, UInt32> = HashMap.new()
+    {
+        tick = tick + 1
+        var name: Text = Text.new()
+        let k = kind(tick)
+        name.write("{k:?}")
+        let n = match seen.get(&name) {
+            Some(n) => n,
+            None => 0,
+        }
+        let _ = seen.insert(name, n + 1)
+        if tick % 10 == 0 {
+            report(&seen, tick)
+        }
+    }
+}
+
+fn kind(tick: UInt32) -> Kind {
+    if tick == 1 {
+        Kind.Boot
+    } else if tick % 7 == 0 {
+        Kind.Error
+    } else {
+        Kind.Sample
+    }
+}
+
+fn report(seen: &HashMap<Text, UInt32>, tick: UInt32) {
+    var line: Text = Text.new()
+    line.write("after {tick}:")
+    for e in seen {
+        let (name, n) = e
+        line.write(" {name}={n}")
+    }
+    log.info("{line}")
+}

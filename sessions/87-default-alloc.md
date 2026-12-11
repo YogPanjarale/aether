@@ -11,10 +11,11 @@ M3's native row, sitting 5 of 6. Run without stopping; the owner asked for one-l
   - **Mistakes:** an unknown heap is `E0111`; a malformed argument is `E0202`; misplaced or repeated is `E0115`.
   - The parser has no file attributes, so it's parsed as an attribute of the first item. The attribute checks treat it as the file's.
   - The `E0202` help for a collection without a heap now mentions it.
+- **A native example,** `examples/native/tally`: it counts events by name in a `HashMap<Text, UInt32>` held in task state and writes a report into a `Text` every 100 ms, all from one heap named by `@default_alloc`. A new build test, `the_native_example_runs`, runs it in the simulator.
 - **Tests:**
   - **New UI tests:** `tests/ui/native/default-alloc` (run) and `default-alloc-mistakes`.
   - **Updated:** two `.stderr` files (the new help) and the unit test's attribute list.
-  - **Totals:** 412 tests pass. fmt and clippy are clean.
+  - **Totals:** 413 tests pass, counting the example's test. fmt and clippy are clean.
 
 ## Decided
 
@@ -26,5 +27,4 @@ M3's native row, sitting 5 of 6. Run without stopping; the owner asked for one-l
 
 - **`E0405`**: see above.
 - **Heaps in `wasm_browser`:** the runtime's heap functions are only in the simulator build.
-- **A native example** in `examples/`.
 - These move to sitting 88, the row's spare.
