@@ -1,0 +1,43 @@
+// Heaps in a web page: a list, a text and a map in the page's heap, and a
+// full `exhausted = error` heap giving the value back. Run in Node by
+// `heaps_work_in_a_web_page` (build.rs).
+@default_alloc(page)
+
+@profile(wasm_browser)
+system Page {
+    heap page: Heap<limit = 64 KiB, exhausted = raise>
+    heap tiny: Heap<limit = 64 B, exhausted = error>
+
+    task t every 1 s {
+        var xs: List<UInt32> = List.new()
+        for i in 0..1000 {
+            xs.push(i * i)
+        }
+        let last = xs[999]
+        var words: HashMap<Text, UInt32> = HashMap.new()
+        for i in 0..20 {
+            var w: Text = Text.new()
+            w.write("word {i}")
+            let _ = words.insert(w, i)
+        }
+        var k: Text = Text.new()
+        k.write("word 7")
+        let seven = words.get(&k)
+        let n = words.len()
+        var line: Text = Text.new()
+        line.write("last {last}, {n} words, word 7 -> {seven:?}")
+        log.info("{line}")
+        var small: List<UInt64, in tiny> = List.new()
+        var kept: UInt32 = 0
+        for i in 0..100 {
+            let v: UInt64 = i
+            match small.push(v) {
+                Ok(_) => { kept = kept + 1 },
+                Err(OutOfMemory(x)) => {
+                    log.info("full at {x}, kept {kept}")
+                    break
+                },
+            }
+        }
+    }
+}

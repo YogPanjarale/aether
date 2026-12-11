@@ -267,8 +267,28 @@ Use `try_send`, or declare the channel with `overflow = drop_oldest` or
 `overflow = reject`.
 
 Heaps are the other case. A `heap` can grow without a fixed bound, so it's
-only for native programs (`@profile(native)`); a real-time system uses a
-`pool`, with a fixed number of slots.",
+only for native programs and web pages (`@profile(native)` and
+`@profile(wasm_browser)`); a real-time system uses a `pool`, with a fixed
+number of slots.",
+    ),
+    (
+        "E0405",
+        "Real-time task allocates from a heap",
+        "A native task with a written `deadline` promises to finish in time, and
+allocating from a `heap` has no time bound: the system's allocator can take
+much longer on one call than on the next. So a task with a `deadline` must
+not grow a `List`, `Text` or `HashMap`, or call a function that does. The
+error points at the operation, or at the call in the task that leads to it.
+
+Example:
+
+    task mix every 10 ms deadline 5 ms {
+        voices.push(v)                 // error: `push` uses alloc(main)
+    }
+
+Allocate in a task without a written `deadline`, or use a fixed-size `Vec`
+or a `pool`. A task without one still runs every period, but makes no
+promise about its allocations.",
     ),
     (
         "E0406",

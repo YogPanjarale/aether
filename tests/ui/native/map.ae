@@ -12,7 +12,7 @@ system Shop {
     heap main: Heap<limit = 64 KiB, exhausted = raise>
     heap small: Heap<limit = 256 B, exhausted = error>
 
-    task t every 10 ms deadline 5 ms {
+    task t every 10 ms {
         var stock: HashMap<Sku, UInt32, in main> = HashMap.new()
         for i in 0..100 {
             let sku = Sku { shop: 1, item: i }

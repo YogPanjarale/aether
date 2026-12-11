@@ -5,7 +5,7 @@
 @profile(native)
 system Store {
     heap main: Heap<limit = 1 KiB, exhausted = raise>
-    task t every 10 ms deadline 5 ms {
+    task t every 10 ms {
         var xs: List<UInt8, in main> = List.new()
         add(&var xs, 1)
         twice(&var xs)

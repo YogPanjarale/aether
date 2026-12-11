@@ -1,6 +1,6 @@
 
 system list.Store {
-    task t: every 10 ms, deadline 5 ms, priority auto (rank 1), no wcet
+    task t: every 10 ms, deadline 10 ms, priority auto (rank 1), no wcet
         owns (), state ()
         setup list.Store.t.setup, init list.Store.t.init, body list.Store.t.body
 }

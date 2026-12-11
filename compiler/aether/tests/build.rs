@@ -1313,3 +1313,34 @@ fn the_native_example_runs() {
     );
     assert!(stdout.contains("0 deadline misses · 0 faults"), "{stdout}");
 }
+
+/// Heaps in a web page (`tests/heap.ae`): a list, texts and a map grow on
+/// the runtime's own allocator, and give the same results as in the
+/// simulator; a full `exhausted = error` heap gives the value back.
+#[test]
+fn heaps_work_in_a_web_page() {
+    let out = run_in_node(
+        "heap",
+        "compiler/aether/tests/heap.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import { start } from \"./main.js\";\n\
+         const lines = [];\n\
+         const p = await start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)), output: (l) => lines.push(l) });\n\
+         setTimeout(() => { p.stop(); console.log(lines.join(\"\\n\")); }, 1500);\n",
+    );
+    let messages: Vec<&str> = out
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    // Twice: the second run reuses the blocks the first gave back.
+    assert_eq!(
+        &messages[..4],
+        [
+            "info t: last 998001, 20 words, word 7 -> Some(7)",
+            "info t: full at 8, kept 8",
+            "info t: last 998001, 20 words, word 7 -> Some(7)",
+            "info t: full at 8, kept 8",
+        ],
+        "{out}"
+    );
+}

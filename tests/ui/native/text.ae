@@ -10,7 +10,7 @@ system Shop {
     heap small: Heap<limit = 16 B, exhausted = error>
     heap notes: Heap<limit = 32 B, exhausted = raise>
 
-    task orders every 30 ms deadline 5 ms priority 3 {
+    task orders every 30 ms priority 3 {
         var line: Text<in main> = Text.new()
         let id: UInt32 = 42
         let price = 3.25
@@ -28,7 +28,7 @@ system Shop {
         log.info("{line} is {m} bytes")
     }
 
-    task small_writes every 30 ms deadline 5 ms priority 2 {
+    task small_writes every 30 ms priority 2 {
         var s: Text<in small> = Text.new()
         for i in 0..3 {
             match s.write("0123456789") {
@@ -39,7 +39,7 @@ system Shop {
         log.info("s = {s}")
     }
 
-    task indexing every 30 ms deadline 5 ms priority 1 on fault ignore {
+    task indexing every 30 ms priority 1 on fault ignore {
         var xs: List<UInt32, in main> = List.new()
         for i in 0..5 { xs.push(i * 10) }
         xs[2] = 7
@@ -60,7 +60,7 @@ system Shop {
 
     // Grows a note each activation until `notes` is full at the fifth;
     // `restart` frees it with the old state, and the next starts over.
-    task journal every 5 ms deadline 2 ms priority 4 on fault restart state note: Text<in notes> = Text.new() {
+    task journal every 5 ms priority 4 on fault restart state note: Text<in notes> = Text.new() {
         note.write("entry. ")
         let n = note.len()
         log.info("journal {n}")

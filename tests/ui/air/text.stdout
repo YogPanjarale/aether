@@ -1,6 +1,6 @@
 
 system text.Shop {
-    task t: every 10 ms, deadline 5 ms, priority auto (rank 1), no wcet
+    task t: every 10 ms, deadline 10 ms, priority auto (rank 1), no wcet
         owns (), state ()
         setup text.Shop.t.setup, init text.Shop.t.init, body text.Shop.t.body
 }

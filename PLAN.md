@@ -103,6 +103,7 @@ AIR stays in every case: every target depends on it.
 
 - A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
 - A Cranelift backend for fast debug builds.
+- A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget.
 - User-written generics, flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
 - Release packaging with LLVM and lld bundled: about 3–4 sittings.
 
@@ -275,6 +276,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 85 (native row 3 of 6):** `Text<in h>` with `write("...")` (log's format strings), `push_str`, `push`, `len`, `clear` and `{t}`, both policies, all-or-nothing writes; `list[i]`; placeholders now count as reads for the move checker. On plan.
 - **Sitting 86 (native row 4 of 6):** `HashMap<K, V, in h>` with `insert`, `get`, `contains_key`, `remove`, `len` and `for`, for both policies; `@derive(Hash)`; `Text` is `Eq` and `Hash`. On plan.
 - **Sitting 87 (native row 5 of 6):** `@default_alloc(h)`, `clear()` on `List` and `HashMap`, and a native example (`examples/native/tally`). `E0405` and heaps in `wasm_browser` move to sitting 88 (see `sessions/87-default-alloc.md`); the row uses its spare.
+- **Sitting 88 (native row 6 of 6, its spare):** `E0405` for tasks with a written `deadline` (the owner's decision: every native task is real-time until async tasks exist, so the guide's rule as written would forbid allocation); heaps in `wasm_browser` on the runtime's own allocator, checked in Node; the runtime's `Text` and `HashMap` fixed to 64-bit sizes, which web pages need. A JIT for development is added under "Deferred until after M3". **The native row is done in its 6 sittings (83–88), on plan.** The OS platform layer is next, from sitting 89.
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)

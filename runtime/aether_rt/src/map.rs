@@ -9,14 +9,15 @@
 
 use crate::heap::{Heap, aether_rt_heap_free, aether_rt_heap_grow};
 
-/// A map as the compiler lays it out.
+/// A map as the compiler lays it out. Its sizes are 64-bit on every
+/// target, as the compiler's `Size` is.
 #[repr(C)]
 pub struct Map {
     entries: *mut u8,
-    len: usize,
-    cap: usize,
+    len: u64,
+    cap: u64,
     index: *mut u32,
-    slots: usize,
+    slots: u64,
 }
 
 #[repr(C)]
@@ -39,12 +40,20 @@ fn mix(mut h: u64) -> u64 {
 }
 
 impl Map {
+    fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    fn slots(&self) -> usize {
+        self.slots as usize
+    }
+
     fn entry(&self, shape: &Shape, i: usize) -> *mut u8 {
         unsafe { self.entries.add(i * shape.size as usize) }
     }
 
     fn home(&self, shape: &Shape, key: *const u8) -> usize {
-        mix((shape.hash)(key)) as usize & (self.slots - 1)
+        mix((shape.hash)(key)) as usize & (self.slots() - 1)
     }
 
     /// The slot holding `key`'s entry, and the entry's position.
@@ -61,7 +70,7 @@ impl Map {
             if (shape.eq)(self.entry(shape, at - 1), key) != 0 {
                 return Some((s, at - 1));
             }
-            s = (s + 1) & (self.slots - 1);
+            s = (s + 1) & (self.slots() - 1);
         }
     }
 
@@ -69,7 +78,7 @@ impl Map {
     fn place(&mut self, shape: &Shape, i: usize) {
         let mut s = self.home(shape, self.entry(shape, i));
         while unsafe { *self.index.add(s) } != 0 {
-            s = (s + 1) & (self.slots - 1);
+            s = (s + 1) & (self.slots() - 1);
         }
         unsafe { *self.index.add(s) = (i + 1) as u32 };
     }
@@ -83,8 +92,8 @@ impl Map {
                 aether_rt_heap_grow(
                     heap,
                     self.entries,
-                    (self.cap as u64) * shape.size,
-                    (cap as u64) * shape.size,
+                    self.cap * shape.size,
+                    cap * shape.size,
                     shape.align,
                 )
             };
@@ -96,7 +105,7 @@ impl Map {
         }
         // At most 7/8 of the slots are used.
         if (self.len + 1) * 8 > self.slots * 7 {
-            let slots = if self.slots == 0 { 8 } else { self.slots * 2 };
+            let slots = if self.slots == 0 { 8 } else { self.slots() * 2 };
             let fresh = unsafe { aether_rt_heap_grow(heap, core::ptr::null_mut(), 0, (slots * 4) as u64, 4) };
             if fresh.is_null() {
                 return false;
@@ -104,11 +113,11 @@ impl Map {
             unsafe { core::ptr::write_bytes(fresh, 0, slots * 4) };
             let old = (self.index, self.slots);
             self.index = fresh.cast();
-            self.slots = slots;
-            for i in 0..self.len {
+            self.slots = slots as u64;
+            for i in 0..self.len() {
                 self.place(shape, i);
             }
-            unsafe { aether_rt_heap_free(heap, old.0.cast(), (old.1 * 4) as u64, 4) };
+            unsafe { aether_rt_heap_free(heap, old.0.cast(), old.1 * 4, 4) };
         }
         true
     }
@@ -151,7 +160,7 @@ pub unsafe extern "C" fn aether_rt_map_entry(
     if !map.reserve_one(heap, shape) {
         return core::ptr::null_mut();
     }
-    let i = map.len;
+    let i = map.len();
     // Hashing reads the key, so it's copied in first.
     unsafe { core::ptr::copy_nonoverlapping(key, map.entry(shape, i), shape.key as usize) };
     map.len += 1;
@@ -180,7 +189,7 @@ pub unsafe extern "C" fn aether_rt_map_remove(
     unsafe { core::ptr::copy_nonoverlapping(map.entry(shape, i), out, size) };
     // Close the gap in the index: later entries of the probe run move
     // back if their home allows it.
-    let mask = map.slots - 1;
+    let mask = map.slots() - 1;
     unsafe { *map.index.add(hole) = 0 };
     let mut s = (hole + 1) & mask;
     loop {
@@ -205,7 +214,7 @@ pub unsafe extern "C" fn aether_rt_map_remove(
         s = (s + 1) & mask;
     }
     // Move the last entry into the gap in the entries.
-    let last = map.len - 1;
+    let last = map.len() - 1;
     if i != last {
         let (s, _) = map
             .find(shape, map.entry(shape, last))
@@ -215,7 +224,7 @@ pub unsafe extern "C" fn aether_rt_map_remove(
             *map.index.add(s) = (i + 1) as u32;
         }
     }
-    map.len = last;
+    map.len = last as u64;
     1
 }
 
@@ -228,8 +237,8 @@ pub unsafe extern "C" fn aether_rt_map_remove(
 pub unsafe extern "C" fn aether_rt_map_free(map: *mut Map, heap: *const Heap, shape: *const Shape) {
     let (map, shape) = unsafe { (&mut *map, &*shape) };
     unsafe {
-        aether_rt_heap_free(heap, map.entries, (map.cap as u64) * shape.size, shape.align);
-        aether_rt_heap_free(heap, map.index.cast(), (map.slots * 4) as u64, 4);
+        aether_rt_heap_free(heap, map.entries, map.cap * shape.size, shape.align);
+        aether_rt_heap_free(heap, map.index.cast(), map.slots * 4, 4);
     }
 }
 
@@ -323,7 +332,7 @@ mod tests {
             } else {
                 assert_eq!(insert(&mut m, &heap, k, v), model.insert(k, v), "insert {k}");
             }
-            assert_eq!(m.len, model.len());
+            assert_eq!(m.len(), model.len());
         }
         for k in 0..200 {
             assert_eq!(get(&m, k), model.get(&k).copied(), "get {k}");

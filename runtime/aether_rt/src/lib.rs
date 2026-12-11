@@ -32,6 +32,10 @@
 
 #[cfg(feature = "sim")]
 extern crate std;
+// Heaps, maps and text writes need an allocator: the system's in the
+// simulator, the runtime's own in a web page (`browser::alloc`).
+#[cfg(any(feature = "sim", feature = "browser"))]
+extern crate alloc;
 
 pub mod abi;
 #[cfg(not(any(feature = "rp2040", feature = "browser")))]
@@ -43,11 +47,11 @@ mod browser;
 mod ccsds;
 mod channel;
 mod fmt;
-#[cfg(feature = "sim")]
+#[cfg(any(feature = "sim", feature = "browser"))]
 pub mod heap;
 #[cfg(not(any(feature = "rp2040", feature = "browser")))]
 mod link;
-#[cfg(feature = "sim")]
+#[cfg(any(feature = "sim", feature = "browser"))]
 pub mod map;
 #[cfg(feature = "rp2040")]
 mod rp2040;
@@ -87,8 +91,10 @@ struct State {
     wait: Wait,
     line: fmt::Line,
     /// A `Text.write` in progress: the pieces go here instead of `line`.
-    #[cfg(feature = "sim")]
-    capture: Option<heap::Capture>,
+    #[cfg(any(feature = "sim", feature = "browser"))]
+    // Boxed, so `None` is all zeros and the state stays out of a web
+    // page's data (a `Vec`'s `None` isn't).
+    capture: Option<alloc::boxed::Box<heap::Capture>>,
     #[cfg(not(any(feature = "rp2040", feature = "browser")))]
     board: board::Board,
     sequences: [u16; 2048],
@@ -110,7 +116,7 @@ static STATE: Global = Global(UnsafeCell::new(State {
     stop: None,
     wait: Wait::NONE,
     line: fmt::Line::new(),
-    #[cfg(feature = "sim")]
+    #[cfg(any(feature = "sim", feature = "browser"))]
     capture: None,
     #[cfg(not(any(feature = "rp2040", feature = "browser")))]
     board: board::Board::new(),
@@ -239,8 +245,9 @@ fn fault_name(line: &mut fmt::Line, raised: Option<(u32, u32)>) {
         Some((FAULT_TIMING, _)) => {
             let _ = line.write_str("TimingFault");
         }
-        // Only native programs have heaps, and they run on the simulator.
-        #[cfg(feature = "sim")]
+        // Heaps are in native programs, which run on the simulator, and
+        // in web pages.
+        #[cfg(any(feature = "sim", feature = "browser"))]
         Some((FAULT_MEMORY, _)) => {
             let _ = line.write_str("MemoryFault.Exhausted");
         }

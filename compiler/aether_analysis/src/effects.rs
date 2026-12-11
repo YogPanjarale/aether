@@ -10,7 +10,9 @@
 //!   what it does (`E0401`);
 //! - a task must not block without a bound (`E0402`) or loop without one
 //!   (`E0504`);
-//! - a task that can raise a fault needs `on fault` (`E0901`).
+//! - a task that can raise a fault needs `on fault` (`E0901`);
+//! - a task with a written `deadline` must not allocate from a heap
+//!   (`E0405`).
 
 use std::collections::HashMap;
 
@@ -79,6 +81,9 @@ struct Summary {
     /// The heaps it allocates from (`alloc(h)`), by name, with where each
     /// comes from.
     allocs: Vec<(String, Site)>,
+    /// The call in the current body that leads to the first of `allocs`,
+    /// and the function it calls (for `E0405`).
+    alloc_call: Option<(Site, String)>,
     endless: Option<Box<Origin>>,
     /// The code has an `.await`: a loop that has one gives the page back
     /// each time round, so it isn't endless for a web page.
@@ -119,6 +124,9 @@ impl Summary {
                 self.raises.push(r);
             }
         }
+        if self.allocs.is_empty() {
+            self.alloc_call = other.alloc_call.clone();
+        }
         for a in other.allocs {
             if !self.allocs.iter().any(|x| x.0 == a.0) {
                 self.allocs.push(a);
@@ -147,6 +155,9 @@ impl Summary {
         }
         if self.block_at.is_some() {
             self.block_call = Some((call, name.to_string()));
+        }
+        if !self.allocs.is_empty() {
+            self.alloc_call = Some((call, name.to_string()));
         }
         self
     }
@@ -822,7 +833,44 @@ impl<'a> Fx<'a> {
             }
         }
 
+        if task.deadline.is_some() {
+            self.heap_in_task(name, &s, &within);
+        }
+
         self.handlers(file, task, &s);
+    }
+
+    /// `E0405`: a task that promises a deadline allocates from a heap,
+    /// whose allocation time has no bound (SPEC E.8).
+    fn heap_in_task(&mut self, name: &str, s: &Summary, within: &str) {
+        let Some((heap, at)) = s.allocs.first().cloned() else {
+            return;
+        };
+        let (site, label) = match &s.alloc_call {
+            Some((c, f)) => (*c, format!("`{f}` uses alloc({heap})")),
+            None => (at, format!("this uses alloc({heap})")),
+        };
+        let i = self.error(
+            site,
+            "E0405",
+            format!("real-time task `{name}` allocates from `{heap}`, which has no time bound"),
+            &label,
+        );
+        if s.alloc_call.is_some() {
+            let where_ = self.at(at);
+            self.add(i, |d| d.note(format!("the allocation is at {where_}")));
+        }
+        self.add(i, |d| {
+            d.note(format!(
+                "`{heap}` is a general-purpose `Heap`; allocation time is unbounded"
+            ))
+            .note(format!(
+                "a slow allocation can make the task miss its deadline{within}"
+            ))
+        });
+        self.add(i, |d| {
+            d.help("allocate in a task without a written `deadline`, or use a fixed-size `Vec` or a `pool`")
+        });
     }
 
     /// `E0403`: a task in profile `wasm-browser` uses hardware or blocks.

@@ -7,12 +7,12 @@
 //! limit or the allocator has no memory; the compiled code then raises
 //! `MemoryFault.Exhausted` or gives the value back, by the heap's
 //! `exhausted` policy. Native programs run on the simulator's platform
-//! until M3's OS row, so only that platform has heaps.
+//! until M3's OS row; web pages (`browser`) have heaps too, over the
+//! runtime's own allocator.
 
-extern crate std;
-
+use alloc::alloc::{Layout, alloc, dealloc, realloc};
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
-use std::alloc::{Layout, alloc, dealloc, realloc};
 
 /// A heap as the compiler lays it out.
 #[repr(C)]
@@ -88,12 +88,13 @@ pub unsafe extern "C" fn aether_rt_heap_free(heap: *const Heap, p: *mut u8, size
     heap.used.fetch_sub(size, Ordering::AcqRel);
 }
 
-/// A `Text` as the compiler lays it out: like a `List<u8>`.
+/// A `Text` as the compiler lays it out: like a `List<u8>`, with 64-bit
+/// sizes on every target, as the compiler's `Size` is.
 #[repr(C)]
 pub struct Text {
     pub ptr: *mut u8,
-    pub len: usize,
-    pub cap: usize,
+    pub len: u64,
+    pub cap: u64,
 }
 
 /// A text write in progress. The pieces are collected apart from the text,
@@ -102,7 +103,7 @@ pub struct Text {
 pub struct Capture {
     text: *mut Text,
     heap: *const Heap,
-    bytes: std::vec::Vec<u8>,
+    bytes: Vec<u8>,
 }
 
 impl core::fmt::Write for Capture {
@@ -120,11 +121,11 @@ impl core::fmt::Write for Capture {
 /// `text` is a live `Text` in `heap`, one of the program's heaps.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_text_begin(text: *mut Text, heap: *const Heap) {
-    unsafe { crate::state() }.capture = Some(Capture {
+    unsafe { crate::state() }.capture = Some(alloc::boxed::Box::new(Capture {
         text,
         heap,
-        bytes: std::vec::Vec::new(),
-    });
+        bytes: Vec::new(),
+    }));
 }
 
 /// Ends a text write: 1 if the pieces were appended, 0 if the heap
@@ -135,18 +136,20 @@ pub extern "C" fn aether_rt_text_end() -> u8 {
         return 0;
     };
     let text = unsafe { &mut *c.text };
-    let need = text.len + c.bytes.len();
+    let need = text.len + c.bytes.len() as u64;
     if need > text.cap {
         // Double, from 8 bytes, or straight to what's needed.
         let cap = need.max(text.cap.saturating_mul(2)).max(8);
-        let p = unsafe { aether_rt_heap_grow(c.heap, text.ptr, text.cap as u64, cap as u64, 1) };
+        let p = unsafe { aether_rt_heap_grow(c.heap, text.ptr, text.cap, cap, 1) };
         if p.is_null() {
             return 0;
         }
         text.ptr = p;
         text.cap = cap;
     }
-    unsafe { core::ptr::copy_nonoverlapping(c.bytes.as_ptr(), text.ptr.add(text.len), c.bytes.len()) };
+    unsafe {
+        core::ptr::copy_nonoverlapping(c.bytes.as_ptr(), text.ptr.add(text.len as usize), c.bytes.len())
+    };
     text.len = need;
     1
 }

@@ -8,7 +8,7 @@
 system Shop {
     heap main: Heap<limit = 1 KiB, exhausted = raise>
     heap small: Heap<limit = 16 B, exhausted = error>
-    task t every 10 ms deadline 5 ms {
+    task t every 10 ms {
         var line: Text<in main> = Text.new()
         let id: UInt32 = 7
         line.write("order {id}")

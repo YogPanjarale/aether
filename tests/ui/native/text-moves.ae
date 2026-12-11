@@ -5,7 +5,7 @@
 @profile(native)
 system Store {
     heap main: Heap<limit = 1 KiB, exhausted = raise>
-    task t every 10 ms deadline 5 ms {
+    task t every 10 ms {
         var t: Text<in main> = Text.new()
         let u = t
         log.info("{t}")

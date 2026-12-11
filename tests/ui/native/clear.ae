@@ -6,7 +6,7 @@
 @profile(native)
 system S {
     heap main: Heap<limit = 2 KiB, exhausted = raise>
-    task t every 1 ms deadline 1 ms {
+    task t every 1 ms {
         var xs: List<Text<in main>, in main> = List.new()
         var m: HashMap<Text<in main>, UInt32, in main> = HashMap.new()
         for round in 0..50 {

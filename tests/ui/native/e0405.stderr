@@ -1,0 +1,20 @@
+error[E0405]: real-time task `direct` allocates from `main`, which has no time bound
+  --> tests/ui/native/e0405.ae:12:9
+   |
+12 |         xs.push(1)
+   |         ^^^^^^^^^^ this uses alloc(main)
+   |
+note: `main` is a general-purpose `Heap`; allocation time is unbounded
+note: a slow allocation can make the task miss its deadline (5 ms)
+help: allocate in a task without a written `deadline`, or use a fixed-size `Vec` or a `pool`
+
+error[E0405]: real-time task `through` allocates from `main`, which has no time bound
+  --> tests/ui/native/e0405.ae:16:17
+   |
+16 |         let n = grow()
+   |                 ^^^^^^ `grow` uses alloc(main)
+   |
+note: the allocation is at tests/ui/native/e0405.ae:31
+note: `main` is a general-purpose `Heap`; allocation time is unbounded
+note: a slow allocation can make the task miss its deadline (5 ms)
+help: allocate in a task without a written `deadline`, or use a fixed-size `Vec` or a `pool`

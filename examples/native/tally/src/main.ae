@@ -10,7 +10,7 @@ enum Kind { Boot; Sample; Error }
 system Tally {
     heap main: Heap<limit = 16 KiB, exhausted = raise>
 
-    task count every 10 ms deadline 5 ms
+    task count every 10 ms
         state tick: UInt32 = 0
         state seen: HashMap<Text, UInt32> = HashMap.new()
     {

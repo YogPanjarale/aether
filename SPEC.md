@@ -1346,7 +1346,8 @@ From sitting 83. M3 adds the `native` profile, for programs that own a computer 
 - `@profile(native)` on a system, and `profile = "native"` in `aether.toml`.
 - Tasks follow the `realtime` rules (section 7), and the schedule is analysed the same way. The schedule report ends with a note that the analysis is advisory, because the operating system can delay any task.
 - Async tasks are `E0190` until M3's executor row.
-- Heaps are allowed (E.2); in the other profiles a `heap` is `E0403`, with help suggesting a `pool`.
+- Heaps are allowed (E.2). From sitting 88 they're allowed in `wasm_browser` too (E.9); in `realtime` a `heap` is `E0403`, with help suggesting a `pool`.
+- From sitting 88, a task with a written `deadline` must not allocate from a heap (`E0405`, E.8).
 
 ### E.2 Heaps
 
@@ -1369,7 +1370,7 @@ system Store {
   - a type other than `Heap` is `E0201`.
 - Heap names share the system's namespace with channels and pools (`E0113`).
 - `aether report memory` lists each heap with its limit and policy. Heaps aren't analysed for a worst case, because their size depends on the data.
-- **At run time** (from sitting 84), the runtime counts the bytes each heap has given out, and refuses to grow past its limit. A heap's memory comes from the simulator's allocator.
+- **At run time** (from sitting 84), the runtime counts the bytes each heap has given out, and refuses to grow past its limit. A heap's memory comes from the simulator's allocator, or in a web page from the runtime's own (E.9).
 
 ### E.3 The `alloc` effect
 
@@ -1486,3 +1487,27 @@ fn total(xs: &List<UInt32>) -> UInt32 { ... }
 
 - It covers only types written in that file. Signatures still declare `uses alloc(main)` (E.3).
 - **Mistakes:** an unknown heap is `E0111`; anything but one heap's name is `E0202`; writing it after the first item, or twice, is `E0115`. Without it, a collection with no heap is `E0202`, and the help now mentions `@default_alloc`.
+
+
+### E.8 Allocation in tasks with a deadline (`E0405`)
+
+From sitting 88. A heap's allocation time has no bound, so a task whose header has a written `deadline` must not allocate from a heap: growing a `List`, `Text` or `HashMap`, or calling a function that does (`alloc(h)`, E.3).
+
+```aether
+task mix every 10 ms deadline 5 ms {
+    voices.push(v)        // E0405
+}
+```
+
+- The message is "real-time task `mix` allocates from `main`, which has no time bound". The label is on the operation, or on the call in the task body that leads to it, with a note giving where the allocation is.
+- Notes say the heap is a general-purpose `Heap` with unbounded allocation time, and that a slow allocation can make the task miss its deadline. The help suggests a task without a written `deadline`, a fixed-size `Vec` or a `pool`.
+- **Only a written `deadline` counts.** The guide applies the rule to every real-time task. But until async tasks arrive (M3's executor row), every task in a native program is a real-time task, so the guide's rule would forbid allocation altogether. A task without a written deadline still has its period as its deadline for the schedule analysis and `TimingFault` (section 7), so the compiler doesn't promise its allocations are timely. Writing `deadline` is how a task asks for the check.
+- Web pages have no deadlines (`E0406`), so `E0405` doesn't arise there.
+
+### E.9 Heaps in web pages
+
+From sitting 88. A `wasm_browser` system may declare heaps, and use `List`, `Text`, `HashMap` and `@default_alloc` as a native program does.
+
+- The browser runtime has its own allocator: blocks of powers of two from 8 bytes, taken from memory the module grows into with `memory.grow` and reused through a free list per size. Memory is never given back to the page, and a block can be up to twice the size asked for. A heap's `limit` counts the bytes the program asked for, not the blocks.
+- A program without heaps doesn't link the allocator. The M2 demo's page grew by 0.1 KiB, for the runtime's check for a text write in progress and the `MemoryFault.Exhausted` name.
+- The runtime's `Text` and `HashMap` use 64-bit sizes on every target, as the compiler's `Size` does.

@@ -4,5 +4,5 @@ error[E0403]: heaps aren't available in profile `realtime`
 6 |     heap main: Heap<limit = 1 MiB, exhausted = raise>
   |          ^^^^ a heap
   |
-note: heaps can grow without a fixed bound, so they're for `@profile(native)`
+note: heaps can grow without a fixed bound, so they're for `@profile(native)` and `@profile(wasm_browser)`
 help: in a real-time system, use a `pool` with a fixed number of slots

@@ -483,7 +483,7 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                     }
                     for m in members {
                         match m {
-                            SystemMember::Heap { name, .. } if profile != Profile::Native => {
+                            SystemMember::Heap { name, .. } if profile == Profile::Realtime => {
                                 let i = cx.error(
                                     name.span,
                                     "E0403",
@@ -491,7 +491,7 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                                     "a heap",
                                 );
                                 cx.add(i, |d| {
-                                    d.note("heaps can grow without a fixed bound, so they're for `@profile(native)`")
+                                    d.note("heaps can grow without a fixed bound, so they're for `@profile(native)` and `@profile(wasm_browser)`")
                                         .help("in a real-time system, use a `pool` with a fixed number of slots")
                                 });
                             }

@@ -35,6 +35,8 @@
 //! page's own handler; and `sin(x)` and `cos(x)`, `Math.sin` and
 //! `Math.cos`, imported only by programs that use them.
 
+mod alloc;
+
 use core::cell::UnsafeCell;
 use core::fmt::Write as _;
 

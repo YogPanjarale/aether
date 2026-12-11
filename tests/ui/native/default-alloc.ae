@@ -7,7 +7,7 @@
 @profile(native)
 system S {
     heap main: Heap<limit = 4 KiB, exhausted = raise>
-    task t every 10 ms deadline 5 ms {
+    task t every 10 ms {
         var xs: List<UInt32> = List.new()
         xs.push(3)
         xs.push(4)

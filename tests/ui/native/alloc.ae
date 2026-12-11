@@ -8,7 +8,7 @@ system Store {
     heap cache: Heap<limit = 1 MiB, exhausted = error>
     pool slots: Pool<UInt32, 4>
 
-    task tick every 1 s deadline 100 ms priority 1 {
+    task tick every 1 s priority 1 {
         add(1)
     }
 }
