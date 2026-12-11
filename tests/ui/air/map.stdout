@@ -1,0 +1,111 @@
+
+system map.S {
+    task t: every 10 ms, deadline 5 ms, priority auto (rank 1), no wcet
+        owns (), state ()
+        setup map.S.t.setup, init map.S.t.init, body map.S.t.body
+}
+
+fn map.fill(_1: &var HashMap<u8, u16, in main>) -> Option<u16> {
+    let _0: Option<u16>
+    let _1: &var HashMap<u8, u16, in main>   // m: &var HashMap<UInt8, UInt16, in main>
+    let _2: Option<u16>                      // old: UInt16?
+    let _3: &var HashMap<u8, u16, in main>
+    let _4: Option<u16>
+    let _5: &var Option<u16>
+    let _6: bool
+    let _7: Option<u16>
+    let _8: &u8
+    let _9: u8
+    let _10: &var HashMap<u8, u16, in main>
+    let _11: u16                             // var s: UInt16
+    let _12: ()
+    let _13: usize
+    let _14: &HashMap<u8, u16, in main>
+    let _15: usize
+    let _16: bool
+    let _17: &(u8, u16)
+    let _18: &HashMap<u8, u16, in main>
+    let _19: &(u8, u16)                      // e: &(UInt8, UInt16)
+    let _20: u16                             // v: UInt16
+    let _21: u16
+    let _22: (u16, bool)
+
+  bb0:
+    _3 = &var (*_1)
+    _5 = &var _4
+    _6 = call map_insert(copy _3, 1_u8, 2_u16, copy _5) -> bb1
+
+  bb1:
+    assert(copy _6, MemoryFault.Exhausted) -> bb2
+
+  bb2:
+    _2 = move _4
+    _9 = 3_u8
+    _8 = &_9
+    _10 = &var (*_1)
+    _7 = call map_remove(copy _10, copy _8) -> bb3
+
+  bb3:
+    _11 = 0_u16
+    _14 = &(*_1)
+    _13 = call map_len(copy _14) -> bb4
+
+  bb4:
+    _15 = 0_usize
+    goto bb5
+
+  bb5:
+    _16 = lt(copy _15, copy _13)
+    if copy _16 -> [true: bb8, false: bb7]
+
+  bb6:
+    _15 = add(copy _15, 1_usize)
+    goto bb5
+
+  bb7:
+    _0 = copy _2
+    return
+
+  bb8:
+    _12 = call tick() -> bb9
+
+  bb9:
+    _18 = &(*_1)
+    _17 = call map_at(copy _18, copy _15) -> bb10
+
+  bb10:
+    _19 = copy _17
+    _20 = copy (*_19).1
+    _22 = checked add(copy _11, copy _20)
+    assert(not copy _22.1, ArithmeticFault) -> bb11
+
+  bb11:
+    _21 = copy _22.0
+    _11 = copy _21
+    goto bb6
+}
+
+task setup map.S.t.setup() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task init map.S.t.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body map.S.t.body(_1: &var (), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var ()  // owns: &var ()
+    let _2: &var ()  // state: &var ()
+
+  bb0:
+    return
+}

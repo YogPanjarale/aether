@@ -1,0 +1,22 @@
+//@ check-pass
+//@ debug: air
+// HashMap in AIR: `insert` under `exhausted = raise` passes the old value
+// through a temporary and asserts the heap had room; `for` steps with
+// `map_len` and `map_at`.
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms { }
+}
+
+fn fill(m: &var HashMap<UInt8, UInt16, in main>) -> UInt16? uses alloc(main) {
+    let old = m.insert(1, 2)
+    let _ = m.remove(&3)
+    var s: UInt16 = 0
+    for e in &*m {
+        let (_, v) = *e
+        s = s + v
+    }
+    old
+}

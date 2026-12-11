@@ -41,4 +41,4 @@ M3's native row, sitting 4 of 6 (the split is in `sessions/83-native-heaps.md`).
 
 - **Not started:** `HashSet`, `entry()`, `clear()`, `get` for values that aren't `Copy`, and `new_in`.
 - **No seeded hash,** so keys chosen to collide can slow a map down.
-- **No AIR test for maps yet;** the run test covers the lowering.
+- **The AIR test for maps** was added in sitting 87 (`tests/ui/air/map`).
