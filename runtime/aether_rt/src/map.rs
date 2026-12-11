@@ -245,3 +245,90 @@ pub unsafe extern "C" fn aether_rt_hash_bytes(p: *const u8, len: u64) -> u64 {
         (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use core::sync::atomic::AtomicU64;
+    use std::collections::HashMap;
+
+    extern "C" fn hash(p: *const u8) -> u64 {
+        // A poor hash on purpose, so keys collide and probe runs are long.
+        unsafe { *(p as *const u64) % 13 }
+    }
+
+    extern "C" fn eq(a: *const u8, b: *const u8) -> u8 {
+        unsafe { (*(a as *const u64) == *(b as *const u64)) as u8 }
+    }
+
+    /// Entries are `(u64 key, u64 value)`.
+    const SHAPE: Shape = Shape {
+        size: 16,
+        align: 8,
+        key: 8,
+        hash,
+        eq,
+    };
+
+    fn insert(m: &mut Map, heap: &Heap, k: u64, v: u64) -> Option<u64> {
+        let mut fresh = 0u8;
+        let e = unsafe { aether_rt_map_entry(m, heap, &SHAPE, (&k as *const u64).cast(), &mut fresh) };
+        assert!(!e.is_null());
+        let e = e.cast::<u64>();
+        unsafe {
+            let old = (fresh == 0).then(|| *e.add(1));
+            *e.add(1) = v;
+            old
+        }
+    }
+
+    fn get(m: &Map, k: u64) -> Option<u64> {
+        let e = unsafe { aether_rt_map_find(m, &SHAPE, (&k as *const u64).cast()) };
+        (!e.is_null()).then(|| unsafe { *e.cast::<u64>().add(1) })
+    }
+
+    fn remove(m: &mut Map, k: u64) -> Option<u64> {
+        let mut out = [0u64; 2];
+        let ok =
+            unsafe { aether_rt_map_remove(m, &SHAPE, (&k as *const u64).cast(), out.as_mut_ptr().cast()) };
+        (ok != 0).then(|| {
+            assert_eq!(out[0], k);
+            out[1]
+        })
+    }
+
+    #[test]
+    fn agrees_with_std_under_inserts_and_removes() {
+        let heap = Heap {
+            limit: 1 << 20,
+            used: AtomicU64::new(0),
+        };
+        let mut m = Map {
+            entries: core::ptr::null_mut(),
+            len: 0,
+            cap: 0,
+            index: core::ptr::null_mut(),
+            slots: 0,
+        };
+        let mut model = HashMap::new();
+        // A small linear congruential generator, so the run is repeatable.
+        let mut x: u64 = 1;
+        for _ in 0..20_000 {
+            x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let k = (x >> 33) % 200;
+            let v = x >> 40;
+            if (x >> 20).is_multiple_of(3) {
+                assert_eq!(remove(&mut m, k), model.remove(&k), "remove {k}");
+            } else {
+                assert_eq!(insert(&mut m, &heap, k, v), model.insert(k, v), "insert {k}");
+            }
+            assert_eq!(m.len, model.len());
+        }
+        for k in 0..200 {
+            assert_eq!(get(&m, k), model.get(&k).copied(), "get {k}");
+        }
+        unsafe { aether_rt_map_free(&mut m, &heap, &SHAPE) };
+        assert_eq!(heap.used.load(core::sync::atomic::Ordering::Relaxed), 0);
+    }
+}

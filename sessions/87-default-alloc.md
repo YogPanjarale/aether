@@ -15,7 +15,8 @@ M3's native row, sitting 5 of 6. Run without stopping; the owner asked for one-l
 - **Tests:**
   - **New UI tests:** `tests/ui/native/default-alloc` (run) and `default-alloc-mistakes`.
   - **Updated:** two `.stderr` files (the new help) and the unit test's attribute list.
-  - **Totals:** 413 tests pass, counting the example's test. fmt and clippy are clean.
+  - **Also added:** an AIR test for maps (`tests/ui/air/map`, left over from sitting 86), and a runtime test comparing the map with Rust's `HashMap` over 20,000 inserts and removes under a hash that collides on purpose. The test also checks the heap is back to 0 bytes after the map is freed.
+  - **Totals:** 415 tests pass. fmt and clippy are clean.
 
 ## Decided
 
