@@ -65,6 +65,9 @@ pub struct Module {
     /// The program's systems are for a web page (`@profile(wasm_browser)`):
     /// it's built as WebAssembly.
     pub browser: bool,
+    /// The program's systems are native (`@profile(native)`): it's built
+    /// for the operating system, or run on the simulator by `aether sim`.
+    pub native: bool,
     /// Functions implemented in JavaScript (`extern "js"`), in declaration
     /// order.
     pub js_imports: Vec<JsImport>,

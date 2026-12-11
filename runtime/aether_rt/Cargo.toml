@@ -18,6 +18,10 @@ sim = []
 # Web pages: WebAssembly on the browser's event loop. Build it with
 # `--target wasm32-unknown-unknown --no-default-features --features browser`.
 browser = []
+# Native programs on Linux, on the real clock. Build it with
+# `cargo build-os` (`--target x86_64-unknown-linux-gnu --no-default-features
+# --features os`), which keeps it apart from the simulator's build.
+os = []
 rp2040 = ["dep:rp2040-hal", "dep:rp2040-boot2", "dep:cortex-m", "dep:usb-device", "dep:usbd-serial"]
 
 [dependencies]

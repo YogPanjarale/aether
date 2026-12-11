@@ -14,19 +14,10 @@
 //! 3. it calls `aether_step` again after that long, with `setTimeout`, so
 //!    the page stays free in between.
 //!
-//! Releases follow SPEC 7: a periodic task at multiples of its period, a
-//! task released by a channel when the channel holds a message and its
-//! `min_interval` has passed. Released tasks run one at a time to
-//! completion, the earliest release first and then in declaration order:
-//! there are no priorities or deadlines in a web page.
-//!
-//! Async tasks (SPEC D.4) are the executor's other half. Each is started
-//! once, at start, and is then polled: a poll runs the body until it
-//! returns, raises or suspends at an `.await` that can't finish yet. The
-//! waiting operation has said what it waits for, in [`crate::Wait`]: a
-//! time, or a message on a channel. The task is polled again when that
-//! happens, in the same loop as the other releases, so a message a
-//! periodic task sends wakes a waiting async task in the same step.
+//! The scheduling itself, shared with the `os` platform, is in
+//! [`crate::events`]: tasks released by now run one at a time to
+//! completion, the earliest release first and then in declaration order,
+//! and async tasks are polled when what they wait for has happened.
 //!
 //! The module imports its functions from the loader, in the import module
 //! `aether`: `now()`, milliseconds since the page started as a `Float64`
@@ -38,11 +29,11 @@
 mod alloc;
 
 use core::cell::UnsafeCell;
-use core::fmt::Write as _;
 
-use crate::abi::{self, Program, Task};
-use crate::fmt::{Line, duration};
-use crate::{Wait, state};
+use crate::abi::{Program, Task};
+use crate::events::{self, Next, Run, sched};
+use crate::fmt::Line;
+use crate::state;
 
 #[link(wasm_import_module = "aether")]
 unsafe extern "C" {
@@ -88,67 +79,9 @@ pub extern "C" fn cosf(x: f32) -> f32 {
     unsafe { js_cos(f64::from(x)) as f32 }
 }
 
-/// The most tasks a system may have in a web page.
-const MAX_TASKS: usize = 32;
-
-struct Sched {
-    tasks: &'static [Task],
-    /// The next release of each periodic task.
-    next: [i64; MAX_TASKS],
-    /// The last release of each task released by a channel.
-    last: [Option<i64>; MAX_TASKS],
-    /// Each async task: polled next as soon as possible (just started), or
-    /// what it waits for, or finished.
-    run: [Run; MAX_TASKS],
-    /// Each async task: the signal from JavaScript that woke it (0 for
-    /// none), and how many times it came before the task took them.
-    fired: [(u32, u32); MAX_TASKS],
-    /// The time `main` ran: time 0.
-    start_ms: f64,
-    /// How many times `aether_step` has run.
-    steps: u64,
-    /// A fault stopped the program.
-    stopped: bool,
-}
-
-/// Where an async task is.
-#[derive(Clone, Copy)]
-enum Run {
-    /// To be polled now.
-    Ready,
-    /// Restarted after a fault in step `n`: polled from the next step on,
-    /// so that a task that faults at once doesn't keep the page from
-    /// running.
-    Restarted(u64),
-    Waiting(Wait),
-    /// Its body has returned, or it isn't async.
-    Done,
-}
-
-struct Shared(UnsafeCell<Sched>);
-
-// WebAssembly in the page runs on one thread.
-unsafe impl Sync for Shared {}
-
-static SCHED: Shared = Shared(UnsafeCell::new(Sched {
-    tasks: &[],
-    next: [0; MAX_TASKS],
-    last: [None; MAX_TASKS],
-    run: [Run::Done; MAX_TASKS],
-    fired: [(0, 0); MAX_TASKS],
-    start_ms: 0.0,
-    steps: 0,
-    stopped: false,
-}));
-
-#[allow(clippy::mut_from_ref)]
-fn sched() -> &'static mut Sched {
-    unsafe { &mut *SCHED.0.get() }
-}
-
-/// Nanoseconds since the program started.
-pub fn now() -> i64 {
-    ((unsafe { js_now() } - sched().start_ms) * 1e6) as i64
+/// The page's clock, in nanoseconds: `performance.now()`.
+pub fn clock_ns() -> i64 {
+    (unsafe { js_now() } * 1e6) as i64
 }
 
 /// A line of output, to the loader.
@@ -164,37 +97,7 @@ pub fn emit(line: &str) {
 /// `program` is the program's table, as the compiler emits it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_main(_argc: i32, _argv: *const *const u8, program: *const Program) -> i32 {
-    let sc = sched();
-    sc.start_ms = unsafe { js_now() };
-    let s = unsafe { state() };
-    s.program = program;
-    let program = unsafe { &*program };
-    if program.system_count == 0 {
-        return 0;
-    }
-    let system = unsafe { &*program.systems };
-    let count = (system.task_count as usize).min(MAX_TASKS);
-    sc.tasks = unsafe { core::slice::from_raw_parts(system.tasks, count) };
-    for (i, task) in sc.tasks.iter().enumerate() {
-        enter(task);
-        if unsafe { (task.setup)(task.owns) } || unsafe { (task.init)(task.state) } {
-            report(task, "at start; stopping");
-            sc.stopped = true;
-            return 1;
-        }
-        if task.release == abi::RELEASE_ASYNC {
-            start(sc, i);
-        }
-    }
-    0
-}
-
-/// Starts an async task's body, to be polled next.
-fn start(sc: &mut Sched, i: usize) {
-    let task = &sc.tasks[i];
-    unsafe { (task.body)(task.owns, task.state) };
-    sc.run[i] = Run::Ready;
-    sc.fired[i] = (0, 0);
+    i32::from(!unsafe { events::start(program) })
 }
 
 /// Runs every task released by now, then returns the milliseconds until
@@ -202,176 +105,9 @@ fn start(sc: &mut Sched, i: usize) {
 /// program stopped, or no task is periodic and no channel holds a message.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_step() -> f64 {
-    sched().steps += 1;
-    loop {
-        let sc = sched();
-        if sc.stopped {
-            return -1.0;
-        }
-        let t = now();
-        let Some(i) = released(sc, t) else { break };
-        let task = &sc.tasks[i];
-        if task.release == abi::RELEASE_ASYNC {
-            if !poll(sc, i) {
-                sched().stopped = true;
-                return -1.0;
-            }
-            continue;
-        }
-        match task.release {
-            abi::RELEASE_EVERY => {
-                // The next multiple of the period after now: a release the
-                // page was too busy to run is skipped, as in the simulator.
-                let period = task.interval_ns.max(1);
-                sc.next[i] = (t / period + 1) * period;
-            }
-            _ => sc.last[i] = Some(t),
-        }
-        if !activate(task) {
-            sched().stopped = true;
-            return -1.0;
-        }
-    }
-    match next_release(sched(), now()) {
-        Some(at) => ((at - now()).max(0) as f64) / 1e6,
-        None => -1.0,
-    }
-}
-
-/// The released task to run first: the earliest release, then the first
-/// declared.
-fn released(sc: &Sched, t: i64) -> Option<usize> {
-    sc.tasks
-        .iter()
-        .enumerate()
-        .filter_map(|(i, task)| {
-            let at = match task.release {
-                abi::RELEASE_EVERY => sc.next[i],
-                abi::RELEASE_ASYNC => match sc.run[i] {
-                    Run::Restarted(step) if step == sc.steps => return None,
-                    run => wake(run, t)?,
-                },
-                _ => {
-                    let waiting = !task.channel.is_null() && unsafe { (*task.channel).len } > 0;
-                    if !waiting {
-                        return None;
-                    }
-                    sc.last[i].map_or(0, |l| l + task.interval_ns)
-                }
-            };
-            (at <= t).then_some((at, i))
-        })
-        .min()
-        .map(|(_, i)| i)
-}
-
-/// When the next task is released.
-fn next_release(sc: &Sched, t: i64) -> Option<i64> {
-    sc.tasks
-        .iter()
-        .enumerate()
-        .filter_map(|(i, task)| match task.release {
-            abi::RELEASE_EVERY => Some(sc.next[i]),
-            abi::RELEASE_ASYNC => wake(sc.run[i], t),
-            _ if !task.channel.is_null() && unsafe { (*task.channel).len } > 0 => {
-                Some(sc.last[i].map_or(t, |l| l + task.interval_ns))
-            }
-            _ => None,
-        })
-        .min()
-}
-
-/// When an async task is to be polled: now if it is ready or its channel
-/// holds a message, at its time if it waits for one, never if it is done.
-fn wake(run: Run, t: i64) -> Option<i64> {
-    match run {
-        Run::Ready | Run::Restarted(_) => Some(t),
-        Run::Done => None,
-        Run::Waiting(w) => {
-            if !w.channel.is_null() && unsafe { (*w.channel).len } > 0 {
-                return Some(t);
-            }
-            w.until
-        }
-    }
-}
-
-/// Polls async task `i` once. False when the program must stop.
-fn poll(sc: &mut Sched, i: usize) -> bool {
-    let task = &sc.tasks[i];
-    let Some(poll) = task.poll else {
-        sc.run[i] = Run::Done;
-        return true;
-    };
-    enter(task);
-    let s = unsafe { state() };
-    s.wait = Wait::NONE;
-    match unsafe { poll() } {
-        abi::POLL_READY => {
-            sc.run[i] = Run::Done;
-            true
-        }
-        abi::POLL_PENDING => {
-            let w = unsafe { state() }.wait;
-            if w.until.is_none() && w.channel.is_null() && w.signal == 0 {
-                emit("internal error: an async task suspended without waiting for anything");
-                return false;
-            }
-            sc.run[i] = Run::Waiting(w);
-            true
-        }
-        _ => {
-            // As for any task, then the body starts again unless the
-            // program stops.
-            let keep_going = after_fault(task);
-            if keep_going {
-                start(sc, i);
-                sc.run[i] = Run::Restarted(sc.steps);
-            }
-            keep_going
-        }
-    }
-}
-
-fn enter(task: &Task) {
-    let s = unsafe { state() };
-    s.task = task;
-    s.raised = None;
-}
-
-/// One activation, and what follows a fault. False when the program must
-/// stop.
-fn activate(task: &Task) -> bool {
-    enter(task);
-    if !unsafe { (task.body)(task.owns, task.state) } {
-        return true;
-    }
-    after_fault(task)
-}
-
-/// What follows a fault in `task`: `on fault restart` makes its state
-/// again, `ignore` goes on. False when the program must stop.
-fn after_fault(task: &Task) -> bool {
-    match task.on_fault {
-        abi::ON_FAULT_RESTART => {
-            report(task, "restarting");
-            if let Some(drop) = task.drop_state {
-                unsafe { drop(task.state) };
-            }
-            if unsafe { (task.init)(task.state) } {
-                report(task, "while restarting; stopping");
-                return false;
-            }
-            true
-        }
-        abi::ON_FAULT_IGNORE => {
-            report(task, "ignored");
-            true
-        }
-        _ => {
-            report(task, "no handler; stopping");
-            false
-        }
+    match events::step() {
+        Next::In(ns) => ns as f64 / 1e6,
+        Next::Idle | Next::Stopped => -1.0,
     }
 }
 
@@ -536,20 +272,6 @@ pub extern "C" fn aether_js_fault() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_js_fault_text() -> *const u8 {
     js().fault.as_str().as_ptr()
-}
-
-/// Records the raised fault and emits `[time] fault task: Name, what`.
-fn report(task: &Task, what: &str) {
-    let t = now();
-    let s = unsafe { state() };
-    s.faults = s.faults.saturating_add(1);
-    let mut line = Line::new();
-    let _ = line.write_str("[");
-    duration(&mut line, t);
-    let _ = write!(line, "] fault {}: ", task.name.as_str());
-    crate::fault_name(&mut line, s.raised);
-    let _ = write!(line, ", {what}");
-    emit(line.as_str());
 }
 
 #[panic_handler]

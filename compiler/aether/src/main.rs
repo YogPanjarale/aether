@@ -39,9 +39,10 @@ Commands:
   check [file.ae]              Check a program without building it
   report memory [file.ae]      Check, then print the memory report
   report schedule [file.ae]    Check, then print the schedule report
-  build [file.ae]              Check, compile, and link a program for its board:
-                               a simulator program for SimSat, a .uf2 file
-                               for the Shrike-Lite
+  build [file.ae]              Check, compile, and link a program for its board
+                               or profile: a simulator program for SimSat, a
+                               .uf2 file for the Shrike-Lite, a Linux program
+                               for @profile(native), a .wasm module for a page
   sim [file.ae]                Build a program and run it on the simulator
   flash [file.ae]              Build a Shrike-Lite program and copy it to the
                                board (restarting it into its boot loader, or
@@ -59,6 +60,7 @@ Build options:
                     for the Shrike-Lite)
   --release         Optimise
   --no-link         Stop at the object file
+  --sim             Build a native program for the simulator, as `sim` does
 
 Sim options:
   --for <duration>   How much simulated time to run (default: `10s`)
@@ -580,7 +582,7 @@ fn debug_air(file: &str) -> ExitCode {
     }
 }
 
-/// `aether build [--release] [--out-dir <dir>] [--no-link] <file>`:
+/// `aether build [--release] [--sim] [--out-dir <dir>] [--no-link] <file>`:
 /// checks the program, compiles it to `<dir>/<name>.o`, where `name` is
 /// the file's stem, and links it with the runtime into `<dir>/<name>`.
 fn build(args: &[&str]) -> ExitCode {
@@ -588,11 +590,15 @@ fn build(args: &[&str]) -> ExitCode {
     let mut out_dir = None;
     let mut opt = aether_air::backend::OptLevel::Debug;
     let mut link = true;
+    let mut mode = Mode::Build;
     let mut i = 0;
     while i < args.len() {
         match args[i] {
             "--release" => opt = aether_air::backend::OptLevel::Release,
             "--no-link" => link = false,
+            // For the simulator, as `aether sim` builds: a native program
+            // runs on simulated time instead of the operating system's.
+            "--sim" => mode = Mode::Sim,
             "--out-dir" => match args.get(i + 1) {
                 Some(d) => {
                     out_dir = Some(std::path::PathBuf::from(d));
@@ -619,7 +625,7 @@ fn build(args: &[&str]) -> ExitCode {
         (None, Some(p)) => p.out_dir(target, release),
         (None, None) => "build".into(),
     };
-    match compile(&t.file, name, opt, &dir_for, link, Mode::Build) {
+    match compile(&t.file, name, opt, &dir_for, link, mode) {
         Ok((exe, out_dir)) => {
             // A web page's `download` budget, on the release build.
             let budget = t.project.as_ref().and_then(|p| p.download);
@@ -860,7 +866,8 @@ fn compile(
     let (program, res, types) = checked(file)?;
     let module = aether_air::lower(&program, &res, &types);
     let mut target = aether_air::backend::Target::for_module(&module);
-    if mode == Mode::Ground {
+    // The simulator runs native programs too, as it always has.
+    if mode == Mode::Ground || (mode == Mode::Sim && target == aether_air::backend::Target::Host) {
         target = aether_air::backend::Target::SimSat;
     }
     if mode == Mode::Sim && target != aether_air::backend::Target::SimSat {

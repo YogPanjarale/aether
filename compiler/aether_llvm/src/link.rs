@@ -84,6 +84,22 @@ pub fn rp2040_runtime_library() -> Result<PathBuf, backend::Error> {
     )
 }
 
+/// The Rust target the operating-system runtime is built for: this
+/// machine's, named so that its build stays apart from the simulator's.
+pub const OS_RUST_TARGET: &str = "x86_64-unknown-linux-gnu";
+
+/// Where the runtime for native programs is: `AETHER_RT_OS_LIB` if set,
+/// otherwise where `cargo build-os` leaves it.
+pub fn os_runtime_library() -> Result<PathBuf, backend::Error> {
+    cross_runtime_library(
+        "AETHER_RT_OS_LIB",
+        OS_RUST_TARGET,
+        "native",
+        "cargo build-os",
+        false,
+    )
+}
+
 /// The Rust target the browser runtime is built for.
 pub const WASM_RUST_TARGET: &str = "wasm32-unknown-unknown";
 

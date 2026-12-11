@@ -103,7 +103,10 @@ mod system;
 mod ty;
 pub mod uf2;
 
-pub use link::{link, link_rp2040, link_wasm, rp2040_runtime_library, runtime_library, wasm_runtime_library};
+pub use link::{
+    link, link_rp2040, link_wasm, os_runtime_library, rp2040_runtime_library, runtime_library,
+    wasm_runtime_library,
+};
 
 pub use inkwell;
 
@@ -238,7 +241,14 @@ impl Backend for LlvmBackend {
                 )?
             } else {
                 let exe = request.out_dir.join(request.name);
-                link(std::slice::from_ref(&object), &runtime_library()?, &exe)?;
+                // A native program runs on the operating system's
+                // runtime; everything else here is the simulator's.
+                let runtime = if request.target == Target::Host {
+                    os_runtime_library()?
+                } else {
+                    runtime_library()?
+                };
+                link(std::slice::from_ref(&object), &runtime, &exe)?;
                 exe
             });
         }

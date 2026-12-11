@@ -1344,3 +1344,66 @@ fn heaps_work_in_a_web_page() {
         "{out}"
     );
 }
+
+/// Native programs build into Linux executables and run on the real clock
+/// (SPEC E.10): the times vary, the messages don't. An activation still
+/// running at its deadline raises `TimingFault`, and the task of higher
+/// priority runs first.
+#[test]
+fn native_programs_run_on_linux() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-os-{}", std::process::id()));
+    let build = |file: &str| {
+        let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+            .args(["build", "--out-dir", dir.to_str().unwrap(), file])
+            .env("AETHER_RT_OS_LIB", &rt)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    };
+    let messages = |out: &std::process::Output| -> Vec<String> {
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|l| l.split_once("] ").map(|(_, m)| m.to_string()))
+            .collect()
+    };
+
+    build("examples/native/tally/src/main.ae");
+    let out = Command::new(dir.join("main"))
+        .args(["--for", "250ms"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        messages(&out),
+        [
+            "info count: after 10: Boot=1 Sample=8 Error=1",
+            "info count: after 20: Boot=1 Sample=17 Error=2",
+        ]
+    );
+
+    build("compiler/aether/tests/late.ae");
+    let out = Command::new(dir.join("late"))
+        .args(["--for", "70ms"])
+        .output()
+        .unwrap();
+    let got = messages(&out);
+    assert_eq!(out.status.code(), Some(0), "{got:?}");
+    assert_eq!(got[0], "info quick: tick", "{got:?}");
+    assert!(
+        got.contains(&"fault slow: TimingFault, ignored".to_string()),
+        "{got:?}"
+    );
+    assert!(!got.iter().any(|m| m.contains("never")), "{got:?}");
+
+    let bad = Command::new(dir.join("late"))
+        .args(["--for", "soon"])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

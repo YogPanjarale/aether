@@ -1,0 +1,16 @@
+// On Linux (`native_programs_run_on_linux`, build.rs): `slow` is still
+// running at its 2 ms deadline and raises `TimingFault`; `quick`, of
+// higher priority, runs first when both are released.
+@profile(native)
+system S {
+    task slow every 50 ms deadline 2 ms priority 1 on fault ignore {
+        var x: UInt64 = 0
+        for i in 0..50000000 {
+            x = x + 1
+        }
+        log.info("never")
+    }
+    task quick every 20 ms priority 2 {
+        log.info("tick")
+    }
+}

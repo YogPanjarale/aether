@@ -6,3 +6,7 @@ build-rp2040 = "build -p aether_rt --target thumbv6m-none-eabi --no-default-feat
 # The runtime for web pages (`@profile(wasm_browser)`), which `aether build`
 # links WebAssembly programs with.
 build-browser = "build -p aether_rt --target wasm32-unknown-unknown --no-default-features --features browser"
+# The runtime for native programs on Linux (`@profile(native)`), which
+# `aether build` links them with. It's built for the host, but with an
+# explicit target so it doesn't replace the simulator's runtime.
+build-os = "build -p aether_rt --target x86_64-unknown-linux-gnu --no-default-features --features os"

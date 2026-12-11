@@ -43,8 +43,9 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         .iter()
         .find_map(|m| m.name.strip_prefix("boards."))
         .map(str::to_string);
-    cx.module.browser =
-        aether_types::attrs::program_profile(program) == Some(aether_types::attrs::Profile::WasmBrowser);
+    let profile = aether_types::attrs::program_profile(program);
+    cx.module.browser = profile == Some(aether_types::attrs::Profile::WasmBrowser);
+    cx.module.native = profile == Some(aether_types::attrs::Profile::Native);
     cx.declare_adts();
     cx.declare_heaps();
     // Functions get their ids first, so calls can refer to any of them.

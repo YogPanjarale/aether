@@ -30,15 +30,15 @@
 
 #![no_std]
 
-#[cfg(feature = "sim")]
+#[cfg(any(feature = "sim", feature = "os"))]
 extern crate std;
 // Heaps, maps and text writes need an allocator: the system's in the
 // simulator, the runtime's own in a web page (`browser::alloc`).
-#[cfg(any(feature = "sim", feature = "browser"))]
+#[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
 extern crate alloc;
 
 pub mod abi;
-#[cfg(not(any(feature = "rp2040", feature = "browser")))]
+#[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
 mod board;
 #[cfg(feature = "sim")]
 mod bridge;
@@ -46,13 +46,17 @@ mod bridge;
 mod browser;
 mod ccsds;
 mod channel;
+#[cfg(any(feature = "browser", feature = "os"))]
+mod events;
 mod fmt;
-#[cfg(any(feature = "sim", feature = "browser"))]
+#[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
 pub mod heap;
-#[cfg(not(any(feature = "rp2040", feature = "browser")))]
+#[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
 mod link;
-#[cfg(any(feature = "sim", feature = "browser"))]
+#[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
 pub mod map;
+#[cfg(feature = "os")]
+mod os;
 #[cfg(feature = "rp2040")]
 mod rp2040;
 #[cfg(feature = "sim")]
@@ -71,7 +75,10 @@ use abi::{Program, Task};
 /// The runtime's state. In the simulator each task has a thread, but only
 /// one thread runs at a time (see `sched`), handing over through a mutex.
 // The simulated clock's fields are unused on the board.
-#[cfg_attr(any(feature = "rp2040", feature = "browser"), allow(dead_code))]
+#[cfg_attr(
+    any(feature = "rp2040", feature = "browser", feature = "os"),
+    allow(dead_code)
+)]
 struct State {
     program: *const Program,
     /// The simulated time when the cycle count was last read into it.
@@ -91,11 +98,11 @@ struct State {
     wait: Wait,
     line: fmt::Line,
     /// A `Text.write` in progress: the pieces go here instead of `line`.
-    #[cfg(any(feature = "sim", feature = "browser"))]
+    #[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
     // Boxed, so `None` is all zeros and the state stays out of a web
     // page's data (a `Vec`'s `None` isn't).
     capture: Option<alloc::boxed::Box<heap::Capture>>,
-    #[cfg(not(any(feature = "rp2040", feature = "browser")))]
+    #[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
     board: board::Board,
     sequences: [u16; 2048],
 }
@@ -116,9 +123,9 @@ static STATE: Global = Global(UnsafeCell::new(State {
     stop: None,
     wait: Wait::NONE,
     line: fmt::Line::new(),
-    #[cfg(any(feature = "sim", feature = "browser"))]
+    #[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
     capture: None,
-    #[cfg(not(any(feature = "rp2040", feature = "browser")))]
+    #[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
     board: board::Board::new(),
     sequences: [0; 2048],
 }));
@@ -164,14 +171,14 @@ pub static mut aether_rt_cycles: u64 = 0;
 /// The simulated processor: 100 MHz, one AIR statement per cycle.
 pub const NS_PER_CYCLE: i64 = 10;
 
-#[cfg(not(any(feature = "rp2040", feature = "browser")))]
+#[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
 fn cycles() -> u64 {
     unsafe { core::ptr::read_volatile(&raw const aether_rt_cycles) }
 }
 
 /// Charges `ns` of simulated time to the running task, for runtime
 /// operations that take time on the board (an ADC conversion).
-#[cfg(not(any(feature = "rp2040", feature = "browser")))]
+#[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
 fn charge(ns: i64) {
     let c = (ns / NS_PER_CYCLE) as u64;
     unsafe { core::ptr::write_volatile(&raw mut aether_rt_cycles, cycles() + c) };
@@ -184,21 +191,22 @@ fn now() -> i64 {
     rp2040::now()
 }
 
-/// The time now in a web page: from `performance.now()`.
-#[cfg(feature = "browser")]
+/// The time now in a web page or on an operating system: from the
+/// platform's clock.
+#[cfg(any(feature = "browser", feature = "os"))]
 fn now() -> i64 {
-    browser::now()
+    events::now()
 }
 
 /// The simulated time now, in nanoseconds since start.
-#[cfg(not(any(feature = "rp2040", feature = "browser")))]
+#[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
 fn now() -> i64 {
     let s = unsafe { state() };
     s.base_time + (cycles() - s.base_cycles) as i64 * NS_PER_CYCLE
 }
 
 /// Sets the simulated time, with the cycle count as it is now.
-#[cfg(not(any(feature = "rp2040", feature = "browser")))]
+#[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
 fn set_now(t: i64) {
     let s = unsafe { state() };
     s.base_time = t;
@@ -220,7 +228,9 @@ fn emit(line: &str) {
     rp2040::emit(line);
     #[cfg(feature = "browser")]
     browser::emit(line);
-    #[cfg(not(any(feature = "sim", feature = "rp2040", feature = "browser")))]
+    #[cfg(feature = "os")]
+    os::emit(line);
+    #[cfg(not(any(feature = "sim", feature = "rp2040", feature = "browser", feature = "os")))]
     {
         unsafe extern "C" {
             fn aether_platform_write(ptr: *const u8, len: usize);
@@ -245,9 +255,8 @@ fn fault_name(line: &mut fmt::Line, raised: Option<(u32, u32)>) {
         Some((FAULT_TIMING, _)) => {
             let _ = line.write_str("TimingFault");
         }
-        // Heaps are in native programs, which run on the simulator, and
-        // in web pages.
-        #[cfg(any(feature = "sim", feature = "browser"))]
+        // Heaps are in native programs and web pages.
+        #[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
         Some((FAULT_MEMORY, _)) => {
             let _ = line.write_str("MemoryFault.Exhausted");
         }
@@ -455,8 +464,10 @@ pub extern "C" fn aether_rt_tick() -> u8 {
     }
     #[cfg(feature = "rp2040")]
     return rp2040::tick();
+    #[cfg(feature = "os")]
+    return u8::from(events::overdue());
     // A web page has no deadlines.
-    #[cfg(not(any(feature = "sim", feature = "rp2040")))]
+    #[cfg(not(any(feature = "sim", feature = "rp2040", feature = "os")))]
     0
 }
 
@@ -488,7 +499,7 @@ pub unsafe extern "C" fn aether_rt_crc16(ptr: *const u8, len: u64) -> u16 {
     ccsds::crc16(unsafe { core::slice::from_raw_parts(ptr, len as usize) })
 }
 
-#[cfg(not(any(feature = "rp2040", feature = "browser")))]
+#[cfg(not(any(feature = "rp2040", feature = "browser", feature = "os")))]
 pub use board::{
     aether_rt_adc_read, aether_rt_peripheral, aether_rt_pin_into_output, aether_rt_pin_set,
     aether_rt_uart_read, aether_rt_uart_write,

@@ -84,7 +84,7 @@ pub fn duration(w: &mut (impl Write + ?Sized), ns: i64) {
 /// Where the pieces go: the log line, or a text being written.
 fn out() -> &'static mut dyn Write {
     let s = unsafe { state() };
-    #[cfg(any(feature = "sim", feature = "browser"))]
+    #[cfg(any(feature = "sim", feature = "browser", feature = "os"))]
     if let Some(c) = s.capture.as_mut() {
         return &mut **c;
     }

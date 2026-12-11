@@ -56,6 +56,8 @@ impl Target {
     pub fn for_module(module: &crate::Module) -> Target {
         if module.browser {
             Target::Wasm32
+        } else if module.native {
+            Target::Host
         } else {
             Target::for_board(module.board.as_deref())
         }

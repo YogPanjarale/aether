@@ -1,0 +1,388 @@
+//! The event loop shared by the platforms that run on a real clock without
+//! preemption: web pages (`browser`) and operating systems (`os`).
+//!
+//! The platform calls [`start`] once, then [`step`] again and again,
+//! waiting in between for as long as `step` says. A step runs every task
+//! released by then, one at a time to completion, and polls async tasks
+//! that can go on.
+//!
+//! Releases follow SPEC 7: a periodic task at multiples of its period, a
+//! task released by a channel when the channel holds a message and its
+//! `min_interval` has passed. A release the platform was too busy to run
+//! is skipped, as in the simulator.
+//!
+//! Which released task runs first:
+//! - in a web page, the earliest release, then declaration order: there
+//!   are no priorities or deadlines in a page;
+//! - on an operating system, the highest priority (`rank`), then the
+//!   earliest release, then declaration order. Nothing preempts a running
+//!   activation, and an activation still running at its deadline raises
+//!   `TimingFault`, at its next loop iteration ([`overdue`]) or when it
+//!   ends.
+//!
+//! Async tasks (SPEC D.4) are started once, at start, and are then polled:
+//! a poll runs the body until it returns, raises or suspends at an
+//! `.await` that can't finish yet. The waiting operation has said what it
+//! waits for, in [`crate::Wait`]: a time, a message on a channel or (in a
+//! page) a signal from JavaScript. The task is polled again when that
+//! happens, in the same loop as the other releases.
+
+use core::cell::UnsafeCell;
+use core::fmt::Write as _;
+
+use crate::abi::{self, Program, Task};
+use crate::fmt::{Line, duration};
+use crate::{Wait, emit, state};
+
+/// The most tasks a system may have.
+const MAX_TASKS: usize = 32;
+
+pub(crate) struct Sched {
+    pub tasks: &'static [Task],
+    /// The next release of each periodic task.
+    next: [i64; MAX_TASKS],
+    /// The last release of each task released by a channel.
+    last: [Option<i64>; MAX_TASKS],
+    /// Each async task: polled next as soon as possible (just started), or
+    /// what it waits for, or finished.
+    pub run: [Run; MAX_TASKS],
+    /// Each async task: the signal from JavaScript that woke it (0 for
+    /// none), and how many times it came before the task took them.
+    #[cfg_attr(not(feature = "browser"), allow(dead_code))]
+    pub fired: [(u32, u32); MAX_TASKS],
+    /// The platform's clock when the program started: time 0.
+    start_ns: i64,
+    /// How many times [`step`] has run.
+    steps: u64,
+    /// The running activation's deadline, if it has one.
+    #[cfg_attr(not(feature = "os"), allow(dead_code))]
+    deadline: Option<i64>,
+    /// A fault stopped the program.
+    pub stopped: bool,
+}
+
+/// Where an async task is.
+#[derive(Clone, Copy)]
+pub(crate) enum Run {
+    /// To be polled now.
+    Ready,
+    /// Restarted after a fault in step `n`: polled from the next step on,
+    /// so that a task that faults at once doesn't keep the loop busy.
+    Restarted(u64),
+    Waiting(Wait),
+    /// Its body has returned, or it isn't async.
+    Done,
+}
+
+struct Shared(UnsafeCell<Sched>);
+
+// One thread runs the loop and every task.
+unsafe impl Sync for Shared {}
+
+static SCHED: Shared = Shared(UnsafeCell::new(Sched {
+    tasks: &[],
+    next: [0; MAX_TASKS],
+    last: [None; MAX_TASKS],
+    run: [Run::Done; MAX_TASKS],
+    fired: [(0, 0); MAX_TASKS],
+    start_ns: 0,
+    steps: 0,
+    deadline: None,
+    stopped: false,
+}));
+
+#[allow(clippy::mut_from_ref)]
+pub(crate) fn sched() -> &'static mut Sched {
+    unsafe { &mut *SCHED.0.get() }
+}
+
+/// The platform's clock, in nanoseconds from any fixed point.
+fn clock() -> i64 {
+    #[cfg(feature = "browser")]
+    return crate::browser::clock_ns();
+    #[cfg(feature = "os")]
+    return crate::os::clock_ns();
+}
+
+/// Nanoseconds since the program started.
+pub fn now() -> i64 {
+    clock() - sched().start_ns
+}
+
+/// Starts the program: each task's `owns` and `state`, then each async
+/// task's body. False if a fault at start stopped it.
+///
+/// # Safety
+///
+/// `program` is the program's table, as the compiler emits it.
+pub unsafe fn start(program: *const Program) -> bool {
+    let sc = sched();
+    sc.start_ns = clock();
+    let s = unsafe { state() };
+    s.program = program;
+    let program = unsafe { &*program };
+    if program.system_count == 0 {
+        return true;
+    }
+    let system = unsafe { &*program.systems };
+    let count = (system.task_count as usize).min(MAX_TASKS);
+    sc.tasks = unsafe { core::slice::from_raw_parts(system.tasks, count) };
+    for (i, task) in sc.tasks.iter().enumerate() {
+        enter(task);
+        if unsafe { (task.setup)(task.owns) } || unsafe { (task.init)(task.state) } {
+            report(task, "at start; stopping");
+            sc.stopped = true;
+            return false;
+        }
+        if task.release == abi::RELEASE_ASYNC {
+            start_async(sc, i);
+        }
+    }
+    true
+}
+
+/// Starts an async task's body, to be polled next.
+fn start_async(sc: &mut Sched, i: usize) {
+    let task = &sc.tasks[i];
+    unsafe { (task.body)(task.owns, task.state) };
+    sc.run[i] = Run::Ready;
+    sc.fired[i] = (0, 0);
+}
+
+/// What a step leaves to do.
+pub enum Next {
+    /// Step again after this many nanoseconds (at least 0).
+    In(i64),
+    /// Nothing will run again: no task is periodic, no channel holds a
+    /// message and no async task waits for a time.
+    Idle,
+    /// A fault stopped the program.
+    Stopped,
+}
+
+/// Runs every task released by now.
+pub fn step() -> Next {
+    sched().steps += 1;
+    loop {
+        let sc = sched();
+        if sc.stopped {
+            return Next::Stopped;
+        }
+        let t = now();
+        let Some(i) = released(sc, t) else { break };
+        let task = &sc.tasks[i];
+        if task.release == abi::RELEASE_ASYNC {
+            if !poll(sc, i) {
+                sched().stopped = true;
+                return Next::Stopped;
+            }
+            continue;
+        }
+        #[cfg_attr(not(feature = "os"), allow(unused_variables))]
+        let at = match task.release {
+            abi::RELEASE_EVERY => {
+                // The next multiple of the period after now.
+                let period = task.interval_ns.max(1);
+                let at = sc.next[i];
+                sc.next[i] = (t / period + 1) * period;
+                at
+            }
+            _ => {
+                sc.last[i] = Some(t);
+                t
+            }
+        };
+        // Only an operating system has deadlines; a page's tasks run when
+        // the page gets to them.
+        #[cfg(feature = "os")]
+        {
+            sc.deadline = (task.deadline_ns > 0).then(|| at + task.deadline_ns);
+        }
+        let ok = activate(task);
+        #[cfg(feature = "os")]
+        {
+            sched().deadline = None;
+        }
+        if !ok {
+            sched().stopped = true;
+            return Next::Stopped;
+        }
+    }
+    match next_release(sched(), now()) {
+        Some(at) => Next::In((at - now()).max(0)),
+        None => Next::Idle,
+    }
+}
+
+/// The released task to run first.
+fn released(sc: &Sched, t: i64) -> Option<usize> {
+    sc.tasks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, task)| {
+            let at = match task.release {
+                abi::RELEASE_EVERY => sc.next[i],
+                abi::RELEASE_ASYNC => match sc.run[i] {
+                    Run::Restarted(step) if step == sc.steps => return None,
+                    run => wake(run, t)?,
+                },
+                _ => {
+                    let waiting = !task.channel.is_null() && unsafe { (*task.channel).len } > 0;
+                    if !waiting {
+                        return None;
+                    }
+                    sc.last[i].map_or(0, |l| l + task.interval_ns)
+                }
+            };
+            // A page has no priorities: the earliest release goes first.
+            #[cfg(feature = "os")]
+            let first = core::cmp::Reverse(task.rank);
+            #[cfg(not(feature = "os"))]
+            let first = ();
+            (at <= t).then_some((first, at, i))
+        })
+        .min()
+        .map(|(_, _, i)| i)
+}
+
+/// When the next task is released.
+fn next_release(sc: &Sched, t: i64) -> Option<i64> {
+    sc.tasks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, task)| match task.release {
+            abi::RELEASE_EVERY => Some(sc.next[i]),
+            abi::RELEASE_ASYNC => wake(sc.run[i], t),
+            _ if !task.channel.is_null() && unsafe { (*task.channel).len } > 0 => {
+                Some(sc.last[i].map_or(t, |l| l + task.interval_ns))
+            }
+            _ => None,
+        })
+        .min()
+}
+
+/// When an async task is to be polled: now if it is ready or its channel
+/// holds a message, at its time if it waits for one, never if it is done.
+fn wake(run: Run, t: i64) -> Option<i64> {
+    match run {
+        Run::Ready | Run::Restarted(_) => Some(t),
+        Run::Done => None,
+        Run::Waiting(w) => {
+            if !w.channel.is_null() && unsafe { (*w.channel).len } > 0 {
+                return Some(t);
+            }
+            w.until
+        }
+    }
+}
+
+/// Polls async task `i` once. False when the program must stop.
+fn poll(sc: &mut Sched, i: usize) -> bool {
+    let task = &sc.tasks[i];
+    let Some(poll) = task.poll else {
+        sc.run[i] = Run::Done;
+        return true;
+    };
+    enter(task);
+    let s = unsafe { state() };
+    s.wait = Wait::NONE;
+    match unsafe { poll() } {
+        abi::POLL_READY => {
+            sc.run[i] = Run::Done;
+            true
+        }
+        abi::POLL_PENDING => {
+            let w = unsafe { state() }.wait;
+            if w.until.is_none() && w.channel.is_null() && w.signal == 0 {
+                emit("internal error: an async task suspended without waiting for anything");
+                return false;
+            }
+            sc.run[i] = Run::Waiting(w);
+            true
+        }
+        _ => {
+            // As for any task, then the body starts again unless the
+            // program stops.
+            let keep_going = after_fault(task);
+            if keep_going {
+                start_async(sc, i);
+                sc.run[i] = Run::Restarted(sc.steps);
+            }
+            keep_going
+        }
+    }
+}
+
+pub(crate) fn enter(task: &Task) {
+    let s = unsafe { state() };
+    s.task = task;
+    s.raised = None;
+}
+
+/// One activation, and what follows a fault. False when the program must
+/// stop.
+fn activate(task: &Task) -> bool {
+    enter(task);
+    let raised = unsafe { (task.body)(task.owns, task.state) };
+    // On an operating system, an activation that ends after its deadline
+    // without reaching a loop iteration raises `TimingFault` as it ends.
+    #[cfg(feature = "os")]
+    let raised = raised || overdue();
+    if !raised {
+        return true;
+    }
+    after_fault(task)
+}
+
+/// At a loop iteration, and as an activation ends: whether the running
+/// activation has reached its deadline. If so, `TimingFault` is raised.
+/// Only an operating system has deadlines.
+#[cfg(feature = "os")]
+pub fn overdue() -> bool {
+    let late = sched().deadline.is_some_and(|d| now() >= d);
+    if late {
+        unsafe { state() }.raised = Some((crate::FAULT_TIMING, 0));
+        sched().deadline = None;
+    }
+    late
+}
+
+/// What follows a fault in `task`: `on fault restart` makes its state
+/// again, `ignore` goes on. False when the program must stop.
+fn after_fault(task: &Task) -> bool {
+    match task.on_fault {
+        abi::ON_FAULT_RESTART => {
+            report(task, "restarting");
+            if let Some(drop) = task.drop_state {
+                unsafe { drop(task.state) };
+            }
+            if unsafe { (task.init)(task.state) } {
+                report(task, "while restarting; stopping");
+                return false;
+            }
+            true
+        }
+        abi::ON_FAULT_IGNORE => {
+            report(task, "ignored");
+            true
+        }
+        _ => {
+            report(task, "no handler; stopping");
+            false
+        }
+    }
+}
+
+/// Records the raised fault and emits `[time] fault task: Name, what`.
+fn report(task: &Task, what: &str) {
+    let t = now();
+    let s = unsafe { state() };
+    s.faults = s.faults.saturating_add(1);
+    let mut line = Line::new();
+    let _ = line.write_str("[");
+    duration(&mut line, t);
+    let _ = write!(line, "] fault {}: ", task.name.as_str());
+    crate::fault_name(&mut line, s.raised);
+    let _ = write!(line, ", {what}");
+    emit(line.as_str());
+}

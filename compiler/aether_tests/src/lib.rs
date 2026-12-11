@@ -428,6 +428,12 @@ pub fn build_browser_runtime() -> Option<PathBuf> {
     cross_runtime("wasm32-unknown-unknown", "browser", false)
 }
 
+/// Builds the runtime for native programs on Linux (`cargo build-os`),
+/// for tests that run them on the operating system. `None` if it can't.
+pub fn build_os_runtime() -> Option<PathBuf> {
+    cross_runtime("x86_64-unknown-linux-gnu", "os", false)
+}
+
 /// The browser runtime's release build (`cargo build-browser --release`),
 /// which a page someone downloads is linked with: for tests that show
 /// sizes as a reader would see them.
@@ -512,7 +518,9 @@ fn build_and_run_one(
 ) -> Result<std::process::Output, String> {
     let dir = temp_dir(rel).join(if release { "release" } else { "debug" });
     let mut build = Command::new(&config.aether);
-    build.arg("build");
+    // On the simulator, so that native programs' output is the same on
+    // every run.
+    build.args(["build", "--sim"]);
     if release {
         build.arg("--release");
     }
