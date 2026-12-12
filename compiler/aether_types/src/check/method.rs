@@ -381,7 +381,9 @@ impl Cx<'_> {
                 self.skip_args(args);
                 return Ty::Error;
             };
-            let (params, ret, recv) = (sig.params.clone(), sig.ret.clone(), sig.self_param);
+            let sig = sig.clone();
+            let recv = sig.self_param;
+            let (params, ret) = self.instantiate(span, &name.name, &sig);
             self.calls.push((super::key(self.file, span), d));
             self.async_call(span, d);
             self.private(name, d);
@@ -749,13 +751,15 @@ impl Cx<'_> {
                     );
                     let n = name.name.clone();
                     self.add(i, |d| d.help(format!("call it on the type: `{shown}.{n}(...)`")));
-                    self.arguments(span, &name.name, &sig.params, args);
-                    return sig.ret;
+                    let (params, ret) = self.instantiate(span, &name.name, &sig);
+                    self.arguments(span, &name.name, &params, args);
+                    return ret;
                 };
+                let (params, ret) = self.instantiate(span, &name.name, &sig);
                 Method {
                     recv: p.into(),
-                    params: sig.params,
-                    ret: sig.ret,
+                    params,
+                    ret,
                 }
             }
             None => match self.builtin_method(&t, &name.name) {

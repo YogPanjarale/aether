@@ -577,6 +577,58 @@ fn monitor_decodes_what_the_board_sent() {
     );
 }
 
+/// Generic functions (SPEC F.1) build for the board, and run in a web page:
+/// their instances are ordinary functions to the backend, async ones
+/// included.
+#[test]
+fn generic_functions_build_for_the_board_and_the_browser() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-generics-{}", std::process::id()));
+    let build = |file: &str, var: &str, rt: &std::path::Path| {
+        let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+            .args(["build", "--out-dir"])
+            .arg(&dir)
+            .arg(file)
+            .env(var, rt)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            r.status.success(),
+            "{file}: {}",
+            String::from_utf8_lossy(&r.stderr)
+        );
+    };
+    let Some(rp2040) = aether_tests::build_rp2040_runtime() else {
+        panic!("the RP2040 runtime didn't build: is the thumbv6m-none-eabi target installed?");
+    };
+    build("tests/ui/boards/generics.ae", "AETHER_RT_RP2040_LIB", &rp2040);
+    assert!(dir.join("generics.uf2").is_file());
+
+    let Some(wasm) = aether_tests::build_browser_runtime() else {
+        panic!("the browser runtime didn't build: is the wasm32-unknown-unknown target installed?");
+    };
+    build("tests/ui/browser/generics.ae", "AETHER_RT_WASM_LIB", &wasm);
+    let script = dir.join("run.mjs");
+    std::fs::write(
+        &script,
+        "import { readFileSync } from \"node:fs\";\n\
+         import { start } from \"./generics.js\";\n\
+         const lines = [];\n\
+         const p = await start({ wasm: readFileSync(new URL(\"./generics.wasm\", import.meta.url)), output: (l) => lines.push(l) });\n\
+         setTimeout(() => { p.stop(); console.log(lines.join(\"\\n\")); }, 200);\n",
+    )
+    .unwrap();
+    let node = Command::new("node").arg(&script).output();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let Ok(node) = node else {
+        panic!("`node` is needed to run WebAssembly in the tests");
+    };
+    let out = String::from_utf8_lossy(&node.stdout);
+    assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
+    assert!(out.contains("info main: answer 42"), "{out}");
+}
+
 /// Every program in `examples/shrike/` builds for the board.
 #[test]
 fn the_shrike_lite_examples_build() {

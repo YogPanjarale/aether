@@ -1855,9 +1855,13 @@ let s = pick(true, "left", "right")    // T = Str, from the arguments
   - Arguments that disagree are `E0201` (`expected {integer}, found Str`).
   - A parameter that nothing decides is `E0201` ("the type parameter `T` of `none` isn't known here"); write the type on the binding.
   - Calls through a module (`util.pick(...)`) work the same way.
+- **Methods** in `extend` can be generic, whatever their receiver: `r.tag("adc")`, `r.update(700, 1.5)` on `&var self`, and associated functions such as `Reading.with(9, "made")`.
+- **Async functions** can be generic. Each instance is its own state machine, awaited as usual: `after(42, 2 ms).await`.
 - **Inside the body** a type parameter promises nothing, since bounds come with traits:
   - its values move (`E0301` on a second use), since it isn't `Copy`;
   - `==`, arithmetic and formatting with `{x}` are `E0201`.
   - Borrowing it, storing it in tuples, arrays, slices and options, passing it on and returning it all work.
 - **Code:** each set of type arguments gets its own copy of the function (monomorphisation), named like `util.pick<UInt8>` in `aether debug air`. A generic function that's never called isn't built.
-- **Not yet** (`E0190`): bounds (`<T: Eq>`), constant parameters (`<const N: Size>`), generic methods, generic `async` functions and generic functions exported to JavaScript. Extern functions can't be generic (`E0101`). Generic structs and enums come next.
+- **Everywhere:** instances are ordinary functions to the backend, so generic code builds for every profile, the Shrike-Lite and web pages included.
+- **Never generic:** a function exported to JavaScript (`E0201`), since JavaScript can't choose `T`; export one function per type that calls the generic one. Extern functions can't be generic either (`E0101`).
+- **Not yet** (`E0190`): bounds (`<T: Eq>`) and constant parameters (`<const N: Size>`). Generic structs and enums come next.

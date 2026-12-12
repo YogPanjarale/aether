@@ -1,0 +1,40 @@
+//@ check-pass
+// Generic functions in a program for the Shrike-Lite (SPEC F.1): the
+// instances are built like any function, and their stacks measured.
+// `generic_functions_build_for_the_board_and_the_browser` builds it.
+
+import boards.ShrikeLite
+
+fn pick<T>(left: Bool, a: T, b: T) -> T {
+    if left { a } else { b }
+}
+
+struct Blinker {
+    step: UInt8
+}
+
+extend Blinker {
+    fn next<T>(&var self, on: T, off: T) -> T {
+        self.step = (self.step + 1) % 10
+        pick(self.step < 2, on, off)
+    }
+}
+
+@profile(realtime)
+system Blink {
+    board = ShrikeLite.take()
+
+    task heartbeat every 100 ms deadline 10 ms priority 1
+        owns led = board.pins.gpio4.into_output()
+        state step: UInt8 = 0
+    {
+        var b = Blinker { step: step }
+        let on = b.next(true, false)
+        step = b.step
+        if on {
+            led.set_high()
+        } else {
+            led.set_low()
+        }
+    }
+}

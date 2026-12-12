@@ -248,6 +248,11 @@ fn crossing(
     side: Side,
     ret: bool,
 ) -> Option<(&'static str, String, Option<String>)> {
+    // A generic export is its own error (`E0201`), so its type parameters
+    // aren't reported again here.
+    if t.has_params() {
+        return None;
+    }
     let shown = t.display(res);
     let later = |what: &str| {
         let help = if ret && side == Side::Import {

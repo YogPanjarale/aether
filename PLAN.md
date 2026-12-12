@@ -94,7 +94,7 @@ Chosen by the owner after M3, one row at a time from "Deferred until after M3".
 | Sittings | Work |
 | --- | --- |
 | 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). Done. A REPL is a later row of its own |
-| ~14 | Language features, split in `sessions/106-generics.md`: generic functions (3: 106–108), generic structs and enums (2), constant parameters (1), traits and bounds (4), function types and closures (3), iterator adapters (1). `thread.scope` and `spawn` follow, once closures exist |
+| ~13 | Language features, split in `sessions/106-generics.md`: generic functions (2 of 3 planned: 106–107, done), generic structs and enums (2), constant parameters (1), traits and bounds (4), function types and closures (3), iterator adapters (1). `thread.scope` and `spawn` follow, once closures exist |
 
 ## Cuts if behind
 
@@ -327,3 +327,8 @@ AIR stays in every case: every target depends on it.
   - checked as promising nothing: a `T` moves, and can't be compared, added or printed.
   
   Bounds, constant parameters, generic methods and generic `async` functions are rejected for now (`E0190`). The row's split is in `sessions/106-generics.md`. Generic functions were planned at 3 sittings and the core took 1; the next two go to what generic functions still lack (see the brief) before generic structs. On plan.
+- **Sitting 107 (language features row, 2 of ~13):**
+  - **Lifted:** generic methods, whatever their receiver, and generic `async` functions, each instance its own state machine.
+  - **Exports:** a function exported to JavaScript can't be generic, and that is now a rule (`E0201`), not "not yet".
+  - **New checks:** a build test builds a generic program for the Shrike-Lite and runs one in Node, async included. The VS Code grammar test now covers `<T>`.
+  - **Pace:** generic functions are done in 2 sittings instead of 3, so the row is ~13. Generic structs and enums are next, from sitting 108.

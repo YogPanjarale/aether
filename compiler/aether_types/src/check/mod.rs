@@ -112,28 +112,20 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
             sig.ret.clone(),
             &decl.name.name,
         );
-        if let Some(g) = decl.generics.first() {
-            let exported = item.attrs.iter().any(|a| a.name.name == "export");
-            let what = if owner.is_some() {
-                Some("generic methods")
-            } else if decl.is_async {
-                Some("generic async functions")
-            } else if exported {
-                Some("generic functions exported to JavaScript")
-            } else {
-                None
-            };
-            if let Some(what) = what {
-                let i = cx.error(
-                    g.span,
-                    "E0190",
-                    format!("{what} are not supported yet"),
-                    "a type parameter",
-                );
-                cx.add(i, |d| {
-                    d.help("a plain `fn` can be generic: `fn pick<T>(left: Bool, a: T, b: T) -> T`")
-                });
-            }
+        // JavaScript can't choose a type argument, so there would be no
+        // instance to export.
+        if let Some(g) = decl.generics.first()
+            && item.attrs.iter().any(|a| a.name.name == "export")
+        {
+            let i = cx.error(
+                g.span,
+                "E0201",
+                "a function exported to JavaScript can't be generic".into(),
+                "a type parameter",
+            );
+            cx.add(i, |d| {
+                d.help("export a function for each type that calls the generic one: `fn pick_int(a: Int32, b: Int32) -> Int32 { pick(true, a, b) }`")
+            });
         }
         cx.function(decl, sig, owner);
         diags.extend(cx.diags);

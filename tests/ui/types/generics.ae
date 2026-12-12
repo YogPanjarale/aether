@@ -1,17 +1,12 @@
 //@ check-fail
 // Mistakes with generic functions (SPEC F.1).
 
-struct Counter {
-    n: UInt32
-}
+@profile(wasm_browser)
+system Page {}
 
-extend Counter {
-    // Generic methods come later.
-    fn get<T>(self, x: T) -> T { x }
-}
-
-// So do generic async functions.
-async fn later<T>(x: T) -> T { x }
+// JavaScript can't choose `T`.
+@export(js)
+pub fn exported<T>(x: T) -> T { x }
 
 fn id<T>(x: T) -> T { x }
 

@@ -54,3 +54,10 @@ packet Hk {
 }
 let per = 2
 //  ^^^ - keyword.other.per.aether
+
+fn pick<T>(left: Bool, a: T, b: T) -> T { a }
+// <-- keyword.other.declaration.aether
+// ^^^^ entity.name.function.aether
+//      ^ entity.name.type.aether
+//                        ^ entity.name.type.aether
+//                                    ^ entity.name.type.aether

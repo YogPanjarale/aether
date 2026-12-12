@@ -1,45 +1,37 @@
-error[E0190]: generic methods are not supported yet
-  --> tests/ui/types/generics.ae:10:12
-   |
-10 |     fn get<T>(self, x: T) -> T { x }
-   |            ^ a type parameter
-   |
-help: a plain `fn` can be generic: `fn pick<T>(left: Bool, a: T, b: T) -> T`
-
-error[E0190]: generic async functions are not supported yet
-  --> tests/ui/types/generics.ae:14:16
-   |
-14 | async fn later<T>(x: T) -> T { x }
-   |                ^ a type parameter
-   |
-help: a plain `fn` can be generic: `fn pick<T>(left: Bool, a: T, b: T) -> T`
+error[E0201]: a function exported to JavaScript can't be generic
+ --> tests/ui/types/generics.ae:9:17
+  |
+9 | pub fn exported<T>(x: T) -> T { x }
+  |                 ^ a type parameter
+  |
+help: export a function for each type that calls the generic one: `fn pick_int(a: Int32, b: Int32) -> Int32 { pick(true, a, b) }`
 
 error[E0201]: `==` needs `T` to be `Eq`
-  --> tests/ui/types/generics.ae:28:7
+  --> tests/ui/types/generics.ae:23:7
    |
-28 |     a == b
+23 |     a == b
    |       ^^ `T` is not `Eq`
    |
 note: a type parameter can't promise `Eq` yet: bounds such as `<T: Eq>` come with traits
 
 error[E0201]: `+` can't be applied to `T`
-  --> tests/ui/types/generics.ae:32:7
+  --> tests/ui/types/generics.ae:27:7
    |
-32 |     a + b
+27 |     a + b
    |     - `T`
    |       ^
    |         - `T`
 
 error[E0201]: expected `{integer}`, found `Str`
-  --> tests/ui/types/generics.ae:37:27
+  --> tests/ui/types/generics.ae:32:27
    |
-37 |     let a = pick(true, 1, "one")
+32 |     let a = pick(true, 1, "one")
    |                           ^^^^^ this is `Str`
 
 error[E0201]: the type parameter `T` of `none` isn't known here
-  --> tests/ui/types/generics.ae:39:13
+  --> tests/ui/types/generics.ae:34:13
    |
-39 |     let b = none()
+34 |     let b = none()
    |             ^^^^^^ nothing decides `T`
    |
 help: pass an argument whose type uses `T`, or write the type wanted on the binding

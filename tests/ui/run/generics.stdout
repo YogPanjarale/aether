@@ -4,3 +4,5 @@
 [640 ns] info main: both Some(("x", 2))
 [740 ns] info main: reading 512 true
 [920 ns] info main: filled 0 42
+[1.19 us] info main: methods adc 1 1.5 700 9 made
+[3.002 ms] info later: async 42 later

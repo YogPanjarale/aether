@@ -1,11 +1,34 @@
 //@ run-pass
+//@ run-for: 10ms
 // Generic functions (SPEC F.1): each call decides the type parameters from
 // its arguments or the type wanted, and each set of types gets its own
-// copy of the function, including the generic calls inside it.
+// copy of the function, including the generic calls inside it. Methods
+// and async functions can be generic too.
 
+@derive(Copy)
 struct Reading {
     raw: UInt16
     ok: Bool
+}
+
+extend Reading {
+    fn tag<T>(self, label: T) -> (T, UInt16) {
+        (label, self.raw)
+    }
+
+    fn update<T>(&var self, raw: UInt16, result: T) -> T {
+        self.raw = raw
+        result
+    }
+
+    fn with<T>(raw: UInt16, extra: T) -> (Reading, T) {
+        (Reading { raw: raw, ok: true }, extra)
+    }
+}
+
+async fn after<T>(x: T, wait: Duration) -> T {
+    sleep(wait).await
+    x
 }
 
 fn count<T>(xs: &[T]) -> Size {
@@ -33,7 +56,7 @@ fn put<T>(out: &var [T], at: Size, value: T) {
     out[at] = value
 }
 
-@profile(realtime)
+@profile(native)
 system Generics {
     task main every 1 s {
         let xs = [7, 8, 9]
@@ -54,5 +77,17 @@ system Generics {
         put(&var buf, 3, 42)
         let (first, last) = (buf[0], buf[3])
         log.info("filled {first} {last}")
+        var r2 = Reading { raw: 1, ok: true }
+        let (label, raw) = r2.tag("adc")
+        let done = r2.update(700, 1.5)
+        let (made, extra) = Reading.with(9, "made")
+        let (now, made_raw) = (r2.raw, made.raw)
+        log.info("methods {label} {raw} {done} {now} {made_raw} {extra}")
+    }
+
+    async task later {
+        let n = after(42, 2 ms).await
+        let s = after("later", 1 ms).await
+        log.info("async {n} {s}")
     }
 }

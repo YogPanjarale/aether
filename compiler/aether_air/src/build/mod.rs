@@ -103,6 +103,10 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
     while let Some((d, targs, id)) = cx.queue.pop() {
         let Some(path) = res.def(d).item else { continue };
         let item = &program.file(path.file).ast.items[path.index];
+        let item = match (&item.kind, path.member) {
+            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            _ => item,
+        };
         let ItemKind::Fn(decl) = &item.kind else { continue };
         let name = cx.module.functions[id.0 as usize].name.clone();
         cx.subst = targs;
@@ -171,6 +175,12 @@ impl<'a> Cx<'a> {
         }
         let shown: Vec<String> = targs.iter().map(|t| t.display(self.res)).collect();
         let id = self.reserve(format!("{}<{}>", self.qualified(d), shown.join(", ")));
+        // Calls can see that it's async before its body is built.
+        if let Some(ItemSig::Fn(sig)) = self.types.items.get(&d)
+            && sig.is_async
+        {
+            self.module.functions[id.0 as usize].frame = Some(Frame::default());
+        }
         self.instances.insert((d, targs.clone()), id);
         self.defs.insert(id, (d, targs.clone()));
         self.queue.push((d, targs, id));

@@ -1,0 +1,21 @@
+//@ check-pass
+// Generic functions in a web page (SPEC F.1), async ones included.
+// `generic_functions_build_for_the_board_and_the_browser` runs it in Node.
+
+async fn after<T>(x: T, wait: Duration) -> T {
+    sleep(wait).await
+    x
+}
+
+fn pair<A, B>(a: A, b: B) -> (B, A) {
+    (b, a)
+}
+
+@profile(wasm_browser)
+system Page {
+    async task main {
+        let n = after(41 + 1, 10 ms).await
+        let (s, x) = pair(n, "answer")
+        log.info("{s} {x}")
+    }
+}
