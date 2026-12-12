@@ -662,6 +662,10 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         // A list owns its buffer, so it moves; printing one comes later.
         Ty::Text(_) => matches!(tr, Trait::Eq | Trait::Hash),
         Ty::List(..) | Ty::Map(..) => false,
+        // Without bounds, which come with traits, a type parameter
+        // promises nothing: its values move, and can't be compared or
+        // printed.
+        Ty::Param { .. } => false,
     }
 }
 

@@ -146,6 +146,7 @@ impl<'a> Layouts<'a> {
             | Ty::Endpoint { .. }
             | Ty::Drain(_)
             | Ty::Var(..)
+            | Ty::Param { .. }
             | Ty::Error => {
                 return None;
             }

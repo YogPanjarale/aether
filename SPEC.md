@@ -181,7 +181,7 @@ pub enum SensorFault {
 ### 3.6 Functions
 
 ```text
-fn     = "fn" ident "(" [ param { "," param } ] ")" [ "->" type ] [ "uses" effect { "," effect } ] block
+fn     = "fn" ident [ "<" ident { "," ident } ">" ] "(" [ param { "," param } ] ")" [ "->" type ] [ "uses" effect { "," effect } ] block
 param  = ident ":" type | "self" | "&self" | "&var self"
 ```
 
@@ -191,7 +191,7 @@ param  = ident ":" type | "self" | "&self" | "&var self"
   - An unknown name, a duplicated name or a missing argument is `E0202`.
   - Default values are not in M1.
 - **Not in M1** (`E0190`):
-  - generic parameters on user functions;
+  - bounds and constant parameters on type parameters (generic functions are in Appendix F.1);
   - `requires`, `ensures`, `@recursion` and `const fn`;
   - returning a borrow (a return type containing `&`);
   - closures.
@@ -996,7 +996,7 @@ Memory report · system Mem · profile realtime
 | --- | --- | --- |
 | Index out of bounds | `E0801` unless provable | Runtime check raising `ContractFault` (section 5.5) |
 | Contracts (`requires`, `ensures`, `invariant`, `assume`) | Proven, checked or assumed | Not in M1 |
-| Closures, iterators, user generics, traits, `impl` | Yes | Not in M1. Use `for` loops |
+| Closures, iterators, user generics, traits, `impl` | Yes | Not in M1. Use `for` loops. Generic functions came after M3 (Appendix F.1) |
 | `async` tasks, `await` | Yes | Not in M1. The demo's `downlink` is a low-priority periodic task |
 | `shared`, modes, `supervise` | Yes | Not in M1 (buffer goal). Per-task `on fault restart` or `ignore` only |
 | Register access, `E0701` | Yes | `device` is parsed and validated; SimSat peripherals are built-in types |
@@ -1834,3 +1834,30 @@ From sitting 100. `examples/native/ground` is a ground station written in Aether
   - The second runs the dashboard against the ground station, in Node and, if there's a headless Chromium, in a browser. It checks the page's fields against the simulator's ground side. In the browser it presses Send: the satellite takes `SetMode`, and the page then shows Safe.
 - **The demo** (sitting 103): `examples/native/demo.sh`, described in DEMO.md under "The M3 demo". Its output without the live step is recorded in `examples/native/demo.expected`, and a build test checks it.
 - **Not yet:** several pages at once, and the satellite's log on the page.
+
+## Appendix F. Language features after M3
+
+The milestones are done; this appendix grows as the guide's remaining language features arrive (`PLAN.md`, "After M3").
+
+### F.1 Generic functions
+
+```aether
+fn pick<T>(left: Bool, a: T, b: T) -> T {
+    if left { a } else { b }
+}
+
+let n: UInt8 = pick(false, 3, 4)       // T = UInt8, from the binding
+let s = pick(true, "left", "right")    // T = Str, from the arguments
+```
+
+- A function takes type parameters in `<...>` after its name. They name types in its signature and body, and nowhere else (`E0111` outside it; `E0113` for one name twice).
+- **Calls** decide each type parameter from the arguments and the type wanted, like the `T` of `None` (section 5.1). There is no `f<Int32>(x)`: `<` after a name is a comparison (`E0190`).
+  - Arguments that disagree are `E0201` (`expected {integer}, found Str`).
+  - A parameter that nothing decides is `E0201` ("the type parameter `T` of `none` isn't known here"); write the type on the binding.
+  - Calls through a module (`util.pick(...)`) work the same way.
+- **Inside the body** a type parameter promises nothing, since bounds come with traits:
+  - its values move (`E0301` on a second use), since it isn't `Copy`;
+  - `==`, arithmetic and formatting with `{x}` are `E0201`.
+  - Borrowing it, storing it in tuples, arrays, slices and options, passing it on and returning it all work.
+- **Code:** each set of type arguments gets its own copy of the function (monomorphisation), named like `util.pick<UInt8>` in `aether debug air`. A generic function that's never called isn't built.
+- **Not yet** (`E0190`): bounds (`<T: Eq>`), constant parameters (`<const N: Size>`), generic methods, generic `async` functions and generic functions exported to JavaScript. Extern functions can't be generic (`E0101`). Generic structs and enums come next.

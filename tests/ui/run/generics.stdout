@@ -1,0 +1,6 @@
+[180 ns] info main: counts 3 2
+[290 ns] info main: swapped true 1.5
+[460 ns] info main: picked 4 Some(4) left
+[640 ns] info main: both Some(("x", 2))
+[740 ns] info main: reading 512 true
+[920 ns] info main: filled 0 42

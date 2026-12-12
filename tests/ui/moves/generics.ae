@@ -1,0 +1,17 @@
+//@ check-fail
+// A type parameter's values move: without bounds, `T` isn't `Copy`.
+
+fn twice<T>(x: T) -> (T, T) {
+    (x, x)
+}
+
+fn fill<T>(out: &var [T], value: T) {
+    for i in 0..out.len() {
+        out[i] = value
+    }
+}
+
+// Borrowing is fine.
+fn count<T>(xs: &[T]) -> Size {
+    xs.len()
+}

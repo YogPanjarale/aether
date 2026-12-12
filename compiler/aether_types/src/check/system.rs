@@ -23,6 +23,7 @@ pub(super) struct Found {
     pub consumes: Vec<Key>,
     pub mutates: Vec<Key>,
     pub calls: Vec<(Key, aether_resolve::DefId)>,
+    pub instances: Vec<(Key, Vec<Ty>)>,
 }
 
 impl Found {
@@ -33,6 +34,7 @@ impl Found {
         self.consumes.extend(cx.consumes);
         self.mutates.extend(cx.mutates);
         self.calls.extend(cx.calls);
+        self.instances.extend(cx.instances);
     }
 }
 

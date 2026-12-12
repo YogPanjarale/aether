@@ -1,0 +1,58 @@
+//@ run-pass
+// Generic functions (SPEC F.1): each call decides the type parameters from
+// its arguments or the type wanted, and each set of types gets its own
+// copy of the function, including the generic calls inside it.
+
+struct Reading {
+    raw: UInt16
+    ok: Bool
+}
+
+fn count<T>(xs: &[T]) -> Size {
+    xs.len()
+}
+
+fn swap<A, B>(p: (A, B)) -> (B, A) {
+    let (a, b) = p
+    (b, a)
+}
+
+fn pick<T>(left: Bool, a: T, b: T) -> T {
+    if left { a } else { b }
+}
+
+fn wrap<T>(x: T) -> T? {
+    Some(x)
+}
+
+fn both<T>(x: T, y: T) -> (T, Int32)? {
+    wrap((pick(true, x, y), pick(false, 1, 2)))
+}
+
+fn put<T>(out: &var [T], at: Size, value: T) {
+    out[at] = value
+}
+
+@profile(realtime)
+system Generics {
+    task main every 1 s {
+        let xs = [7, 8, 9]
+        let words = ["a", "b"]
+        let (a, b) = (count(&xs), count(&words))
+        log.info("counts {a} {b}")
+        let (x, y) = swap((1.5, true))
+        log.info("swapped {x} {y}")
+        let n: UInt8 = pick(false, 3, 4)
+        let w = wrap(n)
+        let s = pick(true, "left", "right")
+        log.info("picked {n} {w:?} {s}")
+        let pair = both("x", "y")
+        log.info("both {pair:?}")
+        let r = pick(false, Reading { raw: 1, ok: false }, Reading { raw: 512, ok: true })
+        log.info("reading {r.raw} {r.ok}")
+        var buf = [0 as UInt16; 4]
+        put(&var buf, 3, 42)
+        let (first, last) = (buf[0], buf[3])
+        log.info("filled {first} {last}")
+    }
+}

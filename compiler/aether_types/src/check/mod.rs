@@ -80,6 +80,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
     let mut consumes = std::collections::HashSet::new();
     let mut mutates = std::collections::HashSet::new();
     let mut calls = HashMap::new();
+    let mut instances = HashMap::new();
     for i in 0..res.defs.len() {
         let id = DefId(i as u32);
         let def = res.def(id);
@@ -111,6 +112,29 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
             sig.ret.clone(),
             &decl.name.name,
         );
+        if let Some(g) = decl.generics.first() {
+            let exported = item.attrs.iter().any(|a| a.name.name == "export");
+            let what = if owner.is_some() {
+                Some("generic methods")
+            } else if decl.is_async {
+                Some("generic async functions")
+            } else if exported {
+                Some("generic functions exported to JavaScript")
+            } else {
+                None
+            };
+            if let Some(what) = what {
+                let i = cx.error(
+                    g.span,
+                    "E0190",
+                    format!("{what} are not supported yet"),
+                    "a type parameter",
+                );
+                cx.add(i, |d| {
+                    d.help("a plain `fn` can be generic: `fn pick<T>(left: Bool, a: T, b: T) -> T`")
+                });
+            }
+        }
         cx.function(decl, sig, owner);
         diags.extend(cx.diags);
         exprs.extend(cx.exprs);
@@ -118,6 +142,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
         consumes.extend(cx.consumes);
         mutates.extend(cx.mutates);
         calls.extend(cx.calls);
+        instances.extend(cx.instances);
     }
     for (f, file) in program.files.iter().enumerate() {
         for item in &file.ast.items {
@@ -129,6 +154,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
                 consumes.extend(found.consumes);
                 mutates.extend(found.mutates);
                 calls.extend(found.calls);
+                instances.extend(found.instances);
             }
         }
     }
@@ -136,6 +162,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
     types.consumes = consumes;
     types.mutates = mutates;
     types.calls = calls;
+    types.instances = instances;
     types.locals.extend(locals);
     diags.extend(asyncs::cycles(program, res, types));
     diags.extend(js::check(program, res, types));
@@ -150,6 +177,9 @@ struct Var {
     /// Where an open variable (`VarKind::Any`) came from, to report it if
     /// nothing decides it.
     span: Option<Span>,
+    /// For a type parameter's variable at a call: the parameter's name
+    /// and the function's, for that report.
+    param: Option<(String, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -212,6 +242,9 @@ struct Cx<'a> {
     mutates: Vec<Key>,
     /// User functions that method-style calls resolved to.
     calls: Vec<(Key, DefId)>,
+    /// Calls of generic functions and their type arguments, resolved by
+    /// [`Cx::finish`].
+    instances: Vec<(Key, Vec<Ty>)>,
 }
 
 impl<'a> Cx<'a> {
@@ -252,6 +285,7 @@ impl<'a> Cx<'a> {
             consumes: Vec::new(),
             mutates: Vec::new(),
             calls: Vec::new(),
+            instances: Vec::new(),
         }
     }
 }
@@ -293,6 +327,7 @@ impl Cx<'_> {
             kind,
             bound: None,
             span: None,
+            param: None,
         });
         Ty::Var(id, kind)
     }
@@ -426,7 +461,21 @@ impl Cx<'_> {
                     VarKind::Int => Ty::Int(IntTy::I32),
                     VarKind::Float => Ty::Float(FloatTy::F32),
                     VarKind::Any => {
-                        if let Some(span) = self.vars[r as usize].span.take() {
+                        let param = self.vars[r as usize].param.take();
+                        if let (Some(span), Some((t, f))) = (self.vars[r as usize].span, param) {
+                            self.vars[r as usize].span = None;
+                            let i = self.error(
+                                span,
+                                "E0201",
+                                format!("the type parameter `{t}` of `{f}` isn't known here"),
+                                &format!("nothing decides `{t}`"),
+                            );
+                            self.add(i, |d| {
+                                d.help(format!(
+                                    "pass an argument whose type uses `{t}`, or write the type wanted on the binding"
+                                ))
+                            });
+                        } else if let Some(span) = self.vars[r as usize].span.take() {
                             let i = self.error(
                                 span,
                                 "E0201",
@@ -452,6 +501,40 @@ impl Cx<'_> {
         self.exprs = exprs.into_iter().map(|(k, t)| (k, self.resolve(&t))).collect();
         let locals = std::mem::take(&mut self.locals);
         self.locals = locals.into_iter().map(|(k, t)| (k, self.resolve(&t))).collect();
+        let instances = std::mem::take(&mut self.instances);
+        self.instances = instances
+            .into_iter()
+            .map(|(k, ts)| (k, ts.iter().map(|t| self.resolve(t)).collect()))
+            .collect();
+    }
+
+    /// A call's view of `sig`: its parameters and result, with each type
+    /// parameter replaced by a new variable that the arguments and the
+    /// context decide. The variables are recorded for the call at `span`,
+    /// so code generation builds the right instance.
+    pub(super) fn instantiate(&mut self, span: Span, name: &str, sig: &FnSig) -> (Vec<(String, Ty)>, Ty) {
+        if sig.generics.is_empty() {
+            return (sig.params.clone(), sig.ret.clone());
+        }
+        let f = name.to_string();
+        let vars: Vec<Ty> = sig
+            .generics
+            .iter()
+            .map(|g| {
+                let t = self.new_any(span);
+                if let Ty::Var(v, _) = t {
+                    self.vars[v as usize].param = Some((g.clone(), f.clone()));
+                }
+                t
+            })
+            .collect();
+        self.instances.push((key(self.file, span), vars.clone()));
+        let params = sig
+            .params
+            .iter()
+            .map(|(n, t)| (n.clone(), t.subst(&vars)))
+            .collect();
+        (params, sig.ret.subst(&vars))
     }
 
     // ---- functions and blocks -------------------------------------------------
@@ -1281,8 +1364,17 @@ impl Cx<'_> {
             }
             (_, Some(Ty::Float(f))) => Ty::Float(*f),
             (_, Some(Ty::Quantity(_))) => Ty::Float(FloatTy::F32),
+            // A variable already decided: the literal has its type.
+            (_, Some(t @ Ty::Var(..))) if !matches!(self.shallow(t), Ty::Var(..)) => {
+                let t = self.shallow(t);
+                self.literal(span, n, negative, Some(&t))
+            }
             (Number::Int(v), Some(Ty::Var(x, _))) => {
                 let r = self.root(*x);
+                // A type parameter's variable becomes a number's.
+                if self.vars[r as usize].kind == VarKind::Any {
+                    self.vars[r as usize].kind = VarKind::Int;
+                }
                 self.literals.push((r, span, int(v)));
                 Ty::Var(r, self.vars[r as usize].kind)
             }
@@ -1604,8 +1696,10 @@ impl Cx<'_> {
                 if sig.is_async {
                     self.awaited(span, &format!("`{name}` is an async function, so a call of it"));
                 }
-                self.arguments(span, &name, &sig.params, args);
-                sig.ret.clone()
+                let sig = sig.clone();
+                let (params, ret) = self.instantiate(span, &name, &sig);
+                self.arguments(span, &name, &params, args);
+                ret
             }
             Some(Res::Prelude(p))
                 if p.kind == PreludeKind::Fn && matches!(p.name, "js_event" | "io_event") =>
@@ -2029,6 +2123,11 @@ impl Cx<'_> {
             | Ty::Ring(..)
             | Ty::Owned(_)
             | Ty::Ref { .. } => self.add(i, |d| d.note(format!("every part of `{shown}` must be `{n}`"))),
+            Ty::Param { .. } => self.add(i, |d| {
+                d.note(format!(
+                    "a type parameter can't promise `{n}` yet: bounds such as `<T: {n}>` come with traits"
+                ))
+            }),
             _ => self.add(i, |d| d.note(format!("`{shown}` is never `{n}`"))),
         }
         false

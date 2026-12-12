@@ -1555,24 +1555,33 @@ fn the_batcher_runs_and_stops_on_sigint() {
         .output()
         .unwrap();
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
-    let child = Command::new(dir.join("main"))
+    let mut child = Command::new(dir.join("main"))
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(250));
+    // Interrupt it once both batches are out, not after a fixed time: a
+    // loaded machine (the whole test suite at once) can be slower.
+    use std::io::BufRead;
+    let mut reader = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut text = String::new();
+    while text.lines().filter(|l| l.contains("batch ")).count() < 2 {
+        if reader.read_line(&mut text).unwrap() == 0 {
+            break;
+        }
+    }
     let kill = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
         .unwrap();
     assert!(kill.success());
-    let out = child.wait_with_output().unwrap();
+    std::io::Read::read_to_string(&mut reader, &mut text).unwrap();
+    let status = child.wait().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
-    let text = String::from_utf8_lossy(&out.stdout);
     let messages: Vec<&str> = text
         .lines()
         .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
         .collect();
-    assert_eq!(out.status.code(), Some(130), "{text}");
+    assert_eq!(status.code(), Some(130), "{text}");
     assert_eq!(&messages[..2], batches, "{text}");
     assert_eq!(messages.last(), Some(&"stopped by SIGINT"), "{text}");
 }

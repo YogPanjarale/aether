@@ -191,9 +191,10 @@ impl Cx<'_> {
                     self.skip_args(args);
                     return Ty::Error;
                 };
+                let sig = sig.clone();
                 self.calls.push((super::key(self.file, span), d));
                 self.async_call(span, d);
-                let (params, ret) = (sig.params.clone(), sig.ret.clone());
+                let (params, ret) = self.instantiate(span, &name.name, &sig);
                 self.arguments(span, &name.name, &params, args);
                 ret
             }

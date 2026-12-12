@@ -1,0 +1,16 @@
+error[E0301]: use of moved value `x`
+ --> tests/ui/moves/generics.ae:5:9
+  |
+5 |     (x, x)
+  |      - value moved here
+  |         ^ value used after move
+  |
+note: `T` is not `Copy`, so it moves
+
+error[E0301]: use of moved value `value`
+  --> tests/ui/moves/generics.ae:10:18
+   |
+10 |         out[i] = value
+   |                  ^^^^^ value moved here, in the previous iteration of the loop
+   |
+note: `T` is not `Copy`, so it moves

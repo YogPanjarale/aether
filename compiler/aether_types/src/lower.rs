@@ -36,6 +36,9 @@ pub struct FnSig {
     /// `async fn`: a call is awaited, and runs as part of the caller's
     /// state machine.
     pub is_async: bool,
+    /// Type parameters' names, in order: `Ty::Param { index }` is the
+    /// `index`th.
+    pub generics: Vec<String>,
     pub self_param: Option<SelfParam>,
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
@@ -99,6 +102,9 @@ pub struct Types {
     /// (`module.f()`, `T.f()`, `x.m()`), by file and the call's span. Plain
     /// calls `f()` are in the resolution.
     pub calls: HashMap<(FileId, u32, u32), DefId>,
+    /// The type arguments of each call of a generic function, by file and
+    /// the call's span, in the order of its type parameters.
+    pub instances: HashMap<(FileId, u32, u32), Vec<Ty>>,
     /// The `@derive`s on each struct and enum.
     pub derives: HashMap<DefId, crate::attrs::Derives>,
     /// Each heap's `exhausted` policy, by name (SPEC E.2).
@@ -398,6 +404,7 @@ impl Lower<'_> {
             ),
             ItemKind::Fn(decl) => ItemSig::Fn(FnSig {
                 is_async: decl.is_async,
+                generics: decl.generics.iter().map(|g| g.name.clone()).collect(),
                 self_param: decl.self_param,
                 params: decl
                     .params
@@ -589,6 +596,18 @@ impl Lower<'_> {
                 }
                 t
             }
+            Res::Local(l) => match self.res.local(l).kind {
+                aether_resolve::LocalKind::TypeParam { index } => {
+                    if !args.is_empty() {
+                        self.no_args(file, span, name);
+                    }
+                    Ty::Param {
+                        index,
+                        name: name.to_string(),
+                    }
+                }
+                _ => Ty::Error,
+            },
             _ => Ty::Error,
         }
     }

@@ -248,6 +248,12 @@ pub enum Ty {
     /// it (SPEC 5.1). Only the body checker makes these, and it replaces
     /// them all before it finishes.
     Var(u32, VarKind),
+    /// A generic function's `index`th type parameter, inside its
+    /// signature and body. A call replaces it ([`Ty::subst`]).
+    Param {
+        index: u32,
+        name: String,
+    },
     /// The type of something that already has an error. It's compatible
     /// with everything, so one mistake gives one diagnostic (SPEC 12.1).
     Error,
@@ -322,7 +328,75 @@ impl Ty {
             Ty::Var(_, VarKind::Int) => "{integer}".into(),
             Ty::Var(_, VarKind::Float) => "{float}".into(),
             Ty::Var(_, VarKind::Any) => "_".into(),
+            Ty::Param { name, .. } => name.clone(),
             Ty::Error => "{error}".into(),
+        }
+    }
+
+    /// The type with each type parameter replaced by its argument.
+    pub fn subst(&self, args: &[Ty]) -> Ty {
+        if args.is_empty() {
+            return self.clone();
+        }
+        let s = |t: &Ty| Box::new(t.subst(args));
+        match self {
+            Ty::Param { index, .. } => args.get(*index as usize).cloned().unwrap_or(Ty::Error),
+            Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| t.subst(args)).collect()),
+            Ty::Array(t, n) => Ty::Array(s(t), n.clone()),
+            Ty::Slice(t) => Ty::Slice(s(t)),
+            Ty::Ref { mutable, inner } => Ty::Ref {
+                mutable: *mutable,
+                inner: s(inner),
+            },
+            Ty::Option(t) => Ty::Option(s(t)),
+            Ty::Result(t, e) => Ty::Result(s(t), s(e)),
+            Ty::Full(t) => Ty::Full(s(t)),
+            Ty::OutOfMemory(t) => Ty::OutOfMemory(s(t)),
+            Ty::Vec(t, n) => Ty::Vec(s(t), n.clone()),
+            Ty::Ring(t, n) => Ty::Ring(s(t), n.clone()),
+            Ty::Channel {
+                elem,
+                capacity,
+                overflow,
+            } => Ty::Channel {
+                elem: s(elem),
+                capacity: capacity.clone(),
+                overflow: *overflow,
+            },
+            Ty::Pool(t, n) => Ty::Pool(s(t), n.clone()),
+            Ty::List(t, h) => Ty::List(s(t), h.clone()),
+            Ty::Map(k, v, h) => Ty::Map(s(k), s(v), h.clone()),
+            Ty::Owned(t) => Ty::Owned(s(t)),
+            Ty::Endpoint { rx, channel } => Ty::Endpoint {
+                rx: *rx,
+                channel: s(channel),
+            },
+            Ty::Drain(t) => Ty::Drain(s(t)),
+            t => t.clone(),
+        }
+    }
+
+    /// Whether a type parameter appears in it.
+    pub fn has_params(&self) -> bool {
+        match self {
+            Ty::Param { .. } => true,
+            Ty::Tuple(ts) => ts.iter().any(Ty::has_params),
+            Ty::Array(t, _)
+            | Ty::Slice(t)
+            | Ty::Ref { inner: t, .. }
+            | Ty::Option(t)
+            | Ty::Full(t)
+            | Ty::OutOfMemory(t)
+            | Ty::Vec(t, _)
+            | Ty::Ring(t, _)
+            | Ty::Channel { elem: t, .. }
+            | Ty::Pool(t, _)
+            | Ty::List(t, _)
+            | Ty::Owned(t)
+            | Ty::Endpoint { channel: t, .. }
+            | Ty::Drain(t) => t.has_params(),
+            Ty::Result(a, b) | Ty::Map(a, b, _) => a.has_params() || b.has_params(),
+            _ => false,
         }
     }
 }

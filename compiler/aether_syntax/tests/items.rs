@@ -173,8 +173,12 @@ fn error_messages() {
         ("trait Shape { }", &["error[E0190]: `trait` is not supported yet"]),
         ("impl Foo { }", &["error[E0190]: `impl` is not supported yet"]),
         (
-            "fn id<T>(x: T) -> T { x }",
-            &["error[E0190]: generic parameters on functions are not supported yet"],
+            "fn id<T: Eq>(x: T) -> T { x }",
+            &["error[E0190]: bounds on type parameters are not supported yet"],
+        ),
+        (
+            "fn id<const N: Size>(x: Int32) -> Int32 { x }",
+            &["error[E0190]: constant parameters are not supported yet"],
         ),
         (
             "struct P { a: Int32, b: Int32 }",

@@ -100,13 +100,13 @@ impl Fb<'_, '_> {
             .cx
             .defs
             .get(&f)
-            .and_then(|d| match self.cx.types.items.get(d) {
-                Some(aether_types::ItemSig::Fn(sig)) => Some(sig),
+            .and_then(|(d, targs)| match self.cx.types.items.get(d) {
+                Some(aether_types::ItemSig::Fn(sig)) => Some((sig, targs)),
                 _ => None,
             });
-        if let Some(sig) = sig {
+        if let Some((sig, targs)) = sig {
             let has_self = sig.self_param.is_some();
-            let params: Vec<aether_types::Ty> = sig.params.iter().map(|(_, t)| t.clone()).collect();
+            let params: Vec<aether_types::Ty> = sig.params.iter().map(|(_, t)| t.subst(targs)).collect();
             let mut out: Vec<Option<Ty>> = Vec::new();
             if has_self {
                 out.push(None);
@@ -244,7 +244,7 @@ impl Fb<'_, '_> {
                     Some(Res::Def(d))
                         if matches!(self.cx.res.def(d).kind, DefKind::Fn | DefKind::Method { .. }) =>
                     {
-                        self.user_call(dest, d, None, args);
+                        self.user_call(dest, d, None, args, e.span);
                     }
                     Some(Res::Prelude(p)) if p.kind == PreludeKind::Fn => {
                         if let [a] = args.as_slice() {
@@ -284,7 +284,16 @@ impl Fb<'_, '_> {
     }
 
     /// A call to a user function, with its receiver already worked out.
-    fn user_call(&mut self, dest: Place, d: DefId, recv: Option<Operand>, args: &[Arg]) {
+    /// A generic function's call is to the instance for its type arguments,
+    /// which the type checker recorded at `span`.
+    fn user_call(
+        &mut self,
+        dest: Place,
+        d: DefId,
+        recv: Option<Operand>,
+        args: &[Arg],
+        span: aether_syntax::Span,
+    ) {
         let Some(aether_types::ItemSig::Fn(sig)) = self.cx.types.items.get(&d) else {
             return;
         };
@@ -292,7 +301,14 @@ impl Fb<'_, '_> {
         let ops = self.arguments(&names, args);
         let mut all: Vec<Operand> = recv.into_iter().collect();
         all.extend(ops);
-        let f = self.cx.fns[&d];
+        let targs: Vec<aether_types::Ty> = self
+            .cx
+            .types
+            .instances
+            .get(&(self.file, span.lo, span.hi))
+            .map(|ts| ts.iter().map(|t| t.subst(&self.cx.subst)).collect())
+            .unwrap_or_default();
+        let f = self.cx.instance(d, targs);
         self.call(Callee::Fn(f), all, dest);
     }
 
@@ -378,7 +394,7 @@ impl Fb<'_, '_> {
                 };
                 self.receiver(receiver, how)
             });
-            self.user_call(dest, d, recv, args);
+            self.user_call(dest, d, recv, args, e.span);
             return;
         }
         let values = |fb: &mut Self| args.iter().map(|a| fb.operand(&a.value)).collect::<Vec<_>>();

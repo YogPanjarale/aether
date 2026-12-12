@@ -1,0 +1,18 @@
+error[E0111]: cannot find type `T` in this scope
+ --> tests/ui/resolve/generics.ae:7:13
+  |
+7 | fn other(x: T) -> Int32 { 0 }
+  |             ^ not found
+
+error[E0111]: `T` is a type parameter, not a value
+  --> tests/ui/resolve/generics.ae:11:13
+   |
+11 |     let y = T
+   |             ^ a type
+
+error[E0113]: the type parameter `T` is defined more than once
+  --> tests/ui/resolve/generics.ae:16:12
+   |
+16 | fn pair<T, T>(a: T) -> Int32 { 0 }
+   |         - first defined here
+   |            ^ defined again here

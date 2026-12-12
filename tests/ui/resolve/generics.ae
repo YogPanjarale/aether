@@ -1,0 +1,16 @@
+//@ check-fail
+// Type parameters name types, inside their own function only.
+
+fn id<T>(x: T) -> T { x }
+
+// Each function's parameters are its own.
+fn other(x: T) -> Int32 { 0 }
+
+// A type parameter isn't a value.
+fn value<T>(x: T) -> Int32 {
+    let y = T
+    0
+}
+
+// Two parameters with one name.
+fn pair<T, T>(a: T) -> Int32 { 0 }

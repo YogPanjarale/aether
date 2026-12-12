@@ -114,6 +114,11 @@ pub enum LocalKind {
     /// A task's `owns` or `state` name. Both are mutable in the body.
     Owns,
     State,
+    /// A function's type parameter: `T` in `fn first<T>(...)`, the
+    /// `index`th. It names a type, not a value.
+    TypeParam {
+        index: u32,
+    },
 }
 
 impl LocalKind {
@@ -127,6 +132,7 @@ impl LocalKind {
             LocalKind::Heap => "heap",
             LocalKind::Owns => "owns",
             LocalKind::State => "state",
+            LocalKind::TypeParam { .. } => "type parameter",
         }
     }
 }
@@ -783,6 +789,15 @@ impl<'c, 'p> Walker<'c, 'p> {
             },
             "Self" => return self.self_type_name(ident),
             name => match self.lookup_local(name).or_else(|| self.lookup_global_value(name)) {
+                Some(Res::Local(id)) if matches!(self.cx.res.local(id).kind, LocalKind::TypeParam { .. }) => {
+                    self.error(
+                        ident.span,
+                        "E0111",
+                        format!("`{name}` is a type parameter, not a value"),
+                        "a type",
+                    );
+                    return None;
+                }
                 Some(res) => res,
                 None => {
                     self.not_found(ident, "");
@@ -859,6 +874,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             Res::Def(id) if self.cx.res.def(id).kind.is_type() => return,
             Res::Prelude(p) if p.kind == PreludeKind::Type => return,
             Res::SelfType(_) | Res::Error => return,
+            Res::Local(id) if matches!(self.cx.res.local(id).kind, LocalKind::TypeParam { .. }) => return,
             Res::Def(id) => self.cx.res.def(id).kind.describe(),
             Res::Module(_) => "module",
             Res::Prelude(p) if p.kind == PreludeKind::Value => "variant",
@@ -976,6 +992,14 @@ impl<'c, 'p> Walker<'c, 'p> {
         self.self_type = self_type;
         self.self_value = decl.self_param.is_some();
         self.push();
+        // Type parameters first: the parameters' types use them.
+        let generics: Vec<_> = decl
+            .generics
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (g, LocalKind::TypeParam { index: i as u32 }))
+            .collect();
+        self.declare_distinct(&generics, "the type parameter");
         for p in &decl.params {
             self.ty(&p.ty);
         }

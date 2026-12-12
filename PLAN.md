@@ -94,6 +94,7 @@ Chosen by the owner after M3, one row at a time from "Deferred until after M3".
 | Sittings | Work |
 | --- | --- |
 | 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). Done. A REPL is a later row of its own |
+| ~14 | Language features, split in `sessions/106-generics.md`: generic functions (3: 106–108), generic structs and enums (2), constant parameters (1), traits and bounds (4), function types and closures (3), iterator adapters (1). `thread.scope` and `spawn` follow, once closures exist |
 
 ## Cuts if behind
 
@@ -112,7 +113,7 @@ AIR stays in every case: every target depends on it.
 - A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
 - A Cranelift backend for fast debug builds.
 - A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget. **Started in sitting 104** (see "After M3").
-- User-written generics, flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
+- User-written generics (**started in sitting 106**, see "After M3"), flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
 - Release packaging with LLVM and lld bundled: about 3–4 sittings.
 
 ## Check-ins
@@ -320,3 +321,9 @@ AIR stays in every case: every target depends on it.
   - **`report schedule`:** its estimating run is now `aether sim --jit --timing` in a child process; a program for a board keeps the linked build. On `tests/ui/m1/report-schedule-estimates.ae` the report took about 0.53 s against 0.8–1.2 s.
   - **The UI tests:** `run-pass` tests run their debug build in the JIT and their release build linked, and the two must match, so all 29 also check the JIT against linked code. The UI suite took 18.8 s against 28.5 s, one run each.
   - **`aether sim --timing`** is added. **The JIT row took its 2 sittings.** A REPL stays deferred.
+- **Sitting 106 (after M3: language features row, 1 of ~14):** the owner chose language features. Generic functions (SPEC F.1):
+  - `fn pick<T>(...)`, with type parameters inferred at each call from the arguments and the type wanted;
+  - one copy built per set of type arguments;
+  - checked as promising nothing: a `T` moves, and can't be compared, added or printed.
+  
+  Bounds, constant parameters, generic methods and generic `async` functions are rejected for now (`E0190`). The row's split is in `sessions/106-generics.md`. Generic functions were planned at 3 sittings and the core took 1; the next two go to what generic functions still lack (see the brief) before generic structs. On plan.

@@ -38,6 +38,9 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         copy: HashMap::new(),
         fns: HashMap::new(),
         defs: HashMap::new(),
+        instances: HashMap::new(),
+        queue: Vec::new(),
+        subst: Vec::new(),
         items: HashMap::new(),
     };
     cx.module.board = program
@@ -59,6 +62,11 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
             continue;
         }
         let Some(path) = def.item else { continue };
+        // A generic function is built once for each set of type arguments
+        // it's called with (`Cx::instance`).
+        if matches!(types.items.get(&d), Some(aether_types::ItemSig::Fn(sig)) if !sig.generics.is_empty()) {
+            continue;
+        }
         let id = cx.reserve(cx.qualified(d));
         // Calls can see that it's async before its body is built.
         if let Some(aether_types::ItemSig::Fn(sig)) = types.items.get(&d)
@@ -67,7 +75,7 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
             cx.module.functions[id.0 as usize].frame = Some(Frame::default());
         }
         cx.fns.insert(d, id);
-        cx.defs.insert(id, d);
+        cx.defs.insert(id, (d, Vec::new()));
         bodies.push((d, path, id));
     }
     for (d, path, id) in bodies {
@@ -77,7 +85,7 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
             _ => item,
         };
         let ItemKind::Fn(decl) = &item.kind else { continue };
-        let f = cx.function(d, path.file, decl);
+        let f = cx.function(d, path.file, decl, cx.qualified(d));
         cx.module.functions[id.0 as usize] = f;
         if decl.extern_js {
             cx.module.js_imports.push(JsImport {
@@ -91,6 +99,17 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         }
     }
     cx.systems();
+    // Generic functions' instances, including those instances call.
+    while let Some((d, targs, id)) = cx.queue.pop() {
+        let Some(path) = res.def(d).item else { continue };
+        let item = &program.file(path.file).ast.items[path.index];
+        let ItemKind::Fn(decl) = &item.kind else { continue };
+        let name = cx.module.functions[id.0 as usize].name.clone();
+        cx.subst = targs;
+        let f = cx.function(d, path.file, decl, name);
+        cx.subst = Vec::new();
+        cx.module.functions[id.0 as usize] = f;
+    }
     cx.module
 }
 
@@ -113,8 +132,16 @@ pub(crate) struct Cx<'a> {
     /// Which ADTs are `Copy`.
     copy: HashMap<AdtId, bool>,
     fns: HashMap<DefId, FnId>,
-    /// The other way: the definition each source function comes from.
-    defs: HashMap<FnId, DefId>,
+    /// The other way: the definition each source function comes from,
+    /// and the type arguments of a generic function's instance.
+    defs: HashMap<FnId, (DefId, Vec<aether_types::Ty>)>,
+    /// Instances of generic functions, by definition and type arguments.
+    instances: HashMap<(DefId, Vec<aether_types::Ty>), FnId>,
+    /// Instances reserved and not yet built.
+    queue: Vec<(DefId, Vec<aether_types::Ty>, FnId)>,
+    /// The type arguments of the function being built, which its
+    /// `Ty::Param`s stand for.
+    subst: Vec<aether_types::Ty>,
     /// Channels and pools, by their resolved name.
     items: HashMap<LocalId, SysItem>,
 }
@@ -130,6 +157,24 @@ impl<'a> Cx<'a> {
             DefKind::Method { owner } => format!("{module}.{}.{}", self.res.def(owner).name, def.name),
             _ => format!("{module}.{}", def.name),
         }
+    }
+
+    /// The function a call of `d` with type arguments `targs` (none for
+    /// a function that isn't generic) goes to: for a generic function, its
+    /// instance for them, reserved and queued the first time.
+    fn instance(&mut self, d: DefId, targs: Vec<aether_types::Ty>) -> FnId {
+        if targs.is_empty() {
+            return self.fns[&d];
+        }
+        if let Some(&id) = self.instances.get(&(d, targs.clone())) {
+            return id;
+        }
+        let shown: Vec<String> = targs.iter().map(|t| t.display(self.res)).collect();
+        let id = self.reserve(format!("{}<{}>", self.qualified(d), shown.join(", ")));
+        self.instances.insert((d, targs.clone()), id);
+        self.defs.insert(id, (d, targs.clone()));
+        self.queue.push((d, targs, id));
+        id
     }
 
     /// Adds a function to be filled in later.
@@ -400,6 +445,11 @@ impl<'a> Cx<'a> {
             | T::Drain(_)
             | T::Var(..)
             | T::Error => Ty::unit(),
+            // The argument of the instance being built.
+            T::Param { index, .. } => match self.subst.get(*index as usize).cloned() {
+                Some(t) => self.ty(&t),
+                None => Ty::unit(),
+            },
         }
     }
 
@@ -487,11 +537,10 @@ impl<'a> Cx<'a> {
     }
 
     /// Lowers one function or method.
-    fn function(&mut self, d: DefId, file: FileId, decl: &ast::FnDecl) -> Function {
+    fn function(&mut self, d: DefId, file: FileId, decl: &ast::FnDecl, name: String) -> Function {
         let Some(ItemSig::Fn(sig)) = self.types.items.get(&d) else {
             unreachable!("a checked function has a signature")
         };
-        let name = self.qualified(d);
         let ret = self.ty(&sig.ret);
         let res = self.res;
         let mut fb = Fb::new(self, file, name, FnKind::Fn, ret);

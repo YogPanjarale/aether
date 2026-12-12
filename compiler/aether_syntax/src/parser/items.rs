@@ -643,8 +643,17 @@ impl<'a> Parser<'a> {
                 return false;
             }
             p.bump();
-            let (name, self_param, params, ret, effects) = p.parse_sig();
+            let (name, generics, self_param, params, ret, effects) = p.parse_sig();
             let Some(name) = name else { return false };
+            if let Some(g) = generics.first() {
+                p.error(
+                    "E0101",
+                    "a function in an `extern` block can't be generic",
+                    g.span,
+                    "a type parameter",
+                    None,
+                );
+            }
             if self_param.is_some() {
                 p.error(
                     "E0101",
@@ -674,6 +683,7 @@ impl<'a> Parser<'a> {
                     extern_js: !runtime,
                     extern_rt: runtime,
                     name,
+                    generics: Vec::new(),
                     self_param: None,
                     params,
                     ret,
@@ -695,20 +705,85 @@ impl<'a> Parser<'a> {
         Some(first.kind)
     }
 
-    /// A function's signature after `fn`: name, `self`, parameters, result
-    /// and effects.
+    /// A function's type parameters, `<T, U>`, if there are any. Bounds
+    /// (`T: Ord`) and constant parameters (`const N: Size`) come later.
+    fn parse_generics(&mut self) -> Vec<Ident> {
+        let mut out = Vec::new();
+        if !self.eat(&T::Lt) {
+            return out;
+        }
+        loop {
+            if self.at(&T::Gt) {
+                break;
+            }
+            if self.at_kw(K::Const) {
+                let span = self.peek_span();
+                self.error(
+                    "E0190",
+                    "constant parameters are not supported yet",
+                    span,
+                    "a constant parameter",
+                    Some("type parameters work: `fn first<T>(xs: [T; 3]) -> T`"),
+                );
+                self.skip_generics_rest();
+                return out;
+            }
+            let Some(name) = self.ident("a type parameter") else {
+                self.skip_generics_rest();
+                return out;
+            };
+            out.push(name);
+            if self.at(&T::Colon) {
+                let span = self.peek_span();
+                self.error(
+                    "E0190",
+                    "bounds on type parameters are not supported yet",
+                    span,
+                    "a bound",
+                    Some("bounds come with traits, which Aether doesn't have yet; a parameter without a bound can be moved, borrowed, stored and returned"),
+                );
+                self.skip_generics_rest();
+                return out;
+            }
+            if !self.eat(&T::Comma) {
+                break;
+            }
+        }
+        self.expect(&T::Gt);
+        out
+    }
+
+    /// Skips to the end of a list of type parameters after an error.
+    fn skip_generics_rest(&mut self) {
+        loop {
+            match self.peek() {
+                T::Gt => {
+                    self.bump();
+                    return;
+                }
+                T::Eof | T::LBrace | T::LParen => return,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
+    }
+
+    /// A function's signature after `fn`: name, type parameters, `self`,
+    /// parameters, result and effects.
     #[allow(clippy::type_complexity)]
     fn parse_sig(
         &mut self,
     ) -> (
         Option<Ident>,
+        Vec<Ident>,
         Option<SelfParam>,
         Vec<Param>,
         Option<Type>,
         Vec<Effect>,
     ) {
         let name = self.ident("a function name");
-        self.reject_generics("functions");
+        let generics = self.parse_generics();
         let (self_param, params) = self.parse_params();
         let ret = if self.eat(&T::Arrow) {
             Some(self.parse_type())
@@ -729,13 +804,13 @@ impl<'a> Parser<'a> {
                 self.ensure_progress(before);
             }
         }
-        (name, self_param, params, ret, effects)
+        (name, generics, self_param, params, ret, effects)
     }
 
     fn parse_fn(&mut self) -> Option<FnDecl> {
         let header = self.header(|p| {
             p.bump();
-            let (name, self_param, params, ret, effects) = p.parse_sig();
+            let (name, generics, self_param, params, ret, effects) = p.parse_sig();
             if let T::Keyword(kw @ (K::Requires | K::Ensures)) = p.peek() {
                 let kw = *kw;
                 let span = p.peek_span();
@@ -750,15 +825,16 @@ impl<'a> Parser<'a> {
                     p.bump();
                 }
             }
-            (name, self_param, params, ret, effects)
+            (name, generics, self_param, params, ret, effects)
         });
-        let (name, self_param, params, ret, effects) = header;
+        let (name, generics, self_param, params, ret, effects) = header;
         let body = self.parse_block();
         Some(FnDecl {
             is_async: false,
             extern_js: false,
             extern_rt: false,
             name: name?,
+            generics,
             self_param,
             params,
             ret,

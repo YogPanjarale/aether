@@ -420,6 +420,10 @@ pub fn item(it: &Item) -> String {
                 _ => "fn",
             };
             let mut s = format!("({kind} {}", f.name.name);
+            if !f.generics.is_empty() {
+                let names: Vec<&str> = f.generics.iter().map(|g| g.name.as_str()).collect();
+                write!(s, " <{}>", names.join(" ")).unwrap();
+            }
             match f.self_param {
                 Some(SelfParam::Value) => s.push_str(" self"),
                 Some(SelfParam::Ref) => s.push_str(" &self"),

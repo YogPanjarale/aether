@@ -474,6 +474,8 @@ pub struct FnDecl {
     /// `aether_rt_<name>`. Only standard modules may declare one (`net.tcp`).
     pub extern_rt: bool,
     pub name: Ident,
+    /// Type parameters: `fn first<T>(...)`.
+    pub generics: Vec<Ident>,
     pub self_param: Option<SelfParam>,
     pub params: Vec<Param>,
     pub ret: Option<Type>,

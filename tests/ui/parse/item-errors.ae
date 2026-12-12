@@ -6,7 +6,7 @@ const A = )
 
 struct P { x: Int32, y: Int32 }
 
-fn id<T>(x: T) -> T { x }
+fn id<T: Eq>(x: T) -> T { x }
 
 let global = 5
 
