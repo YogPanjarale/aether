@@ -351,7 +351,11 @@ impl<'a> Mv<'a> {
             }),
             Ty::Param { .. } if m.into.is_none() => self.add(i, |d| {
                 d.note(format!("`{shown}` is not `Copy`, so it moves"))
-                    .help(format!("add the bound `{shown}: Copy` to copy it instead"))
+                    .help(if shown.contains('.') {
+                        format!("add `where {shown}: Copy` to copy it instead")
+                    } else {
+                        format!("add the bound `{shown}: Copy` to copy it instead")
+                    })
             }),
             _ => {
                 self.add(i, |d| d.note(format!("`{shown}` is not `Copy`, so it moves")));
@@ -453,7 +457,11 @@ impl<'a> Mv<'a> {
                     ),
                     Ty::Adt(..) => format!("borrow it with `&` instead, or add `@derive(Copy)` to `{shown}`"),
                     Ty::Param { .. } => {
-                        format!("borrow it with `&` instead, or add the bound `{shown}: Copy`")
+                        if shown.contains('.') {
+                            format!("borrow it with `&` instead, or add `where {shown}: Copy`")
+                        } else {
+                            format!("borrow it with `&` instead, or add the bound `{shown}: Copy`")
+                        }
                     }
                     _ => "borrow it with `&` instead".into(),
                 };

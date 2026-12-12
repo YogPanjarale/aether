@@ -186,6 +186,7 @@ fn kind_name(kind: &ItemKind) -> &'static str {
         ItemKind::Extend { trait_: Some(_), .. } => "`impl`",
         ItemKind::Extend { .. } => "`extend`",
         ItemKind::Trait { .. } => "trait",
+        ItemKind::AssocType { .. } => "associated type",
         ItemKind::Error => "item",
     }
 }

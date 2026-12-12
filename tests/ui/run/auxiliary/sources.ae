@@ -1,0 +1,8 @@
+// A trait with an associated type, declared in another module, for
+// `run/assoc-types.ae`.
+
+/// Something that gives values one at a time.
+pub trait Source {
+    type Item
+    fn take(&var self) -> Self.Item
+}

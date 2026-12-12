@@ -11,6 +11,28 @@ use aether_syntax::ast::{FnDecl, Item, ItemKind, SelfParam};
 use crate::lower::{self, FnSig, ItemSig, Types};
 use crate::ty::Ty;
 
+/// `T.Output` for a struct or enum `T` with type arguments `args`: the
+/// type its `impl` of `trait_` names (SPEC F.8).
+pub fn project(
+    res: &Resolution,
+    types: &Types,
+    owner: DefId,
+    args: &[Ty],
+    trait_: DefId,
+    name: &str,
+) -> Option<Ty> {
+    let alias = res
+        .impl_types
+        .get(&(trait_, owner))?
+        .iter()
+        .copied()
+        .find(|&d| res.def(d).name == name)?;
+    match types.items.get(&alias)? {
+        ItemSig::Alias(t) => Some(t.subst(args)),
+        _ => None,
+    }
+}
+
 /// Checks every `impl` block against its trait. Runs after constant
 /// evaluation, so lengths in the signatures are values and compare exactly.
 pub fn check_impls(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
@@ -111,6 +133,53 @@ impl<'a> Check<'a> {
         }
         // `Self` inside the block: the type with the block's parameters.
         let self_ty = Ty::Adt(imp.owner, lower::self_args(self.program, imp.file, top.span));
+        // The block's associated types against the trait's.
+        let declared_types = self.res.trait_types.get(&imp.trait_).cloned().unwrap_or_default();
+        let mut assoc: HashMap<String, Ty> = HashMap::new();
+        for &d in self
+            .res
+            .impl_types
+            .get(&(imp.trait_, imp.owner))
+            .into_iter()
+            .flatten()
+        {
+            let def = self.res.def(d);
+            if !declared_types.contains(&def.name) {
+                if let Some((file, span)) = def.site {
+                    let i = self.error(
+                        file,
+                        span,
+                        format!("`{}` is not an associated type of `{trait_}`", def.name),
+                        "not in the trait",
+                    );
+                    self.help(
+                        i,
+                        format!("declare it in `trait {trait_}` as `type {}`", def.name),
+                    );
+                }
+                continue;
+            }
+            if let Some(ItemSig::Alias(t)) = self.types.items.get(&d) {
+                assoc.insert(def.name.clone(), t.clone());
+            }
+        }
+        let missing_types: Vec<String> = declared_types
+            .iter()
+            .filter(|n| !assoc.contains_key(*n))
+            .map(|n| format!("`type {n} = ...`"))
+            .collect();
+        if !missing_types.is_empty() {
+            let i = self.error(
+                imp.file,
+                trait_name.span,
+                format!(
+                    "`{ty_name}` doesn't name the associated type{} of `{trait_}`",
+                    if missing_types.len() == 1 { "" } else { "s" }
+                ),
+                "missing an associated type",
+            );
+            self.help(i, format!("add {}", missing_types.join(", ")));
+        }
         let mut given: Vec<&str> = Vec::new();
         for m in items {
             let ItemKind::Fn(decl) = &m.kind else { continue };
@@ -133,7 +202,7 @@ impl<'a> Check<'a> {
                 continue;
             };
             if let (Some(want), Some(have)) = (self.method(t), self.method(id)) {
-                self.compare(&trait_, &self_ty, &want, &have);
+                self.compare(&trait_, &self_ty, &assoc, &want, &have);
             }
         }
         let missing: Vec<DefId> = declared
@@ -178,15 +247,25 @@ impl<'a> Check<'a> {
 
     /// The implementation `have` against the trait's `want`, whose `Self`
     /// is `self_ty`.
-    fn compare(&mut self, trait_: &str, self_ty: &Ty, want: &Method<'a>, have: &Method<'a>) {
+    fn compare(
+        &mut self,
+        trait_: &str,
+        self_ty: &Ty,
+        assoc: &HashMap<String, Ty>,
+        want: &Method<'a>,
+        have: &Method<'a>,
+    ) {
         let name = have.decl.name.name.clone();
         let span = have.decl.name.span;
         let file = have.file;
         // What the trait's signature says, in the block's terms: `Self` is
         // the type, and the method's own parameters are the block's.
-        let own = have.sig.generics.len() - have.sig.outer;
-        let want_own = want.sig.generics.len() - want.sig.outer;
-        if own != want_own || have.sig.consts[have.sig.outer..] != want.sig.consts[want.sig.outer..] {
+        let own = have.sig.generics.len() - have.sig.outer - have.sig.assoc.len();
+        let want_own = want.sig.generics.len() - want.sig.outer - want.sig.assoc.len();
+        if own != want_own
+            || have.sig.consts[have.sig.outer..have.sig.outer + own]
+                != want.sig.consts[want.sig.outer..want.sig.outer + want_own]
+        {
             let i = self.error(
                 file,
                 span,
@@ -212,6 +291,13 @@ impl<'a> Check<'a> {
                 }
             }
         }));
+        // `Self.Output` is the block's `type Output = ...`.
+        args.extend(
+            want.sig
+                .assoc
+                .iter()
+                .map(|a| assoc.get(&a.name).cloned().unwrap_or(Ty::Error)),
+        );
         let show = |t: &Ty| t.display(self.res);
         if have.sig.self_param != want.sig.self_param {
             let i = self.error(

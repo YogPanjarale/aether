@@ -1,0 +1,13 @@
+//@ check-fail
+// An associated type promises nothing it isn't bounded by: without
+// `where S.Item: Copy`, its values move (SPEC F.8).
+
+trait Source {
+    type Item
+    fn take(&var self) -> Self.Item
+}
+
+fn twice<S: Source>(s: &var S) -> (S.Item, S.Item) {
+    let a = s.take()
+    (a, a)
+}

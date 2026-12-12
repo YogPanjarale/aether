@@ -1,0 +1,40 @@
+error[E0211]: `Extra` is not an associated type of `Source`
+  --> tests/ui/types/assoc-types.ae:20:10
+   |
+20 |     type Extra = Bool
+   |          ^^^^^ not in the trait
+   |
+help: declare it in `trait Source` as `type Extra`
+
+error[E0211]: `take` returns `Str` here, but `Int32` in `Source`
+  --> tests/ui/types/assoc-types.ae:21:27
+   |
+10 |     fn take(&var self) -> Self.Item
+   |     ------------------------------- the trait's declaration
+...
+21 |     fn take(&var self) -> Str { "no" }
+   |                           ^^^ a different return type
+
+error[E0211]: `Odd` doesn't name the associated type of `Source`
+  --> tests/ui/types/assoc-types.ae:24:6
+   |
+24 | impl Source for Odd {
+   |      ^^^^^^ missing an associated type
+   |
+help: add `type Item = ...`
+
+error[E0201]: `>` needs `S.Item` to be `Ord`
+  --> tests/ui/types/assoc-types.ae:36:7
+   |
+36 |     a > b
+   |       ^ `S.Item` is not `Ord`
+   |
+help: add `where S.Item: Ord` after the signature
+
+error[E0212]: `P` doesn't implement `Ord`, which `S.Item` of `largest` needs
+  --> tests/ui/types/assoc-types.ae:45:17
+   |
+45 |         let x = largest(&var p)
+   |                 ^^^^^^^^^^^^^^^ `S.Item` is `P` here
+   |
+help: `Ord` holds for numbers, quantities, characters and instants

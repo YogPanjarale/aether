@@ -434,10 +434,13 @@ pub struct GenericParam {
     pub bounds: Vec<Ident>,
 }
 
-/// `T: Shape + Named` in a function's `where` clause.
+/// `T: Shape + Named` in a function's `where` clause, or `T.Output: Debug`
+/// on an associated type.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WherePred {
     pub param: Ident,
+    /// `Output` in `T.Output: Debug`.
+    pub assoc: Option<Ident>,
     pub bounds: Vec<Ident>,
 }
 
@@ -565,6 +568,11 @@ pub enum ItemKind {
     Trait {
         name: Ident,
         items: Vec<Item>,
+    },
+    /// `type Output` in a trait: a type each implementation names with
+    /// `type Output = Celsius`, a `TypeAlias` in the `impl` block.
+    AssocType {
+        name: Ident,
     },
     /// An item that was skipped: not parsed yet, or broken beyond recovery.
     Error,

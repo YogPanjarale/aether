@@ -1,0 +1,32 @@
+//@ check-fail
+// Naming associated types (SPEC F.8): one declared twice in a trait or
+// named twice in an `impl`, `Self.Item` in an `impl` that doesn't name
+// it and in an `extend` block, `T.Item` on a parameter without a bound
+// that declares it, and `where` on a type the bounds don't declare.
+
+trait Source {
+    type Item
+    type Item
+    fn take(&var self) -> Self.Item
+}
+
+struct Odd { n: Int32 }
+struct Twice { n: Int32 }
+struct Plain { n: Int32 }
+
+impl Source for Odd {
+    fn take(&var self) -> Self.Item { 1 }
+}
+
+impl Source for Twice {
+    type Item = Int32
+    type Item = Bool
+    fn take(&var self) -> Int32 { 1 }
+}
+
+extend Plain {
+    fn get(&self) -> Self.Item { 1 }
+}
+
+fn loose<T>(x: T) -> T.Item { x }
+fn wrong<S: Source>(s: &S) where S.Nope: Ord {}

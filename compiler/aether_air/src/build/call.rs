@@ -323,9 +323,34 @@ impl Fb<'_, '_> {
                 .get(&owner)
                 .and_then(|ms| ms.iter().find(|&&m| self.cx.res.def(m).name == *name))
             {
-                d = m;
+                let fn_sig = |d| match self.cx.types.items.get(&d) {
+                    Some(aether_types::ItemSig::Fn(sig)) => Some(sig.clone()),
+                    _ => None,
+                };
+                // The trait method's own type arguments, without its
+                // associated types, which the implementation names itself.
+                let own = fn_sig(d).map_or(targs.len() - 1, |s| s.generics.len() - s.outer - s.assoc.len());
                 let mut all = oargs;
-                all.extend(targs.drain(1..));
+                all.extend(targs.drain(1..).take(own));
+                // The implementation's own associated types, of its
+                // block's parameters.
+                if let Some(sig) = fn_sig(m) {
+                    for a in &sig.assoc {
+                        let t = match all.get(a.param as usize) {
+                            Some(aether_types::Ty::Adt(o, args)) => aether_types::traits::project(
+                                self.cx.res,
+                                self.cx.types,
+                                *o,
+                                args,
+                                a.trait_,
+                                &a.name,
+                            ),
+                            _ => None,
+                        };
+                        all.push(t.unwrap_or(aether_types::Ty::Error));
+                    }
+                }
+                d = m;
                 targs = all;
             }
         }

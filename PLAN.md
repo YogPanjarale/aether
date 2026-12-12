@@ -94,7 +94,7 @@ Chosen by the owner after M3, one row at a time from "Deferred until after M3".
 | Sittings | Work |
 | --- | --- |
 | 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). Done. A REPL is a later row of its own |
-| ~9 | Language features, split in `sessions/106-generics.md`: generic functions (2 of 3 planned: 106–107, done), generic structs and enums (2: 108–109, done), constant parameters (1: 110), traits and bounds (4: 111–114). The owner trimmed the row after 109: function types and closures (3), iterator adapters (1), and `thread.scope` and `spawn` are under "Deferred until after M3" |
+| 9 | Language features, split in `sessions/106-generics.md`: generic functions (2 of 3 planned: 106–107), generic structs and enums (2: 108–109), constant parameters (1: 110), traits and bounds (4: 111–114). Done in 9 sittings, as planned. The owner trimmed the row after 109: function types and closures (3), iterator adapters (1), and `thread.scope` and `spawn` are under "Deferred until after M3" |
 
 ## Cuts if behind
 
@@ -113,6 +113,7 @@ AIR stays in every case: every target depends on it.
 - A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
 - A Cranelift backend for fast debug builds.
 - A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget. **Started in sitting 104** (see "After M3").
+- The rest of traits, left out of the language-features row (see `sessions/114-assoc-types.md`): `Default` and `T.default()`, generic traits (`trait S<T>`), default method bodies, trait objects, bounds on associated types in the trait (`type Output: Debug`), and quantities as `Numeric`. About 2–3 sittings together.
 - Function types and closures (about 3 sittings), then iterator adapters over slices (`map`, `filter`, `sum`; about 1), then `thread.scope` and `spawn`, which need closures. Taken out of the language-features row by the owner after sitting 109.
 - User-written generics (**started in sitting 106**, see "After M3"), flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
 - Release packaging with LLVM and lld bundled: about 3–4 sittings.
@@ -369,3 +370,8 @@ AIR stays in every case: every target depends on it.
   - `impl Eq for T` is an error with help to derive it; `Default` and the other built-in traits stay `E0190` as bounds.
 
   On the way: `==` on two references compared their addresses, not their values; fixed in the LLVM backend. **On plan.** Associated types and the wrap-up of the row are next (114).
+- **Sitting 114 (language features row, 9 of 9):** associated types (SPEC F.8):
+  - `type Item` in a trait, `type Item = Int32` (or `= T`) in each `impl`, and `Self.Item` in both, checked by `E0211`.
+  - `S.Item` in generic functions and `extend` blocks, with bounds in `where S.Item: Ord`. Each is a hidden type parameter, which each call decides from its type argument's `impl`, so instances need nothing new in AIR or the backends.
+
+  **The language-features row is done in its 9 sittings (106–114).** What's left of traits is listed under "Deferred until after M3". The next row is the owner's choice.

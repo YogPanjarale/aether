@@ -685,19 +685,46 @@ impl<'a> Parser<'a> {
                         }
                     }
                     T::Keyword(K::Type) => {
-                        self.error(
-                            "E0190",
-                            "associated types are not supported yet",
-                            start,
-                            "an associated type",
-                            None,
-                        );
-                        self.recover(true);
+                        self.bump();
+                        let name = self.ident("a type name");
+                        if matches!(self.peek(), T::Colon | T::Eq) {
+                            let span = self.peek_span();
+                            let n = name.as_ref().map_or("Output", |n| n.name.as_str());
+                            let (what, help) = if self.at(&T::Colon) {
+                                (
+                                    "bounds on an associated type",
+                                    format!("bound it where it's used, as in `where T.{n}: Debug`"),
+                                )
+                            } else {
+                                (
+                                    "default associated types",
+                                    format!("name the type in each `impl`: `type {n} = ...`"),
+                                )
+                            };
+                            self.error(
+                                "E0190",
+                                format!("{what} are not supported yet"),
+                                span,
+                                "here",
+                                Some(&help),
+                            );
+                            self.recover(true);
+                        } else {
+                            if let Some(name) = name {
+                                items.push(Item {
+                                    attrs: Vec::new(),
+                                    is_pub: false,
+                                    kind: ItemKind::AssocType { name },
+                                    span: start.to(self.prev_span),
+                                });
+                            }
+                            self.expect_item_end(true);
+                        }
                     }
                     _ => {
                         self.error(
                             "E0101",
-                            "only method signatures can go in a trait",
+                            "only method signatures and associated types can go in a trait",
                             start,
                             "not a method signature",
                             Some("write `fn name(&self, ...) -> Type`, without a body"),
@@ -766,13 +793,26 @@ impl<'a> Parser<'a> {
                 }
                 let before = self.pos;
                 let item = self.parse_item(true);
-                if !matches!(item.kind, ItemKind::Fn(_) | ItemKind::Error) {
+                // An `impl` names its trait's associated types:
+                // `type Output = Celsius`.
+                let alias = block == "impl" && matches!(item.kind, ItemKind::TypeAlias { .. });
+                if !alias && !matches!(item.kind, ItemKind::Fn(_) | ItemKind::Error) {
+                    let help = if matches!(item.kind, ItemKind::TypeAlias { .. }) {
+                        "an associated type goes in an `impl` of a trait that declares it".to_string()
+                    } else {
+                        format!("declare it outside the `{block}` block")
+                    };
+                    let what = if block == "impl" {
+                        "functions and associated types"
+                    } else {
+                        "functions"
+                    };
                     self.error(
                         "E0101",
-                        format!("only functions can go in `{block}`"),
+                        format!("only {what} can go in `{block}`"),
                         item.span,
                         "not a function",
-                        Some(&format!("declare it outside the `{block}` block")),
+                        Some(&help),
                     );
                 }
                 items.push(item);
@@ -954,25 +994,19 @@ impl<'a> Parser<'a> {
             return out;
         }
         while let Some(param) = self.ident("a type parameter") {
-            if self.at(&T::Dot) {
-                let span = self.peek_span();
-                self.error(
-                    "E0190",
-                    "bounds on associated types are not supported yet",
-                    span,
-                    "an associated type",
-                    None,
-                );
-                while !matches!(self.peek(), T::Comma | T::LBrace | T::Eof) {
-                    self.bump();
+            let assoc = if self.eat(&T::Dot) {
+                match self.ident("an associated type") {
+                    Some(a) => Some(a),
+                    None => break,
                 }
             } else {
-                if !self.expect(&T::Colon) {
-                    break;
-                }
-                let Some(bounds) = self.bounds() else { break };
-                out.push(WherePred { param, bounds });
+                None
+            };
+            if !self.expect(&T::Colon) {
+                break;
             }
+            let Some(bounds) = self.bounds() else { break };
+            out.push(WherePred { param, assoc, bounds });
             if !self.eat(&T::Comma) || matches!(self.peek(), T::LBrace) {
                 break;
             }

@@ -1866,7 +1866,7 @@ let s = pick(true, "left", "right")    // T = Str, from the arguments
 - **Code:** each set of type arguments gets its own copy of the function (monomorphisation), named like `util.pick<UInt8>` in `aether debug air`. A generic function that's never called isn't built.
 - **Everywhere:** instances are ordinary functions to the backend, so generic code builds for every profile, the Shrike-Lite and web pages included.
 - **Never generic:** a function exported to JavaScript (`E0201`), since JavaScript can't choose `T`; export one function per type that calls the generic one. Extern functions can't be generic either (`E0101`).
-- Bounds are in F.6 and F.7, constant parameters in F.4.
+- Bounds are in F.6 and F.7, associated types in F.8, constant parameters in F.4.
 
 ### F.2 Generic structs and enums
 
@@ -1991,7 +1991,7 @@ impl Shape for Pair<A, B> { ... }               // the type's parameters, as in 
   - A trait is imported like any item: `import shapes.{Shape}`.
 - **Calls** go straight to the implementation, as for `extend` methods (`s.area()`, `Square.make()`); there's no dispatch at run time. Calling through the trait (`Shape.area(...)`) is `E0204` for now; a generic function with a bound (F.6) does that job.
 - **Not yet:**
-  - associated types (`type Output`) and generic traits (`trait S<T>`), `E0190`;
+  - generic traits (`trait S<T>`), `E0190`;
   - default method bodies, `E0190`;
   - `dyn Trait`.
 
@@ -2019,7 +2019,7 @@ extend Boxed<T: Shape> {
   - A type parameter of a function, method or `extend` block can name traits after `:`, joined with `+`, or in a `where` clause after the signature.
   - `where` can bound the function's parameters or its `extend` block's (`E0111` for anything else).
   - Bounds name the program's own traits, imported as usual, or the built-in ones in F.7.
-  - Bounds on a struct's, an enum's or a trait method's parameters, and on associated types (`T.Output: Debug`), are `E0190`.
+  - Bounds on a struct's, an enum's or a trait method's parameters are `E0190`. Bounds on associated types are in F.8.
 - **Inside the body,** a bounded parameter has its traits' methods and associated functions: `x.area()`, `x.scale(2)` on `&var`, `x.into_side()` by value, and `T.make()`. Each takes the trait's signature with `Self` as the parameter.
   - A method the bounds don't give is `E0204`, with a help naming the traits that declare it.
   - A bounded parameter can be passed on to another function with the same bound.
@@ -2066,3 +2066,38 @@ fn count<T: Eq>(xs: &[T], v: &T) -> Int32 { ... if x == v { n += 1 } ... }
 - **At a call,** each type argument must have the trait: `E0212`, with help to add the `@derive` (`Copy`, `Eq`, `Debug`, `Hash`), the bound (a caller's type parameter), or saying which types have it (`Ord`, `Numeric`).
 - **Not traits you implement:** `impl Eq for Point` is `E0190`, with help to derive it. `Ord` and `Numeric` can't be given to the program's types yet. `Default`, `Clone`, `Encode`, `Decode`, `Drop`, `Send` and `Share` as bounds are `E0190`.
 - **Not yet:** quantities as `Numeric` (`Meters * Meters` isn't `Meters`), `T.default()`, and converting into `T` with `as`.
+
+### F.8 Associated types
+
+```aether
+trait Sensor {
+    type Output
+    fn read(&var self) -> Result<Self.Output, SensorError>
+}
+
+impl Sensor for Thermo {
+    type Output = Celsius
+    fn read(&var self) -> Result<Celsius, SensorError> { ... }
+}
+
+fn log_all<S>(sensors: &var [S]) where S: Sensor, S.Output: Debug {
+    for s in sensors {
+        if let Ok(v) = s.read() { log.info("{v:?}") }
+    }
+}
+```
+
+- **Declaring:** a trait lists its associated types as `type Output`, beside its methods. One declared twice is `E0113`. Bounds on it (`type Output: Debug`) and defaults (`type Output = Int32`) are `E0190`: bound it where it's used instead.
+- **Implementing:** each `impl` names every one: `type Output = Celsius`, or `type Item = T` in a generic `impl`.
+  - A missing one, or one the trait doesn't declare, is `E0211`. One named twice is `E0113`.
+  - In `extend`, `type` is `E0101`.
+- **`Self.Output`:**
+  - In a trait's signatures, it's the implementing type's own.
+  - In an `impl` block, it's the block's `type Output = ...`, so `-> Self.Output` and `-> Celsius` are the same.
+  - An `impl`'s methods are compared with the trait's with `Self.Output` replaced by it (`E0211`).
+- **`T.Output`:**
+  - In a generic function or `extend` block, `T.Output` is the type named by the `impl` of whatever type `T` is. `T` must be bounded by a trait that declares it (`E0111` otherwise, with a help).
+  - It's a type parameter of its own: it promises what its bounds say (F.6, F.7), which `where T.Output: Debug` gives. Without one, `{v:?}` is `E0201` and a second use moves (`E0301`), each with a help naming the `where` bound to add.
+  - Each call decides it from its type argument's `impl`: `first(&var counter)` returns an `Int32`. A type argument whose associated type lacks a `where` bound is `E0212` ("`P` doesn't implement `Ord`, which `S.Item` of `largest` needs").
+- **Code:** each instance is built for both types, shown as `first<Counter, Int32>` in `aether debug air`. Nothing is decided at run time.
+- **Not yet:** generic traits, and `T.Output.Inner`.

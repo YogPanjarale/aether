@@ -1,0 +1,114 @@
+//@ run-pass
+// Associated types (SPEC F.8): `type Item` in a trait, from another
+// module; `type Item = Int32` in each `impl`, including a generic one
+// (`type Item = T`); `S.Item` in a generic function's signature and body,
+// with bounds in `where` (`S.Item: Copy`, `Ord`, `Debug`); `Self.Item` in
+// a trait and an `impl`; `Result<Self.Output, E>`; and an `extend` block
+// whose parameter's associated type its methods return. Each instance
+// knows the type: `first<Counter, Int32>`.
+
+import auxiliary.sources.{Source}
+
+@derive(Copy, Eq, Debug)
+enum SensorError { Timeout }
+
+trait Sensor {
+    type Output
+    fn read(&var self) -> Result<Self.Output, SensorError>
+}
+
+struct Counter { n: Int32 }
+struct Letters { c: Char }
+struct Wrap<T> { inner: T }
+struct Thermo { t: Celsius }
+struct Switch { on: Bool }
+struct Boxed<T> { src: T }
+
+impl Source for Counter {
+    type Item = Int32
+    fn take(&var self) -> Int32 {
+        self.n += 1
+        self.n
+    }
+}
+
+impl Source for Letters {
+    type Item = Char
+    fn take(&var self) -> Self.Item { self.c }
+}
+
+impl Source for Wrap<T: Copy> {
+    type Item = T
+    fn take(&var self) -> T { self.inner }
+}
+
+impl Sensor for Thermo {
+    type Output = Celsius
+    fn read(&var self) -> Result<Celsius, SensorError> { Ok(self.t) }
+}
+
+impl Sensor for Switch {
+    type Output = Bool
+    fn read(&var self) -> Result<Self.Output, SensorError> {
+        if self.on { Ok(true) } else { Err(SensorError.Timeout) }
+    }
+}
+
+fn first<S: Source>(s: &var S) -> S.Item { s.take() }
+
+fn two<S>(s: &var S) -> (S.Item, S.Item) where S: Source, S.Item: Copy {
+    let a = s.take()
+    let b = s.take()
+    (a, b)
+}
+
+fn biggest<S: Source>(s: &var S, n: Int32) -> S.Item where S.Item: Ord {
+    var best = s.take()
+    for _ in 1..n {
+        let x = s.take()
+        if x > best { best = x }
+    }
+    best
+}
+
+fn show<S: Source>(s: &var S) where S.Item: Debug {
+    let x = first(s)
+    log.info("{x:?}")
+}
+
+fn log_all<S>(sensors: &var [S]) where S: Sensor, S.Output: Debug {
+    for s in sensors {
+        if let Ok(v) = s.read() { log.info("{v:?}") } else { log.info("failed") }
+    }
+}
+
+extend Boxed<T: Source> {
+    fn next(&var self) -> T.Item { self.src.take() }
+    fn pair(&var self) -> (T.Item, T.Item) where T.Item: Copy { (self.next(), self.next()) }
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        var c = Counter { n: 0 }
+        var l = Letters { c: 'q' }
+        var w = Wrap { inner: 2.5 }
+        let a = first(&var c)
+        let (b, d) = two(&var c)
+        let e = biggest(&var c, 3)
+        let f = first(&var l)
+        let g = first(&var w)
+        let h = c.take()
+        log.info("{a} {b} {d} {e} {f} {g} {h}")
+        show(&var c)
+        show(&var w)
+        var ts = [Thermo { t: 20.0 degC }, Thermo { t: 30.0 degC }]
+        var ss = [Switch { on: true }, Switch { on: false }]
+        log_all(&var ts)
+        log_all(&var ss)
+        var bx = Boxed { src: Counter { n: 10 } }
+        let x = bx.next()
+        let (y, z) = bx.pair()
+        log.info("{x} {y} {z}")
+    }
+}

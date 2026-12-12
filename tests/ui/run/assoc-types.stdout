@@ -1,0 +1,8 @@
+[1.1 us] info t: 1 2 3 6 q 2.5 7
+[1.23 us] info t: 8
+[1.34 us] info t: 2.5
+[1.61 us] info t: 20
+[1.77 us] info t: 30
+[2.04 us] info t: true
+[2.21 us] info t: failed
+[2.68 us] info t: 11 12 13

@@ -458,7 +458,12 @@ pub fn item(it: &Item) -> String {
             }
             for w in &f.where_ {
                 let b: Vec<&str> = w.bounds.iter().map(|b| b.name.as_str()).collect();
-                write!(s, " (where {} {})", w.param.name, b.join(" + ")).unwrap();
+                let assoc = w
+                    .assoc
+                    .as_ref()
+                    .map(|a| format!(".{}", a.name))
+                    .unwrap_or_default();
+                write!(s, " (where {}{assoc} {})", w.param.name, b.join(" + ")).unwrap();
             }
             write!(s, " {})", block(&f.body)).unwrap();
             s
@@ -478,6 +483,7 @@ pub fn item(it: &Item) -> String {
             }
             s + ")"
         }
+        ItemKind::AssocType { name } => format!("(type {})", name.name),
         ItemKind::Trait { name, items } => {
             let mut s = format!("(trait {}", name.name);
             for i in items {

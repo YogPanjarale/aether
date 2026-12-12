@@ -105,6 +105,16 @@ pub struct Impl {
     pub index: usize,
 }
 
+/// `T.Output` in a function: the associated type `name` that `trait_`
+/// declares, for the type parameter `param`. Each is a hidden type
+/// parameter of the function, after its written ones.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssocParam {
+    pub param: u32,
+    pub trait_: DefId,
+    pub name: String,
+}
+
 /// A module-level definition.
 #[derive(Clone, Debug)]
 pub struct Def {
@@ -212,6 +222,14 @@ pub struct Resolution {
     pub methods: HashMap<DefId, Vec<DefId>>,
     /// Each `impl Trait for Type` block.
     pub impls: Vec<Impl>,
+    /// Each trait's associated types (`type Output`), by name.
+    pub trait_types: HashMap<DefId, Vec<String>>,
+    /// Each `impl`'s `type Output = Celsius`, keyed by trait and type: type
+    /// aliases whose item is a member of the block.
+    pub impl_types: HashMap<(DefId, DefId), Vec<DefId>>,
+    /// Each function's associated types of its type parameters (`T.Output`),
+    /// which are its last type parameters, in order (SPEC F.8).
+    pub assoc_params: HashMap<DefId, Vec<AssocParam>>,
     /// Every resolved name, keyed by file and span. Declarations of locals
     /// are included: a local's own span maps to itself.
     names: BTreeMap<(FileId, u32, u32), Res>,
@@ -297,7 +315,12 @@ fn item_name(kind: &ItemKind) -> Option<(&Ident, DefKind)> {
         ItemKind::Board { name, .. } => (name, DefKind::Board),
         ItemKind::Packet { name, .. } => (name, DefKind::Packet),
         ItemKind::Trait { name, .. } => (name, DefKind::Trait),
-        ItemKind::ComptimeAssert(_) | ItemKind::Extend { .. } | ItemKind::Error => return None,
+        ItemKind::ComptimeAssert(_)
+        | ItemKind::Extend { .. }
+        | ItemKind::AssocType { .. }
+        | ItemKind::Error => {
+            return None;
+        }
     })
 }
 
@@ -572,6 +595,32 @@ impl Ctx<'_> {
                     }
                 }
                 for (member, m) in items.iter().enumerate() {
+                    if let (ItemKind::TypeAlias { name, .. }, Some(trait_)) = (&m.kind, implements) {
+                        let list = self.res.impl_types.entry((trait_, owner)).or_default();
+                        let earlier = list
+                            .iter()
+                            .map(|&d| &self.res.defs[d.0 as usize])
+                            .find(|d| d.name == name.name)
+                            .and_then(|d| d.site);
+                        if let Some((_, first)) = earlier {
+                            self.duplicate(file_id, first, name.span, "the associated type", &name.name);
+                            continue;
+                        }
+                        let id = self.res.new_def(Def {
+                            name: name.name.clone(),
+                            kind: DefKind::TypeAlias,
+                            module: file.module,
+                            is_pub: trait_pub,
+                            site: Some((file_id, name.span)),
+                            item: Some(ItemPath {
+                                file: file_id,
+                                index,
+                                member: Some(member),
+                            }),
+                        });
+                        self.res.impl_types.entry((trait_, owner)).or_default().push(id);
+                        continue;
+                    }
                     let ItemKind::Fn(decl) = &m.kind else { continue };
                     if decl.name.name.is_empty() {
                         continue;
@@ -629,7 +678,21 @@ impl Ctx<'_> {
             return;
         };
         let mut seen: HashMap<String, Span> = HashMap::new();
+        let mut types: HashMap<String, Span> = HashMap::new();
         for (member, m) in items.iter().enumerate() {
+            if let ItemKind::AssocType { name } = &m.kind {
+                if let Some(&first) = types.get(&name.name) {
+                    self.duplicate(file_id, first, name.span, "the associated type", &name.name);
+                } else {
+                    types.insert(name.name.clone(), name.span);
+                    self.res
+                        .trait_types
+                        .entry(trait_)
+                        .or_default()
+                        .push(name.name.clone());
+                }
+                continue;
+            }
             let ItemKind::Fn(decl) = &m.kind else { continue };
             if decl.name.name.is_empty() {
                 continue;
@@ -655,7 +718,6 @@ impl Ctx<'_> {
         }
     }
 
-    /// The trait `impl t for ...` implements, from this module's scope.
     /// The trait of `impl Trait for T`. The language's own traits are
     /// derived or hold by themselves, so they can't be implemented.
     fn impl_trait(&mut self, file: FileId, module: ModuleId, t: &Ident) -> Option<DefId> {
@@ -825,6 +887,11 @@ struct Walker<'c, 'p> {
     board: BoardUse,
     /// The system has no `board` item, and whether that was reported.
     no_board: Option<bool>,
+    /// The function's associated types (`T.Output`): the type parameter's
+    /// index, the type's name, and the hidden parameter standing for it.
+    assoc: Vec<(u32, String, LocalId)>,
+    /// In `impl Trait for T`: the trait, for `Self.Output`.
+    impl_of: Option<DefId>,
 }
 
 impl<'c, 'p> Walker<'c, 'p> {
@@ -838,6 +905,8 @@ impl<'c, 'p> Walker<'c, 'p> {
             self_type: None,
             board: BoardUse::Outside,
             no_board: None,
+            assoc: Vec::new(),
+            impl_of: None,
         }
     }
 
@@ -1250,17 +1319,28 @@ impl<'c, 'p> Walker<'c, 'p> {
             }
             ItemKind::Extend { items, generics, .. } => {
                 let owner = self.cx.extend_owner.get(&(self.file, index)).copied().flatten();
+                self.impl_of = self
+                    .cx
+                    .res
+                    .impls
+                    .iter()
+                    .find(|i| i.file == self.file && i.index == index)
+                    .map(|i| i.trait_);
                 // `extend Pair<A, B>`: `A` and `B` for every function in it,
                 // before each function's own.
                 self.push();
                 self.type_params(generics, 0);
                 for m in items {
-                    if let ItemKind::Fn(decl) = &m.kind {
-                        self.function(decl, owner, generics);
+                    match &m.kind {
+                        ItemKind::Fn(decl) => self.function(decl, owner, generics),
+                        ItemKind::TypeAlias { ty, .. } => self.ty(ty),
+                        _ => {}
                     }
                 }
                 self.pop();
+                self.impl_of = None;
             }
+            ItemKind::AssocType { .. } => {}
             ItemKind::System { members, .. } => self.system(members),
             ItemKind::Device { regs, .. } => {
                 for r in regs {
@@ -1320,6 +1400,120 @@ impl<'c, 'p> Walker<'c, 'p> {
 
     /// A function's signature and body. `outer` are the type parameters of
     /// its `extend` block, which its own come after.
+    /// `T.Output` or `Self.Output` in a type (SPEC F.8): the hidden type
+    /// parameter standing for it, or in an `impl`, the block's own `type
+    /// Output = ...`.
+    fn assoc_type(&mut self, base: &Ident, res: Res, name: &Ident) {
+        if name.name.is_empty() {
+            return;
+        }
+        let index = match res {
+            Res::Local(l) => match self.cx.res.local(l).kind {
+                LocalKind::TypeParam { index } => Some(index),
+                _ => None,
+            },
+            // `Self` in a trait is its parameter 0.
+            Res::SelfType(t) if self.cx.res.def(t).kind == DefKind::Trait => Some(0),
+            Res::SelfType(owner) => {
+                let found = self.impl_of.and_then(|t| {
+                    self.cx
+                        .res
+                        .impl_types
+                        .get(&(t, owner))?
+                        .iter()
+                        .copied()
+                        .find(|&d| self.cx.res.def(d).name == name.name)
+                });
+                if let Some(d) = found {
+                    self.record(name.span, Res::Def(d));
+                    return;
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(i) = index
+            && let Some(&(_, _, l)) = self.assoc.iter().find(|(p, n, _)| *p == i && *n == name.name)
+        {
+            self.record(name.span, Res::Local(l));
+            return;
+        }
+        let i = self.error(
+            name.span,
+            "E0111",
+            format!("`{}` has no associated type `{}`", base.name, name.name),
+            "not found",
+        );
+        let help = if base.name == "Self" && self.impl_of.is_some() {
+            format!("name it in the `impl` block: `type {} = ...`", name.name)
+        } else if base.name == "Self" {
+            format!(
+                "`Self.{}` names an associated type in a trait and its `impl` blocks",
+                name.name
+            )
+        } else {
+            format!(
+                "bound `{}` by a trait that declares `type {}`, as in `{}: Trait`",
+                base.name, name.name, base.name
+            )
+        };
+        self.add_help(i, help);
+    }
+
+    /// The associated types a trait declares.
+    fn trait_types(&self, t: DefId) -> Vec<String> {
+        self.cx.res.trait_types.get(&t).cloned().unwrap_or_default()
+    }
+
+    /// The traits a type parameter's bounds name, as the resolver recorded
+    /// them.
+    fn bound_traits(&self, bounds: &[Ident]) -> Vec<DefId> {
+        bounds
+            .iter()
+            .filter_map(|b| match self.cx.res.get(self.file, b.span) {
+                Some(Res::Def(t)) if self.cx.res.def(t).kind == DefKind::Trait => Some(t),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Declares a function's associated types as hidden type parameters,
+    /// after its `count` written ones: one for each type its parameters'
+    /// traits declare, in order.
+    fn declare_assoc(&mut self, decl: &FnDecl, count: u32, traits: Vec<(u32, DefId)>) {
+        let mut list: Vec<AssocParam> = Vec::new();
+        for (param, t) in traits {
+            for name in self.trait_types(t) {
+                // Two traits naming one type: the first wins.
+                if list.iter().any(|a| a.param == param && a.name == name) {
+                    continue;
+                }
+                list.push(AssocParam {
+                    param,
+                    trait_: t,
+                    name,
+                });
+            }
+        }
+        for (k, a) in list.iter().enumerate() {
+            self.cx.res.locals.push(Local {
+                name: a.name.clone(),
+                kind: LocalKind::TypeParam {
+                    index: count + k as u32,
+                },
+                file: self.file,
+                span: decl.name.span,
+            });
+            let l = LocalId(self.cx.res.locals.len() as u32 - 1);
+            self.assoc.push((a.param, a.name.clone(), l));
+        }
+        if !list.is_empty()
+            && let Some(id) = self.cx.res.def_at(self.file, decl.name.span)
+        {
+            self.cx.res.assoc_params.insert(id, list);
+        }
+    }
+
     fn function(&mut self, decl: &FnDecl, self_type: Option<DefId>, outer: &[GenericParam]) {
         self.self_type = self_type;
         self.self_value = decl.self_param.is_some();
@@ -1349,22 +1543,56 @@ impl<'c, 'p> Walker<'c, 'p> {
             }
         }
         self.type_params(&decl.generics, outer.len() as u32);
+        // The traits bounding each parameter, for its associated types.
+        let mut traits: Vec<(u32, DefId)> = Vec::new();
+        if let Some(t) = self_type.filter(|&t| self.cx.res.def(t).kind == DefKind::Trait) {
+            traits.push((0, t));
+        }
+        for (i, g) in outer.iter().chain(&decl.generics).enumerate() {
+            for t in self.bound_traits(&g.bounds) {
+                traits.push((i as u32, t));
+            }
+        }
         // `where T: Shape`: `T` is one of the function's type parameters,
-        // or its `extend` block's.
+        // or its `extend` block's. `where T.Output: Debug` waits until the
+        // associated types are known.
         for w in &decl.where_ {
-            match self.lookup_local(&w.param.name) {
-                Some(Res::Local(l)) if matches!(self.cx.res.local(l).kind, LocalKind::TypeParam { .. }) => {
-                    self.record(w.param.span, Res::Local(l));
+            let index = match self.lookup_local(&w.param.name) {
+                Some(Res::Local(l)) => match self.cx.res.local(l).kind {
+                    LocalKind::TypeParam { index } => {
+                        self.record(w.param.span, Res::Local(l));
+                        Some(index)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if index.is_none() {
+                let f = decl.name.name.clone();
+                self.error(
+                    w.param.span,
+                    "E0111",
+                    format!("`{}` is not a type parameter of `{f}`", w.param.name),
+                    "not a type parameter",
+                );
+            }
+            if w.assoc.is_some() {
+                continue;
+            }
+            for b in &w.bounds {
+                self.bound(b);
+            }
+            if let Some(i) = index {
+                for t in self.bound_traits(&w.bounds) {
+                    traits.push((i, t));
                 }
-                _ => {
-                    let f = decl.name.name.clone();
-                    self.error(
-                        w.param.span,
-                        "E0111",
-                        format!("`{}` is not a type parameter of `{f}`", w.param.name),
-                        "not a type parameter",
-                    );
-                }
+            }
+        }
+        self.declare_assoc(decl, (outer.len() + decl.generics.len()) as u32, traits);
+        for w in &decl.where_ {
+            let Some(a) = &w.assoc else { continue };
+            if let Some(Res::Local(l)) = self.cx.res.get(self.file, w.param.span) {
+                self.assoc_type(&w.param, Res::Local(l), a);
             }
             for b in &w.bounds {
                 self.bound(b);
@@ -1393,6 +1621,7 @@ impl<'c, 'p> Walker<'c, 'p> {
         self.pop();
         self.self_type = None;
         self.self_value = false;
+        self.assoc.clear();
     }
 
     fn system(&mut self, members: &[SystemMember]) {
@@ -1548,7 +1777,14 @@ impl<'c, 'p> Walker<'c, 'p> {
                 let (res, used) = self.path(segments, true);
                 if let Some(res) = res {
                     let last = &segments[used - 1];
-                    if used < segments.len() && !matches!(res, Res::Error) {
+                    let param = match res {
+                        Res::Local(l) => matches!(self.cx.res.local(l).kind, LocalKind::TypeParam { .. }),
+                        Res::SelfType(_) => true,
+                        _ => false,
+                    };
+                    if used == 1 && segments.len() == 2 && param {
+                        self.assoc_type(&segments[0], res, &segments[1]);
+                    } else if used < segments.len() && !matches!(res, Res::Error) {
                         // `Type.Inner`: M1 has no nested types.
                         self.error(
                             segments[used].span,

@@ -1,7 +1,7 @@
 //@ check-pass
 // Generic functions in a web page (SPEC F.1), async ones included, a
-// generic struct (SPEC F.2), a trait (SPEC F.5), a bound (SPEC F.6) and
-// built-in bounds (SPEC F.7).
+// generic struct (SPEC F.2), a trait (SPEC F.5), a bound (SPEC F.6),
+// built-in bounds (SPEC F.7) and an associated type (SPEC F.8).
 // `generic_functions_build_for_the_board_and_the_browser` runs it in Node.
 
 async fn after<T>(x: T, wait: Duration) -> T {
@@ -22,6 +22,20 @@ struct Base { n: Int32 }
 
 impl Count for Base {
     fn next(&self) -> Int32 { self.n + 1 }
+}
+
+trait Named {
+    type Label
+    fn label(&self) -> Self.Label
+}
+
+impl Named for Base {
+    type Label = Str
+    fn label(&self) -> Str { "answer" }
+}
+
+fn label_of<N: Named>(n: &N) -> N.Label {
+    n.label()
 }
 
 fn following<C: Count>(c: &C) -> Int32 {
@@ -45,7 +59,7 @@ system Page {
     async task main {
         let base = Base { n: 41 }
         let n = after(larger(following(&base), 7), 10 ms).await
-        let (s, x) = pair(n, "answer")
+        let (s, x) = pair(n, label_of(&base))
         let l = Labelled { label: s, value: x }
         let (label, value) = (l.label, l.value)
         let alike = same(&label, &"answer")

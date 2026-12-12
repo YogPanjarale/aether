@@ -1,0 +1,9 @@
+error[E0301]: use of moved value `a`
+  --> tests/ui/moves/assoc-types.ae:12:9
+   |
+12 |     (a, a)
+   |      - value moved here
+   |         ^ value used after move
+   |
+note: `S.Item` is not `Copy`, so it moves
+help: add `where S.Item: Copy` to copy it instead

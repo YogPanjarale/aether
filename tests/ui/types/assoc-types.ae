@@ -1,0 +1,47 @@
+//@ check-fail
+// Mistakes with associated types (SPEC F.8): an `impl` that misses one or
+// names one the trait doesn't declare, a method whose signature doesn't
+// match the trait's with `Self.Item` replaced, an operator the
+// associated type's bounds don't give, and a call whose type's associated
+// type doesn't have a bound `where` asks for.
+
+trait Source {
+    type Item
+    fn take(&var self) -> Self.Item
+}
+
+struct P { x: Int32 }
+struct Counter { n: Int32 }
+struct Odd { n: Int32 }
+struct Points { p: P }
+
+impl Source for Counter {
+    type Item = Int32
+    type Extra = Bool
+    fn take(&var self) -> Str { "no" }
+}
+
+impl Source for Odd {
+    fn take(&var self) -> Int32 { 1 }
+}
+
+impl Source for Points {
+    type Item = P
+    fn take(&var self) -> P { P { x: 1 } }
+}
+
+fn bigger<S: Source>(s: &var S) -> Bool {
+    let a = s.take()
+    let b = s.take()
+    a > b
+}
+
+fn largest<S: Source>(s: &var S) -> S.Item where S.Item: Ord { s.take() }
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        var p = Points { p: P { x: 1 } }
+        let x = largest(&var p)
+    }
+}

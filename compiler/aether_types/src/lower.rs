@@ -47,6 +47,10 @@ pub struct FnSig {
     /// The traits each of `generics` is bounded by, from `<T: Shape>` and
     /// `where T: Shape`.
     pub bounds: Vec<Vec<Bound>>,
+    /// The associated types of the type parameters (`T.Output`): the last
+    /// `assoc.len()` of `generics`, which each call decides from the
+    /// `impl` of its type argument (SPEC F.8).
+    pub assoc: Vec<aether_resolve::AssocParam>,
     pub self_param: Option<SelfParam>,
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
@@ -167,6 +171,17 @@ pub fn generic_params(program: &Program, res: &Resolution, id: DefId) -> Vec<ast
         _ => return Vec::new(),
     };
     outer.iter().chain(generics).cloned().collect()
+}
+
+/// A function's type parameters by name, its associated types (`T.Output`)
+/// last.
+pub fn fn_generics(program: &Program, res: &Resolution, id: DefId) -> Vec<String> {
+    let mut out = type_params(program, res, id);
+    for a in res.assoc_params.get(&id).into_iter().flatten() {
+        let base = out.get(a.param as usize).cloned().unwrap_or_default();
+        out.push(format!("{base}.{}", a.name));
+    }
+    out
 }
 
 /// [`generic_params`] by name.
@@ -616,12 +631,18 @@ impl Lower<'_> {
             ),
             ItemKind::Fn(decl) => ItemSig::Fn(FnSig {
                 is_async: decl.is_async,
-                generics: type_params(self.program, self.res, id),
-                consts: generic_params(self.program, self.res, id)
+                generics: fn_generics(self.program, self.res, id),
+                consts: fn_generics(self.program, self.res, id)
                     .iter()
-                    .map(|g| g.is_const())
+                    .enumerate()
+                    .map(|(i, _)| {
+                        generic_params(self.program, self.res, id)
+                            .get(i)
+                            .is_some_and(|g| g.is_const())
+                    })
                     .collect(),
                 bounds: self.bounds(file, id, decl),
+                assoc: self.res.assoc_params.get(&id).cloned().unwrap_or_default(),
                 outer: type_params(self.program, self.res, id).len() - decl.generics.len(),
                 self_param: decl.self_param,
                 params: decl
@@ -692,6 +713,7 @@ impl Lower<'_> {
             ItemKind::ComptimeAssert(_)
             | ItemKind::Extend { .. }
             | ItemKind::Trait { .. }
+            | ItemKind::AssocType { .. }
             | ItemKind::Error => {
                 return None;
             }
@@ -708,7 +730,13 @@ impl Lower<'_> {
         let Some(path) = self.res.def(id).item else {
             return Ty::Error;
         };
-        let ItemKind::TypeAlias { ty, .. } = &self.program.file(path.file).ast.items[path.index].kind else {
+        let top = &self.program.file(path.file).ast.items[path.index];
+        // `type Output = Celsius` in an `impl` block is a member of it.
+        let item = match (&top.kind, path.member) {
+            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            _ => top,
+        };
+        let ItemKind::TypeAlias { ty, .. } = &item.kind else {
             return Ty::Error;
         };
         self.aliases.insert(id, AliasState::InProgress);
@@ -842,10 +870,13 @@ impl Lower<'_> {
                     if !args.is_empty() {
                         self.no_args(file, span, name);
                     }
-                    Ty::Param {
-                        index,
-                        name: name.to_string(),
-                    }
+                    // `T.Output` is shown as written.
+                    let name = segments
+                        .iter()
+                        .map(|s| s.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(".");
+                    Ty::Param { index, name }
                 }
                 _ => Ty::Error,
             },
@@ -954,8 +985,12 @@ impl Lower<'_> {
             .iter()
             .map(|g| g.bounds.iter().filter_map(trait_of).collect())
             .collect();
+        let hidden = self.res.assoc_params.get(&id).map_or(0, Vec::len);
+        out.extend((0..hidden).map(|_| Vec::new()));
         for w in &decl.where_ {
-            if let Some(Res::Local(l)) = self.res.get(file, w.param.span)
+            // `where T.Output: Debug` bounds the hidden parameter.
+            let at = w.assoc.as_ref().map_or(w.param.span, |a| a.span);
+            if let Some(Res::Local(l)) = self.res.get(file, at)
                 && let aether_resolve::LocalKind::TypeParam { index } = self.res.local(l).kind
                 && let Some(slot) = out.get_mut(index as usize)
             {

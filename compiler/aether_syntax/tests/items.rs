@@ -181,6 +181,19 @@ fn bounds_and_where() {
 }
 
 #[test]
+fn associated_types() {
+    let src = "trait Source {\n    type Item\n    fn take(&var self) -> Self.Item\n}\n\
+               impl Source for C {\n    type Item = Int32\n}\n\
+               fn f<S: Source>(s: &var S) -> S.Item where S.Item: Debug { s.take() }";
+    assert_eq!(
+        p(src),
+        "(trait Source (type Item) (fn take &var self -> Self.Item {}))\n\
+         (impl Source for C (type Item Int32))\n\
+         (fn f <(S: Source)> (s &var S) -> S.Item (where S.Item Debug) {(method s take)})"
+    );
+}
+
+#[test]
 fn attribute_arguments_may_be_keywords() {
     assert_eq!(
         p("@budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)\nfn f() { }"),
@@ -213,8 +226,12 @@ fn error_messages() {
             &["error[E0190]: default method bodies are not supported yet"],
         ),
         (
-            "trait S { type Output }",
-            &["error[E0190]: associated types are not supported yet"],
+            "trait S { type Output: Debug }",
+            &["error[E0190]: bounds on an associated type are not supported yet"],
+        ),
+        (
+            "trait S { type Output = Int32 }",
+            &["error[E0190]: default associated types are not supported yet"],
         ),
         (
             "trait S<T> { }",
@@ -222,15 +239,15 @@ fn error_messages() {
         ),
         (
             "trait S { const X = 1 }",
-            &["error[E0101]: only method signatures can go in a trait"],
+            &["error[E0101]: only method signatures and associated types can go in a trait"],
         ),
         (
             "impl S for T { const X = 1 }",
-            &["error[E0101]: only functions can go in `impl`"],
+            &["error[E0101]: only functions and associated types can go in `impl`"],
         ),
         (
-            "fn f<T>(x: T) where T.Output: Debug { }",
-            &["error[E0190]: bounds on associated types are not supported yet"],
+            "extend T { type X = Int32 }",
+            &["error[E0101]: only functions can go in `extend`"],
         ),
         (
             "fn f<T: >(x: T) { }",

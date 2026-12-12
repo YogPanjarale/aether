@@ -243,6 +243,22 @@ struct Cx<'a> {
     /// Calls whose type arguments must implement their parameters'
     /// bounds, checked once they're inferred.
     bound_checks: Vec<BoundCheck>,
+    /// The associated types of the function being checked (`T.Output`),
+    /// and the index of the first of them among its type parameters.
+    assoc: Vec<aether_resolve::AssocParam>,
+    assoc_start: usize,
+    /// Calls' associated types waiting for their type argument: `S.Output`
+    /// is `out` once `base`, `S`, is known (SPEC F.8).
+    projections: Vec<Projection>,
+}
+
+/// An associated type of a call's type argument, decided once the
+/// argument is.
+struct Projection {
+    base: Ty,
+    trait_: DefId,
+    name: String,
+    out: Ty,
 }
 
 /// A call of a function with bounds: its span and name, its type
@@ -296,6 +312,9 @@ impl<'a> Cx<'a> {
             instances: Vec::new(),
             bounds: Vec::new(),
             bound_checks: Vec::new(),
+            assoc: Vec::new(),
+            assoc_start: 0,
+            projections: Vec::new(),
         }
     }
 }
@@ -548,6 +567,7 @@ impl Cx<'_> {
     /// Gives every undecided variable its default, checks the literals that
     /// waited for one, and replaces the variables in every recorded type.
     fn finish(&mut self) {
+        self.settle();
         for v in 0..self.vars.len() as u32 {
             let r = self.root(v);
             if self.vars[r as usize].bound.is_none() {
@@ -645,7 +665,7 @@ impl Cx<'_> {
                             self.res.def(id).name
                         )
                     }
-                    (Ty::Param { name, .. }, _) => format!("add the bound to `{name}`: `{name}: {trait_}`"),
+                    (Ty::Param { name, .. }, _) => add_bound(name, &trait_),
                     _ => format!("pass a value of a type that implements `{trait_}`"),
                 };
                 self.add(i, |d| d.help(help));
@@ -728,6 +748,19 @@ impl Cx<'_> {
                 self.unify(v, a);
             }
         }
+        // `S.Output`: decided by `S`'s `impl`, once `S` is known.
+        let start = sig.generics.len() - sig.assoc.len();
+        for (k, a) in sig.assoc.iter().enumerate() {
+            self.projections.push(Projection {
+                base: vars[a.param as usize].clone(),
+                trait_: a.trait_,
+                name: a.name.clone(),
+                out: vars[start + k].clone(),
+            });
+        }
+        if !sig.assoc.is_empty() {
+            self.settle();
+        }
         if sig.bounds.iter().any(|b| !b.is_empty()) {
             self.bound_checks.push(BoundCheck {
                 span,
@@ -770,6 +803,8 @@ impl Cx<'_> {
         });
         self.in_async = sig.is_async;
         self.bounds = sig.bounds.clone();
+        self.assoc = sig.assoc.clone();
+        self.assoc_start = sig.generics.len() - sig.assoc.len();
         for (p, (_, t)) in decl.params.iter().zip(&sig.params) {
             if let Some(Res::Local(l)) = self.res.get(self.file, p.name.span) {
                 self.locals.insert(l, t.clone());
@@ -1328,6 +1363,13 @@ impl Cx<'_> {
 
     fn expr_with(&mut self, e: &Expr, expected: Option<&Ty>, used: bool) -> Ty {
         let t = self.expr_kind(e, expected, used);
+        // A call's arguments may have decided a type argument whose
+        // associated types the result uses.
+        if matches!(e.kind, ExprKind::Call { .. } | ExprKind::MethodCall { .. })
+            && !self.projections.is_empty()
+        {
+            self.settle();
+        }
         self.exprs.insert(key(self.file, e.span), t.clone());
         t
     }
@@ -2392,12 +2434,10 @@ impl Cx<'_> {
             | Ty::Ring(..)
             | Ty::Owned(_)
             | Ty::Ref { .. } => match self.unbounded(&t, tr) {
-                Some(p) => self.add(i, |d| d.help(format!("add the bound to `{p}`: `{p}: {n}`"))),
+                Some(p) => self.add(i, |d| d.help(add_bound(&p, n))),
                 None => self.add(i, |d| d.note(format!("every part of `{shown}` must be `{n}`"))),
             },
-            Ty::Param { name, .. } => {
-                self.add(i, |d| d.help(format!("add the bound to `{name}`: `{name}: {n}`")))
-            }
+            Ty::Param { name, .. } => self.add(i, |d| d.help(add_bound(&name, n))),
             _ => self.add(i, |d| d.note(format!("`{shown}` is never `{n}`"))),
         }
         false
@@ -2419,6 +2459,44 @@ impl Cx<'_> {
             | Ty::Ring(t, _)
             | Ty::Owned(t) => self.unbounded(t, tr),
             _ => None,
+        }
+    }
+
+    /// Decides the associated types whose type argument is known: from its
+    /// `impl`, or for one of this function's type parameters, its own
+    /// hidden parameter.
+    fn settle(&mut self) {
+        loop {
+            let mut progress = false;
+            for p in std::mem::take(&mut self.projections) {
+                let base = self.resolve(&p.base);
+                let found = match &base {
+                    Ty::Var(..) => {
+                        self.projections.push(p);
+                        continue;
+                    }
+                    Ty::Adt(id, args) => {
+                        crate::traits::project(self.res, self.types, *id, args, p.trait_, &p.name)
+                    }
+                    Ty::Param { index, name } => self
+                        .assoc
+                        .iter()
+                        .position(|a| a.param == *index && a.trait_ == p.trait_ && a.name == p.name)
+                        .map(|k| Ty::Param {
+                            index: (self.assoc_start + k) as u32,
+                            name: format!("{name}.{}", p.name),
+                        }),
+                    _ => None,
+                };
+                // A type without the `impl` is `E0212`, from its bound.
+                if let Some(t) = found {
+                    self.unify(&p.out, &t);
+                    progress = true;
+                }
+            }
+            if !progress {
+                return;
+            }
         }
     }
 
@@ -2910,4 +2988,14 @@ fn else_tail(e: &Expr) -> Option<&Expr> {
 /// Whether `@derive` can give a type `tr`.
 fn derivable(tr: Trait) -> bool {
     matches!(tr, Trait::Copy | Trait::Eq | Trait::Debug | Trait::Hash)
+}
+
+/// The help for a type parameter missing a bound: `T: Ord` after it, or
+/// for an associated type, `where T.Item: Ord`.
+pub(crate) fn add_bound(param: &str, trait_: &str) -> String {
+    if param.contains('.') {
+        format!("add `where {param}: {trait_}` after the signature")
+    } else {
+        format!("add the bound to `{param}`: `{param}: {trait_}`")
+    }
 }

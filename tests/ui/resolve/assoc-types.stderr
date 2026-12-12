@@ -1,0 +1,47 @@
+error[E0113]: the associated type `Item` is defined more than once
+ --> tests/ui/resolve/assoc-types.ae:9:10
+  |
+8 |     type Item
+  |          ---- first defined here
+9 |     type Item
+  |          ^^^^ defined again here
+
+error[E0111]: `Self` has no associated type `Item`
+  --> tests/ui/resolve/assoc-types.ae:18:32
+   |
+18 |     fn take(&var self) -> Self.Item { 1 }
+   |                                ^^^^ not found
+   |
+help: name it in the `impl` block: `type Item = ...`
+
+error[E0113]: the associated type `Item` is defined more than once
+  --> tests/ui/resolve/assoc-types.ae:23:10
+   |
+22 |     type Item = Int32
+   |          ---- first defined here
+23 |     type Item = Bool
+   |          ^^^^ defined again here
+
+error[E0111]: `Self` has no associated type `Item`
+  --> tests/ui/resolve/assoc-types.ae:28:27
+   |
+28 |     fn get(&self) -> Self.Item { 1 }
+   |                           ^^^^ not found
+   |
+help: `Self.Item` names an associated type in a trait and its `impl` blocks
+
+error[E0111]: `T` has no associated type `Item`
+  --> tests/ui/resolve/assoc-types.ae:31:24
+   |
+31 | fn loose<T>(x: T) -> T.Item { x }
+   |                        ^^^^ not found
+   |
+help: bound `T` by a trait that declares `type Item`, as in `T: Trait`
+
+error[E0111]: `S` has no associated type `Nope`
+  --> tests/ui/resolve/assoc-types.ae:32:36
+   |
+32 | fn wrong<S: Source>(s: &S) where S.Nope: Ord {}
+   |                                    ^^^^ not found
+   |
+help: bound `S` by a trait that declares `type Nope`, as in `S: Trait`
