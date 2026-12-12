@@ -1123,7 +1123,7 @@ impl Body<'_, '_> {
 
     /// A fault raised by `raise e` or `.or_raise(e)`.
     fn raise(&self, e: &Expr) -> Option<Raise> {
-        let Some(Ty::Adt(fault)) = self.ty(e) else {
+        let Some(Ty::Adt(fault, _)) = self.ty(e) else {
             return None;
         };
         let enum_name = &self.fx.res.def(*fault).name;

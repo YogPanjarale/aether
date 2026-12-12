@@ -173,6 +173,7 @@ impl Cx<'_> {
             _ => {}
         }
         if let Some(t) = self.named_type(self.target(receiver)) {
+            let t = self.adopt(t, expected);
             let prefix = self.text(receiver.span);
             return self.associated(span, &t, &prefix, name, args);
         }
@@ -356,7 +357,7 @@ impl Cx<'_> {
                 return t.clone();
             }
             // `Housekeeping.decode(bytes)` (SPEC 3.10).
-            (Ty::Adt(id), "decode")
+            (Ty::Adt(id, _), "decode")
                 if self.res.def(*id).kind == DefKind::Packet && self.user_method(t, "decode").is_none() =>
             {
                 let bytes = Ty::Ref {
@@ -452,7 +453,7 @@ impl Cx<'_> {
 
     /// The user's `extend` function `name` of a type.
     fn user_method(&self, t: &Ty, name: &str) -> Option<DefId> {
-        let Ty::Adt(owner) = t else { return None };
+        let Ty::Adt(owner, _) = t else { return None };
         self.res
             .methods
             .get(owner)?
@@ -462,7 +463,7 @@ impl Cx<'_> {
     }
 
     fn user_functions(&self, t: &Ty, methods: bool) -> Vec<String> {
-        let Ty::Adt(owner) = t else { return Vec::new() };
+        let Ty::Adt(owner, _) = t else { return Vec::new() };
         let Some(ms) = self.res.methods.get(owner) else {
             return Vec::new();
         };
@@ -477,7 +478,7 @@ impl Cx<'_> {
         match t {
             Ty::Quantity(units::QuantityKind::Volt) => names.push("from_counts".into()),
             Ty::Int(_) | Ty::Range { .. } => names.extend(["try_from".into(), "clamp".into()]),
-            Ty::Adt(id) if self.res.def(*id).kind == DefKind::Packet => names.push("decode".into()),
+            Ty::Adt(id, _) if self.res.def(*id).kind == DefKind::Packet => names.push("decode".into()),
             _ => {}
         }
         names
@@ -597,7 +598,7 @@ impl Cx<'_> {
                 &[("init", (**x).clone())],
                 Ty::Option(Box::new(Ty::Owned(x.clone()))),
             ),
-            (Ty::Adt(id), "encode") if self.res.def(*id).kind == DefKind::Packet => method(
+            (Ty::Adt(id, _), "encode") if self.res.def(*id).kind == DefKind::Packet => method(
                 Recv::Ref,
                 &[(
                     "buf",
@@ -666,7 +667,7 @@ impl Cx<'_> {
             Ty::Array(..) | Ty::Slice(_) => vec!["len"],
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
-            Ty::Adt(id) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
+            Ty::Adt(id, _) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
             Ty::Result(..) | Ty::Option(_) => vec!["or_raise"],
             Ty::Pool(..) => vec!["take"],
             Ty::Endpoint { rx: false, .. } => vec!["send", "try_send"],

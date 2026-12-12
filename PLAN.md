@@ -332,3 +332,10 @@ AIR stays in every case: every target depends on it.
   - **Exports:** a function exported to JavaScript can't be generic, and that is now a rule (`E0201`), not "not yet".
   - **New checks:** a build test builds a generic program for the Shrike-Lite and runs one in Node, async included. The VS Code grammar test now covers `<T>`.
   - **Pace:** generic functions are done in 2 sittings instead of 3, so the row is ~13. Generic structs and enums are next, from sitting 108.
+- **Sitting 108 (language features row, 3 of ~13; generic types 1 of 2):** generic structs and enums (SPEC F.2):
+  - `struct Pair<A, B>` and `enum Shape<T>`, written with their arguments in types;
+  - their arguments inferred in literals, variants and patterns, from the type wanted or the values;
+  - one layout per set of arguments, in AIR, channels, task state and `report memory`;
+  - derives that hold when the arguments support them too.
+
+  One bug found on the way and fixed: `==` compared two generic values' types before their inferred arguments were resolved. Methods on generic types are rejected for now and are sitting 109, which closes generic types. On plan.

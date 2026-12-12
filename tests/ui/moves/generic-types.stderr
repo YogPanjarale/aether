@@ -1,0 +1,19 @@
+error[E0301]: use of moved value `p`
+  --> tests/ui/moves/generic-types.ae:19:13
+   |
+18 |     let q = p
+   |             - value moved here
+19 |     let r = p
+   |             ^ value used after move
+   |
+help: `Pair<Int32, Int32>` is not `Copy`; add `@derive(Copy)` to its declaration
+
+error[E0301]: use of moved value `cp`
+  --> tests/ui/moves/generic-types.ae:27:13
+   |
+26 |     let x = cp
+   |             -- value moved here
+27 |     let y = cp
+   |             ^^ value used after move
+   |
+help: `Cell` is `Copy` only when its type arguments are, and `Pair<Int32, Int32>` is not

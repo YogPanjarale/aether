@@ -112,6 +112,25 @@ pub struct Types {
 }
 
 /// Lowers every item's written types.
+/// The type parameters of a struct, enum or function, by name: none for
+/// any other definition.
+pub fn type_params(program: &Program, res: &Resolution, id: DefId) -> Vec<String> {
+    let Some(path) = res.def(id).item else {
+        return Vec::new();
+    };
+    let item = &program.file(path.file).ast.items[path.index];
+    let item = match (&item.kind, path.member) {
+        (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+        _ => item,
+    };
+    let generics = match &item.kind {
+        ItemKind::Struct { generics, .. } | ItemKind::Enum { generics, .. } => generics,
+        ItemKind::Fn(decl) => &decl.generics,
+        _ => return Vec::new(),
+    };
+    generics.iter().map(|g| g.name.clone()).collect()
+}
+
 pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) {
     let mut cx = Lower {
         program,
@@ -585,8 +604,11 @@ impl Lower<'_> {
                 let def = self.res.def(id);
                 let t = match def.kind {
                     DefKind::TypeAlias => self.alias_use(file, span, id),
+                    DefKind::Struct | DefKind::Enum if matches!(res, Res::Def(_)) => {
+                        return self.adt_use(file, span, id, args);
+                    }
                     DefKind::Struct | DefKind::Enum | DefKind::Packet | DefKind::Device | DefKind::Board => {
-                        Ty::Adt(id)
+                        Ty::Adt(id, Vec::new())
                     }
                     DefKind::Builtin(_) => Ty::Builtin(id),
                     _ => Ty::Error,
@@ -610,6 +632,65 @@ impl Lower<'_> {
             },
             _ => Ty::Error,
         }
+    }
+
+    /// A struct or enum named in a type, with its type arguments: as many
+    /// as it has type parameters (`E0202`).
+    fn adt_use(&mut self, file: FileId, span: Span, id: DefId, args: &[GenericArg]) -> Ty {
+        let params = type_params(self.program, self.res, id);
+        let name = self.res.def(id).name.clone();
+        if params.is_empty() {
+            if !args.is_empty() {
+                self.no_args(file, span, &name);
+            }
+            return Ty::Adt(id, Vec::new());
+        }
+        let written = format!("{name}<{}>", params.join(", "));
+        let mut tys = Vec::new();
+        for a in args {
+            match a {
+                GenericArg::Type(t) => tys.push(self.ty(file, t)),
+                GenericArg::Const(e) => {
+                    self.error(
+                        file,
+                        e.span,
+                        "E0202",
+                        format!("expected a type argument for `{name}`, found a value"),
+                        "not a type",
+                    );
+                    return Ty::Error;
+                }
+                GenericArg::Named { name: n, .. } | GenericArg::In(n) => {
+                    self.error(
+                        file,
+                        n.span,
+                        "E0202",
+                        format!("`{name}` takes only type arguments: `{written}`"),
+                        "not a type",
+                    );
+                    return Ty::Error;
+                }
+            }
+        }
+        if tys.len() != params.len() {
+            let n = params.len();
+            let i = self.error(
+                file,
+                span,
+                "E0202",
+                format!(
+                    "`{name}` takes {n} type argument{}, found {}",
+                    if n == 1 { "" } else { "s" },
+                    tys.len()
+                ),
+                &format!("expected `{written}`"),
+            );
+            if tys.is_empty() {
+                self.help(i, format!("write the types it holds, as in `{written}`"));
+            }
+            return Ty::Error;
+        }
+        Ty::Adt(id, tys)
     }
 
     fn alias_use(&mut self, file: FileId, span: Span, id: DefId) -> Ty {

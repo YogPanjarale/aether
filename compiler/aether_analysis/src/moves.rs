@@ -187,6 +187,18 @@ impl<'a> Mv<'a> {
         t.display(self.res)
     }
 
+    /// For a generic type that derives `Copy` but isn't `Copy` with these
+    /// arguments: which argument isn't.
+    fn uncopied_arg(&self, t: &Ty) -> Option<(String, String)> {
+        use aether_types::attrs::{Trait, supports};
+        let Ty::Adt(d, args) = t else { return None };
+        let derived = self.types.derives.get(d)?.iter().any(|(x, _)| *x == Trait::Copy);
+        let arg = args
+            .iter()
+            .find(|a| !supports(self.types, self.res, a, Trait::Copy))?;
+        derived.then(|| (self.res.def(*d).name.clone(), self.show(arg)))
+    }
+
     /// An expression's checked type. Struct shorthand (`Reading { temp }`)
     /// has no expression of its own, so a local's type is looked up too.
     fn ty(&self, e: &Expr) -> Option<Ty> {
@@ -318,8 +330,16 @@ impl<'a> Mv<'a> {
             self.diags[i] = source.secondary(d, m.at, at);
         }
         let shown = self.show(&m.ty);
+        if let Some((name, arg)) = self.uncopied_arg(&m.ty) {
+            self.add(i, |d| {
+                d.help(format!(
+                    "`{name}` is `Copy` only when its type arguments are, and `{arg}` is not"
+                ))
+            });
+            return;
+        }
         match m.ty {
-            Ty::Adt(_) => self.add(i, |d| {
+            Ty::Adt(..) => self.add(i, |d| {
                 d.help(format!(
                     "`{shown}` is not `Copy`; add `@derive(Copy)` to its declaration"
                 ))
@@ -419,7 +439,10 @@ impl<'a> Mv<'a> {
                 &format!("moves a `{shown}`, which is not `Copy`"),
             ) {
                 let help = match t {
-                    Ty::Adt(_) => format!("borrow it with `&` instead, or add `@derive(Copy)` to `{shown}`"),
+                    _ if let Some((name, arg)) = self.uncopied_arg(&t) => format!(
+                        "borrow it with `&` instead; `{name}` is `Copy` only when its type arguments are, and `{arg}` is not"
+                    ),
+                    Ty::Adt(..) => format!("borrow it with `&` instead, or add `@derive(Copy)` to `{shown}`"),
                     _ => "borrow it with `&` instead".into(),
                 };
                 self.add(i, |d| d.help(help));

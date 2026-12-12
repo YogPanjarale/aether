@@ -178,7 +178,13 @@ fn source_name(m: &Module, t: &Ty) -> String {
         ),
         Ty::Adt(id) => {
             let name = &m.adt(*id).name;
-            name.rsplit('.').next().unwrap_or(name).to_string()
+            // `Cell<UInt8>` for an instance: the module goes, not the
+            // arguments.
+            {
+                let at = name.find('<').unwrap_or(name.len());
+                let (base, args) = name.split_at(at);
+                format!("{}{args}", base.rsplit('.').next().unwrap_or(base))
+            }
         }
         Ty::Peripheral(p) => (*p).into(),
         Ty::Frame(id) => format!("frame of {}", m.function(*id).name),

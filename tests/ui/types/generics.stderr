@@ -34,4 +34,4 @@ error[E0201]: the type parameter `T` of `none` isn't known here
 34 |     let b = none()
    |             ^^^^^^ nothing decides `T`
    |
-help: pass an argument whose type uses `T`, or write the type wanted on the binding
+help: pass `none` an argument whose type uses `T`, or write the type wanted on the binding

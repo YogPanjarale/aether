@@ -14,3 +14,16 @@ fn value<T>(x: T) -> Int32 {
 
 // Two parameters with one name.
 fn pair<T, T>(a: T) -> Int32 { 0 }
+
+// A struct's type parameters are its own too.
+struct Wrap<T> {
+    inner: T
+}
+
+struct Other {
+    inner: T
+}
+
+enum Twice<U, U> {
+    One(U)
+}

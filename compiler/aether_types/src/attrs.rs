@@ -651,10 +651,15 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         Ty::Slice(x) | Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::Owned(x) => {
             tr == Trait::Debug && supports(types, res, x, tr)
         }
-        Ty::Adt(id) => types
-            .derives
-            .get(id)
-            .is_some_and(|d| d.iter().any(|(x, _)| *x == tr)),
+        // A generic type's derive holds for an instance when each type
+        // argument supports the trait too.
+        Ty::Adt(id, args) => {
+            types
+                .derives
+                .get(id)
+                .is_some_and(|d| d.iter().any(|(x, _)| *x == tr))
+                && all(args)
+        }
         // The SimSat error enums derive all three (Appendix B); peripherals
         // and the board derive nothing.
         Ty::Builtin(id) => matches!(res.def(*id).name.as_str(), "AdcError" | "UartError"),
@@ -697,9 +702,12 @@ pub fn check_derives(program: &Program, res: &Resolution, types: &Types) -> Vec<
             }
             _ => continue,
         }
+        // Type parameters are checked where the type is used, with its
+        // arguments; here they support everything, as `Ty::Error` does.
+        let anything = vec![Ty::Error; crate::lower::type_params(program, res, *id).len()];
         for (tr, at) in list {
             for (what, span, ty) in &fields {
-                if supports(types, res, ty, *tr) {
+                if supports(types, res, &ty.subst(&anything), *tr) {
                     continue;
                 }
                 let shown = ty.display(res);
@@ -715,7 +723,7 @@ pub fn check_derives(program: &Program, res: &Resolution, types: &Types) -> Vec<
                     .primary(diag, *span, format!("`{shown}` is not `{n}`"));
                 diag = file.source.secondary(diag, *at, format!("`{n}` derived here"));
                 diag = match ty {
-                    Ty::Adt(inner) if res.def(*inner).item.is_some() => {
+                    Ty::Adt(inner, _) if res.def(*inner).item.is_some() => {
                         diag.help(format!("add `{n}` to the `@derive` of `{shown}`"))
                     }
                     _ => diag.note(format!(

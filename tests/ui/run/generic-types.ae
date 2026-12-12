@@ -1,0 +1,82 @@
+//@ run-pass
+//@ run-for: 25ms
+// Generic structs and enums (SPEC F.2): their type arguments come from the
+// values or the type wanted, each set of arguments gets its own layout,
+// and they work in patterns, channels, task state and generic functions.
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+enum Shape<T> {
+    Point
+    Circle(T)
+    Rect(T, T)
+}
+
+@derive(Copy, Debug, Eq)
+struct Sample<T> {
+    value: T
+    seq: UInt16
+}
+
+@derive(Copy, Debug)
+enum Reading<T> {
+    Missing
+    Got(T)
+}
+
+fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A> {
+    Pair { first: p.second, second: p.first }
+}
+
+fn area(s: Shape<Float32>) -> Float32 {
+    match s {
+        .Point => 0.0
+        .Circle(r) => 3.0 * r * r
+        .Rect(w, h) => w * h
+    }
+}
+
+fn circle<T>(x: T) -> Shape<T> {
+    Shape.Circle(x)
+}
+
+@profile(realtime)
+system Generic {
+    channel samples: Channel<Sample<UInt16>, capacity = 4, overflow = drop_oldest>
+
+    task produce every 10 ms priority 2
+        state seq: UInt16 = 0
+        state last: Reading<UInt16> = .Missing
+    {
+        if seq == 0 {
+            let q = swap(Pair { first: 1, second: "one" })
+            let (a, b) = (q.first, q.second)
+            log.info("swapped {a} {b}")
+            let s: Shape<Float32> = Shape.Rect(2.0, 3.5)
+            let (x, y) = (area(s), area(circle(1.0)))
+            log.info("areas {x} {y}")
+            let Pair { first, second } = Pair { first: true, second: 2.5 }
+            log.info("destructured {first} {second}")
+            let one = Sample { value: 5 as UInt8, seq: 1 }
+            let (same, other) = (one == Sample { value: 5, seq: 1 }, one == Sample { value: 6, seq: 1 })
+            log.info("equal {same} {other}")
+            match circle("text") {
+                Shape.Circle(t) => log.info("circle of {t}")
+                _ => {}
+            }
+        }
+        log.info("last {last:?}")
+        seq += 1
+        samples.tx.send(Sample { value: seq * 10, seq: seq })
+        last = .Got(seq)
+    }
+
+    task consume on samples.rx min_interval 5 ms priority 3 {
+        let s = samples.rx.take()
+        let copy = s
+        log.info("{s:?} {copy:?}")
+    }
+}

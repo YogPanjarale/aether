@@ -1,10 +1,16 @@
 //@ check-pass
-// Generic functions in a web page (SPEC F.1), async ones included.
+// Generic functions in a web page (SPEC F.1), async ones included, and a
+// generic struct (SPEC F.2).
 // `generic_functions_build_for_the_board_and_the_browser` runs it in Node.
 
 async fn after<T>(x: T, wait: Duration) -> T {
     sleep(wait).await
     x
+}
+
+struct Labelled<T> {
+    label: Str
+    value: T
 }
 
 fn pair<A, B>(a: A, b: B) -> (B, A) {
@@ -16,6 +22,8 @@ system Page {
     async task main {
         let n = after(41 + 1, 10 ms).await
         let (s, x) = pair(n, "answer")
-        log.info("{s} {x}")
+        let l = Labelled { label: s, value: x }
+        let (label, value) = (l.label, l.value)
+        log.info("{label} {value}")
     }
 }

@@ -112,6 +112,21 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
             sig.ret.clone(),
             &decl.name.name,
         );
+        // `extend Pair` for a generic `Pair` comes with `Self<A, B>`.
+        if let Some(o) = owner
+            && let params = crate::lower::type_params(program, res, o)
+            && !params.is_empty()
+        {
+            let name = &res.def(o).name;
+            cx.error(
+                decl.name.span,
+                "E0190",
+                format!("methods on generic types are not supported yet: `{name}` has type parameters"),
+                "a method of a generic type",
+            );
+            diags.extend(cx.diags);
+            continue;
+        }
         // JavaScript can't choose a type argument, so there would be no
         // instance to export.
         if let Some(g) = decl.generics.first()
@@ -171,7 +186,7 @@ struct Var {
     span: Option<Span>,
     /// For a type parameter's variable at a call: the parameter's name
     /// and the function's, for that report.
-    param: Option<(String, String)>,
+    param: Option<(String, String, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -334,6 +349,45 @@ impl Cx<'_> {
         t
     }
 
+    /// A generic struct or enum named without its type arguments, where the
+    /// same type with them is expected: the expected type, so its values are
+    /// checked against those (`let c: Shape<Bool> = Shape.Circle(3)` is an
+    /// error at `3`).
+    pub(super) fn adopt(&self, t: Ty, expected: Option<&Ty>) -> Ty {
+        match (&t, expected.map(|e| self.shallow(e))) {
+            (Ty::Adt(d, args), Some(e @ Ty::Adt(f, _))) if args.is_empty() && *d == f => e,
+            _ => t,
+        }
+    }
+
+    /// A generic struct or enum named without its type arguments, as in
+    /// `Pair { ... }` or `Tree.Leaf(x)`: with an open variable for each,
+    /// which the values and the context decide.
+    pub(super) fn fresh_args(&mut self, t: Ty, span: Span) -> Ty {
+        match t {
+            Ty::Adt(id, args) if args.is_empty() => {
+                let params = crate::lower::type_params(self.program, self.res, id);
+                let owner = self.res.def(id).name.clone();
+                let example = format!("{owner}<{}>", vec!["Int32"; params.len()].join(", "));
+                let vars = params
+                    .into_iter()
+                    .map(|p| {
+                        let t = self.new_any(span);
+                        if let Ty::Var(v, _) = t {
+                            let help = format!(
+                                "write the type wanted on the binding, as in `let x: {example} = ...`, or give `{owner}` a value of type `{p}`"
+                            );
+                            self.vars[v as usize].param = Some((p, owner.clone(), help));
+                        }
+                        t
+                    })
+                    .collect();
+                Ty::Adt(id, vars)
+            }
+            t => t,
+        }
+    }
+
     fn root(&self, mut v: u32) -> u32 {
         while self.vars[v as usize].parent != v {
             v = self.vars[v as usize].parent;
@@ -361,6 +415,7 @@ impl Cx<'_> {
         let r = |t: &Ty| Box::new(self.resolve(t));
         match self.shallow(t) {
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.resolve(t)).collect()),
+            Ty::Adt(d, ts) => Ty::Adt(d, ts.iter().map(|t| self.resolve(t)).collect()),
             Ty::Array(e, n) => Ty::Array(r(&e), n),
             Ty::Slice(e) => Ty::Slice(r(&e)),
             Ty::Ref { mutable, inner } => Ty::Ref {
@@ -416,6 +471,9 @@ impl Cx<'_> {
             (Ty::Tuple(xs), Ty::Tuple(ys)) => {
                 xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.unify(x, y))
             }
+            (Ty::Adt(d, xs), Ty::Adt(e, ys)) => {
+                d == e && xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.unify(x, y))
+            }
             (Ty::Array(x, n), Ty::Array(y, m))
             | (Ty::Vec(x, n), Ty::Vec(y, m))
             | (Ty::Ring(x, n), Ty::Ring(y, m))
@@ -454,7 +512,7 @@ impl Cx<'_> {
                     VarKind::Float => Ty::Float(FloatTy::F32),
                     VarKind::Any => {
                         let param = self.vars[r as usize].param.take();
-                        if let (Some(span), Some((t, f))) = (self.vars[r as usize].span, param) {
+                        if let (Some(span), Some((t, f, help))) = (self.vars[r as usize].span, param) {
                             self.vars[r as usize].span = None;
                             let i = self.error(
                                 span,
@@ -462,11 +520,7 @@ impl Cx<'_> {
                                 format!("the type parameter `{t}` of `{f}` isn't known here"),
                                 &format!("nothing decides `{t}`"),
                             );
-                            self.add(i, |d| {
-                                d.help(format!(
-                                    "pass an argument whose type uses `{t}`, or write the type wanted on the binding"
-                                ))
-                            });
+                            self.add(i, |d| d.help(help));
                         } else if let Some(span) = self.vars[r as usize].span.take() {
                             let i = self.error(
                                 span,
@@ -515,7 +569,10 @@ impl Cx<'_> {
             .map(|g| {
                 let t = self.new_any(span);
                 if let Ty::Var(v, _) = t {
-                    self.vars[v as usize].param = Some((g.clone(), f.clone()));
+                    let help = format!(
+                        "pass `{f}` an argument whose type uses `{g}`, or write the type wanted on the binding"
+                    );
+                    self.vars[v as usize].param = Some((g.clone(), f.clone(), help));
                 }
                 t
             })
@@ -534,7 +591,7 @@ impl Cx<'_> {
     fn function(&mut self, decl: &FnDecl, sig: &FnSig, owner: Option<DefId>) {
         self.self_ty = owner.and_then(|o| {
             sig.self_param.map(|p| {
-                let t = Ty::Adt(o);
+                let t = Ty::Adt(o, Vec::new());
                 match p {
                     SelfParam::Value => t,
                     SelfParam::Ref | SelfParam::RefVar => Ty::Ref {
@@ -939,7 +996,7 @@ impl Cx<'_> {
 
     /// Whether `t` is the type `name` of the standard module in `file`.
     fn standard_type(&self, t: &Ty, file: &str, name: &str) -> bool {
-        let Ty::Adt(id) = t else { return false };
+        let Ty::Adt(id, _) = t else { return false };
         let def = self.res.def(*id);
         def.name == name
             && def
@@ -1119,10 +1176,10 @@ impl Cx<'_> {
             ExprKind::Paren(x) => self.expr_with(x, expected, used),
             ExprKind::Name(id) => self.name(id, expected),
             ExprKind::SelfValue => self.self_ty.clone().unwrap_or(Ty::Error),
-            ExprKind::Field { base, name } => self.field(e.span, base, name),
+            ExprKind::Field { base, name } => self.field(e.span, base, name, expected),
             ExprKind::Call { callee, args } => self.call(e.span, callee, args, expected),
             ExprKind::Await(inner) => self.await_(e.span, inner, expected),
-            ExprKind::Struct { ty, fields } => self.struct_lit(ty, fields),
+            ExprKind::Struct { ty, fields } => self.struct_lit(ty, fields, expected),
             ExprKind::Index { base, index } => self.index(base, index),
             ExprKind::Range { .. } => {
                 self.error(
@@ -1438,18 +1495,19 @@ impl Cx<'_> {
         }
     }
 
-    fn field(&mut self, span: Span, base: &Expr, name: &Ident) -> Ty {
+    fn field(&mut self, span: Span, base: &Expr, name: &Ident, expected: Option<&Ty>) -> Ty {
         // `module.item` was resolved by the resolver.
         if self.res.get(self.file, name.span).is_some() {
             return self.name(name, None);
         }
         // `Mode.Nominal`, `Housekeeping.WIRE_SIZE`.
         if let Some(t) = self.named_type(self.target(base)) {
+            let t = self.adopt(t, expected);
             if self.enum_variants(&t).is_some() {
                 let prefix = self.text(base.span);
                 return self.variant_value(span, &t, &prefix, name, None);
             }
-            if let Ty::Adt(id) = t
+            if let Ty::Adt(id, _) = t
                 && self.res.def(id).kind == DefKind::Packet
                 && matches!(name.name.as_str(), "WIRE_SIZE" | "DATA_SIZE")
             {
@@ -1475,10 +1533,10 @@ impl Cx<'_> {
             t = self.shallow(&x);
         }
         let fields: Vec<(String, Ty, bool)> = match &t {
-            Ty::Adt(id) => match self.types.items.get(id) {
+            Ty::Adt(id, args) => match self.types.items.get(id) {
                 Some(ItemSig::Struct(fs)) => fs
                     .iter()
-                    .map(|f| (f.name.clone(), f.ty.clone(), f.is_pub))
+                    .map(|f| (f.name.clone(), f.ty.subst(args), f.is_pub))
                     .collect(),
                 Some(ItemSig::Packet(fs)) => {
                     fs.iter().map(|f| (f.name.clone(), f.ty.clone(), true)).collect()
@@ -1525,7 +1583,7 @@ impl Cx<'_> {
                 return Ty::Error;
             }
         };
-        let Ty::Adt(owner) = t else { return Ty::Error };
+        let Ty::Adt(owner, _) = t else { return Ty::Error };
         match fields.iter().find(|f| f.0 == name.name) {
             Some((_, ty, is_pub)) => {
                 if !is_pub && self.res.def(owner).module != self.module {
@@ -1843,15 +1901,23 @@ impl Cx<'_> {
         }
     }
 
-    fn struct_lit(&mut self, ty: &Expr, inits: &[FieldInit]) -> Ty {
+    fn struct_lit(&mut self, ty: &Expr, inits: &[FieldInit], expected: Option<&Ty>) -> Ty {
         let id = match self.target(ty) {
             Some(Res::Def(d) | Res::SelfType(d)) => Some(d),
             _ => None,
         };
+        // A generic struct's type arguments come from its fields' values.
+        let args = match id.map(|d| {
+            let t = self.adopt(Ty::Adt(d, Vec::new()), expected);
+            self.fresh_args(t, ty.span)
+        }) {
+            Some(Ty::Adt(_, args)) => args,
+            _ => Vec::new(),
+        };
         let fields: Option<Vec<(String, Ty, bool)>> = id.and_then(|d| match self.types.items.get(&d) {
             Some(ItemSig::Struct(fs)) => Some(
                 fs.iter()
-                    .map(|f| (f.name.clone(), f.ty.clone(), f.is_pub))
+                    .map(|f| (f.name.clone(), f.ty.subst(&args), f.is_pub))
                     .collect(),
             ),
             Some(ItemSig::Packet(fs)) => {
@@ -1939,7 +2005,7 @@ impl Cx<'_> {
                 &format!("needs {l}"),
             );
         }
-        Ty::Adt(id)
+        Ty::Adt(id, args)
     }
 
     fn index(&mut self, base: &Expr, index: &Expr) -> Ty {
@@ -2097,7 +2163,7 @@ impl Cx<'_> {
             &format!("`{shown}` is not `{n}`"),
         );
         match t {
-            Ty::Adt(id) => {
+            Ty::Adt(id, _) => {
                 let name = self.res.def(id).name.clone();
                 self.add(i, |d| d.help(format!("add `@derive({n})` to `{name}`")));
             }
@@ -2158,7 +2224,12 @@ impl Cx<'_> {
         }
         self.default_var(&lt);
         self.default_var(&rt);
-        (lt, rt) = (self.shallow(&lt), self.shallow(&rt));
+        // Generic types' arguments can be variables: `Cell { value: 3 }`
+        // and a `Cell<UInt8>` are the same type once unified.
+        if let (Ty::Adt(..), Ty::Adt(..)) = (&lt, &rt) {
+            self.unify(&lt, &rt);
+        }
+        (lt, rt) = (self.resolve(&lt), self.resolve(&rt));
         match ops::binary(op, &lt, &rt) {
             Ok(t) => t,
             Err(err) => {

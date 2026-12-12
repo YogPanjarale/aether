@@ -507,7 +507,7 @@ impl Fb<'_, '_> {
             (SrcTy::List(..), "pop") => (Builtin::ListPop, Recv::RefVar),
             (SrcTy::List(..), "get") => (Builtin::ListGet, Recv::Ref),
             (SrcTy::Ring(..), "len") => (Builtin::RingLen, Recv::Ref),
-            (SrcTy::Adt(d), "encode") => match self.cx.adts.get(d) {
+            (SrcTy::Adt(d, _), "encode") => match self.cx.adts.get(d) {
                 Some(id) => (Builtin::Encode(*id), Recv::Ref),
                 None => return,
             },
@@ -606,7 +606,7 @@ impl Fb<'_, '_> {
                             unreachable!()
                         };
                         let id = match *packet {
-                            SrcTy::Adt(d) => self.cx.adts.get(&d).copied(),
+                            SrcTy::Adt(d, _) => self.cx.adts.get(&d).copied(),
                             _ => None,
                         };
                         if let Some(id) = id {

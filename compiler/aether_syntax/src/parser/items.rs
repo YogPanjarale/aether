@@ -500,8 +500,8 @@ impl<'a> Parser<'a> {
         let name = self.header(|p| {
             p.bump();
             let name = p.ident("a struct name");
-            p.reject_generics("structs");
-            name
+            let generics = p.parse_generics();
+            name.map(|n| (n, generics))
         });
         let mut fields = Vec::new();
         self.member_list(|p| {
@@ -517,7 +517,11 @@ impl<'a> Parser<'a> {
             true
         });
         match name {
-            Some(name) => ItemKind::Struct { name, fields },
+            Some((name, generics)) => ItemKind::Struct {
+                name,
+                generics,
+                fields,
+            },
             None => ItemKind::Error,
         }
     }
@@ -526,8 +530,8 @@ impl<'a> Parser<'a> {
         let name = self.header(|p| {
             p.bump();
             let name = p.ident("an enum name");
-            p.reject_generics("enums");
-            name
+            let generics = p.parse_generics();
+            name.map(|n| (n, generics))
         });
         let mut variants = Vec::new();
         self.member_list(|p| {
@@ -563,7 +567,11 @@ impl<'a> Parser<'a> {
             true
         });
         match name {
-            Some(name) => ItemKind::Enum { name, variants },
+            Some((name, generics)) => ItemKind::Enum {
+                name,
+                generics,
+                variants,
+            },
             None => ItemKind::Error,
         }
     }

@@ -34,6 +34,8 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         types,
         module: Module::default(),
         adts: HashMap::new(),
+        adt_instances: HashMap::new(),
+        adt_depth: 0,
         std_adts: HashMap::new(),
         copy: HashMap::new(),
         fns: HashMap::new(),
@@ -130,6 +132,12 @@ pub(crate) struct Cx<'a> {
     types: &'a Types,
     module: Module,
     adts: HashMap<DefId, AdtId>,
+    /// Instances of generic structs and enums, by definition and type
+    /// arguments, declared when a type first uses them.
+    adt_instances: HashMap<(DefId, Vec<aether_types::Ty>), AdtId>,
+    /// How deeply instances are being declared inside each other, to stop
+    /// a type that keeps growing (`struct S<T> { x: S<(T, T)> }`).
+    adt_depth: u32,
     /// The built-in enums: `AdcError`, `UartError`, `RangeError`,
     /// `EncodeError`.
     std_adts: HashMap<&'static str, AdtId>,
@@ -154,6 +162,11 @@ const PERIPHERALS: &[&str] = &["Adc", "Uart", "Pin", "OutputPin", "Gpio", "SimSa
 
 impl<'a> Cx<'a> {
     /// The module a definition is in, and its name: `sensors.read`.
+    /// `module.`, for a name in the module that defines `d`.
+    fn module_prefix(&self, d: DefId) -> String {
+        format!("{}.", self.program.module(self.res.def(d).module).name)
+    }
+
     fn qualified(&self, d: DefId) -> String {
         let def = self.res.def(d);
         let module = &self.program.module(def.module).name;
@@ -241,70 +254,111 @@ impl<'a> Cx<'a> {
         let mut ids = Vec::new();
         for (i, def) in self.res.defs.iter().enumerate() {
             let d = DefId(i as u32);
-            if matches!(def.kind, DefKind::Struct | DefKind::Enum | DefKind::Packet) {
+            // A generic one is declared for each set of type arguments a
+            // type gives it (`adt_instance`).
+            if matches!(def.kind, DefKind::Struct | DefKind::Enum | DefKind::Packet)
+                && aether_types::lower::type_params(self.program, self.res, d).is_empty()
+            {
                 let id = self.push_adt(self.qualified(d), AdtKind::Struct(Vec::new()));
                 self.adts.insert(d, id);
-                let copy = supports(self.types, self.res, &aether_types::Ty::Adt(d), Trait::Copy);
+                let copy = supports(
+                    self.types,
+                    self.res,
+                    &aether_types::Ty::Adt(d, Vec::new()),
+                    Trait::Copy,
+                );
                 self.copy.insert(id, copy);
                 ids.push((d, id));
             }
         }
         for (d, id) in ids {
-            let kind = match self.types.items.get(&d) {
-                Some(ItemSig::Struct(fields)) => AdtKind::Struct(
-                    fields
-                        .iter()
-                        .map(|f| Field {
-                            name: f.name.clone(),
-                            ty: self.ty(&f.ty),
-                        })
-                        .collect(),
-                ),
-                Some(ItemSig::Enum(variants)) => {
-                    let discriminants = self.types.consts.discriminants.get(&d);
-                    AdtKind::Enum {
-                        tag: self.tag(d, variants.len()),
-                        variants: variants
-                            .iter()
-                            .enumerate()
-                            .map(|(i, v)| Variant {
-                                name: v.name.clone(),
-                                discriminant: discriminants
-                                    .and_then(|ds| ds.get(i).copied())
-                                    .unwrap_or(i as i128),
-                                fields: v.payload.iter().map(|t| self.ty(t)).collect(),
-                            })
-                            .collect(),
-                        fault: self.is_fault(d),
-                    }
-                }
-                Some(ItemSig::Packet(fields)) => AdtKind::Packet {
-                    fields: fields
-                        .iter()
-                        .enumerate()
-                        .map(|(i, f)| PacketField {
-                            name: f.name.clone(),
-                            ty: self.ty(&f.ty),
-                            wire: match &f.wire {
-                                Some(aether_types::Ty::Int(t)) => Some(*t),
-                                Some(aether_types::Ty::Range { base, .. }) => Some(*base),
-                                _ => None,
-                            },
-                            per: self.packet_per(d, i),
-                            unit: match &f.ty {
-                                aether_types::Ty::Quantity(k) => Some(*k),
-                                _ => None,
-                            },
-                        })
-                        .collect(),
-                    apid: self.types.consts.apids.get(&d).copied(),
-                    telecommand: self.telecommand(d),
-                    sizes: self.types.consts.packet_sizes.get(&d).copied(),
-                },
-                _ => continue,
+            let Some(kind) = self.adt_kind(d, &[]) else {
+                continue;
             };
             self.module.adts[id.0 as usize].kind = kind;
         }
+    }
+
+    /// The instance of the generic struct or enum `d` for `args`, declared
+    /// the first time.
+    fn adt_instance(&mut self, d: DefId, args: Vec<aether_types::Ty>) -> Option<AdtId> {
+        if let Some(&id) = self.adt_instances.get(&(d, args.clone())) {
+            return Some(id);
+        }
+        if self.adt_depth > 32 {
+            return None;
+        }
+        let t = aether_types::Ty::Adt(d, args.clone());
+        let name = format!("{}{}", self.module_prefix(d), t.display(self.res));
+        let id = self.push_adt(name, AdtKind::Struct(Vec::new()));
+        self.adt_instances.insert((d, args.clone()), id);
+        let copy = supports(self.types, self.res, &t, Trait::Copy);
+        self.copy.insert(id, copy);
+        self.adt_depth += 1;
+        let kind = self.adt_kind(d, &args);
+        self.adt_depth -= 1;
+        if let Some(kind) = kind {
+            self.module.adts[id.0 as usize].kind = kind;
+        }
+        Some(id)
+    }
+
+    /// A struct, enum or packet's representation, with `args` for its type
+    /// parameters.
+    fn adt_kind(&mut self, d: DefId, args: &[aether_types::Ty]) -> Option<AdtKind> {
+        Some(match self.types.items.get(&d) {
+            Some(ItemSig::Struct(fields)) => AdtKind::Struct(
+                fields
+                    .iter()
+                    .map(|f| Field {
+                        name: f.name.clone(),
+                        ty: self.ty(&f.ty.subst(args)),
+                    })
+                    .collect(),
+            ),
+            Some(ItemSig::Enum(variants)) => {
+                let discriminants = self.types.consts.discriminants.get(&d);
+                AdtKind::Enum {
+                    tag: self.tag(d, variants.len()),
+                    variants: variants
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| Variant {
+                            name: v.name.clone(),
+                            discriminant: discriminants
+                                .and_then(|ds| ds.get(i).copied())
+                                .unwrap_or(i as i128),
+                            fields: v.payload.iter().map(|t| self.ty(&t.subst(args))).collect(),
+                        })
+                        .collect(),
+                    fault: self.is_fault(d),
+                }
+            }
+            Some(ItemSig::Packet(fields)) => AdtKind::Packet {
+                fields: fields
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| PacketField {
+                        name: f.name.clone(),
+                        ty: self.ty(&f.ty),
+                        wire: match &f.wire {
+                            Some(aether_types::Ty::Int(t)) => Some(*t),
+                            Some(aether_types::Ty::Range { base, .. }) => Some(*base),
+                            _ => None,
+                        },
+                        per: self.packet_per(d, i),
+                        unit: match &f.ty {
+                            aether_types::Ty::Quantity(k) => Some(*k),
+                            _ => None,
+                        },
+                    })
+                    .collect(),
+                apid: self.types.consts.apids.get(&d).copied(),
+                telecommand: self.telecommand(d),
+                sizes: self.types.consts.packet_sizes.get(&d).copied(),
+            },
+            _ => return None,
+        })
     }
 
     fn push_adt(&mut self, name: String, kind: AdtKind) -> AdtId {
@@ -426,7 +480,16 @@ impl<'a> Cx<'a> {
             T::List(x, h) => Ty::List(Box::new(self.ty(x)), self.heap(h)),
             T::Text(h) => Ty::Text(self.heap(h)),
             T::Map(k, v, h) => Ty::Map(Box::new(self.ty(k)), Box::new(self.ty(v)), self.heap(h)),
-            T::Adt(d) => match self.adts.get(d) {
+            T::Adt(d, args) if !args.is_empty() => {
+                // Inside a generic function, the arguments can name its
+                // type parameters.
+                let args = args.iter().map(|a| a.subst(&self.subst)).collect();
+                match self.adt_instance(*d, args) {
+                    Some(id) => Ty::Adt(id),
+                    None => Ty::unit(),
+                }
+            }
+            T::Adt(d, _) => match self.adts.get(d) {
                 Some(id) => Ty::Adt(*id),
                 None => Ty::unit(),
             },
@@ -557,7 +620,7 @@ impl<'a> Cx<'a> {
         fb.declared_at(decl.name.span);
         fb.is_async = sig.is_async;
         if let (Some(p), DefKind::Method { owner }) = (sig.self_param, res.def(d).kind) {
-            let t = aether_types::Ty::Adt(owner);
+            let t = aether_types::Ty::Adt(owner, Vec::new());
             let t = match p {
                 ast::SelfParam::Value => t,
                 ast::SelfParam::Ref | ast::SelfParam::RefVar => aether_types::Ty::Ref {

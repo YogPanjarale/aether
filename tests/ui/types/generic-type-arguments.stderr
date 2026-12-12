@@ -1,0 +1,31 @@
+error[E0202]: `Pair` takes 2 type arguments, found 0
+  --> tests/ui/types/generic-type-arguments.ae:19:12
+   |
+19 | fn bare(p: Pair) {}
+   |            ^^^^ expected `Pair<A, B>`
+   |
+help: write the types it holds, as in `Pair<A, B>`
+
+error[E0202]: `Pair` takes 2 type arguments, found 1
+  --> tests/ui/types/generic-type-arguments.ae:21:13
+   |
+21 | fn short(p: Pair<Int32>) {}
+   |             ^^^^^^^^^^^ expected `Pair<A, B>`
+
+error[E0202]: `Pair` takes only type arguments: `Pair<A, B>`
+  --> tests/ui/types/generic-type-arguments.ae:23:25
+   |
+23 | fn named(p: Pair<Int32, cap = 3>) {}
+   |                         ^^^ not a type
+
+error[E0202]: expected a type argument for `Shape`, found a value
+  --> tests/ui/types/generic-type-arguments.ae:25:19
+   |
+25 | fn value(s: Shape<4>) {}
+   |                   ^ not a type
+
+error[E0202]: `Plain` takes no type arguments
+  --> tests/ui/types/generic-type-arguments.ae:27:19
+   |
+27 | fn not_generic(p: Plain<Int32>) {}
+   |                   ^^^^^^^^^^^^ remove the `<...>`

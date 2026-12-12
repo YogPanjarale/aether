@@ -1,0 +1,27 @@
+//@ check-fail
+// A generic struct or enum named in a type needs all its type arguments
+// (SPEC F.2).
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+enum Shape<T> {
+    Point
+    Circle(T)
+}
+
+struct Plain {
+    x: Int32
+}
+
+fn bare(p: Pair) {}
+
+fn short(p: Pair<Int32>) {}
+
+fn named(p: Pair<Int32, cap = 3>) {}
+
+fn value(s: Shape<4>) {}
+
+fn not_generic(p: Plain<Int32>) {}

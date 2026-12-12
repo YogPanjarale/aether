@@ -1,0 +1,28 @@
+//@ check-fail
+// Mistakes with generic structs and enums in bodies (SPEC F.2).
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+enum Shape<T> {
+    Point
+    Circle(T)
+}
+
+// Methods on generic types come later.
+extend Pair {
+    fn left(self) -> Int32 { 0 }
+}
+
+fn mistakes() {
+    // The values disagree with the type wanted: reported at the values.
+    let p: Pair<Int32, Str> = Pair { first: "x", second: 1 }
+    let c: Shape<Bool> = Shape.Circle(3)
+    // Nothing decides `T`.
+    let s = Shape.Point
+    // One type, then another.
+    var q = Pair { first: 1, second: 2 }
+    q = Pair { first: true, second: 2 }
+}

@@ -495,12 +495,15 @@ pub enum ItemKind {
         name: Ident,
         ty: Type,
     },
+    /// `struct Pair<A, B> { ... }`: `generics` are the type parameters.
     Struct {
         name: Ident,
+        generics: Vec<Ident>,
         fields: Vec<FieldDef>,
     },
     Enum {
         name: Ident,
+        generics: Vec<Ident>,
         variants: Vec<VariantDef>,
     },
     Fn(FnDecl),

@@ -118,10 +118,13 @@ impl<'a> Layouts<'a> {
             Ty::Builtin(_) => Layout::new(8, 8),
             Ty::Std(_) => Layout::new(1, 1),
             Ty::Never => Layout::new(0, 1),
-            Ty::Adt(d) => match self.types.items.get(d)? {
-                ItemSig::Struct(fields) => {
-                    record(fields.iter().map(|f| of(&f.ty)).collect::<Option<Vec<_>>>()?)
-                }
+            Ty::Adt(d, args) => match self.types.items.get(d)? {
+                ItemSig::Struct(fields) => record(
+                    fields
+                        .iter()
+                        .map(|f| of(&f.ty.subst(args)))
+                        .collect::<Option<Vec<_>>>()?,
+                ),
                 ItemSig::Packet(fields) => {
                     record(fields.iter().map(|f| of(&f.ty)).collect::<Option<Vec<_>>>()?)
                 }
@@ -133,7 +136,13 @@ impl<'a> Layouts<'a> {
                     };
                     let payloads = variants
                         .iter()
-                        .map(|v| v.payload.iter().map(of).collect::<Option<Vec<_>>>().map(record))
+                        .map(|v| {
+                            v.payload
+                                .iter()
+                                .map(|t| of(&t.subst(args)))
+                                .collect::<Option<Vec<_>>>()
+                                .map(record)
+                        })
                         .collect::<Option<Vec<_>>>()?;
                     tagged(tag, payloads)
                 }

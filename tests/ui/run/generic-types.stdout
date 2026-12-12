@@ -1,0 +1,11 @@
+[120 ns] info produce: swapped one 1
+[440 ns] info produce: areas 7 3
+[500 ns] info produce: destructured true 2.5
+[620 ns] info produce: equal true false
+[700 ns] info produce: circle of text
+[720 ns] info produce: last Missing
+[850 ns] info consume: Sample { value: 10, seq: 1 } Sample { value: 10, seq: 1 }
+[10 ms] info produce: last Got(1)
+[10 ms] info consume: Sample { value: 20, seq: 2 } Sample { value: 20, seq: 2 }
+[20 ms] info produce: last Got(2)
+[20 ms] info consume: Sample { value: 30, seq: 3 } Sample { value: 30, seq: 3 }

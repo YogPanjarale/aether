@@ -15,8 +15,11 @@ use crate::builtin::log_plain;
 use crate::glue::Glue;
 use crate::{Codegen, R};
 
+/// The name a value prints with: `Cell` for `obc.Cell` and for an
+/// instance `obc.Cell<UInt8>`, as the type is written without arguments.
 fn short(name: &str) -> &str {
-    name.rsplit('.').next().unwrap_or(name)
+    let base = name.split('<').next().unwrap_or(name);
+    base.rsplit('.').next().unwrap_or(base)
 }
 
 impl<'ctx> Codegen<'ctx, '_> {

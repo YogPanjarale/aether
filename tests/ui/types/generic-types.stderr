@@ -1,0 +1,37 @@
+error[E0190]: methods on generic types are not supported yet: `Pair` has type parameters
+  --> tests/ui/types/generic-types.ae:16:8
+   |
+16 |     fn left(self) -> Int32 { 0 }
+   |        ^^^^ a method of a generic type
+
+error[E0201]: expected `Int32`, found `Str`
+  --> tests/ui/types/generic-types.ae:21:45
+   |
+21 |     let p: Pair<Int32, Str> = Pair { first: "x", second: 1 }
+   |                                             ^^^ this is `Str`
+
+error[E0201]: expected `Str`, found `{integer}`
+  --> tests/ui/types/generic-types.ae:21:58
+   |
+21 |     let p: Pair<Int32, Str> = Pair { first: "x", second: 1 }
+   |                                                          ^ this is `{integer}`
+
+error[E0201]: expected `Bool`, found `{integer}`
+  --> tests/ui/types/generic-types.ae:22:39
+   |
+22 |     let c: Shape<Bool> = Shape.Circle(3)
+   |                                       ^ this is `{integer}`
+
+error[E0201]: the type parameter `T` of `Shape` isn't known here
+  --> tests/ui/types/generic-types.ae:24:13
+   |
+24 |     let s = Shape.Point
+   |             ^^^^^^^^^^^ nothing decides `T`
+   |
+help: write the type wanted on the binding, as in `let x: Shape<Int32> = ...`, or give `Shape` a value of type `T`
+
+error[E0201]: expected `{integer}`, found `Bool`
+  --> tests/ui/types/generic-types.ae:27:23
+   |
+27 |     q = Pair { first: true, second: 2 }
+   |                       ^^^^ this is `Bool`

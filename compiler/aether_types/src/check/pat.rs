@@ -31,10 +31,12 @@ impl Cx<'_> {
     /// The variants of an enum type, with their payload types.
     pub(super) fn enum_variants(&self, t: &Ty) -> Option<Vec<(String, Vec<Ty>)>> {
         match self.shallow(t) {
-            Ty::Adt(id) => match self.types.items.get(&id) {
-                Some(ItemSig::Enum(vs)) => {
-                    Some(vs.iter().map(|v| (v.name.clone(), v.payload.clone())).collect())
-                }
+            Ty::Adt(id, args) => match self.types.items.get(&id) {
+                Some(ItemSig::Enum(vs)) => Some(
+                    vs.iter()
+                        .map(|v| (v.name.clone(), v.payload.iter().map(|t| t.subst(&args)).collect()))
+                        .collect(),
+                ),
                 _ => None,
             },
             Ty::Builtin(id) => builtin_variants(&self.res.def(id).name)
@@ -48,10 +50,10 @@ impl Cx<'_> {
     /// `types.Mode`, `SimSat.AdcError`, `Self`.
     pub(super) fn named_type(&self, res: Option<Res>) -> Option<Ty> {
         match res? {
-            Res::SelfType(d) => Some(Ty::Adt(d)),
+            Res::SelfType(d) => Some(Ty::Adt(d, Vec::new())),
             Res::Def(d) => match self.res.def(d).kind {
                 DefKind::Struct | DefKind::Enum | DefKind::Packet | DefKind::Device | DefKind::Board => {
-                    Some(Ty::Adt(d))
+                    Some(Ty::Adt(d, Vec::new()))
                 }
                 DefKind::TypeAlias => match self.types.items.get(&d) {
                     Some(ItemSig::Alias(t)) => Some(t.clone()),
@@ -83,6 +85,8 @@ impl Cx<'_> {
                 this.expr(&a.value, None);
             }
         };
+        // `Tree.Leaf(x)`: the type arguments come from the values.
+        let enum_ty = &self.fresh_args(enum_ty.clone(), span);
         let Some(variants) = self.enum_variants(enum_ty) else {
             let shown = self.show(enum_ty);
             self.error(
@@ -523,6 +527,7 @@ impl Cx<'_> {
                 self.bind_unknown(p);
                 return P::Wild;
             };
+            let et = self.fresh_args(et, p.span);
             if !self.unify(&et, t) {
                 let shown = self.show(&et);
                 return self.pattern_mismatch(p, t, &shown);
@@ -599,16 +604,17 @@ impl Cx<'_> {
             self.bind_unknown(p);
             return P::Wild;
         };
+        let st = self.fresh_args(st, p.span);
         if !self.unify(&st, t) {
             let shown = self.show(&st);
             return self.pattern_mismatch(p, t, &shown);
         }
-        let Ty::Adt(id) = st else {
+        let Ty::Adt(id, args) = st else {
             self.bind_unknown(p);
             return P::Wild;
         };
         let defs: Vec<(String, Ty)> = match self.types.items.get(&id) {
-            Some(ItemSig::Struct(fs)) => fs.iter().map(|f| (f.name.clone(), f.ty.clone())).collect(),
+            Some(ItemSig::Struct(fs)) => fs.iter().map(|f| (f.name.clone(), f.ty.subst(&args))).collect(),
             Some(ItemSig::Packet(fs)) => fs.iter().map(|f| (f.name.clone(), f.ty.clone())).collect(),
             _ => {
                 let shown = self.res.def(id).name.clone();
@@ -705,13 +711,13 @@ impl Cx<'_> {
             Ty::Full(x) => vec![info(Ctor::Single, vec![*x], name("Full"))],
             Ty::OutOfMemory(x) => vec![info(Ctor::Single, vec![*x], name("OutOfMemory"))],
             Ty::Tuple(ts) => vec![info(Ctor::Single, ts, Show::Tuple)],
-            t @ (Ty::Adt(_) | Ty::Builtin(_) | Ty::Std(_)) => {
+            t @ (Ty::Adt(..) | Ty::Builtin(_) | Ty::Std(_)) => {
                 if let Some(vs) = self.enum_variants(&t) {
                     vs.into_iter()
                         .enumerate()
                         .map(|(i, (n, payload))| info(Ctor::Variant(i), payload, name(&format!(".{n}"))))
                         .collect()
-                } else if let Ty::Adt(id) = t
+                } else if let Ty::Adt(id, _) = t
                     && let Some(ItemSig::Struct(fs)) = self.types.items.get(&id)
                 {
                     let show = Show::Struct(

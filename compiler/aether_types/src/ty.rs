@@ -235,8 +235,10 @@ pub enum Ty {
         hi: Const,
         inclusive: bool,
     },
-    /// A user struct, enum, packet, device or board.
-    Adt(DefId),
+    /// A user struct, enum, packet, device or board, with its type
+    /// arguments if it's generic (`Pair<Int32, Str>`), in the order of its
+    /// type parameters. Its fields' types refer to those as `Ty::Param`.
+    Adt(DefId, Vec<Ty>),
     /// A peripheral type from a standard module (`Adc`, `Pin`, ...).
     Builtin(DefId),
     /// `RangeError` or `EncodeError`.
@@ -322,7 +324,11 @@ impl Ty {
                 if *inclusive { "..=" } else { ".." },
                 hi.text()
             ),
-            Ty::Adt(id) | Ty::Builtin(id) => res.def(*id).name.clone(),
+            Ty::Adt(id, args) if !args.is_empty() => {
+                let shown: Vec<String> = args.iter().map(show).collect();
+                format!("{}<{}>", res.def(*id).name, shown.join(", "))
+            }
+            Ty::Adt(id, _) | Ty::Builtin(id) => res.def(*id).name.clone(),
             Ty::Std(e) => e.name().into(),
             Ty::Never => "!".into(),
             Ty::Var(_, VarKind::Int) => "{integer}".into(),
@@ -372,6 +378,7 @@ impl Ty {
                 channel: s(channel),
             },
             Ty::Drain(t) => Ty::Drain(s(t)),
+            Ty::Adt(id, ts) => Ty::Adt(*id, ts.iter().map(|t| t.subst(args)).collect()),
             t => t.clone(),
         }
     }
@@ -380,7 +387,7 @@ impl Ty {
     pub fn has_params(&self) -> bool {
         match self {
             Ty::Param { .. } => true,
-            Ty::Tuple(ts) => ts.iter().any(Ty::has_params),
+            Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().any(Ty::has_params),
             Ty::Array(t, _)
             | Ty::Slice(t)
             | Ty::Ref { inner: t, .. }

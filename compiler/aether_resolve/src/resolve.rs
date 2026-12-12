@@ -664,6 +664,16 @@ impl<'c, 'p> Walker<'c, 'p> {
 
     /// Declares a group of names that must be distinct (parameters, a
     /// task's `owns` and `state`), reporting repeats.
+    /// Declares an item's type parameters, in order, in the current scope.
+    fn type_params(&mut self, generics: &[Ident]) {
+        let generics: Vec<_> = generics
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (g, LocalKind::TypeParam { index: i as u32 }))
+            .collect();
+        self.declare_distinct(&generics, "the type parameter");
+    }
+
     fn declare_distinct(&mut self, names: &[(&Ident, LocalKind)], what: &str) {
         let mut seen: HashMap<&str, Span> = HashMap::new();
         for (ident, kind) in names {
@@ -905,14 +915,21 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.expr(e);
             }
             ItemKind::TypeAlias { ty, .. } => self.ty(ty),
-            ItemKind::Struct { fields, .. } => {
+            ItemKind::Struct { fields, generics, .. } => {
                 self.distinct_members(fields.iter().map(|f| &f.name), "the field");
+                self.push();
+                self.type_params(generics);
                 for f in fields {
                     self.ty(&f.ty);
                 }
+                self.pop();
             }
-            ItemKind::Enum { variants, .. } => {
+            ItemKind::Enum {
+                variants, generics, ..
+            } => {
                 self.distinct_members(variants.iter().map(|v| &v.name), "the variant");
+                self.push();
+                self.type_params(generics);
                 for v in variants {
                     for t in &v.payload {
                         self.ty(t);
@@ -921,6 +938,7 @@ impl<'c, 'p> Walker<'c, 'p> {
                         self.expr(e);
                     }
                 }
+                self.pop();
             }
             ItemKind::Fn(decl) => self.function(decl, None),
             ItemKind::Extend { items, .. } => {
@@ -993,13 +1011,7 @@ impl<'c, 'p> Walker<'c, 'p> {
         self.self_value = decl.self_param.is_some();
         self.push();
         // Type parameters first: the parameters' types use them.
-        let generics: Vec<_> = decl
-            .generics
-            .iter()
-            .enumerate()
-            .map(|(i, g)| (g, LocalKind::TypeParam { index: i as u32 }))
-            .collect();
-        self.declare_distinct(&generics, "the type parameter");
+        self.type_params(&decl.generics);
         for p in &decl.params {
             self.ty(&p.ty);
         }

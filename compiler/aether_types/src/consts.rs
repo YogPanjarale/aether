@@ -271,7 +271,7 @@ impl Eval<'_> {
                 let def = |span| res.def_at(fid, span);
                 match &item.kind {
                     ItemKind::ComptimeAssert(e) => self.comptime_assert(fid, e),
-                    ItemKind::Enum { name, variants } => {
+                    ItemKind::Enum { name, variants, .. } => {
                         if let Some(id) = def(name.span) {
                             self.enumeration(fid, id, &item.attrs, variants);
                         }

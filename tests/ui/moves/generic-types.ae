@@ -1,0 +1,28 @@
+//@ check-fail
+// A generic type is `Copy` when it derives `Copy` and its type arguments
+// are `Copy` too (SPEC F.2).
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+@derive(Copy)
+struct Cell<T> {
+    value: T
+}
+
+fn copies_and_moves() {
+    // Not derived: moves.
+    let p = Pair { first: 1, second: 2 }
+    let q = p
+    let r = p
+    // Derived, and `Int32` is `Copy`: copies.
+    let c = Cell { value: 3 }
+    let d = c
+    let e = c
+    // Derived, but `Pair<Int32, Int32>` isn't `Copy`: moves.
+    let cp = Cell { value: Pair { first: 1, second: 2 } }
+    let x = cp
+    let y = cp
+}

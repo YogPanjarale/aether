@@ -384,8 +384,12 @@ pub fn item(it: &Item) -> String {
         },
         ItemKind::ComptimeAssert(e) => format!("(comptime-assert {})", expr(e)),
         ItemKind::TypeAlias { name, ty } => format!("(type {} {})", name.name, type_(ty)),
-        ItemKind::Struct { name, fields } => {
-            let mut s = format!("(struct {}", name.name);
+        ItemKind::Struct {
+            name,
+            generics,
+            fields,
+        } => {
+            let mut s = format!("(struct {}{}", name.name, generics_(generics));
             for f in fields {
                 write!(
                     s,
@@ -398,8 +402,12 @@ pub fn item(it: &Item) -> String {
             }
             s + ")"
         }
-        ItemKind::Enum { name, variants } => {
-            let mut s = format!("(enum {}", name.name);
+        ItemKind::Enum {
+            name,
+            generics,
+            variants,
+        } => {
+            let mut s = format!("(enum {}{}", name.name, generics_(generics));
             for v in variants {
                 write!(s, " ({}", v.name.name).unwrap();
                 for t in &v.payload {
@@ -420,10 +428,7 @@ pub fn item(it: &Item) -> String {
                 _ => "fn",
             };
             let mut s = format!("({kind} {}", f.name.name);
-            if !f.generics.is_empty() {
-                let names: Vec<&str> = f.generics.iter().map(|g| g.name.as_str()).collect();
-                write!(s, " <{}>", names.join(" ")).unwrap();
-            }
+            s.push_str(&generics_(&f.generics));
             match f.self_param {
                 Some(SelfParam::Value) => s.push_str(" self"),
                 Some(SelfParam::Ref) => s.push_str(" &self"),
@@ -536,4 +541,13 @@ pub fn item(it: &Item) -> String {
         ItemKind::Error => "<error>".into(),
     };
     out + &body
+}
+
+/// ` <T U>` for type parameters, or nothing.
+fn generics_(generics: &[Ident]) -> String {
+    if generics.is_empty() {
+        return String::new();
+    }
+    let names: Vec<&str> = generics.iter().map(|g| g.name.as_str()).collect();
+    format!(" <{}>", names.join(" "))
 }

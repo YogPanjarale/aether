@@ -356,7 +356,7 @@ Any other attribute is `E0190`, and so is deriving anything but `Copy`, `Eq` and
 - **`Vec<T, N>` and `Ring<T, N>`** align to the larger of 8 and `T`'s alignment, and their size rounds up to it.
 - **Peripheral types** (`Adc`, `Pin`, …) are 8-byte handles.
 
-The only generic types in M1 are the built-in ones in the table above. User-written generic types are not in M1.
+The only generic types in M1 are the built-in ones in the table above. User-written generic structs and enums came after M3 (Appendix F.2).
 
 ## 5. Types and expressions
 
@@ -1864,4 +1864,32 @@ let s = pick(true, "left", "right")    // T = Str, from the arguments
 - **Code:** each set of type arguments gets its own copy of the function (monomorphisation), named like `util.pick<UInt8>` in `aether debug air`. A generic function that's never called isn't built.
 - **Everywhere:** instances are ordinary functions to the backend, so generic code builds for every profile, the Shrike-Lite and web pages included.
 - **Never generic:** a function exported to JavaScript (`E0201`), since JavaScript can't choose `T`; export one function per type that calls the generic one. Extern functions can't be generic either (`E0101`).
-- **Not yet** (`E0190`): bounds (`<T: Eq>`) and constant parameters (`<const N: Size>`). Generic structs and enums come next.
+- **Not yet** (`E0190`): bounds (`<T: Eq>`) and constant parameters (`<const N: Size>`).
+
+### F.2 Generic structs and enums
+
+```aether
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+enum Shape<T> {
+    Point
+    Circle(T)
+    Rect(T, T)
+}
+
+let p = Pair { first: 1, second: "one" }       // Pair<Int32, Str>
+let s: Shape<Float32> = Shape.Rect(2.0, 3.5)
+```
+
+- A struct or enum takes type parameters after its name, which its fields and payloads use. They're its own (`E0111` elsewhere; `E0113` for one name twice).
+- **In a type**, it's written with all its arguments: `Pair<Int32, Str>`. Missing or extra arguments, values (`Shape<4>`) and named arguments are `E0202`.
+- **In expressions and patterns,** `Pair { ... }`, `Shape.Circle(x)`, `.Circle(x)` and `Pair { first, second }` are written without arguments. They come from the type wanted, or else from the values, like a generic function's (F.1):
+  - with a type wanted, a value that doesn't fit is reported at the value (`expected Bool, found {integer}` at the `3` of `Shape.Circle(3)` where `Shape<Bool>` is wanted);
+  - if nothing decides a parameter, that's `E0201` ("the type parameter `T` of `Shape` isn't known here").
+- **Generic functions** take and return them: `fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A>`.
+- **Derives:** `@derive(Copy)`, `Eq`, `Hash` or `Debug` on a generic type holds for each use whose type arguments support it too, so `Cell<Int32>` is `Copy` and `Cell<Pair<Int32, Int32>>` is not (`E0301` says which argument isn't). `Debug` prints `Cell { value: 7 }`, without the arguments.
+- **Layout:** each set of type arguments is its own type, laid out as section 4 says for its fields (`Reading<UInt16>` is a tag and a `UInt16`). Channels, pools, task `state` and `report memory` use those sizes.
+- **Not yet:** methods on generic types (`extend Pair` is `E0190`, coming with `Self` for them), generic packets (`E0190`), and bounds. A generic type that contains itself, directly or through its arguments, isn't rejected yet (neither is a plain one), and instances nested more than 32 deep aren't built.

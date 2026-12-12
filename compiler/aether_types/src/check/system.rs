@@ -369,7 +369,7 @@ impl Cx<'_> {
 
     /// Is a type an enum marked `@fault` (SPEC 8.3)?
     fn is_fault(&self, t: &Ty) -> bool {
-        let Ty::Adt(id) = t else { return false };
+        let Ty::Adt(id, _) = t else { return false };
         let def = self.res.def(*id);
         if def.kind != DefKind::Enum {
             return false;
@@ -396,7 +396,7 @@ impl Cx<'_> {
             format!("{what} needs a fault value, found `{shown}`"),
             &format!("this is `{shown}`"),
         );
-        let enum_ = matches!(t, Ty::Adt(id) if self.res.def(id).kind == DefKind::Enum);
+        let enum_ = matches!(t, Ty::Adt(id, _) if self.res.def(id).kind == DefKind::Enum);
         self.add(i, |d| {
             if enum_ {
                 d.help(format!("mark `{shown}` with `@fault` to raise its values"))
@@ -531,7 +531,7 @@ impl Cx<'_> {
                 self.add(i, |d| {
                     d.help(format!("print it with `{{{path}:?}}`, which uses `Debug`"))
                 });
-            } else if let Ty::Adt(id) = resolved {
+            } else if let Ty::Adt(id, _) = resolved {
                 let name = self.res.def(id).name.clone();
                 self.add(i, |d| {
                     d.help(format!(
