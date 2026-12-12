@@ -1,0 +1,79 @@
+
+== 1. One packet, three programs: the ground station uses the satellite's own Housekeeping
+
+$ grep -A1 '^\[dependencies\]' aether.toml
+[dependencies]
+obc = { path = "../../obc" }
+
+$ grep -n '^import\|decode(\|fn stored' src/main.ae
+20:import io.fs
+21:import net.tcp
+22:import net.ws_server
+23:import obc.telemetry.{Housekeeping}
+122:    match Housekeeping.decode(bytes) {
+139:fn stored(seq: Int64, durable: fs.Durable) {
+
+$ aether check
+(no errors)
+
+== 2. Three mistakes the compiler rejects before anything runs
+
+-- Counting a packet as stored before it's on disk
+
+   native/ground/src/main.ae:
+-                                            Ok(durable) => stored(seq, durable),
++                                            Ok(durable) => stored(seq, pending),
+
+$ aether check
+error[E1505]: cannot acknowledge a write that is not yet durable
+   --> src/main.ae:237:72
+    |
+237 |                                             Ok(durable) => stored(seq, pending),
+    |                                                                        ^^^^^^^ `Pending`: written, but maybe only to the operating system's cache
+    |
+note: only a sync gives a `Durable`: until then a power cut can lose the write
+help: call `.sync().await` on it first, or write the trade-off down with `fs.Durable.by_policy(pending, policy)`
+(exit code 1)
+
+-- A temperature taken as a voltage
+
+   native/ground/src/main.ae:
+-            let temp = h.temp
++            let temp: Volt = h.temp
+
+$ aether check
+error[E0201]: expected `Volt`, found `Celsius`
+   --> src/main.ae:125:30
+    |
+125 |             let temp: Volt = h.temp
+    |                              ^^^^^^ this is `Celsius`
+(exit code 1)
+
+-- The satellite opening a socket
+
+   obc/src/main.ae:
++import net.tcp
+
+$ aether check
+error[E1203]: `net.tcp` is for native programs, but the program's profile is `realtime`
+ --> src/main.ae:1:8
+  |
+1 | import net.tcp
+  |        ^^^^^^^ sockets need an operating system
+  |
+help: use `@profile(native)` on the system; a web page talks to servers with `net.ws`
+(exit code 1)
+
+
+== 3. What the ground station takes on trust
+
+$ aether report assumptions
+Assumptions · system Ground · profile native
+
+  none: nothing is taken on trust
+
+== 4. Live: satellite, ground station and dashboard
+
+(skipped with --no-live)
+
+== Done

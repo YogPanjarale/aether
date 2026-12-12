@@ -759,7 +759,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether build [--release] [--sim] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. From sitting 89, a native program (Appendix E.10) is linked into a Linux program instead, unless `--sim` asks for the simulator. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js`. From sitting 98, a debug build carries debug information for a debugger, except for a web page (Appendix E.17) |
 | `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
 | `aether monitor [--for <duration>] [--from <file>] <file.ae>` | The ground station for a program on the board (Appendix B.2): reads the board's USB serial port (in WSL, through PowerShell), prints its log and fault lines, and decodes the packets it writes to `usb` as `aether sim`'s ground side does (`[t] ground usb: …`). The board's measured times are saved, not printed, in `target/rp2040/timing.txt` (outside a project, `build/<file>.timing.txt`) for `report schedule`. `--for` stops after that much wall time; `--from` reads a saved capture of the port instead |
-| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--bridge <port>] [--link <port>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
+| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--bridge <port>] [--link <port>] [--jit] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's. `--jit` runs it in LLVM's JIT instead of building it (section 11.4) |
 | `aether new <name>` | Creates a project (section 11.3) |
 | `aether explain <code>` | Prints a longer explanation of a diagnostic code (section 14), with an example for the codes the demo shows. An unknown code is a usage error |
 
@@ -863,6 +863,16 @@ board = "SimSat"
 - Other keys in these sections, and other sections (the guide's `[report]` and so on), get a warning on stderr and are ignored. Comments start with `#`. Values are strings in double quotes.
 - **`build` in a project** names the program after the package and writes it to `target/host/debug/` (`target/host/release/` with `--release`) unless `--out-dir` is given. It then prints `Built <path>` on stderr.
 - **`aether new <name>`** creates `<name>/aether.toml`, `<name>/src/main.ae` (the heartbeat from the guide's "Hello, Satellite", in a system named after the project: `hello_sat` gives `HelloSat`), and `<name>/.gitignore`. It prints `Created project ...` on stderr. An invalid name, or a directory that already exists, is an error.
+
+### 11.4 Running in the JIT: `aether sim --jit`
+
+From sitting 104. A tool for development: `aether sim --jit` runs a simulator program without writing or linking it. Programs are still compiled ahead of time for everything else; nothing in the language depends on the JIT.
+
+- **What it does:** checks the program as `sim` does, compiles it into an LLVM module in memory, and measures its stacks from object code written to memory, so `E0501` is reported as usual and an over-budget program never runs. Then it runs the program's `main` in LLVM's JIT (MCJIT), in the `aether` process, with the same command line `aether sim` would give the built program.
+- **The runtime** is the simulator's static library (`AETHER_RT_LIB`, or where `cargo build` leaves it), linked once into a shared library, `libaether_rt_jit.so`, next to it, and again whenever the static library is newer. The JIT loads it and finds the runtime's functions there.
+- **Output and exit codes** are the linked simulator's. A test runs the demo with its eclipse script and a program a fault stops both ways and compares them.
+- **Time:** the demo's `aether sim --for 10ms` took about 0.12 s with `--jit` and 0.45 s without, most of the difference being the link, on the development machine in WSL. The first run after the runtime changes takes about 2 s more, for the shared library.
+- **Only on x86-64 Linux** so far, where the runtime's static library is position-independent.
 
 ## 12. Output formats
 
@@ -1818,4 +1828,5 @@ From sitting 100. `examples/native/ground` is a ground station written in Aether
   - It checks that the ground station's line for packet 2 has the values the simulator's ground side printed.
   - It checks that the archive is 16 bytes per stored packet, and that a second, short run reads it back.
   - The second runs the dashboard against the ground station, in Node and, if there's a headless Chromium, in a browser. It checks the page's fields against the simulator's ground side. In the browser it presses Send: the satellite takes `SetMode`, and the page then shows Safe.
-- **Not yet:** the demo script and DEMO.md (sitting 103), several pages at once, and the satellite's log on the page.
+- **The demo** (sitting 103): `examples/native/demo.sh`, described in DEMO.md under "The M3 demo". Its output without the live step is recorded in `examples/native/demo.expected`, and a build test checks it.
+- **Not yet:** several pages at once, and the satellite's log on the page.

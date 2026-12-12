@@ -95,6 +95,7 @@ mod dwarf;
 mod encode;
 mod func;
 mod glue;
+pub mod jit;
 pub mod js;
 mod link;
 mod list;

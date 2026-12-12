@@ -101,6 +101,55 @@ fn build_needs_a_file() {
     assert_eq!(r.status.code(), Some(2));
 }
 
+/// `aether sim --jit` runs programs in LLVM's JIT with the same results as
+/// the linked simulator: the demo with its eclipse script, a program a
+/// fault stops (exit code 1), and a program over its stack budget, which
+/// is still `E0501` and never runs.
+#[test]
+fn aether_sim_jit_matches_the_linked_simulator() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let sim = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_aether"));
+        cmd.arg("sim").args(args).current_dir(root);
+        if let Some(rt) = aether_tests::build_runtime() {
+            cmd.env("AETHER_RT_LIB", rt);
+        }
+        cmd.output().unwrap()
+    };
+    for (args, code) in [
+        (
+            &[
+                "--script",
+                "examples/obc/test/eclipse.sim",
+                "examples/obc/src/main.ae",
+            ][..],
+            0,
+        ),
+        (&["--for", "1s", "tests/ui/run/fault_stops.ae"][..], 1),
+    ] {
+        let linked = sim(args);
+        let jit = sim(&[&["--jit"], args].concat());
+        let out = String::from_utf8_lossy(&jit.stdout);
+        assert_eq!(
+            jit.status.code(),
+            Some(code),
+            "{out}{}",
+            String::from_utf8_lossy(&jit.stderr)
+        );
+        assert_eq!(linked.status.code(), Some(code));
+        assert_eq!(out, String::from_utf8_lossy(&linked.stdout), "{args:?}");
+        assert!(jit.stderr.is_empty(), "{}", String::from_utf8_lossy(&jit.stderr));
+    }
+    let over = sim(&["--jit", "tests/ui/memory/stack-over-budget.ae"]);
+    let err = String::from_utf8_lossy(&over.stderr);
+    assert_eq!(over.status.code(), Some(1), "{err}");
+    assert!(
+        err.contains("error[E0501]: stack memory of system `Deep` exceeds its budget"),
+        "{err}"
+    );
+    assert!(over.stdout.is_empty());
+}
+
 /// `aether sim` builds the demo and runs it with its eclipse script: every
 /// expectation is met, and the run ends with the summary line.
 #[test]
@@ -352,6 +401,31 @@ fn the_web_demo_script_runs_as_recorded() {
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
     let out = String::from_utf8_lossy(&r.stdout);
     let expected = std::path::Path::new(root).join("examples/web/demo.expected");
+    if std::env::var_os("BLESS").is_some() {
+        std::fs::write(&expected, out.as_bytes()).unwrap();
+        return;
+    }
+    let want = std::fs::read_to_string(&expected).unwrap_or_default();
+    assert!(
+        out == want,
+        "the demo's output changed; check it, then run with BLESS=1:\n{out}"
+    );
+}
+
+/// The M3 demo script (`examples/native/demo.sh`) without its live step
+/// prints what `examples/native/demo.expected` records. BLESS=1 records it.
+#[test]
+fn the_native_demo_script_runs_as_recorded() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let r = Command::new("bash")
+        .args(["examples/native/demo.sh", "--no-pause", "--no-live"])
+        .env("AETHER", env!("CARGO_BIN_EXE_aether"))
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let out = String::from_utf8_lossy(&r.stdout);
+    let expected = std::path::Path::new(root).join("examples/native/demo.expected");
     if std::env::var_os("BLESS").is_some() {
         std::fs::write(&expected, out.as_bytes()).unwrap();
         return;

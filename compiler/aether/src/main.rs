@@ -68,6 +68,9 @@ Sim options:
   --script <file>    A simulation script: events and expectations
   --trace            Print when each activation starts, is preempted and ends
   --trace-file <f>   Write a timeline for ui.perfetto.dev (Chrome trace format)
+  --bridge <port>    Run in real time; packets to WebSocket clients on the port
+  --link <port>      Run in real time; packets as bytes to TCP clients on the port
+  --jit              Run in LLVM's JIT, without writing or linking the program
   --release          Run the optimised build
 
 Monitor options:
@@ -885,7 +888,64 @@ fn compile(
 ) -> Result<(Option<std::path::PathBuf>, std::path::PathBuf), ExitCode> {
     let (program, res, types) = checked(file)?;
     let module = aether_air::lower(&program, &res, &types);
-    let mut target = aether_air::backend::Target::for_module(&module);
+    let target = target_for(&module, mode)?;
+    let out_dir = out_dir(target);
+    let name = name.unwrap_or_else(|| {
+        std::path::Path::new(file)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("main")
+    });
+    let request = aether_air::backend::Request {
+        module: &module,
+        name,
+        target,
+        opt,
+        out_dir: &out_dir,
+        link,
+    };
+    match aether_air::backend::build(&mut aether_llvm::LlvmBackend, &request) {
+        Ok(out) => {
+            if stacks_fit(&program, &res, &types, &module, &out.stacks, &out.frames) {
+                return Ok((out.executable, out_dir));
+            }
+            if let Some(exe) = &out.executable {
+                let _ = std::fs::remove_file(exe);
+            }
+            Err(ExitCode::from(EXIT_ERRORS))
+        }
+        Err(e) => {
+            eprint!("{}", Diagnostic::error(e.message).render(None));
+            Err(ExitCode::from(EXIT_ERRORS))
+        }
+    }
+}
+
+/// `E0501`, now that the stacks are known: whether they fit. The errors
+/// have been printed when they don't.
+fn stacks_fit(
+    program: &aether_resolve::Program,
+    res: &aether_resolve::Resolution,
+    types: &aether_types::Types,
+    module: &aether_air::Module,
+    stacks: &[(aether_air::FnId, u64)],
+    frames: &[(aether_air::FnId, u64)],
+) -> bool {
+    let stacks = task_stacks(module, stacks);
+    let frames = task_frames(module, frames);
+    let mut errors = aether_analysis::stack_check(program, res, types, &stacks, &frames);
+    if errors.is_empty() {
+        return true;
+    }
+    aether_resolve::sort(program, &mut errors);
+    print_diagnostics(program, &errors, false);
+    false
+}
+
+/// The target a program is built for in `mode`. For `sim`, a program for a
+/// real board or a page is an error, printed here.
+fn target_for(module: &aether_air::Module, mode: Mode) -> Result<aether_air::backend::Target, ExitCode> {
+    let mut target = aether_air::backend::Target::for_module(module);
     // The simulator runs native programs too, as it always has.
     if mode == Mode::Ground || (mode == Mode::Sim && target == aether_air::backend::Target::Host) {
         target = aether_air::backend::Target::SimSat;
@@ -904,50 +964,47 @@ fn compile(
         eprint!("{}", d.render(None));
         return Err(ExitCode::from(EXIT_USAGE));
     }
-    let out_dir = out_dir(target);
-    let name = name.unwrap_or_else(|| {
-        std::path::Path::new(file)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("main")
-    });
-    let request = aether_air::backend::Request {
-        module: &module,
-        name,
-        target,
-        opt,
-        out_dir: &out_dir,
-        link,
+    Ok(target)
+}
+
+/// `aether sim --jit`: checks the program and runs it in LLVM's JIT, in
+/// this process, with the simulator's command line `args` (SPEC 11.4).
+fn sim_jit(file: &str, opt: aether_air::backend::OptLevel, args: &[String]) -> ExitCode {
+    let (program, res, types) = match checked(file) {
+        Ok(c) => c,
+        Err(code) => return code,
     };
-    match aether_air::backend::build(&mut aether_llvm::LlvmBackend, &request) {
-        Ok(out) => {
-            // `E0501`, now that the stacks are known.
-            let stacks = task_stacks(&module, &out.stacks);
-            let frames = task_frames(&module, &out.frames);
-            let mut errors = aether_analysis::stack_check(&program, &res, &types, &stacks, &frames);
-            if errors.is_empty() {
-                return Ok((out.executable, out_dir));
-            }
-            if let Some(exe) = &out.executable {
-                let _ = std::fs::remove_file(exe);
-            }
-            aether_resolve::sort(&program, &mut errors);
-            print_diagnostics(&program, &errors, false);
-            Err(ExitCode::from(EXIT_ERRORS))
-        }
+    let module = aether_air::lower(&program, &res, &types);
+    if let Err(code) = target_for(&module, Mode::Sim) {
+        return code;
+    }
+    let name = std::path::Path::new(file)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("main");
+    let argv: Vec<&str> = std::iter::once(name)
+        .chain(args.iter().map(String::as_str))
+        .collect();
+    let run = aether_llvm::jit::run(&module, opt, &argv, |m| {
+        stacks_fit(&program, &res, &types, &module, &m.stacks, &m.frames)
+    });
+    match run {
+        Ok(Some(code)) => ExitCode::from(u8::try_from(code).unwrap_or(EXIT_ERRORS)),
+        Ok(None) => ExitCode::from(EXIT_ERRORS),
         Err(e) => {
             eprint!("{}", Diagnostic::error(e.message).render(None));
-            Err(ExitCode::from(EXIT_ERRORS))
+            ExitCode::from(EXIT_ERRORS)
         }
     }
 }
 
 /// `aether sim [--for <duration>] [--script <file>] [--bridge <port>]
-/// [--link <port>] [--release] <file>`: builds the program in a temporary
-/// directory and runs it on the simulator with `--summary`, passing its
-/// output and exit code through (SPEC 11.2). `--bridge` runs it in real
-/// time and sends its packets to WebSocket clients (SPEC D.8); `--link`
-/// sends them as bytes to TCP clients (SPEC E.18).
+/// [--link <port>] [--jit] [--release] <file>`: builds the program in a
+/// temporary directory and runs it on the simulator with `--summary`,
+/// passing its output and exit code through (SPEC 11.2). `--jit` runs it
+/// in LLVM's JIT in this process instead (SPEC 11.4). `--bridge` runs it in
+/// real time and sends its packets to WebSocket clients (SPEC D.8);
+/// `--link` sends them as bytes to TCP clients (SPEC E.18).
 fn sim(args: &[&str]) -> ExitCode {
     let mut file = None;
     let mut run_for = "10s".to_string();
@@ -956,11 +1013,13 @@ fn sim(args: &[&str]) -> ExitCode {
     let mut trace_file = None;
     let mut bridge = None;
     let mut raw_link = None;
+    let mut jit = false;
     let mut opt = aether_air::backend::OptLevel::Debug;
     let mut i = 0;
     while i < args.len() {
         match (args[i], args.get(i + 1)) {
             ("--release", _) => opt = aether_air::backend::OptLevel::Release,
+            ("--jit", _) => jit = true,
             ("--for", Some(d)) => {
                 run_for = d.to_string();
                 i += 1;
@@ -1003,6 +1062,26 @@ fn sim(args: &[&str]) -> ExitCode {
         Ok(t) => t,
         Err(code) => return code,
     };
+    // The simulator's command line (SPEC 11.2).
+    let mut run_args: Vec<String> = vec!["--for".into(), run_for.clone(), "--summary".into()];
+    if let Some(s) = script {
+        run_args.extend(["--script".into(), s.to_string()]);
+    }
+    if trace {
+        run_args.push("--trace".into());
+    }
+    if let Some(f) = trace_file {
+        run_args.extend(["--trace-file".into(), f.to_string()]);
+    }
+    if let Some(p) = bridge {
+        run_args.extend(["--bridge".into(), p.to_string()]);
+    }
+    if let Some(p) = raw_link {
+        run_args.extend(["--link".into(), p.to_string()]);
+    }
+    if jit {
+        return sim_jit(&t.file, opt, &run_args);
+    }
     let dir = std::env::temp_dir().join(format!("aether-sim-{}", std::process::id()));
     let exe = match compile(&t.file, None, opt, &|_| dir.clone(), true, Mode::Sim) {
         Ok((Some(exe), _)) => exe,
@@ -1013,22 +1092,7 @@ fn sim(args: &[&str]) -> ExitCode {
         }
     };
     let mut command = std::process::Command::new(&exe);
-    command.args(["--for", &run_for, "--summary"]);
-    if let Some(s) = script {
-        command.args(["--script", s]);
-    }
-    if trace {
-        command.arg("--trace");
-    }
-    if let Some(f) = trace_file {
-        command.args(["--trace-file", f]);
-    }
-    if let Some(p) = bridge {
-        command.args(["--bridge", p]);
-    }
-    if let Some(p) = raw_link {
-        command.args(["--link", p]);
-    }
+    command.args(&run_args);
     let status = command.status();
     let _ = std::fs::remove_dir_all(&dir);
     match status {

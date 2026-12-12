@@ -6,7 +6,7 @@ A plan in **sittings**: focused blocks of 3–4 hours, working with Claude Code,
 | --- | --- | --- | --- |
 | **M1 Satellite demo** | The satellite program runs in the simulator; four broken programs are rejected; memory and schedule reports | 57 (1–57, done; planned ~58) | 57 |
 | **M2 Browser** | Live satellite telemetry decoded and shown on a page compiled from Aether to WebAssembly | 25 (58–82, done) | 82 |
-| **M3 Native** | A ground-station server in Aether: simulated satellite → ground station → browser dashboard | ~31 | ~113 |
+| **M3 Native** | A ground-station server in Aether: simulated satellite → ground station → browser dashboard | 21 (83–103, done; planned ~31) | 103 |
 
 Fast track (see "Cuts if behind"): about 44 + 21 + 27 = **~92 sittings**.
 
@@ -87,6 +87,14 @@ M1 ended at sitting 57, so M2's sittings are numbered from 58.
 
 **Done when** the three-part demo runs from Aether source that shares one `packet` definition.
 
+## After M3
+
+Chosen by the owner after M3, one row at a time from "Deferred until after M3".
+
+| Sittings | Work |
+| --- | --- |
+| 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). A REPL is a later row of its own |
+
 ## Cuts if behind
 
 Use these only if the check-in at sitting 11 shows M1 behind pace:
@@ -103,7 +111,7 @@ AIR stays in every case: every target depends on it.
 
 - A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
 - A Cranelift backend for fast debug builds.
-- A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget.
+- A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget. **Started in sitting 104** (see "After M3").
 - User-written generics, flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
 - Release packaging with LLVM and lld bundled: about 3–4 sittings.
 
@@ -291,6 +299,14 @@ AIR stays in every case: every target depends on it.
 - **Sitting 100 (ground-station demo row 1 of 4):** `tcp.connect` for native programs (non-blocking, through `epoll`; IPv4 addresses and `localhost`, with a new `Refused` error), and `aether sim --link <port>`: the satellite's downlink as a raw TCP byte stream, with bytes sent back going up the uplink. `examples/native/ground` connects to it, frames CCSDS packets by their length field, and decodes them with the satellite's `Housekeeping`. A build test checks that it prints the same values as the simulator's ground side. On plan.
 - **Sitting 101 (ground-station demo row 2 of 4):** the ground station keeps every packet in `telemetry.ccsds`, as it arrived, synced before it counts as stored (an `fs.Durable`), and reads the archive back when it starts again. One compiler bug fixed on the way: an array passed where a slice is wanted wasn't coerced if the callee's body hadn't been built yet, or through an `async` call (invalid AIR). On plan.
 - **Sitting 102 (ground-station demo row 3 of 4):** the ground station serves the M2 dashboard, unchanged, on port 8090 with the bridge's protocol: packets down as binary messages (the latest at once to a page that connects), and the page's commands up the raw link. Three async tasks share packets, the link and the page through channels. A build test runs satellite, ground station and dashboard together, in Node and in headless Chromium, where Send turns the satellite Safe. On plan.
+- **Sitting 103 (ground-station demo row 4 of 4, closing it):** the M3 demo. `examples/native/demo.sh` has four steps:
+  1. the ground station uses the satellite's packet;
+  2. three mistakes the compiler rejects (`E1505`, `E0201`, `E1203`);
+  3. `report assumptions`;
+  4. live: satellite, ground station and dashboard, with a command up and a restart that resumes from the archive.
+
+  Its recorded output is checked by a test, and DEMO.md has "The M3 demo". The live step was run by hand with timed key presses, not in a browser. **The row took its 4 sittings.**
+  - **M3 is finished** in 21 sittings (83–103) against ~31 planned. The rows that came in under their estimates were threads (1 of 5, by leaving `thread.scope` for after closures), TCP (2 of 3) and debug information (2 of 3). None of the 10 buffer sittings were needed. What comes next is the owner's choice, from "Deferred until after M3" or the gaps M3 left (E.12–E.18 "Not yet").
 - **After sitting 4:** the owner added editor support at sitting 10 and inline errors at sitting 12 (+2 sittings: M1 is now ~58).
 - **Sitting 10:** the owner tries the VS Code extension and adjusts colours before the grammar is shared with the website.
 - **Sitting 11:** is the front end on pace? If not, apply the cuts. (Answered above: on pace.)
@@ -299,3 +315,4 @@ AIR stays in every case: every target depends on it.
   - **Pace:** M1 was planned at ~58 sittings and took 57. Every M2 row took exactly its estimate: 19 sittings, plus one of the six buffer sittings. So the estimates have held and the sizes stay as they were, except three rows changed by what M2 left behind: TCP and WebSocket 3 → 2, debug information 2 → 3, the ground-station demo 5 → 4. M3 is ~31 sittings instead of ~32.
   - **Where it starts:** at sitting 83, ending around 113, now that all of M2's buffer (77–82) is used. (Written as 78 and 108 before sittings 78 to 82 used the buffer.)
   - **Riskiest rows:** scoped threads (a new analysis with no M1 or M2 counterpart) and `Text`, which also brings text formatting.
+- **Sitting 104 (after M3: JIT row 1 of 2):** the owner chose the JIT for development. `aether sim --jit` checks the program, measures its stacks from object code in memory (so `E0501` still stops it), and runs `main` in LLVM's MCJIT inside `aether`, with the simulator's runtime linked once into `libaether_rt_jit.so` and loaded. The demo's output is byte-for-byte the linked simulator's, and a test checks that. `sim --for 10ms` on the demo took about 0.12 s against 0.45 s, the link being most of the difference. On plan.

@@ -28,7 +28,7 @@ cargo build-os                            # once, in runtime/aether_rt: the runt
 cd examples/obc
 aether sim --for 600s --link 8091 &       # the satellite's downlink as raw bytes on port 8091
 cd ../native/ground
-aether build && build/main                # receives, stores in telemetry.ccsds, serves port 8090
+aether build && target/host/debug/ground  # receives, stores in telemetry.ccsds, serves port 8090
 ```
 
 The page is the same. Its log shows nothing then: a radio link carries packets, not the satellite's log lines. Add `--script test/eclipse.sim` to the simulator's command to watch the battery sag and the fault count climb over the first ten seconds.
