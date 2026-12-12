@@ -1,0 +1,16 @@
+//@ check-fail
+// Mistakes in calls and bodies with constant parameters (SPEC F.4).
+
+fn zeros<const N: Size>() -> [UInt8; N] {
+    [0; N]
+}
+
+fn same<const N: Size>(a: [Int32; N], b: [Int32; N]) -> Size {
+    N = 4
+    N
+}
+
+fn calls() {
+    let z = zeros()
+    let n = same([1, 2], [1, 2, 3])
+}

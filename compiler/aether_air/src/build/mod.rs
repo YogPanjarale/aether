@@ -452,6 +452,12 @@ impl<'a> Cx<'a> {
                 .get(&(*file, span.lo, span.hi))
                 .copied()
                 .unwrap_or(0),
+            // `N` in the instance being built.
+            aether_types::Const::Param { index, .. } => match self.subst.get(*index as usize) {
+                Some(aether_types::Ty::Value(aether_types::Const::Value(v))) => *v,
+                _ => 0,
+            },
+            aether_types::Const::Var(_) => 0,
         };
         u64::try_from(v).unwrap_or(0)
     }
@@ -517,6 +523,7 @@ impl<'a> Cx<'a> {
             | T::Endpoint { .. }
             | T::Drain(_)
             | T::Var(..)
+            | T::Value(_)
             | T::Error => Ty::unit(),
             // The argument of the instance being built.
             T::Param { index, .. } => match self.subst.get(*index as usize).cloned() {

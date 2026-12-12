@@ -118,7 +118,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
             && item.attrs.iter().any(|a| a.name.name == "export")
         {
             let i = cx.error(
-                g.span,
+                g.name.span,
                 "E0201",
                 "a function exported to JavaScript can't be generic".into(),
                 "a type parameter",
@@ -171,7 +171,7 @@ struct Var {
     span: Option<Span>,
     /// For a type parameter's variable at a call: the parameter's name
     /// and the function's, for that report.
-    param: Option<(String, String, String)>,
+    param: Option<(&'static str, String, String, String)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -351,18 +351,33 @@ impl Cx<'_> {
     pub(super) fn fresh_args(&mut self, t: Ty, span: Span) -> Ty {
         match t {
             Ty::Adt(id, args) if args.is_empty() => {
-                let params = crate::lower::type_params(self.program, self.res, id);
+                let params = crate::lower::generic_params(self.program, self.res, id);
                 let owner = self.res.def(id).name.clone();
-                let example = format!("{owner}<{}>", vec!["Int32"; params.len()].join(", "));
+                let shown: Vec<&str> = params
+                    .iter()
+                    .map(|g| if g.is_const() { "4" } else { "Int32" })
+                    .collect();
+                let example = format!("{owner}<{}>", shown.join(", "));
                 let vars = params
                     .into_iter()
-                    .map(|p| {
+                    .map(|g| {
                         let t = self.new_any(span);
                         if let Ty::Var(v, _) = t {
-                            let help = format!(
-                                "write the type wanted on the binding, as in `let x: {example} = ...`, or give `{owner}` a value of type `{p}`"
-                            );
-                            self.vars[v as usize].param = Some((p, owner.clone(), help));
+                            let p = g.name.name;
+                            let (what, help) = if g.ty.is_some() {
+                                (
+                                    "constant parameter",
+                                    format!("write the type wanted on the binding, as in `let x: {example} = ...`"),
+                                )
+                            } else {
+                                (
+                                    "type parameter",
+                                    format!(
+                                        "write the type wanted on the binding, as in `let x: {example} = ...`, or give `{owner}` a value of type `{p}`"
+                                    ),
+                                )
+                            };
+                            self.vars[v as usize].param = Some((what, p, owner.clone(), help));
                         }
                         t
                     })
@@ -401,7 +416,8 @@ impl Cx<'_> {
         match self.shallow(t) {
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.resolve(t)).collect()),
             Ty::Adt(d, ts) => Ty::Adt(d, ts.iter().map(|t| self.resolve(t)).collect()),
-            Ty::Array(e, n) => Ty::Array(r(&e), n),
+            Ty::Array(e, n) => Ty::Array(r(&e), self.resolve_const(&n)),
+            Ty::Value(c) => Ty::Value(self.resolve_const(&c)),
             Ty::Slice(e) => Ty::Slice(r(&e)),
             Ty::Ref { mutable, inner } => Ty::Ref {
                 mutable,
@@ -462,7 +478,8 @@ impl Cx<'_> {
             (Ty::Array(x, n), Ty::Array(y, m))
             | (Ty::Vec(x, n), Ty::Vec(y, m))
             | (Ty::Ring(x, n), Ty::Ring(y, m))
-            | (Ty::Pool(x, n), Ty::Pool(y, m)) => n == m && self.unify(x, y),
+            | (Ty::Pool(x, n), Ty::Pool(y, m)) => self.unify_const(n, m) && self.unify(x, y),
+            (Ty::Value(n), Ty::Value(m)) => self.unify_const(n, m),
             (Ty::List(x, h), Ty::List(y, g)) => h == g && self.unify(x, y),
             (Ty::Text(h), Ty::Text(g)) => h == g,
             (Ty::Map(k, v, h), Ty::Map(l, w, g)) => h == g && self.unify(k, l) && self.unify(v, w),
@@ -486,6 +503,30 @@ impl Cx<'_> {
         }
     }
 
+    /// Unifies two constants in types, where either can be a constant
+    /// parameter's variable at a call (`[T; N]` against `[Int32; 3]`).
+    fn unify_const(&mut self, a: &Const, b: &Const) -> bool {
+        match (self.resolve_const(a), self.resolve_const(b)) {
+            (Const::Var(x), Const::Var(y)) => {
+                self.unify(&Ty::Var(x, VarKind::Any), &Ty::Var(y, VarKind::Any))
+            }
+            (Const::Var(x), c) | (c, Const::Var(x)) => self.bind(x, &Ty::Value(c)),
+            (a, b) => a == b,
+        }
+    }
+
+    /// A constant with a decided variable replaced by its value.
+    fn resolve_const(&self, c: &Const) -> Const {
+        match c {
+            Const::Var(v) => match self.shallow(&Ty::Var(*v, VarKind::Any)) {
+                Ty::Value(c) => self.resolve_const(&c),
+                Ty::Var(r, _) => Const::Var(r),
+                _ => c.clone(),
+            },
+            c => c.clone(),
+        }
+    }
+
     /// Gives every undecided variable its default, checks the literals that
     /// waited for one, and replaces the variables in every recorded type.
     fn finish(&mut self) {
@@ -497,12 +538,12 @@ impl Cx<'_> {
                     VarKind::Float => Ty::Float(FloatTy::F32),
                     VarKind::Any => {
                         let param = self.vars[r as usize].param.take();
-                        if let (Some(span), Some((t, f, help))) = (self.vars[r as usize].span, param) {
+                        if let (Some(span), Some((what, t, f, help))) = (self.vars[r as usize].span, param) {
                             self.vars[r as usize].span = None;
                             let i = self.error(
                                 span,
                                 "E0201",
-                                format!("the type parameter `{t}` of `{f}` isn't known here"),
+                                format!("the {what} `{t}` of `{f}` isn't known here"),
                                 &format!("nothing decides `{t}`"),
                             );
                             self.add(i, |d| d.help(help));
@@ -559,13 +600,22 @@ impl Cx<'_> {
         let vars: Vec<Ty> = sig
             .generics
             .iter()
-            .map(|g| {
+            .enumerate()
+            .map(|(i, g)| {
                 let t = self.new_any(span);
                 if let Ty::Var(v, _) = t {
-                    let help = format!(
-                        "pass `{f}` an argument whose type uses `{g}`, or write the type wanted on the binding"
-                    );
-                    self.vars[v as usize].param = Some((g.clone(), f.clone(), help));
+                    let (what, help) = if sig.consts.get(i).copied().unwrap_or(false) {
+                        (
+                            "constant parameter",
+                            format!("pass `{f}` an array whose length is `{g}`, or write the type wanted on the binding"),
+                        )
+                    } else {
+                        (
+                            "type parameter",
+                            format!("pass `{f}` an argument whose type uses `{g}`, or write the type wanted on the binding"),
+                        )
+                    };
+                    self.vars[v as usize].param = Some((what, g.clone(), f.clone(), help));
                 }
                 t
             })
@@ -1263,6 +1313,17 @@ impl Cx<'_> {
                 let t = self.expr(value, elem.as_ref());
                 if let Some(want) = &elem {
                     self.coerce(value, &t, want);
+                }
+                // `[0; N]` with a constant parameter has length `N`.
+                if let ExprKind::Name(n) = &count.kind
+                    && let Some(Res::Local(l)) = self.res.get(self.file, n.span)
+                    && let LocalKind::ConstParam { index } = self.res.local(l).kind
+                {
+                    let len = Const::Param {
+                        index,
+                        name: n.name.clone(),
+                    };
+                    return Ty::Array(Box::new(elem.unwrap_or(t)), len);
                 }
                 match self.types.consts.exprs.get(&key(self.file, count.span)) {
                     Some(n) => Ty::Array(Box::new(elem.unwrap_or(t)), Const::Value(*n)),

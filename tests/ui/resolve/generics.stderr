@@ -10,7 +10,7 @@ error[E0111]: `T` is a type parameter, not a value
 11 |     let y = T
    |             ^ a type
 
-error[E0113]: the type parameter `T` is defined more than once
+error[E0113]: the parameter `T` is defined more than once
   --> tests/ui/resolve/generics.ae:16:12
    |
 16 | fn pair<T, T>(a: T) -> Int32 { 0 }
@@ -23,14 +23,14 @@ error[E0111]: cannot find type `T` in this scope
 24 |     inner: T
    |            ^ not found
 
-error[E0113]: the type parameter `U` is defined more than once
+error[E0113]: the parameter `U` is defined more than once
   --> tests/ui/resolve/generics.ae:27:15
    |
 27 | enum Twice<U, U> {
    |            - first defined here
    |               ^ defined again here
 
-error[E0113]: the type parameter `A` is defined more than once
+error[E0113]: the parameter `A` is defined more than once
   --> tests/ui/resolve/generics.ae:38:14
    |
 37 | extend Duo<A, B> {

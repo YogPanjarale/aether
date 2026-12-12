@@ -1,0 +1,25 @@
+error[E0201]: a constant parameter must have an integer type, found `Bool`
+ --> tests/ui/types/const-params.ae:8:18
+  |
+8 | fn flag<const B: Bool>() -> Int32 { 0 }
+  |                  ^^^^ not an integer type
+
+error[E0202]: `Buf` wants a constant for `N`, found a type
+  --> tests/ui/types/const-params.ae:10:30
+   |
+10 | fn takes_wrong(b: Buf<Int32, Int32>) {}
+   |                              ^^^^^ not a constant
+
+error[E0202]: expected a type argument for `Buf`, found a value
+  --> tests/ui/types/const-params.ae:12:25
+   |
+12 | fn takes_swapped(b: Buf<3, Int32>) {}
+   |                         ^ not a type
+
+error[E0202]: `N` is a constant parameter of `Buf`
+  --> tests/ui/types/const-params.ae:14:15
+   |
+14 | extend Buf<T, N> {
+   |               ^ a constant parameter
+   |
+help: write `extend Buf<T, const N: Size>`

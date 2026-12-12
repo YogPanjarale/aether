@@ -1,0 +1,49 @@
+//@ run-pass
+// Constant parameters (SPEC F.4): `const N: Size` among an item's
+// parameters, decided by the arrays given or the type wanted, usable as a
+// value and as a length, with one copy built per value.
+
+fn sum<const N: Size>(xs: [Int32; N]) -> Int32 {
+    var total = 0
+    for i in 0..N {
+        total += xs[i]
+    }
+    total
+}
+
+fn zeros<const N: Size>() -> [UInt8; N] {
+    [0; N]
+}
+
+fn size_of<T, const N: Size>(xs: &[T; N]) -> Size {
+    N
+}
+
+struct Buf<T, const N: Size> {
+    items: [T; N]
+    used: Size
+}
+
+extend Buf<T, const N: Size> {
+    fn capacity(&self) -> Size { N }
+}
+
+fn first_two<const N: Size>(b: Buf<UInt16, N>) -> (UInt16, UInt16) {
+    (b.items[0], b.items[1])
+}
+
+@profile(realtime)
+system C {
+    task t every 1 s {
+        let a = sum([1, 2, 3])
+        let b = sum([10, 20, 30, 40, 50])
+        let z: [UInt8; 4] = zeros()
+        let n = size_of(&[true, false])
+        let buf = Buf { items: [7 as UInt16, 8, 9], used: 2 }
+        let cap = buf.capacity()
+        let (x, y) = first_two(buf)
+        let small: Buf<Bool, 2> = Buf { items: [true, true], used: 0 }
+        let len = z.len()
+        log.info("{a} {b} {len} {n} {cap} {x} {y}")
+    }
+}

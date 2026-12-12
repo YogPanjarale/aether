@@ -1864,7 +1864,7 @@ let s = pick(true, "left", "right")    // T = Str, from the arguments
 - **Code:** each set of type arguments gets its own copy of the function (monomorphisation), named like `util.pick<UInt8>` in `aether debug air`. A generic function that's never called isn't built.
 - **Everywhere:** instances are ordinary functions to the backend, so generic code builds for every profile, the Shrike-Lite and web pages included.
 - **Never generic:** a function exported to JavaScript (`E0201`), since JavaScript can't choose `T`; export one function per type that calls the generic one. Extern functions can't be generic either (`E0101`).
-- **Not yet** (`E0190`): bounds (`<T: Eq>`) and constant parameters (`<const N: Size>`).
+- **Not yet** (`E0190`): bounds (`<T: Eq>`). Constant parameters are in F.4.
 
 ### F.2 Generic structs and enums
 
@@ -1912,7 +1912,43 @@ let q = p.swap()                       // Pair<Str, UInt8>
 - **Calls:**
   - a method called on a value (`p.swap()`, by value, `&self` or `&var self`) takes `A` and `B` from the value's type;
   - an associated function (`Pair.new(...)`) takes them from its arguments or the type wanted.
+- **Constant parameters** are written with their kind in the block, as the type declares them: `extend Buf<T, const N: Size>` (`E0202` otherwise, with the form to write).
 - **Own parameters:** a method can have its own type parameters after the block's: `fn with<C>(...)`. They can't reuse the block's names (`E0113`).
 - **Async:** methods of generic types can be `async`.
 - **Code:** each method is built once per set of all its type arguments, named like `obc.Pair.with<UInt8, Str, Float32>` in `aether debug air`.
 - **Not yet:** `Self` in patterns (for any type; write `.Variant(x)`).
+
+### F.4 Constant parameters
+
+```aether
+fn sum<const N: Size>(xs: [Int32; N]) -> Int32 {
+    var total = 0
+    for i in 0..N { total += xs[i] }
+    total
+}
+
+fn zeros<const N: Size>() -> [UInt8; N] {
+    [0; N]
+}
+
+struct Buf<T, const N: Size> {
+    items: [T; N]
+    used: Size
+}
+
+let a = sum([1, 2, 3])                  // N = 3
+let z: [UInt8; 4] = zeros()             // N = 4, from the type wanted
+let b: Buf<Bool, 2> = Buf { items: [true, true], used: 0 }
+```
+
+- **Declaring:** functions, structs, enums and `extend` blocks can take constant parameters, `const N: T`, among their type parameters. `T` must be an integer type (`E0201`).
+- **Using `N`:**
+  - as a value of type `T` (`for i in 0..N`, `return N`), which can't be assigned (`E0305`);
+  - as an array length (`[T; N]`, `[0; N]`) and as a generic type's argument (`Buf<T, N>`).
+  - Arithmetic on it inside a type (`[T; N + 1]`) is `E0131` for now.
+- **Calls** decide `N` from the lengths of the arrays passed (by value or borrowed), or from the type wanted, like a type parameter:
+  - arrays that disagree are `E0201` (`expected [Int32; 2], found [Int32; 3]`);
+  - nothing deciding it is `E0201` ("the constant parameter `N` of `zeros` isn't known here").
+- **Types:** a generic type is written with a constant for each constant parameter: `Buf<Bool, 2>`, or `Buf<T, N>` inside a generic item. A type where a constant goes, or a constant where a type goes, is `E0202`.
+- **Code:** each value gets its own copy, named like `sum<3>` in `aether debug air`. Array sizes are exact in each, so stack sizes and memory budgets stay exact.
+- **Not yet:** constant parameters on the built-in types' capacities (`Vec<T, N>` with a parameter `N`), and arithmetic on them in types.

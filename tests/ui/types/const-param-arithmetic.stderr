@@ -1,0 +1,15 @@
+error[E0131]: a constant parameter can't be used in arithmetic inside a type yet
+ --> tests/ui/types/const-param-arithmetic.ae:5:50
+  |
+5 | fn grow<const N: Size>(x: [Int32; N]) -> [Int32; N + 1] {
+  |                                                  ^ a constant parameter
+  |
+note: it can stand alone, as in `[T; N]` or `[0; N]`
+
+error[E0131]: a constant parameter can't be used in arithmetic inside a type yet
+ --> tests/ui/types/const-param-arithmetic.ae:6:9
+  |
+6 |     [0; N + 1]
+  |         ^ a constant parameter
+  |
+note: it can stand alone, as in `[T; N]` or `[0; N]`

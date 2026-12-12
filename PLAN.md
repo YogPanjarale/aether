@@ -94,7 +94,7 @@ Chosen by the owner after M3, one row at a time from "Deferred until after M3".
 | Sittings | Work |
 | --- | --- |
 | 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). Done. A REPL is a later row of its own |
-| ~13 | Language features, split in `sessions/106-generics.md`: generic functions (2 of 3 planned: 106–107, done), generic structs and enums (2), constant parameters (1), traits and bounds (4), function types and closures (3), iterator adapters (1). `thread.scope` and `spawn` follow, once closures exist |
+| ~9 | Language features, split in `sessions/106-generics.md`: generic functions (2 of 3 planned: 106–107, done), generic structs and enums (2: 108–109, done), constant parameters (1: 110), traits and bounds (4: 111–114). The owner trimmed the row after 109: function types and closures (3), iterator adapters (1), and `thread.scope` and `spawn` are under "Deferred until after M3" |
 
 ## Cuts if behind
 
@@ -113,6 +113,7 @@ AIR stays in every case: every target depends on it.
 - A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
 - A Cranelift backend for fast debug builds.
 - A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget. **Started in sitting 104** (see "After M3").
+- Function types and closures (about 3 sittings), then iterator adapters over slices (`map`, `filter`, `sum`; about 1), then `thread.scope` and `spawn`, which need closures. Taken out of the language-features row by the owner after sitting 109.
 - User-written generics (**started in sitting 106**, see "After M3"), flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
 - Release packaging with LLVM and lld bundled: about 3–4 sittings.
 
@@ -345,3 +346,9 @@ AIR stays in every case: every target depends on it.
   - Methods can add their own type parameters and be async.
   
   **Generic types took their 2 sittings (108–109).** Constant parameters are next, from sitting 110.
+- **Sitting 110 (language features row, 5 of ~9):** the owner trimmed the row to constant parameters and traits, with closures and iterator adapters deferred. Constant parameters (SPEC F.4):
+  - `const N: Size` on functions, structs, enums and `extend` blocks;
+  - `N` inferred from array lengths or the type wanted, and usable as a value, an array length (`[T; N]`, `[0; N]`) and a type argument (`Buf<T, N>`);
+  - one copy per value.
+
+  One fix on the way: constants written as a generic type's arguments (`Buf<Bool, 2>`) weren't evaluated. **Constant parameters took their 1 sitting.** Traits and bounds are next, from sitting 111.

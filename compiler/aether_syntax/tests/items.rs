@@ -177,8 +177,8 @@ fn error_messages() {
             &["error[E0190]: bounds on type parameters are not supported yet"],
         ),
         (
-            "fn id<const N: Size>(x: Int32) -> Int32 { x }",
-            &["error[E0190]: constant parameters are not supported yet"],
+            "fn id<const N>(x: Int32) -> Int32 { x }",
+            &["error[E0101]: expected `:`, found `>`"],
         ),
         (
             "struct P { a: Int32, b: Int32 }",

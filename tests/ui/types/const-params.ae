@@ -1,0 +1,16 @@
+//@ check-fail
+// Mistakes in signatures with constant parameters (SPEC F.4).
+
+struct Buf<T, const N: Size> {
+    items: [T; N]
+}
+
+fn flag<const B: Bool>() -> Int32 { 0 }
+
+fn takes_wrong(b: Buf<Int32, Int32>) {}
+
+fn takes_swapped(b: Buf<3, Int32>) {}
+
+extend Buf<T, N> {
+    fn empty(&self) -> Bool { true }
+}

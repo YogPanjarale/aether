@@ -671,6 +671,8 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         // promises nothing: its values move, and can't be compared or
         // printed.
         Ty::Param { .. } => false,
+        // A constant argument isn't a value's type.
+        Ty::Value(_) => true,
     }
 }
 

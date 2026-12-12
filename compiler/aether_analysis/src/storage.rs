@@ -120,7 +120,7 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
             LocalKind::Channel | LocalKind::Pool | LocalKind::Heap => Some("a system"),
             LocalKind::Owns => Some("a task's `owns`"),
             LocalKind::State => Some("a task's `state`"),
-            LocalKind::TypeParam { .. } => None,
+            LocalKind::TypeParam { .. } | LocalKind::ConstParam { .. } => None,
         };
         if let Some(in_) = held(t, inside) {
             let shown = t.display(res);

@@ -544,10 +544,16 @@ pub fn item(it: &Item) -> String {
 }
 
 /// ` <T U>` for type parameters, or nothing.
-fn generics_(generics: &[Ident]) -> String {
+fn generics_(generics: &[GenericParam]) -> String {
     if generics.is_empty() {
         return String::new();
     }
-    let names: Vec<&str> = generics.iter().map(|g| g.name.as_str()).collect();
+    let names: Vec<String> = generics
+        .iter()
+        .map(|g| match &g.ty {
+            Some(t) => format!("(const {} {})", g.name.name, type_(t)),
+            None => g.name.name.clone(),
+        })
+        .collect();
     format!(" <{}>", names.join(" "))
 }

@@ -60,6 +60,8 @@ impl<'a> Layouts<'a> {
         let v = match c {
             Const::Value(v) => *v,
             Const::Expr { file, span, .. } => *self.types.consts.exprs.get(&(*file, span.lo, span.hi))?,
+            // Known per instance of a generic item.
+            Const::Param { .. } | Const::Var(_) => return None,
         };
         u64::try_from(v).ok()
     }
@@ -156,6 +158,7 @@ impl<'a> Layouts<'a> {
             | Ty::Drain(_)
             | Ty::Var(..)
             | Ty::Param { .. }
+            | Ty::Value(_)
             | Ty::Error => {
                 return None;
             }

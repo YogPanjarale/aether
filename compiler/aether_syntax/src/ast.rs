@@ -424,6 +424,20 @@ pub struct Item {
     pub span: Span,
 }
 
+/// One of an item's parameters in `<...>`: a type parameter `T`, or a
+/// constant parameter `const N: Size` (`ty` is its type).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenericParam {
+    pub name: Ident,
+    pub ty: Option<Type>,
+}
+
+impl GenericParam {
+    pub fn is_const(&self) -> bool {
+        self.ty.is_some()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FieldDef {
     pub is_pub: bool,
@@ -475,7 +489,7 @@ pub struct FnDecl {
     pub extern_rt: bool,
     pub name: Ident,
     /// Type parameters: `fn first<T>(...)`.
-    pub generics: Vec<Ident>,
+    pub generics: Vec<GenericParam>,
     pub self_param: Option<SelfParam>,
     pub params: Vec<Param>,
     pub ret: Option<Type>,
@@ -498,12 +512,12 @@ pub enum ItemKind {
     /// `struct Pair<A, B> { ... }`: `generics` are the type parameters.
     Struct {
         name: Ident,
-        generics: Vec<Ident>,
+        generics: Vec<GenericParam>,
         fields: Vec<FieldDef>,
     },
     Enum {
         name: Ident,
-        generics: Vec<Ident>,
+        generics: Vec<GenericParam>,
         variants: Vec<VariantDef>,
     },
     Fn(FnDecl),
@@ -528,7 +542,7 @@ pub enum ItemKind {
     /// block: `generics`.
     Extend {
         ty: Ident,
-        generics: Vec<Ident>,
+        generics: Vec<GenericParam>,
         items: Vec<Item>,
     },
     /// An item that was skipped: not parsed yet, or broken beyond recovery.

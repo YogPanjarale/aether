@@ -1,0 +1,7 @@
+//@ check-fail
+// A constant parameter stands alone in a type: no arithmetic yet
+// (SPEC F.4).
+
+fn grow<const N: Size>(x: [Int32; N]) -> [Int32; N + 1] {
+    [0; N + 1]
+}

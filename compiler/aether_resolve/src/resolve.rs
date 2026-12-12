@@ -119,6 +119,12 @@ pub enum LocalKind {
     TypeParam {
         index: u32,
     },
+    /// A constant parameter: `N` in `fn sum<const N: Size>(...)`, the
+    /// `index`th of the item's parameters. It's a value, and can stand
+    /// where a constant goes in a type.
+    ConstParam {
+        index: u32,
+    },
 }
 
 impl LocalKind {
@@ -133,6 +139,7 @@ impl LocalKind {
             LocalKind::Owns => "owns",
             LocalKind::State => "state",
             LocalKind::TypeParam { .. } => "type parameter",
+            LocalKind::ConstParam { .. } => "constant parameter",
         }
     }
 }
@@ -662,27 +669,33 @@ impl<'c, 'p> Walker<'c, 'p> {
         id
     }
 
-    /// Declares a group of names that must be distinct (parameters, a
-    /// task's `owns` and `state`), reporting repeats.
-    /// Declares an item's type parameters, in order, in the current scope.
-    /// `offset` is the number of type parameters before them: those of a
-    /// method's `extend` block.
-    fn type_params(&mut self, generics: &[Ident], offset: u32) {
+    /// Declares an item's type and constant parameters, in order, in the
+    /// current scope. `offset` is the number of parameters before them:
+    /// those of a method's `extend` block.
+    fn type_params(&mut self, generics: &[GenericParam], offset: u32) {
+        for g in generics {
+            if let Some(t) = &g.ty {
+                self.ty(t);
+            }
+        }
         let generics: Vec<_> = generics
             .iter()
             .enumerate()
             .map(|(i, g)| {
-                (
-                    g,
-                    LocalKind::TypeParam {
-                        index: offset + i as u32,
-                    },
-                )
+                let index = offset + i as u32;
+                let kind = if g.is_const() {
+                    LocalKind::ConstParam { index }
+                } else {
+                    LocalKind::TypeParam { index }
+                };
+                (&g.name, kind)
             })
             .collect();
-        self.declare_distinct(&generics, "the type parameter");
+        self.declare_distinct(&generics, "the parameter");
     }
 
+    /// Declares a group of names that must be distinct (parameters, a
+    /// task's `owns` and `state`), reporting repeats.
     fn declare_distinct(&mut self, names: &[(&Ident, LocalKind)], what: &str) {
         let mut seen: HashMap<&str, Span> = HashMap::new();
         for (ident, kind) in names {
@@ -893,7 +906,15 @@ impl<'c, 'p> Walker<'c, 'p> {
             Res::Def(id) if self.cx.res.def(id).kind.is_type() => return,
             Res::Prelude(p) if p.kind == PreludeKind::Type => return,
             Res::SelfType(_) | Res::Error => return,
-            Res::Local(id) if matches!(self.cx.res.local(id).kind, LocalKind::TypeParam { .. }) => return,
+            // A constant parameter can be a type's argument: `Buf<T, N>`.
+            Res::Local(id)
+                if matches!(
+                    self.cx.res.local(id).kind,
+                    LocalKind::TypeParam { .. } | LocalKind::ConstParam { .. }
+                ) =>
+            {
+                return;
+            }
             Res::Def(id) => self.cx.res.def(id).kind.describe(),
             Res::Module(_) => "module",
             Res::Prelude(p) if p.kind == PreludeKind::Value => "variant",
@@ -1022,15 +1043,15 @@ impl<'c, 'p> Walker<'c, 'p> {
 
     /// A function's signature and body. `outer` are the type parameters of
     /// its `extend` block, which its own come after.
-    fn function(&mut self, decl: &FnDecl, self_type: Option<DefId>, outer: &[Ident]) {
+    fn function(&mut self, decl: &FnDecl, self_type: Option<DefId>, outer: &[GenericParam]) {
         self.self_type = self_type;
         self.self_value = decl.self_param.is_some();
         self.push();
         // Type parameters first: the parameters' types use them.
         for g in &decl.generics {
-            if let Some(o) = outer.iter().find(|o| o.name == g.name) {
+            if let Some(o) = outer.iter().find(|o| o.name.name == g.name.name) {
                 self.cx
-                    .duplicate(self.file, o.span, g.span, "the type parameter", &g.name);
+                    .duplicate(self.file, o.name.span, g.name.span, "the parameter", &g.name.name);
             }
         }
         self.type_params(&decl.generics, outer.len() as u32);

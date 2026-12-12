@@ -42,6 +42,8 @@ pub struct FnSig {
     /// How many of `generics` are the `extend` block's: `Self`'s type
     /// arguments, which a method call takes from its receiver.
     pub outer: usize,
+    /// Which of `generics` are constant parameters (`const N: Size`).
+    pub consts: Vec<bool>,
     pub self_param: Option<SelfParam>,
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
@@ -114,10 +116,9 @@ pub struct Types {
     pub heaps: HashMap<String, Exhausted>,
 }
 
-/// Lowers every item's written types.
-/// The type parameters of a struct, enum or function, by name: none for
-/// any other definition. A method's start with its `extend` block's.
-pub fn type_params(program: &Program, res: &Resolution, id: DefId) -> Vec<String> {
+/// The type and constant parameters of a struct, enum or function: none
+/// for any other definition. A method's start with its `extend` block's.
+pub fn generic_params(program: &Program, res: &Resolution, id: DefId) -> Vec<ast::GenericParam> {
     let Some(path) = res.def(id).item else {
         return Vec::new();
     };
@@ -131,7 +132,15 @@ pub fn type_params(program: &Program, res: &Resolution, id: DefId) -> Vec<String
         ItemKind::Fn(decl) => &decl.generics,
         _ => return Vec::new(),
     };
-    outer.iter().chain(generics).map(|g| g.name.clone()).collect()
+    outer.iter().chain(generics).cloned().collect()
+}
+
+/// [`generic_params`] by name.
+pub fn type_params(program: &Program, res: &Resolution, id: DefId) -> Vec<String> {
+    generic_params(program, res, id)
+        .into_iter()
+        .map(|g| g.name.name)
+        .collect()
 }
 
 /// The type parameters of the `extend` block whose text holds `span`, as
@@ -147,13 +156,22 @@ pub fn self_args(program: &Program, file: FileId, span: Span) -> Vec<Ty> {
     generics
         .iter()
         .enumerate()
-        .map(|(i, g)| Ty::Param {
-            index: i as u32,
-            name: g.name.clone(),
-        })
+        .map(|(i, g)| param_ty(i as u32, g))
         .collect()
 }
 
+/// The type standing for the `index`th parameter inside its item: a
+/// `Ty::Param`, or a `Ty::Value` for a constant parameter.
+pub fn param_ty(index: u32, g: &ast::GenericParam) -> Ty {
+    let name = g.name.name.clone();
+    if g.is_const() {
+        Ty::Value(Const::Param { index, name })
+    } else {
+        Ty::Param { index, name }
+    }
+}
+
+/// Lowers every item's written types.
 pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) {
     let mut cx = Lower {
         program,
@@ -181,6 +199,52 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
             types.items.insert(id, sig);
         }
     }
+    // Constant parameters' types: integers, as array lengths and other
+    // constants in types are.
+    for (f, file) in program.files.iter().enumerate() {
+        let file_id = FileId(f as u32);
+        let mut params: Vec<&ast::GenericParam> = Vec::new();
+        for item in &file.ast.items {
+            match &item.kind {
+                ItemKind::Struct { generics, .. } | ItemKind::Enum { generics, .. } => {
+                    params.extend(generics)
+                }
+                ItemKind::Fn(decl) => params.extend(&decl.generics),
+                _ => {}
+            }
+            if let ItemKind::Extend { items, generics, .. } = &item.kind {
+                params.extend(generics);
+                for m in items {
+                    if let ItemKind::Fn(decl) = &m.kind {
+                        params.extend(&decl.generics);
+                    }
+                }
+            }
+        }
+        for g in params {
+            let Some(t) = &g.ty else { continue };
+            let Some(l) = res
+                .locals
+                .iter()
+                .position(|l| l.file == file_id && l.span == g.name.span)
+            else {
+                continue;
+            };
+            let ty = cx.ty(file_id, t);
+            if !matches!(ty, Ty::Int(_) | Ty::Error) {
+                let shown = ty.display(res);
+                cx.error(
+                    file_id,
+                    t.span,
+                    "E0201",
+                    format!("a constant parameter must have an integer type, found `{shown}`"),
+                    "not an integer type",
+                );
+                continue;
+            }
+            types.locals.insert(LocalId(l as u32), ty);
+        }
+    }
     // `extend Pair<A, B>` names as many type parameters as `Pair` has.
     for (f, file) in program.files.iter().enumerate() {
         let file_id = FileId(f as u32);
@@ -191,15 +255,43 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
             let Some(Res::Def(owner)) = res.get(file_id, ty.span) else {
                 continue;
             };
-            let params = type_params(program, res, owner);
+            let declared = generic_params(program, res, owner);
+            // The block's parameters, written as the type declares them:
+            // `extend Buf<T, const N: Size>`.
+            let params: Vec<String> = declared
+                .iter()
+                .map(|g| match &g.ty {
+                    Some(t) => format!(
+                        "const {}: {}",
+                        g.name.name,
+                        program.file(file_id).source.slice(t.span)
+                    ),
+                    None => g.name.name.clone(),
+                })
+                .collect();
             if params.len() == generics.len() {
+                // Each one the kind the type's is.
+                for (g, d) in generics.iter().zip(&declared) {
+                    if g.is_const() != d.is_const() {
+                        let kind = if d.is_const() { "a constant" } else { "a type" };
+                        let i = cx.error(
+                            file_id,
+                            g.name.span,
+                            "E0202",
+                            format!("`{}` is {kind} parameter of `{}`", d.name.name, ty.name),
+                            &format!("{kind} parameter"),
+                        );
+                        let written = format!("extend {}<{}>", ty.name, params.join(", "));
+                        cx.help(i, format!("write `{written}`"));
+                    }
+                }
                 continue;
             }
             let written = format!("extend {}<{}>", ty.name, params.join(", "));
             if params.is_empty() {
                 cx.error(
                     file_id,
-                    generics[0].span,
+                    generics[0].name.span,
                     "E0202",
                     format!("`{}` takes no type arguments", ty.name),
                     "remove the `<...>`",
@@ -491,6 +583,10 @@ impl Lower<'_> {
             ItemKind::Fn(decl) => ItemSig::Fn(FnSig {
                 is_async: decl.is_async,
                 generics: type_params(self.program, self.res, id),
+                consts: generic_params(self.program, self.res, id)
+                    .iter()
+                    .map(|g| g.is_const())
+                    .collect(),
                 outer: type_params(self.program, self.res, id).len() - decl.generics.len(),
                 self_param: decl.self_param,
                 params: decl
@@ -639,6 +735,16 @@ impl Lower<'_> {
     /// A constant inside a type. It's kept as an expression, and recorded
     /// with the type it must have, until constant evaluation.
     fn constant(&mut self, file: FileId, e: &Expr, expected: Ty) -> Const {
+        // `N` itself, a constant parameter, is known at each use.
+        if let ExprKind::Name(n) = &e.kind
+            && let Some(Res::Local(l)) = self.res.get(file, n.span)
+            && let aether_resolve::LocalKind::ConstParam { index } = self.res.local(l).kind
+        {
+            return Const::Param {
+                index,
+                name: n.name.clone(),
+            };
+        }
         self.pending
             .insert((file, e.span.lo, e.span.hi), (e.clone(), expected));
         Const::Expr {
@@ -705,6 +811,7 @@ impl Lower<'_> {
     /// A struct or enum named in a type, with its type arguments: as many
     /// as it has type parameters (`E0202`).
     fn adt_use(&mut self, file: FileId, span: Span, id: DefId, args: &[GenericArg]) -> Ty {
+        let generics = generic_params(self.program, self.res, id);
         let params = type_params(self.program, self.res, id);
         let name = self.res.def(id).name.clone();
         if params.is_empty() {
@@ -715,10 +822,37 @@ impl Lower<'_> {
         }
         let written = format!("{name}<{}>", params.join(", "));
         let mut tys = Vec::new();
-        for a in args {
-            match a {
-                GenericArg::Type(t) => tys.push(self.ty(file, t)),
-                GenericArg::Const(e) => {
+        for (i, a) in args.iter().enumerate() {
+            let want_const = generics.get(i).and_then(|g| g.ty.as_ref());
+            match (a, want_const) {
+                // `Buf<T, 8>` and `Buf<T, N>`.
+                (GenericArg::Const(e), Some(t)) => {
+                    let t = self.ty(file, t);
+                    tys.push(Ty::Value(self.constant(file, e, t)));
+                }
+                (
+                    GenericArg::Type(ast::Type {
+                        kind: TypeKind::Path { segments, args: a },
+                        ..
+                    }),
+                    Some(_),
+                ) if segments.len() == 1 && a.is_empty() => match self.res.get(file, segments[0].span) {
+                    Some(Res::Local(l)) => match self.res.local(l).kind {
+                        aether_resolve::LocalKind::ConstParam { index } => {
+                            tys.push(Ty::Value(Const::Param {
+                                index,
+                                name: segments[0].name.clone(),
+                            }))
+                        }
+                        _ => return self.wants_const(file, segments[0].span, &name, &generics[i].name.name),
+                    },
+                    _ => return self.wants_const(file, segments[0].span, &name, &generics[i].name.name),
+                },
+                (GenericArg::Type(t), Some(_)) => {
+                    return self.wants_const(file, t.span, &name, &generics[i].name.name);
+                }
+                (GenericArg::Type(t), None) => tys.push(self.ty(file, t)),
+                (GenericArg::Const(e), None) => {
                     self.error(
                         file,
                         e.span,
@@ -728,7 +862,7 @@ impl Lower<'_> {
                     );
                     return Ty::Error;
                 }
-                GenericArg::Named { name: n, .. } | GenericArg::In(n) => {
+                (GenericArg::Named { name: n, .. } | GenericArg::In(n), _) => {
                     self.error(
                         file,
                         n.span,
@@ -759,6 +893,19 @@ impl Lower<'_> {
             return Ty::Error;
         }
         Ty::Adt(id, tys)
+    }
+
+    /// `E0202`: a type where a struct or enum's constant parameter wants a
+    /// value.
+    fn wants_const(&mut self, file: FileId, span: Span, name: &str, param: &str) -> Ty {
+        self.error(
+            file,
+            span,
+            "E0202",
+            format!("`{name}` wants a constant for `{param}`, found a type"),
+            "not a constant",
+        );
+        Ty::Error
     }
 
     fn alias_use(&mut self, file: FileId, span: Span, id: DefId) -> Ty {

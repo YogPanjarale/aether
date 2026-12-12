@@ -121,7 +121,20 @@ impl Overflow {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Const {
     Value(i128),
-    Expr { file: FileId, span: Span, text: String },
+    Expr {
+        file: FileId,
+        span: Span,
+        text: String,
+    },
+    /// A constant parameter, `N` in `[T; N]` inside `fn f<const N: Size>`:
+    /// the `index`th of the item's parameters.
+    Param {
+        index: u32,
+        name: String,
+    },
+    /// A constant parameter's value at a call, still being inferred: the
+    /// checker's variable `0`, bound to a `Ty::Value`.
+    Var(u32),
 }
 
 impl Const {
@@ -129,6 +142,21 @@ impl Const {
         match self {
             Const::Value(v) => v.to_string(),
             Const::Expr { text, .. } => text.clone(),
+            Const::Param { name, .. } => name.clone(),
+            Const::Var(_) => "_".into(),
+        }
+    }
+
+    /// The constant with each constant parameter replaced by its argument,
+    /// a `Ty::Value` (or a variable for one being inferred).
+    pub fn subst(&self, args: &[Ty]) -> Const {
+        match self {
+            Const::Param { index, .. } => match args.get(*index as usize) {
+                Some(Ty::Value(c)) => c.clone(),
+                Some(Ty::Var(v, _)) => Const::Var(*v),
+                _ => self.clone(),
+            },
+            c => c.clone(),
         }
     }
 }
@@ -250,6 +278,9 @@ pub enum Ty {
     /// it (SPEC 5.1). Only the body checker makes these, and it replaces
     /// them all before it finishes.
     Var(u32, VarKind),
+    /// A constant argument among a generic item's type arguments: the `3`
+    /// of `Buf<Int32, 3>`, or the inferred `N` of a call.
+    Value(Const),
     /// A generic function's `index`th type parameter, inside its
     /// signature and body. A call replaces it ([`Ty::subst`]).
     Param {
@@ -335,6 +366,7 @@ impl Ty {
             Ty::Var(_, VarKind::Float) => "{float}".into(),
             Ty::Var(_, VarKind::Any) => "_".into(),
             Ty::Param { name, .. } => name.clone(),
+            Ty::Value(c) => c.text(),
             Ty::Error => "{error}".into(),
         }
     }
@@ -348,7 +380,8 @@ impl Ty {
         match self {
             Ty::Param { index, .. } => args.get(*index as usize).cloned().unwrap_or(Ty::Error),
             Ty::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| t.subst(args)).collect()),
-            Ty::Array(t, n) => Ty::Array(s(t), n.clone()),
+            Ty::Array(t, n) => Ty::Array(s(t), n.subst(args)),
+            Ty::Value(c) => Ty::Value(c.subst(args)),
             Ty::Slice(t) => Ty::Slice(s(t)),
             Ty::Ref { mutable, inner } => Ty::Ref {
                 mutable: *mutable,
@@ -358,8 +391,8 @@ impl Ty {
             Ty::Result(t, e) => Ty::Result(s(t), s(e)),
             Ty::Full(t) => Ty::Full(s(t)),
             Ty::OutOfMemory(t) => Ty::OutOfMemory(s(t)),
-            Ty::Vec(t, n) => Ty::Vec(s(t), n.clone()),
-            Ty::Ring(t, n) => Ty::Ring(s(t), n.clone()),
+            Ty::Vec(t, n) => Ty::Vec(s(t), n.subst(args)),
+            Ty::Ring(t, n) => Ty::Ring(s(t), n.subst(args)),
             Ty::Channel {
                 elem,
                 capacity,
@@ -369,7 +402,7 @@ impl Ty {
                 capacity: capacity.clone(),
                 overflow: *overflow,
             },
-            Ty::Pool(t, n) => Ty::Pool(s(t), n.clone()),
+            Ty::Pool(t, n) => Ty::Pool(s(t), n.subst(args)),
             Ty::List(t, h) => Ty::List(s(t), h.clone()),
             Ty::Map(k, v, h) => Ty::Map(s(k), s(v), h.clone()),
             Ty::Owned(t) => Ty::Owned(s(t)),
@@ -386,8 +419,9 @@ impl Ty {
     /// Whether a type parameter appears in it.
     pub fn has_params(&self) -> bool {
         match self {
-            Ty::Param { .. } => true,
+            Ty::Param { .. } | Ty::Value(Const::Param { .. }) => true,
             Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().any(Ty::has_params),
+            Ty::Array(_, Const::Param { .. }) => true,
             Ty::Array(t, _)
             | Ty::Slice(t)
             | Ty::Ref { inner: t, .. }

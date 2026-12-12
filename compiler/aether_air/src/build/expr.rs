@@ -388,6 +388,16 @@ impl Fb<'_, '_> {
                     let (v, _) = self.cx.types.consts.consts.get(&d)?;
                     value(v, &ty)?
                 }
+                // `N`: the instance's value for it.
+                Res::Local(l) => match self.cx.res.local(l).kind {
+                    ResLocalKind::ConstParam { index } => match (self.cx.subst.get(index as usize)?, ty) {
+                        (aether_types::Ty::Value(aether_types::Const::Value(v)), Ty::Int(t)) => {
+                            Const::Int(*v, t)
+                        }
+                        _ => return None,
+                    },
+                    _ => return None,
+                },
                 _ => return None,
             },
             ExprKind::Field { base, name } => {
@@ -590,9 +600,14 @@ impl Fb<'_, '_> {
                     .exprs
                     .get(&(self.file, count.span.lo, count.span.hi))
                     .copied()
-                    .unwrap_or(0);
+                    .map(|n| u64::try_from(n).unwrap_or(0))
+                    // `[0; N]`: the length from the instance's type.
+                    .unwrap_or_else(|| match self.src(e) {
+                        SrcTy::Array(_, c) => self.cx.constant(&c),
+                        _ => 0,
+                    });
                 let v = self.operand(value);
-                self.assign(dest, Rvalue::Repeat(v, u64::try_from(n).unwrap_or(0)));
+                self.assign(dest, Rvalue::Repeat(v, n));
             }
             ExprKind::Tuple(xs) => {
                 let ops: Vec<Operand> = xs.iter().map(|x| self.operand(x)).collect();

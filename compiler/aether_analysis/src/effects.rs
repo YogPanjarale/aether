@@ -1074,6 +1074,7 @@ impl Body<'_, '_> {
                 .exprs
                 .get(&(*file, span.lo, span.hi))
                 .copied(),
+            Const::Param { .. } | Const::Var(_) => None,
         }
     }
 

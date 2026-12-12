@@ -1,0 +1,21 @@
+error[E0305]: cannot assign to `N`: it's a constant parameter
+ --> tests/ui/types/const-param-calls.ae:9:5
+  |
+8 | fn same<const N: Size>(a: [Int32; N], b: [Int32; N]) -> Size {
+  |               - declared here
+9 |     N = 4
+  |     ^ not mutable
+
+error[E0201]: the constant parameter `N` of `zeros` isn't known here
+  --> tests/ui/types/const-param-calls.ae:14:13
+   |
+14 |     let z = zeros()
+   |             ^^^^^^^ nothing decides `N`
+   |
+help: pass `zeros` an array whose length is `N`, or write the type wanted on the binding
+
+error[E0201]: expected `[Int32; 2]`, found `[Int32; 3]`
+  --> tests/ui/types/const-param-calls.ae:15:26
+   |
+15 |     let n = same([1, 2], [1, 2, 3])
+   |                          ^^^^^^^^^ this is `[Int32; 3]`

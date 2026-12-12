@@ -658,7 +658,7 @@ impl<'a> Parser<'a> {
                 p.error(
                     "E0101",
                     "a function in an `extern` block can't be generic",
-                    g.span,
+                    g.name.span,
                     "a type parameter",
                     None,
                 );
@@ -714,9 +714,10 @@ impl<'a> Parser<'a> {
         Some(first.kind)
     }
 
-    /// A function's type parameters, `<T, U>`, if there are any. Bounds
-    /// (`T: Ord`) and constant parameters (`const N: Size`) come later.
-    fn parse_generics(&mut self) -> Vec<Ident> {
+    /// An item's parameters in `<...>`, if there are any: type parameters
+    /// `<T, U>` and constant parameters `<const N: Size>`. Bounds (`T: Eq`)
+    /// come with traits.
+    fn parse_generics(&mut self) -> Vec<GenericParam> {
         let mut out = Vec::new();
         if !self.eat(&T::Lt) {
             return out;
@@ -725,24 +726,26 @@ impl<'a> Parser<'a> {
             if self.at(&T::Gt) {
                 break;
             }
-            if self.at_kw(K::Const) {
-                let span = self.peek_span();
-                self.error(
-                    "E0190",
-                    "constant parameters are not supported yet",
-                    span,
-                    "a constant parameter",
-                    Some("type parameters work: `fn first<T>(xs: [T; 3]) -> T`"),
-                );
-                self.skip_generics_rest();
-                return out;
-            }
-            let Some(name) = self.ident("a type parameter") else {
+            let is_const = self.eat_kw(K::Const);
+            let Some(name) = self.ident(if is_const {
+                "a constant parameter"
+            } else {
+                "a type parameter"
+            }) else {
                 self.skip_generics_rest();
                 return out;
             };
-            out.push(name);
-            if self.at(&T::Colon) {
+            let ty = if is_const {
+                if !self.expect(&T::Colon) {
+                    self.skip_generics_rest();
+                    return out;
+                }
+                Some(self.parse_type())
+            } else {
+                None
+            };
+            out.push(GenericParam { name, ty });
+            if !is_const && self.at(&T::Colon) {
                 let span = self.peek_span();
                 self.error(
                     "E0190",
@@ -785,7 +788,7 @@ impl<'a> Parser<'a> {
         &mut self,
     ) -> (
         Option<Ident>,
-        Vec<Ident>,
+        Vec<GenericParam>,
         Option<SelfParam>,
         Vec<Param>,
         Option<Type>,

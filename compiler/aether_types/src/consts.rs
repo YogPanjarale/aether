@@ -377,6 +377,8 @@ impl Eval<'_> {
         match c {
             Const::Value(v) => Some(*v),
             Const::Expr { file, span, .. } => self.pending_value((*file, span.lo, span.hi)),
+            // Known at each use of a generic item, not here.
+            Const::Param { .. } | Const::Var(_) => None,
         }
     }
 
@@ -686,6 +688,20 @@ impl Eval<'_> {
     // ---- expressions -------------------------------------------------------
 
     fn not_constant(&mut self, file: FileId, span: Span) -> Option<(Value, Ty)> {
+        // A constant parameter is known per use, not here.
+        if let Some(Res::Local(l)) = self.res.get(file, span)
+            && let aether_resolve::LocalKind::ConstParam { .. } = self.res.local(l).kind
+        {
+            let i = self.error(
+                file,
+                span,
+                "E0131",
+                "a constant parameter can't be used in arithmetic inside a type yet".into(),
+                "a constant parameter",
+            );
+            self.add(i, |d| d.note("it can stand alone, as in `[T; N]` or `[0; N]`"));
+            return None;
+        }
         let i = self.error(
             file,
             span,
@@ -1276,6 +1292,7 @@ impl Subst<'_> {
                 .values
                 .get(&(*file, span.lo, span.hi))
                 .map(|v| (*v, Some((*file, *span)))),
+            Const::Param { .. } | Const::Var(_) => None,
         }
     }
 
@@ -1374,7 +1391,9 @@ impl Subst<'_> {
                 self.ty(a);
                 self.ty(b);
             }
-            Ty::Tuple(ts) => ts.iter_mut().for_each(|t| self.ty(t)),
+            Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter_mut().for_each(|t| self.ty(t)),
+            // `Buf<Bool, 2>`'s `2`.
+            Ty::Value(c) => self.set(c),
             _ => {}
         }
     }
