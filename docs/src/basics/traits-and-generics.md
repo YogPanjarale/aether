@@ -87,6 +87,6 @@ enum AnySensor {
 }
 ```
 
-:::planned Trait objects on embedded targets
-`dyn Trait` values stored in fixed-size slots, for example `Slot<dyn Sensor, 64>`, are designed but scheduled after the first release. On `native` and `wasm-browser`, `Box<dyn Trait, in heap>` is available now; see [Allocators](../performance/allocators.md#trait-objects).
+:::planned TODO: trait objects
+`dyn Trait` isn't in the compiler yet, on any profile. On embedded targets, values stored in fixed-size slots (`Slot<dyn Sensor, 64>`) are designed. On `native` and `wasm-browser`, `Box<dyn Trait, in heap>` is designed too; see [Allocators](../performance/allocators.md#trait-objects).
 :::

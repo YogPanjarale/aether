@@ -1,6 +1,6 @@
 # Quickstart
 
-This builds the M1 compiler and runs a first program on the simulator. M1 is the language in `SPEC.md`: programs for a simulated satellite board, `SimSat`, run on your machine with simulated time. Real boards, the browser and native servers come in later milestones.
+This builds the compiler and runs a first program on the simulator: a program for a simulated satellite board, `SimSat`, run on your machine with simulated time. The same compiler builds for the Shrike-Lite (RP2040) board (`examples/shrike/`), web pages and Linux; `DEMO.md` has the satellite, web page and ground-station demos. `SPEC.md` is the language the compiler accepts.
 
 ## 1. Build the compiler
 

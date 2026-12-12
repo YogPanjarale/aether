@@ -2,8 +2,8 @@
 
 Aether is a general-purpose systems programming language, designed first for machines that cannot afford surprises: satellite onboard computers, autonomous robots, flight-control boards and other resource-constrained intelligent systems. It targets **real-time embedded hardware**, **WebAssembly in the browser** and **native servers and desktops**, so firmware, web interfaces, databases and game engines can share one language and one set of checked definitions. Its compiler understands **memory, time, concurrency, hardware and communication together**, and it either proves your program stays within the limits you declare or tells you exactly where it does not.
 
-:::planned Status: design draft
-Aether is a language design, not yet a working toolchain. This guide describes the language we intend to build. Every code sample, command and compiler message is illustrative, and details will change as the compiler is implemented. See [Implementation roadmap and estimate](appendix/roadmap.md) for what is being built and when.
+:::planned Status: version 0.0.1
+A first compiler exists. It builds programs for a simulated satellite board and the Shrike-Lite (RP2040) board, for web pages (WebAssembly) and for Linux. This guide describes the whole language as designed, which is more than that compiler accepts. `SPEC.md` in the repository says exactly what it accepts, rejects and prints. Boxes like this one mark what isn't built yet, including closures, `thread.scope` and trait objects. Code samples and messages here are illustrative. See [Implementation roadmap and estimate](appendix/roadmap.md) for the longer-term plan.
 :::
 
 ```aether src/main.ae

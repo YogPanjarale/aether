@@ -3,7 +3,7 @@
 Aether ships as a single command-line tool, `aether`, in the spirit of `cargo`, `go` and `gleam`. It creates projects, builds them, runs the analyses, prints reports, runs tests and drives the simulator.
 
 :::planned Not yet available
-There is no release to install yet. The commands below describe the planned toolchain so that the rest of the guide can use them.
+There is no packaged release yet: version 0.0.1 is built from source, as `QUICKSTART.md` in the repository describes. The commands below describe the planned toolchain so that the rest of the guide can use them.
 :::
 
 ## Installing

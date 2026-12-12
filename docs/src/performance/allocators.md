@@ -62,6 +62,10 @@ Collections never allocate behind your back. Clones are explicit (`orders.clone_
 
 ### Trait objects
 
+:::planned TODO: not in the compiler yet
+Trait objects (`dyn Trait`) aren't built yet, on any profile. Today, generic functions with bounds call each type's implementation directly, and an enum covers a closed set of types.
+:::
+
 Heaps make dynamic dispatch practical. `Box<dyn Trait, in A>` holds any type that implements a trait:
 
 ```aether

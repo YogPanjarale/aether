@@ -63,6 +63,10 @@ Call them with a dot: `frame.len()`, `frame.clear()`. The compiler borrows the r
 
 ## Closures
 
+:::planned TODO: not in the compiler yet
+Closures and function types are designed here but not built yet. They come in a later update, followed by iterator adapters (`filter`, `map`, `count`). Until then, write a named function or a loop.
+:::
+
 Closures are anonymous functions written with `|params| body`. They are used mostly with iterators and register updates:
 
 ```aether

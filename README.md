@@ -2,7 +2,23 @@
 
 Aether is a systems programming language for machines that can't afford surprises, such as satellites, robots and flight controllers. It targets real-time embedded hardware first, then WebAssembly in the browser and native servers. Memory, timing, concurrency, hardware access and physical units are part of the type system, so the compiler checks the limits you declare. It either shows a program stays within them or points to exactly where it doesn't.
 
-**Status: in development.** The design is written (`docs/`), and the compiler for the first milestone, a satellite demo, is being built, following `PLAN.md`. It checks the M1 language in `SPEC.md` and compiles programs into executables that run on a simulator on the host (`aether sim`), with simulated timing, a simulated ground link and scripted sensor inputs. Real hardware, the browser and native servers come later. The guide describes the whole language as intended, not what the compiler accepts today.
+**Status: version 0.0.1.** The three milestones in `PLAN.md` are done.
+
+- **Embedded:** programs run on a simulated satellite board (`aether sim`, with simulated timing, a ground link and scripted sensor inputs) and on the Shrike-Lite (RP2040) board (`aether flash`).
+- **Browser:** programs build for web pages, as WebAssembly with a JavaScript loader.
+- **Linux:** programs build as native executables.
+- **Language features:** generics, constant parameters, traits, bounds and associated types.
+
+`SPEC.md` says exactly what the compiler accepts, rejects and prints. The guide (`docs/`) describes the whole language as designed, which is more than that.
+
+## TODO
+
+Designed in the guide but not built yet; they come in later updates (see "Deferred until after M3" in `PLAN.md`):
+
+- **Closures** and function types (`|x| x + 1`), then iterator adapters (`map`, `filter`, `sum`).
+- **`thread.scope` and `spawn`**, which take closures. `par for` and `par { }` work today.
+- **Trait objects** (`dyn Trait`). Generic functions with bounds and enums cover dynamic choices today.
+- **The rest of traits:** `Default` and `T.default()`, generic traits, default method bodies.
 
 ## Try it
 
@@ -27,8 +43,8 @@ bash demo.sh                            # the 5-minute demo in DEMO.md, includin
 | `compiler/`, `tests/ui/` | The compiler (Rust, with LLVM) and its `.ae` tests: see `DEVELOPING.md` |
 | `runtime/` | The runtime compiled programs link with, including the simulator |
 | `SPEC.md`, `examples/obc/` | The M1 language specification and the demo program it targets |
-| `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the M1 and M2 demos and their scripts |
-| `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native) in about 113 working sessions |
+| `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the demos and their scripts |
+| `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native), then a JIT and language features, in 114 working sessions; `sessions/` has one brief per session |
 | `REVIEW.md` | What to check before the first commit, and the open decisions |
 
 ## Building the guide

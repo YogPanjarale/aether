@@ -41,6 +41,10 @@ let counts = lines.par_iter()
 
 ## Scoped threads
 
+:::planned TODO: not in the compiler yet
+`thread.scope` and `spawn` take closures, so they come after closures in a later update. `par for` and `par { }` work today; see [Parallel iteration](#parallel-iteration).
+:::
+
 `thread.scope` runs threads that may borrow from the enclosing stack frame, because the scope does not end until they have all finished:
 
 ```aether
