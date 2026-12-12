@@ -734,6 +734,25 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
 
     fn binary(&mut self, op: BinOp, a: &Operand, b: &Operand) -> R<BasicValueEnum<'ctx>> {
         let t = self.operand_ty(a);
+        // `==` on references compares the values (SPEC 5.6).
+        if let Ty::Ref { inner, .. } = &t
+            && !matches!(**inner, Ty::Slice(_))
+            && matches!(op, BinOp::Eq | BinOp::Ne)
+        {
+            let eq = self.cg.eq_fn(inner)?;
+            let pa = self.scalar(a)?;
+            let pb = self.scalar(b)?;
+            let r = basic(
+                self.b
+                    .build_call(eq, &[pa.into(), pb.into()], "")?
+                    .try_as_basic_value(),
+            )
+            .into_int_value();
+            return Ok(match op {
+                BinOp::Eq => r.into(),
+                _ => self.b.build_not(r, "")?.into(),
+            });
+        }
         if !self.cg.is_scalar(&t) {
             // `==` and `!=` on records, enums and strings.
             let eq = self.cg.eq_fn(&t)?;

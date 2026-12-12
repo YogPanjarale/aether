@@ -1,0 +1,20 @@
+//@ run-pass
+//@ run-for: 1ms
+// A `HashMap` whose key type is a type parameter needs `K: Hash + Eq`
+// (SPEC F.7); each instance hashes its own key type.
+
+fn has<K: Hash + Eq>(m: &HashMap<K, UInt32, in main>, k: &K) -> Bool {
+    m.contains_key(k)
+}
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 2 KiB, exhausted = raise>
+    task t every 1 ms {
+        var m: HashMap<UInt32, UInt32, in main> = HashMap.new()
+        let _ = m.insert(3, 4)
+        let a = has(&m, &3)
+        let b = has(&m, &5)
+        log.info("{a} {b}")
+    }
+}

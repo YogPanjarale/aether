@@ -1,7 +1,8 @@
 //@ check-fail
 // Naming bounds (SPEC F.6): where bounds aren't allowed, an unknown trait,
-// a built-in trait, a `where` on something that isn't a type parameter,
-// and a struct where a trait goes.
+// a built-in trait that can't be a bound yet, a `where` on something
+// that isn't a type parameter, a struct where a trait goes, and `impl` of
+// a built-in trait (SPEC F.7).
 
 trait Shape {
     fn area(&self) -> Int32
@@ -10,6 +11,11 @@ trait Shape {
 struct Pair<A: Shape> { a: A }
 enum E<T: Shape> { A(T) }
 fn f<T: Shapes>(x: T) {}
-fn g<T: Eq>(x: T) {}
+fn g<T: Default>(x: T) {}
 fn h<T>(x: T) where U: Shape {}
 fn k<T: Pair>(x: T) {}
+
+@derive(Eq)
+struct Point { x: Int32 }
+impl Eq for Point {}
+impl Ord for Point {}

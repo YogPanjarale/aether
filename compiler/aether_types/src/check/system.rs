@@ -527,7 +527,7 @@ impl Cx<'_> {
                 &format!("this is `{shown}`"),
             );
             let resolved = self.resolve(&t);
-            if crate::attrs::supports(self.types, self.res, &resolved, crate::attrs::Trait::Debug) {
+            if self.supports(&resolved, crate::attrs::Trait::Debug) {
                 self.add(i, |d| {
                     d.help(format!("print it with `{{{path}:?}}`, which uses `Debug`"))
                 });

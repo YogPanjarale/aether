@@ -1,51 +1,67 @@
 error[E0190]: bounds on a trait method's parameters are not supported yet
- --> tests/ui/resolve/bounds.ae:8:16
+ --> tests/ui/resolve/bounds.ae:9:16
   |
-8 |     fn same<T: Shape>(&self, x: T) -> Bool
+9 |     fn same<T: Shape>(&self, x: T) -> Bool
   |                ^^^^^ a bound
   |
 help: write the bound on the functions that call it
 
 error[E0190]: bounds on a struct's parameters are not supported yet
-  --> tests/ui/resolve/bounds.ae:10:16
+  --> tests/ui/resolve/bounds.ae:11:16
    |
-10 | struct Pair<A: Shape> { a: A }
+11 | struct Pair<A: Shape> { a: A }
    |                ^^^^^ a bound
    |
 help: put the bound on the functions and `extend` blocks that need it
 
 error[E0190]: bounds on an enum's parameters are not supported yet
-  --> tests/ui/resolve/bounds.ae:11:11
+  --> tests/ui/resolve/bounds.ae:12:11
    |
-11 | enum E<T: Shape> { A(T) }
+12 | enum E<T: Shape> { A(T) }
    |           ^^^^^ a bound
    |
 help: put the bound on the functions and `extend` blocks that need it
 
 error[E0111]: cannot find trait `Shapes` in this module
-  --> tests/ui/resolve/bounds.ae:12:9
+  --> tests/ui/resolve/bounds.ae:13:9
    |
-12 | fn f<T: Shapes>(x: T) {}
+13 | fn f<T: Shapes>(x: T) {}
    |         ^^^^^^ not found
    |
 help: a similar name exists: `Shape`
 
-error[E0190]: the built-in trait `Eq` can't be a bound yet
-  --> tests/ui/resolve/bounds.ae:13:9
+error[E0190]: the built-in trait `Default` can't be a bound yet
+  --> tests/ui/resolve/bounds.ae:14:9
    |
-13 | fn g<T: Eq>(x: T) {}
-   |         ^^ a built-in trait
+14 | fn g<T: Default>(x: T) {}
+   |         ^^^^^^^ a built-in trait
    |
-help: bounds can name the program's own traits for now; the built-in ones come next
+help: the built-in bounds are `Copy`, `Eq`, `Ord`, `Debug`, `Hash` and `Numeric`
 
 error[E0111]: `U` is not a type parameter of `h`
-  --> tests/ui/resolve/bounds.ae:14:21
+  --> tests/ui/resolve/bounds.ae:15:21
    |
-14 | fn h<T>(x: T) where U: Shape {}
+15 | fn h<T>(x: T) where U: Shape {}
    |                     ^ not a type parameter
 
 error[E0111]: `Pair` is a struct, not a trait
-  --> tests/ui/resolve/bounds.ae:15:9
+  --> tests/ui/resolve/bounds.ae:16:9
    |
-15 | fn k<T: Pair>(x: T) {}
+16 | fn k<T: Pair>(x: T) {}
    |         ^^^^ not a trait
+
+error[E0190]: the built-in trait `Eq` can't be implemented with `impl`
+  --> tests/ui/resolve/bounds.ae:20:6
+   |
+20 | impl Eq for Point {}
+   |      ^^ a built-in trait
+   |
+help: derive it: write `@derive(Eq)` on the type
+
+error[E0190]: the built-in trait `Ord` can't be implemented with `impl`
+  --> tests/ui/resolve/bounds.ae:21:6
+   |
+21 | impl Ord for Point {}
+   |      ^^^ a built-in trait
+   |
+help: `Ord` holds for numbers, quantities, characters and instants; other types can't have it yet

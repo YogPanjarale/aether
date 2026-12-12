@@ -1,0 +1,30 @@
+//@ check-fail
+// Mistakes with the built-in bounds (SPEC F.7): an operator or `{x:?}` a
+// parameter's bounds don't give, a literal used as a `T`, negation, a
+// bound not passed on, and type arguments without the trait.
+
+struct Plain { x: Int32 }
+
+fn bigger<T>(a: T, b: T) -> Bool { a > b }
+fn add<T: Ord>(a: T, b: T) -> T { a + b }
+fn inc<T: Numeric>(x: T) -> T { x + 1 }
+fn neg<T: Numeric>(x: T) -> T { -x }
+fn show<T>(x: &T) { log.info("{x:?}") }
+
+fn max<T: Ord>(a: T, b: T) -> T { if a > b { a } else { b } }
+fn same<T: Eq>(a: &T, b: &T) -> Bool { a == b }
+fn sum<T: Numeric>(a: T, b: T) -> T { a + b }
+fn keep<T: Copy>(x: &T) -> T { *x }
+fn outer<T: Eq>(x: &T) -> Bool { same(x, x) }
+fn copies<T: Eq>(x: &T) -> T { keep(x) }
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let a = max(Plain { x: 1 }, Plain { x: 2 })
+        let b = same(&Plain { x: 1 }, &Plain { x: 2 })
+        let c = sum(1 ms, 2 ms)
+        let d = sum(true, false)
+        let e = keep(&Plain { x: 1 })
+    }
+}

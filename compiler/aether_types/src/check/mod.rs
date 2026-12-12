@@ -18,9 +18,9 @@ use aether_resolve::{DefId, DefKind, FileId, LocalId, LocalKind, ModuleId, Progr
 use aether_syntax::ast::*;
 use aether_syntax::{Number, Span, units};
 
-use crate::attrs::{Trait, supports};
+use crate::attrs::{Trait, supports_in};
 use crate::consts::{Value, int_range};
-use crate::lower::{FnSig, ItemSig, Types};
+use crate::lower::{Bound, FnSig, ItemSig, Types};
 use crate::ops::{self, Side, base_symbol};
 use crate::ty::{Const, FloatTy, IntTy, Ty, VarKind};
 
@@ -239,7 +239,7 @@ struct Cx<'a> {
     instances: Vec<(Key, Vec<Ty>)>,
     /// The traits each type parameter of the function being checked is
     /// bounded by.
-    bounds: Vec<Vec<DefId>>,
+    bounds: Vec<Vec<Bound>>,
     /// Calls whose type arguments must implement their parameters'
     /// bounds, checked once they're inferred.
     bound_checks: Vec<BoundCheck>,
@@ -252,7 +252,7 @@ struct BoundCheck {
     name: String,
     args: Vec<Ty>,
     params: Vec<String>,
-    bounds: Vec<Vec<DefId>>,
+    bounds: Vec<Vec<Bound>>,
 }
 
 impl<'a> Cx<'a> {
@@ -614,7 +614,10 @@ impl Cx<'_> {
                     continue;
                 }
                 let shown = self.show(&t);
-                let trait_ = self.res.def(b).name.clone();
+                let trait_ = match b {
+                    Bound::Trait(d) => self.res.def(d).name.clone(),
+                    Bound::Builtin(tr) => tr.name().to_string(),
+                };
                 let i = self.error(
                     c.span,
                     "E0212",
@@ -622,16 +625,27 @@ impl Cx<'_> {
                         "`{shown}` doesn't implement `{trait_}`, which `{param}` of `{}` needs",
                         c.name
                     ),
-                    &format!("`{param}` is `{shown}` here"),
+                    &if shown == *param {
+                        format!("`{param}` is passed on here")
+                    } else {
+                        format!("`{param}` is `{shown}` here")
+                    },
                 );
-                let help = match t {
-                    Ty::Adt(id, _) if self.res.def(id).module == self.module => {
+                let help = match (&t, b) {
+                    (&Ty::Adt(id, _), Bound::Builtin(tr)) if derivable(tr) => {
+                        format!("add `@derive({trait_})` to `{}`", self.res.def(id).name)
+                    }
+                    (_, Bound::Builtin(Trait::Ord)) => {
+                        "`Ord` holds for numbers, quantities, characters and instants".into()
+                    }
+                    (_, Bound::Builtin(Trait::Numeric)) => "`Numeric` holds for integers and floats".into(),
+                    (&Ty::Adt(id, _), Bound::Trait(_)) if self.res.def(id).module == self.module => {
                         format!(
                             "implement it: `impl {trait_} for {} {{ ... }}`",
                             self.res.def(id).name
                         )
                     }
-                    Ty::Param { ref name, .. } => format!("add the bound to `{name}`: `{name}: {trait_}`"),
+                    (Ty::Param { name, .. }, _) => format!("add the bound to `{name}`: `{name}: {trait_}`"),
                     _ => format!("pass a value of a type that implements `{trait_}`"),
                 };
                 self.add(i, |d| d.help(help));
@@ -640,8 +654,13 @@ impl Cx<'_> {
     }
 
     /// Whether `t` implements `trait_`: an `impl` for its type, or a bound
-    /// on the type parameter it is.
-    fn implements(&self, t: &Ty, trait_: DefId) -> bool {
+    /// on the type parameter it is. A built-in trait is a derive, or what
+    /// the type is.
+    fn implements(&self, t: &Ty, trait_: Bound) -> bool {
+        let trait_ = match trait_ {
+            Bound::Builtin(tr) => return self.supports(t, tr),
+            Bound::Trait(d) => d,
+        };
         match t {
             Ty::Adt(id, _) => self
                 .res
@@ -651,7 +670,7 @@ impl Cx<'_> {
             Ty::Param { index, .. } => self
                 .bounds
                 .get(*index as usize)
-                .is_some_and(|b| b.contains(&trait_)),
+                .is_some_and(|b| b.contains(&Bound::Trait(trait_))),
             Ty::Error => true,
             _ => false,
         }
@@ -2286,6 +2305,14 @@ impl Cx<'_> {
                 Ty::Error
             }
             (UnOp::Neg, Ty::Int(_) | Ty::Float(_) | Ty::Quantity(_) | Ty::Var(..)) => s,
+            (UnOp::Neg, Ty::Param { .. }) => {
+                bad(self, "needs a signed number or a quantity");
+                let i = self.diags.len() - 1;
+                self.add(i, |d| {
+                    d.note("`Numeric` doesn't give `-x`: unsigned integers are `Numeric` too")
+                });
+                Ty::Error
+            }
             (UnOp::Neg, _) => bad(self, "needs a signed number or a quantity"),
             (UnOp::Not, Ty::Bool) => Ty::Bool,
             (UnOp::Not, _) => bad(self, "needs a `Bool`"),
@@ -2336,7 +2363,7 @@ impl Cx<'_> {
     /// `what` starts the message, as in "`==` needs".
     fn require(&mut self, at: Span, t: &Ty, tr: Trait, what: &str) -> bool {
         let t = self.resolve(t);
-        if supports(self.types, self.res, &t, tr) {
+        if self.supports(&t, tr) {
             return true;
         }
         let (shown, n) = (self.show(&t), tr.name());
@@ -2364,15 +2391,40 @@ impl Cx<'_> {
             | Ty::Vec(..)
             | Ty::Ring(..)
             | Ty::Owned(_)
-            | Ty::Ref { .. } => self.add(i, |d| d.note(format!("every part of `{shown}` must be `{n}`"))),
-            Ty::Param { .. } => self.add(i, |d| {
-                d.note(format!(
-                    "a type parameter can't promise `{n}` yet: bounds such as `<T: {n}>` come with traits"
-                ))
-            }),
+            | Ty::Ref { .. } => match self.unbounded(&t, tr) {
+                Some(p) => self.add(i, |d| d.help(format!("add the bound to `{p}`: `{p}: {n}`"))),
+                None => self.add(i, |d| d.note(format!("every part of `{shown}` must be `{n}`"))),
+            },
+            Ty::Param { name, .. } => {
+                self.add(i, |d| d.help(format!("add the bound to `{name}`: `{name}: {n}`")))
+            }
             _ => self.add(i, |d| d.note(format!("`{shown}` is never `{n}`"))),
         }
         false
+    }
+
+    /// A type parameter in `t` whose bounds don't give `tr`, by name.
+    fn unbounded(&self, t: &Ty, tr: Trait) -> Option<String> {
+        match t {
+            Ty::Param { name, .. } => (!self.supports(t, tr)).then(|| name.clone()),
+            Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().find_map(|t| self.unbounded(t, tr)),
+            Ty::Result(a, b) => self.unbounded(a, tr).or_else(|| self.unbounded(b, tr)),
+            Ty::Array(t, _)
+            | Ty::Slice(t)
+            | Ty::Ref { inner: t, .. }
+            | Ty::Option(t)
+            | Ty::Full(t)
+            | Ty::OutOfMemory(t)
+            | Ty::Vec(t, _)
+            | Ty::Ring(t, _)
+            | Ty::Owned(t) => self.unbounded(t, tr),
+            _ => None,
+        }
+    }
+
+    /// [`supports_in`] with the bounds of the function being checked.
+    pub(super) fn supports(&self, t: &Ty, tr: Trait) -> bool {
+        supports_in(self.types, self.res, &self.bounds, t, tr)
     }
 
     /// The type of `l op r`, reporting operators that don't apply.
@@ -2414,6 +2466,28 @@ impl Cx<'_> {
             self.unify(&lt, &rt);
         }
         (lt, rt) = (self.resolve(&lt), self.resolve(&rt));
+        // A type parameter's operators come from its bounds: `T: Ord`
+        // compares, `T: Numeric` does arithmetic (SPEC F.7).
+        if matches!(lt, Ty::Param { .. }) && lt == rt {
+            let tr = match op {
+                BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => Some(Trait::Ord),
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => Some(Trait::Numeric),
+                _ => None,
+            };
+            if let Some(tr) = tr {
+                let source = &self.program.file(self.file).source;
+                let at = ops::op_span(source, op, lhs.span, rhs.span);
+                let at = Span::new(at.lo as usize, at.lo as usize + op.as_str().len());
+                let ok = self.require(at, &lt, tr, &format!("`{}` needs", op.as_str()));
+                return if compare {
+                    Ty::Bool
+                } else if ok {
+                    lt
+                } else {
+                    Ty::Error
+                };
+            }
+        }
         match ops::binary(op, &lt, &rt) {
             Ok(t) => t,
             Err(err) => {
@@ -2435,6 +2509,17 @@ impl Cx<'_> {
                     &err,
                     halving,
                 );
+                // `x + 1` in generic code: a literal is a number, not a `T`.
+                let param = [&lt, &rt].into_iter().find_map(|t| match t {
+                    Ty::Param { name, .. } => Some(name.clone()),
+                    _ => None,
+                });
+                let d = match param {
+                    Some(p) if [&lt, &rt].iter().any(|t| matches!(t, Ty::Int(_) | Ty::Float(_))) => d.help(format!(
+                        "a number written in the code isn't a `{p}`: pass the value in as a `{p}` parameter"
+                    )),
+                    _ => d,
+                };
                 self.diags.push(d);
                 if compare { Ty::Bool } else { Ty::Error }
             }
@@ -2820,4 +2905,9 @@ fn else_tail(e: &Expr) -> Option<&Expr> {
         ExprKind::If { .. } => None,
         _ => Some(e),
     }
+}
+
+/// Whether `@derive` can give a type `tr`.
+fn derivable(tr: Trait) -> bool {
+    matches!(tr, Trait::Copy | Trait::Eq | Trait::Debug | Trait::Hash)
 }

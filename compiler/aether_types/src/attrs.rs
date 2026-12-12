@@ -8,7 +8,7 @@ use aether_resolve::{DefId, DefKind, FileId, Program, Resolution};
 use aether_syntax::Span;
 use aether_syntax::ast::*;
 
-use crate::lower::{ItemSig, Types};
+use crate::lower::{Bound, ItemSig, Types};
 use crate::ty::Ty;
 
 /// A system's execution profile (`@profile`, SPEC 7.4).
@@ -97,7 +97,8 @@ pub fn js_item(item: &Item) -> bool {
     }
 }
 
-/// What `@derive` can give a type.
+/// The language's own traits: what `@derive` can give a type, and what a
+/// type parameter's built-in bounds promise (SPEC F.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trait {
     Copy,
@@ -105,6 +106,12 @@ pub enum Trait {
     Debug,
     /// For `HashMap` keys (SPEC E.6).
     Hash,
+    /// `<`, `<=`, `>` and `>=`: numbers, quantities, characters and
+    /// instants. Not derivable.
+    Ord,
+    /// `+`, `-`, `*`, `/`, `%` and negation, each giving the same type:
+    /// integers and floats. Not derivable.
+    Numeric,
 }
 
 impl Trait {
@@ -114,7 +121,26 @@ impl Trait {
             Trait::Eq => "Eq",
             Trait::Debug => "Debug",
             Trait::Hash => "Hash",
+            Trait::Ord => "Ord",
+            Trait::Numeric => "Numeric",
         }
+    }
+
+    /// The built-in trait a bound names.
+    pub fn bound(name: &str) -> Option<Trait> {
+        Some(match name {
+            "Ord" => Trait::Ord,
+            "Numeric" => Trait::Numeric,
+            _ => return Trait::parse(name),
+        })
+    }
+
+    /// What a bound gives besides itself: a number is also `Copy`, `Eq`,
+    /// `Ord` and `Debug`.
+    pub fn implies(self, other: Trait) -> bool {
+        self == other
+            || (self == Trait::Numeric
+                && matches!(other, Trait::Copy | Trait::Eq | Trait::Ord | Trait::Debug))
     }
 
     fn parse(name: &str) -> Option<Trait> {
@@ -626,8 +652,42 @@ pub fn derives(program: &Program, res: &Resolution) -> HashMap<DefId, Derives> {
 }
 
 /// Does a type support `Copy`, `Eq`, `Debug` or `Hash` (SPEC 5.6, E.6)?
+/// Outside generic code: a type parameter supports nothing.
 pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
-    let all = |ts: &[Ty]| ts.iter().all(|t| supports(types, res, t, tr));
+    supports_in(types, res, &[], t, tr)
+}
+
+/// [`supports`] in a generic function, whose type parameters promise what
+/// `params` (its signature's bounds) says (SPEC F.7).
+pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &Ty, tr: Trait) -> bool {
+    let supports = |t: &Ty, tr: Trait| supports_in(types, res, params, t, tr);
+    let all = |ts: &[Ty]| ts.iter().all(|t| supports(t, tr));
+    // Only numbers and the like are ordered or numeric.
+    match tr {
+        Trait::Ord => {
+            return match t {
+                Ty::Int(_)
+                | Ty::Float(_)
+                | Ty::Char
+                | Ty::Quantity(_)
+                | Ty::Instant
+                | Ty::Range { .. }
+                | Ty::Never
+                | Ty::Var(..)
+                | Ty::Error => true,
+                Ty::Param { index, .. } => bounded(params, *index, tr),
+                _ => false,
+            };
+        }
+        Trait::Numeric => {
+            return match t {
+                Ty::Int(_) | Ty::Float(_) | Ty::Never | Ty::Var(..) | Ty::Error => true,
+                Ty::Param { index, .. } => bounded(params, *index, tr),
+                _ => false,
+            };
+        }
+        _ => {}
+    }
     match t {
         // Floats aren't keys: `NaN` isn't equal to itself.
         Ty::Float(_) | Ty::Quantity(_) if tr == Trait::Hash => false,
@@ -644,15 +704,13 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         | Ty::Var(..)
         | Ty::Error => true,
         Ty::Tuple(ts) => all(ts),
-        Ty::Array(x, _) | Ty::Option(x) | Ty::Full(x) | Ty::OutOfMemory(x) => supports(types, res, x, tr),
-        Ty::Result(a, b) => supports(types, res, a, tr) && supports(types, res, b, tr),
+        Ty::Array(x, _) | Ty::Option(x) | Ty::Full(x) | Ty::OutOfMemory(x) => supports(x, tr),
+        Ty::Result(a, b) => supports(a, tr) && supports(b, tr),
         Ty::Ref { mutable, inner } => match tr {
             Trait::Copy => !mutable,
-            _ => supports(types, res, inner, tr),
+            _ => supports(inner, tr),
         },
-        Ty::Slice(x) | Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::Owned(x) => {
-            tr == Trait::Debug && supports(types, res, x, tr)
-        }
+        Ty::Slice(x) | Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::Owned(x) => tr == Trait::Debug && supports(x, tr),
         // A generic type's derive holds for an instance when each type
         // argument supports the trait too.
         Ty::Adt(id, args) => {
@@ -669,13 +727,19 @@ pub fn supports(types: &Types, res: &Resolution, t: &Ty, tr: Trait) -> bool {
         // A list owns its buffer, so it moves; printing one comes later.
         Ty::Text(_) => matches!(tr, Trait::Eq | Trait::Hash),
         Ty::List(..) | Ty::Map(..) => false,
-        // Without bounds, which come with traits, a type parameter
-        // promises nothing: its values move, and can't be compared or
-        // printed.
-        Ty::Param { .. } => false,
+        // A type parameter promises what its bounds say: without them its
+        // values move, and can't be compared or printed.
+        Ty::Param { index, .. } => bounded(params, *index, tr),
         // A constant argument isn't a value's type.
         Ty::Value(_) => true,
     }
+}
+
+/// Whether the `index`th type parameter's bounds give `tr`.
+fn bounded(params: &[Vec<Bound>], index: u32, tr: Trait) -> bool {
+    params
+        .get(index as usize)
+        .is_some_and(|b| b.iter().any(|b| matches!(b, Bound::Builtin(x) if x.implies(tr))))
 }
 
 /// `E0304`: a derive on a type with a field that doesn't support it.

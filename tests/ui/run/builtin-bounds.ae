@@ -1,0 +1,77 @@
+//@ run-pass
+// The built-in traits as bounds (SPEC F.7): `T: Ord` compares, `T: Numeric`
+// does arithmetic, `T: Eq` compares with `==` (by value, through
+// references too), `T: Copy` copies, and `T: Debug` prints with `{x:?}`,
+// including inside a generic type that derives `Debug`. Each instance uses
+// its type's own operators.
+
+@derive(Copy, Eq, Debug)
+struct Point {
+    x: Int32
+    y: Int32
+}
+
+@derive(Debug)
+struct Tagged<T> {
+    tag: Int32
+    item: T
+}
+
+fn largest<T: Ord + Copy>(xs: &[T]) -> T {
+    var best = xs[0]
+    for x in xs {
+        if *x > best { best = *x }
+    }
+    best
+}
+
+fn max<T: Ord>(a: T, b: T) -> T {
+    if a > b { a } else { b }
+}
+
+fn sum<T: Numeric>(xs: &[T], zero: T) -> T {
+    var total = zero
+    for x in xs { total = total + *x }
+    total
+}
+
+fn mean<T>(xs: &[T], zero: T, n: T) -> T where T: Numeric {
+    sum(xs, zero) / n
+}
+
+fn count<T: Eq>(xs: &[T], v: &T) -> Int32 {
+    var n = 0
+    for x in xs {
+        if x == v { n += 1 }
+    }
+    n
+}
+
+fn twice<T: Copy>(x: T) -> (T, T) { (x, x) }
+
+fn show<T: Debug>(x: &T) {
+    let t = Tagged { tag: 7, item: x }
+    log.info("{t:?}")
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let a = largest(&[3, 9, 4])
+        let c = largest(&['q', 'z', 'a'])
+        let m = max(2.5, 1.5)
+        let d = max(3 ms, 5 ms)
+        let s = sum(&[1.5, 2.0], 0.0)
+        let n = sum(&[7, 8], 0)
+        let u = mean(&[2 as UInt8, 4, 6], 0, 3)
+        let p = Point { x: 1, y: 2 }
+        let q = Point { x: 1, y: 2 }
+        let f = count(&[p, Point { x: 3, y: 4 }, q], &p)
+        let g = count(&[1, 2, 1], &1)
+        let (h, i) = twice(p)
+        let same = h == i
+        log.info("{a} {c} {m} {d} {s} {n} {u} {f} {g} {same}")
+        show(&p)
+        show(&n)
+    }
+}

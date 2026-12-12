@@ -12,15 +12,15 @@ error[E0201]: `==` needs `T` to be `Eq`
 23 |     a == b
    |       ^^ `T` is not `Eq`
    |
-note: a type parameter can't promise `Eq` yet: bounds such as `<T: Eq>` come with traits
+help: add the bound to `T`: `T: Eq`
 
-error[E0201]: `+` can't be applied to `T`
+error[E0201]: `+` needs `T` to be `Numeric`
   --> tests/ui/types/generics.ae:27:7
    |
 27 |     a + b
-   |     - `T`
-   |       ^
-   |         - `T`
+   |       ^ `T` is not `Numeric`
+   |
+help: add the bound to `T`: `T: Numeric`
 
 error[E0201]: expected `{integer}`, found `Str`
   --> tests/ui/types/generics.ae:32:27

@@ -1,6 +1,7 @@
 //@ check-pass
 // Generic functions in a web page (SPEC F.1), async ones included, a
-// generic struct (SPEC F.2), a trait (SPEC F.5) and a bound (SPEC F.6).
+// generic struct (SPEC F.2), a trait (SPEC F.5), a bound (SPEC F.6) and
+// built-in bounds (SPEC F.7).
 // `generic_functions_build_for_the_board_and_the_browser` runs it in Node.
 
 async fn after<T>(x: T, wait: Duration) -> T {
@@ -27,6 +28,14 @@ fn following<C: Count>(c: &C) -> Int32 {
     c.next()
 }
 
+fn larger<T: Ord>(a: T, b: T) -> T {
+    if a > b { a } else { b }
+}
+
+fn same<T: Eq>(a: &T, b: &T) -> Bool {
+    a == b
+}
+
 fn pair<A, B>(a: A, b: B) -> (B, A) {
     (b, a)
 }
@@ -35,10 +44,11 @@ fn pair<A, B>(a: A, b: B) -> (B, A) {
 system Page {
     async task main {
         let base = Base { n: 41 }
-        let n = after(following(&base), 10 ms).await
+        let n = after(larger(following(&base), 7), 10 ms).await
         let (s, x) = pair(n, "answer")
         let l = Labelled { label: s, value: x }
         let (label, value) = (l.label, l.value)
-        log.info("{label} {value}")
+        let alike = same(&label, &"answer")
+        log.info("{label} {value} {alike}")
     }
 }

@@ -626,7 +626,7 @@ fn generic_functions_build_for_the_board_and_the_browser() {
     };
     let out = String::from_utf8_lossy(&node.stdout);
     assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
-    assert!(out.contains("info main: answer 42"), "{out}");
+    assert!(out.contains("info main: answer 42 true"), "{out}");
 }
 
 /// Every program in `examples/shrike/` builds for the board.

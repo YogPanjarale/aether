@@ -12,8 +12,8 @@ use aether_diag::Diagnostic;
 use aether_resolve::{FileId, LocalId, LocalKind, Program, Res, Resolution};
 use aether_syntax::Span;
 use aether_syntax::ast::*;
-use aether_types::attrs::{Trait, supports};
-use aether_types::{Ty, Types};
+use aether_types::attrs::{Trait, supports_in};
+use aether_types::{Bound, Ty, Types};
 
 mod borrows;
 use borrows::{Access, Borrow, Lasts};
@@ -97,6 +97,8 @@ struct Mv<'a> {
     conflicts: Vec<(Span, Span)>,
     /// Each `par` body around the code, innermost last (SPEC E.16).
     pars: Vec<Par>,
+    /// The function's type parameters' bounds: `T: Copy` values are copied.
+    bounds: &'a [Vec<Bound>],
 }
 
 /// A `par` body being checked.
@@ -113,14 +115,16 @@ struct Par {
     uses: Vec<(Place, bool, Span, usize)>,
 }
 
-pub(crate) fn function(
-    program: &Program,
-    res: &Resolution,
-    types: &Types,
+pub(crate) fn function<'a>(
+    program: &'a Program,
+    res: &'a Resolution,
+    types: &'a Types,
     file: FileId,
     decl: &FnDecl,
+    bounds: &'a [Vec<Bound>],
 ) -> Vec<Diagnostic> {
     let mut mv = Mv::new(program, res, types, file);
+    mv.bounds = bounds;
     mv.block(&decl.body);
     mv.diags
 }
@@ -159,6 +163,7 @@ impl<'a> Mv<'a> {
             borrows: Vec::new(),
             conflicts: Vec::new(),
             pars: Vec::new(),
+            bounds: &[],
         }
     }
 
@@ -216,7 +221,7 @@ impl<'a> Mv<'a> {
     }
 
     fn copy(&self, t: &Ty) -> bool {
-        supports(self.types, self.res, t, Trait::Copy)
+        supports_in(self.types, self.res, self.bounds, t, Trait::Copy)
     }
 
     fn place(&self, e: &Expr) -> Option<Place> {
@@ -344,6 +349,10 @@ impl<'a> Mv<'a> {
                     "`{shown}` is not `Copy`; add `@derive(Copy)` to its declaration"
                 ))
             }),
+            Ty::Param { .. } if m.into.is_none() => self.add(i, |d| {
+                d.note(format!("`{shown}` is not `Copy`, so it moves"))
+                    .help(format!("add the bound `{shown}: Copy` to copy it instead"))
+            }),
             _ => {
                 self.add(i, |d| d.note(format!("`{shown}` is not `Copy`, so it moves")));
                 // Into a channel: the value can't be copied, so say who has
@@ -443,6 +452,9 @@ impl<'a> Mv<'a> {
                         "borrow it with `&` instead; `{name}` is `Copy` only when its type arguments are, and `{arg}` is not"
                     ),
                     Ty::Adt(..) => format!("borrow it with `&` instead, or add `@derive(Copy)` to `{shown}`"),
+                    Ty::Param { .. } => {
+                        format!("borrow it with `&` instead, or add the bound `{shown}: Copy`")
+                    }
                     _ => "borrow it with `&` instead".into(),
                 };
                 self.add(i, |d| d.help(help));

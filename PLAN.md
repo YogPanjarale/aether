@@ -364,3 +364,8 @@ AIR stays in every case: every target depends on it.
   - A call through a bound has the effects the trait declares.
 
   **On plan.** The built-in derives as traits are next (113).
+- **Sitting 113 (language features row, 8 of ~9):** the built-in traits as bounds (SPEC F.7): `T: Copy`, `Eq`, `Debug`, `Hash`, and the new `Ord` (comparisons) and `Numeric` (arithmetic on integers and floats).
+  - The checker, the moves pass and `HashMap` keys take a type parameter's bounds into account, and each error on a type parameter now names the bound to add.
+  - `impl Eq for T` is an error with help to derive it; `Default` and the other built-in traits stay `E0190` as bounds.
+
+  On the way: `==` on two references compared their addresses, not their values; fixed in the LLVM backend. **On plan.** Associated types and the wrap-up of the row are next (114).

@@ -8,7 +8,7 @@
 //! (see `sessions/19-moves.md`).
 
 use aether_diag::Diagnostic;
-use aether_resolve::{DefKind, FileId, Program, Resolution};
+use aether_resolve::{DefId, DefKind, FileId, Program, Resolution};
 use aether_syntax::ast::{ItemKind, SystemMember};
 use aether_types::Types;
 
@@ -108,7 +108,7 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
         diags.extend(m.check(program));
     }
     diags.extend(schedule::analyse(program, res, types).check(program));
-    for def in &res.defs {
+    for (i, def) in res.defs.iter().enumerate() {
         if !matches!(def.kind, DefKind::Fn | DefKind::Method { .. }) {
             continue;
         }
@@ -119,7 +119,12 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
             _ => item,
         };
         if let ItemKind::Fn(decl) = &item.kind {
-            diags.extend(moves::function(program, res, types, path.file, decl));
+            let id = DefId(i as u32);
+            let bounds = match types.items.get(&id) {
+                Some(aether_types::ItemSig::Fn(sig)) => sig.bounds.as_slice(),
+                _ => &[],
+            };
+            diags.extend(moves::function(program, res, types, path.file, decl, bounds));
         }
     }
     for (f, file) in program.files.iter().enumerate() {

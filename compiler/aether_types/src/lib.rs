@@ -38,5 +38,5 @@ pub fn analyse(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
     (types, errors)
 }
 pub use consts::{Value, evaluate};
-pub use lower::{FnSig, ItemSig, Types, collect};
+pub use lower::{Bound, FnSig, ItemSig, Types, collect};
 pub use ty::{Const, Exhausted, FloatTy, IntTy, Overflow, Ty, VarKind};

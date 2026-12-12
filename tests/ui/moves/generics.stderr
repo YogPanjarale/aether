@@ -6,6 +6,7 @@ error[E0301]: use of moved value `x`
   |         ^ value used after move
   |
 note: `T` is not `Copy`, so it moves
+help: add the bound `T: Copy` to copy it instead
 
 error[E0301]: use of moved value `value`
   --> tests/ui/moves/generics.ae:10:18
@@ -14,3 +15,4 @@ error[E0301]: use of moved value `value`
    |                  ^^^^^ value moved here, in the previous iteration of the loop
    |
 note: `T` is not `Copy`, so it moves
+help: add the bound `T: Copy` to copy it instead

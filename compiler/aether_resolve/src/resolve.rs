@@ -535,7 +535,7 @@ impl Ctx<'_> {
                 self.res.record(file_id, ty.span, Res::Def(owner));
                 let implements = trait_
                     .as_ref()
-                    .and_then(|t| self.trait_name(file_id, file.module, t));
+                    .and_then(|t| self.impl_trait(file_id, file.module, t));
                 // An `impl`'s methods are as visible as the trait.
                 let trait_pub = implements.is_some_and(|t| self.res.def(t).is_pub);
                 if let (Some(t), Some(trait_)) = (trait_, implements) {
@@ -656,6 +656,32 @@ impl Ctx<'_> {
     }
 
     /// The trait `impl t for ...` implements, from this module's scope.
+    /// The trait of `impl Trait for T`. The language's own traits are
+    /// derived or hold by themselves, so they can't be implemented.
+    fn impl_trait(&mut self, file: FileId, module: ModuleId, t: &Ident) -> Option<DefId> {
+        let known = self.res.scopes[module.0 as usize].contains_key(&t.name);
+        let name = t.name.as_str();
+        if !known && (BOUND_TRAITS.contains(&name) || LATER_TRAITS.contains(&name)) {
+            let i = self.error(
+                file,
+                t.span,
+                "E0190",
+                format!("the built-in trait `{name}` can't be implemented with `impl`"),
+                "a built-in trait",
+            );
+            let help = match name {
+                "Copy" | "Eq" | "Debug" | "Hash" => format!("derive it: write `@derive({name})` on the type"),
+                "Ord" => "`Ord` holds for numbers, quantities, characters and instants; other types can't have it yet".into(),
+                "Numeric" => "`Numeric` holds for integers and floats; other types can't have it yet".into(),
+                _ => format!("`{name}` isn't in the language yet"),
+            };
+            let diag = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
+            self.diags[i] = diag.help(help);
+            return None;
+        }
+        self.trait_name(file, module, t)
+    }
+
     fn trait_name(&mut self, file: FileId, module: ModuleId, t: &Ident) -> Option<DefId> {
         if t.name.is_empty() {
             return None;
@@ -764,11 +790,12 @@ impl Ctx<'_> {
     }
 }
 
-/// The language's own traits, which can't be bounds yet.
-const BUILTIN_TRAITS: &[&str] = &[
-    "Copy", "Clone", "Eq", "Ord", "Debug", "Default", "Numeric", "Hash", "Encode", "Decode", "Drop", "Send",
-    "Share",
-];
+/// The language's own traits that can be bounds (SPEC F.7). The type
+/// checker gives them their meaning.
+const BOUND_TRAITS: &[&str] = &["Copy", "Eq", "Ord", "Debug", "Hash", "Numeric"];
+
+/// The language's own traits that can't be bounds yet.
+const LATER_TRAITS: &[&str] = &["Clone", "Default", "Encode", "Decode", "Drop", "Send", "Share"];
 
 /// Where `board` may be used (SPEC 7.1).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -883,7 +910,10 @@ impl<'c, 'p> Walker<'c, 'p> {
     /// A trait a type parameter is bounded by.
     fn bound(&mut self, b: &Ident) {
         let known = self.cx.res.scopes[self.module.0 as usize].contains_key(&b.name);
-        if !known && BUILTIN_TRAITS.contains(&b.name.as_str()) {
+        if !known && BOUND_TRAITS.contains(&b.name.as_str()) {
+            return;
+        }
+        if !known && LATER_TRAITS.contains(&b.name.as_str()) {
             let i = self.error(
                 b.span,
                 "E0190",
@@ -892,7 +922,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             );
             self.add_help(
                 i,
-                "bounds can name the program's own traits for now; the built-in ones come next".into(),
+                "the built-in bounds are `Copy`, `Eq`, `Ord`, `Debug`, `Hash` and `Numeric`".into(),
             );
             return;
         }

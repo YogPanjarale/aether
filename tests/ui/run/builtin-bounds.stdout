@@ -1,0 +1,3 @@
+[3.41 us] info t: 9 z 2.5 5 ms 3.5 15 4 2 2 true
+[3.46 us] info t: Tagged { tag: 7, item: Point { x: 1, y: 2 } }
+[3.52 us] info t: Tagged { tag: 7, item: 15 }

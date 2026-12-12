@@ -531,7 +531,7 @@ impl Cx<'_> {
                 .bounds
                 .get(*index as usize)?
                 .iter()
-                .filter_map(|tr| self.res.methods.get(tr))
+                .filter_map(|b| self.res.methods.get(&b.user()?))
                 .flatten()
                 .copied()
                 .find(|&m| self.res.def(m).name == name);

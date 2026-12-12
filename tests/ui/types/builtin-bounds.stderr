@@ -1,0 +1,89 @@
+error[E0201]: `>` needs `T` to be `Ord`
+ --> tests/ui/types/builtin-bounds.ae:8:38
+  |
+8 | fn bigger<T>(a: T, b: T) -> Bool { a > b }
+  |                                      ^ `T` is not `Ord`
+  |
+help: add the bound to `T`: `T: Ord`
+
+error[E0201]: `+` needs `T` to be `Numeric`
+ --> tests/ui/types/builtin-bounds.ae:9:37
+  |
+9 | fn add<T: Ord>(a: T, b: T) -> T { a + b }
+  |                                     ^ `T` is not `Numeric`
+  |
+help: add the bound to `T`: `T: Numeric`
+
+error[E0201]: `+` can't be applied to `T`
+  --> tests/ui/types/builtin-bounds.ae:10:35
+   |
+10 | fn inc<T: Numeric>(x: T) -> T { x + 1 }
+   |                                 - `T`
+   |                                   ^
+   |                                     - `Int32`
+   |
+help: a number written in the code isn't a `T`: pass the value in as a `T` parameter
+
+error[E0201]: `-` needs a signed number or a quantity, found `T`
+  --> tests/ui/types/builtin-bounds.ae:11:33
+   |
+11 | fn neg<T: Numeric>(x: T) -> T { -x }
+   |                                 ^^ this is `T`
+   |
+note: `Numeric` doesn't give `-x`: unsigned integers are `Numeric` too
+
+error[E0201]: `{x:?}` needs `&T` to be `Debug`
+  --> tests/ui/types/builtin-bounds.ae:12:32
+   |
+12 | fn show<T>(x: &T) { log.info("{x:?}") }
+   |                                ^ `&T` is not `Debug`
+   |
+help: add the bound to `T`: `T: Debug`
+
+error[E0212]: `T` doesn't implement `Copy`, which `T` of `keep` needs
+  --> tests/ui/types/builtin-bounds.ae:19:32
+   |
+19 | fn copies<T: Eq>(x: &T) -> T { keep(x) }
+   |                                ^^^^^^^ `T` is passed on here
+   |
+help: add the bound to `T`: `T: Copy`
+
+error[E0212]: `Plain` doesn't implement `Ord`, which `T` of `max` needs
+  --> tests/ui/types/builtin-bounds.ae:24:17
+   |
+24 |         let a = max(Plain { x: 1 }, Plain { x: 2 })
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `T` is `Plain` here
+   |
+help: `Ord` holds for numbers, quantities, characters and instants
+
+error[E0212]: `Plain` doesn't implement `Eq`, which `T` of `same` needs
+  --> tests/ui/types/builtin-bounds.ae:25:17
+   |
+25 |         let b = same(&Plain { x: 1 }, &Plain { x: 2 })
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `T` is `Plain` here
+   |
+help: add `@derive(Eq)` to `Plain`
+
+error[E0212]: `Duration` doesn't implement `Numeric`, which `T` of `sum` needs
+  --> tests/ui/types/builtin-bounds.ae:26:17
+   |
+26 |         let c = sum(1 ms, 2 ms)
+   |                 ^^^^^^^^^^^^^^^ `T` is `Duration` here
+   |
+help: `Numeric` holds for integers and floats
+
+error[E0212]: `Bool` doesn't implement `Numeric`, which `T` of `sum` needs
+  --> tests/ui/types/builtin-bounds.ae:27:17
+   |
+27 |         let d = sum(true, false)
+   |                 ^^^^^^^^^^^^^^^^ `T` is `Bool` here
+   |
+help: `Numeric` holds for integers and floats
+
+error[E0212]: `Plain` doesn't implement `Copy`, which `T` of `keep` needs
+  --> tests/ui/types/builtin-bounds.ae:28:17
+   |
+28 |         let e = keep(&Plain { x: 1 })
+   |                 ^^^^^^^^^^^^^^^^^^^^^ `T` is `Plain` here
+   |
+help: add `@derive(Copy)` to `Plain`

@@ -196,6 +196,15 @@ impl<'ctx> Codegen<'ctx, '_> {
             Ok(())
         };
         match t {
+            // References compare what they point to, as `Eq` on `&T` is
+            // `T`'s (SPEC 5.6).
+            Ty::Ref { inner, .. } if !matches!(**inner, Ty::Slice(_)) => {
+                let eq = self.eq_fn(inner)?;
+                let x = g.b.build_load(self.ptr(), a, "")?;
+                let y = g.b.build_load(self.ptr(), b, "")?;
+                let e = basic_int(g.b.build_call(eq, &[x.into(), y.into()], "")?);
+                and(self, &g.b, e)?;
+            }
             t if self.is_scalar(t) => {
                 let x = load_value(self, &g.b, a, t)?;
                 let y = load_value(self, &g.b, b, t)?;

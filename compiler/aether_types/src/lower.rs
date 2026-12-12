@@ -46,10 +46,28 @@ pub struct FnSig {
     pub consts: Vec<bool>,
     /// The traits each of `generics` is bounded by, from `<T: Shape>` and
     /// `where T: Shape`.
-    pub bounds: Vec<Vec<DefId>>,
+    pub bounds: Vec<Vec<Bound>>,
     pub self_param: Option<SelfParam>,
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
+}
+
+/// A trait a type parameter is bounded by: one of the program's, or one
+/// of the language's own (`T: Eq`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bound {
+    Trait(DefId),
+    Builtin(crate::attrs::Trait),
+}
+
+impl Bound {
+    /// The program's trait, if it is one.
+    pub fn user(self) -> Option<DefId> {
+        match self {
+            Bound::Trait(t) => Some(t),
+            Bound::Builtin(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -924,12 +942,15 @@ impl Lower<'_> {
 
     /// Each parameter's traits: those after its name, then those in the
     /// function's `where` clause.
-    fn bounds(&self, file: FileId, id: DefId, decl: &ast::FnDecl) -> Vec<Vec<DefId>> {
+    fn bounds(&self, file: FileId, id: DefId, decl: &ast::FnDecl) -> Vec<Vec<Bound>> {
+        // The resolver records the program's traits; a name it left alone
+        // is one of the language's own.
         let trait_of = |b: &ast::Ident| match self.res.get(file, b.span) {
-            Some(Res::Def(t)) if self.res.def(t).kind == DefKind::Trait => Some(t),
+            Some(Res::Def(t)) if self.res.def(t).kind == DefKind::Trait => Some(Bound::Trait(t)),
+            None => crate::attrs::Trait::bound(&b.name).map(Bound::Builtin),
             _ => None,
         };
-        let mut out: Vec<Vec<DefId>> = generic_params(self.program, self.res, id)
+        let mut out: Vec<Vec<Bound>> = generic_params(self.program, self.res, id)
             .iter()
             .map(|g| g.bounds.iter().filter_map(trait_of).collect())
             .collect();
