@@ -71,7 +71,12 @@
           "description": "Check Aether files when they are opened or saved."
         }
       }
-    }
+    },
+    "breakpoints": [
+      {
+        "language": "aether"
+      }
+    ]
   },
   "scripts": {
     "test": "vscode-tmgrammar-test -g syntaxes/aether.tmLanguage.json \"tests/*.test.ae\" && node --test tests/*.test.js",

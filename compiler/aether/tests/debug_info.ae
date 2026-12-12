@@ -28,5 +28,18 @@ system Hello {
         let xs = [4, 5, 6]
         let b = first(Reading { temp: 21.5, count: 3 }, &xs, Some(a))
         log.info("done {a} {b}")
+        let c = shadow(4)
+        log.info("shadow {c}")
     }
+}
+
+fn shadow(n: Int64) -> Int64 {
+    let x = n + 1
+    var total: Int64 = 0
+    if x > 1 {
+        let x = x * 10
+        total = x
+        log.info("inner {x}")
+    }
+    total
 }

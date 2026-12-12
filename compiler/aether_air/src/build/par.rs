@@ -333,7 +333,9 @@ impl Fb<'_, '_> {
         let (decl, loc) = (self.decl, self.loc);
         let mut fb = Fb::new(self.cx, file, name, FnKind::Fn, Ty::unit());
         fb.decl = decl;
-        fb.loc = loc;
+        // The body's scopes are its own.
+        fb.decl.scope = 0;
+        fb.loc = Loc { scope: 0, ..loc };
         let env_param = fb.new_local(
             Ty::reference(false, env_ty),
             LocalKind::Named {

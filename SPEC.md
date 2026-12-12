@@ -1761,7 +1761,10 @@ From sitting 98. A debug build (`aether build` without `--release`) carries DWAR
 
 - **Lines:** each instruction has the file, line and column of the statement or expression it comes from. Code the compiler adds, such as drops at the end of a block, takes the position of the code around it.
 - **Functions:** each function from source has a subprogram named as AIR names it, which is also its symbol: `store.Store.t.body`, `main.greet`, and `main.greet.par1` for a `par` body. Functions the compiler makes up (drop glue, equality, the program table) have none.
-- **Variables:** parameters, `let` and `var` bindings, and `self`, in the function's scope, with their stack slots. An async function's locals are described in its frame. Shadowed names appear once for each binding: lexical scopes aren't described yet.
+- **Variables:** parameters, `let` and `var` bindings, and `self`, each in the block that declares it (a lexical block for each source block), at its own line, with its stack slot.
+  - **Shadowing:** a debugger shows the binding in scope where the program stopped, and marks the outer one as shadowed.
+  - **Pointer parameters:** a parameter passed by pointer has the pointer kept in a stack slot, so it stays visible after its register is reused.
+  - **Async functions:** their locals are described in their frame.
 - **Types** carry the names the source writes (`Int64`, `&[Float32]`, `Option<Reading>`):
   - numbers, `Bool` and `Char` are basic types;
   - structs and packets have their fields by name, and tuples have fields `_0`, `_1`, ...;
@@ -1771,9 +1774,14 @@ From sitting 98. A debug build (`aether build` without `--release`) carries DWAR
   - enums, `Option` and `Result` are `{ tag, payload }`: the tag is an enumeration of the variants (`None`/`Some`, `Ok`/`Err`, or the enum's own with their discriminants), and the payload is a union with one struct per variant, named after it;
   - other runtime types (`HashMap`, `Ring`, frames) are described from their layout, with fields `_0`, `_1`, ....
 - **The language** is given as C, which every debugger reads. There's no demangling, and none is needed.
-- **The test:** a build test builds `compiler/aether/tests/debug_info.ae`. It checks with `llvm-symbolizer` that `greet` maps to its declaration and its first line, and with `llvm-dwarfdump` that the variables have the types the source writes. It also checks that a release build has no debug information for Aether code.
+- **The tests:** two build tests use `compiler/aether/tests/debug_info.ae`.
+  - The first checks:
+    - with `llvm-symbolizer`, that `greet` maps to its declaration and its first line;
+    - with `llvm-dwarfdump`, that the variables have the types the source writes;
+    - that a release build has no debug information for Aether code.
+  - The second runs gdb, where it's installed. It breaks in two functions, steps, and prints a number, a struct, a slice and an `Option`. It checks that the backtrace shows the async task, and that a shadowed name prints the inner binding.
+- **VS Code:** the extension declares breakpoints for Aether files, and its README gives a launch configuration for Microsoft's C/C++ extension with gdb.
 - **Not yet:**
-  - checks in gdb and lldb themselves (neither is installed where the compiler is developed);
-  - lexical scopes;
-  - a launch configuration for VS Code;
+  - lldb;
+  - the launch configuration tried in VS Code itself;
   - debug information in release builds (`-g` with optimisation).

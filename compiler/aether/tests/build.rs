@@ -2035,3 +2035,72 @@ fn debug_builds_map_code_to_aether_source() {
     assert!(!here.contains("debug_info.ae"), "{here}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// gdb on a debug build (SPEC E.17): breaks in a function, steps, prints
+/// numbers, a struct, a slice and an `Option`, and shows the async task
+/// that called it. Skipped where gdb isn't installed.
+#[test]
+fn gdb_shows_aether_source_and_values() {
+    if Command::new("gdb").arg("--version").output().is_err() {
+        eprintln!("gdb isn't installed: skipped");
+        return;
+    }
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/debug_info.ae");
+    let dir = std::env::temp_dir().join(format!("aether-gdb-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir", "out", file])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let script = dir.join("commands.gdb");
+    std::fs::write(
+        &script,
+        "set pagination off\n\
+         break debug_info.greet\n\
+         break debug_info.first\n\
+         run\n\
+         next\n\
+         print twice\n\
+         bt 2\n\
+         continue\n\
+         print r\n\
+         print *xs.ptr@xs.len\n\
+         print o\n\
+         break debug_info.ae:42\n\
+         continue\n\
+         print x\n\
+         continue\n",
+    )
+    .unwrap();
+    let out = Command::new("gdb")
+        .args(["-q", "-batch", "-x"])
+        .arg(&script)
+        .arg(dir.join("out/debug_info"))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    for want in [
+        "debug_info.greet (n=20) at ",
+        "debug_info.ae:10",
+        "= 40",
+        "in debug_info.Hello.main.body",
+        "debug_info.first (r=..., xs=..., o=...) at ",
+        "debug_info.ae:16",
+        "= {temp = 21.5, count = 3}",
+        "= {4, 5, 6}",
+        "= {tag = Some, payload = {None = {<No data fields>}, Some = {_0 = 41}}}",
+        "info main: done 41 45",
+        // The inner `x`, which shadows the outer one in its block.
+        "= 50",
+    ] {
+        assert!(text.contains(want), "no `{want}` in:\n{text}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

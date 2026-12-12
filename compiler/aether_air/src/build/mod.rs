@@ -138,6 +138,7 @@ impl<'a> Cx<'a> {
             blocks: Vec::new(),
             frame: None,
             loc: Loc::default(),
+            scopes: Vec::new(),
         });
         FnId(self.module.functions.len() as u32 - 1)
     }
@@ -624,6 +625,8 @@ pub(crate) struct Fb<'c, 'a> {
     /// the function is declared.
     loc: Loc,
     decl: Loc,
+    /// The source blocks lowered so far (see [`Fb::enter_block`]).
+    lexical: Vec<crate::Scope>,
 }
 
 impl<'c, 'a> Fb<'c, 'a> {
@@ -655,10 +658,12 @@ impl<'c, 'a> Fb<'c, 'a> {
             pars: 0,
             loc: Loc::default(),
             decl: Loc::default(),
+            lexical: Vec::new(),
         };
         fb.locals.push(LocalDecl {
             ty: ret,
             kind: LocalKind::Return,
+            loc: Loc::default(),
         });
         fb.cur = fb.new_block();
         fb
@@ -673,7 +678,22 @@ impl<'c, 'a> Fb<'c, 'a> {
             file: self.file.0,
             line,
             col,
+            scope: self.loc.scope,
         }
+    }
+
+    /// Starts a source block at `span`: code and bindings from now on are
+    /// in it. Returns the scope to go back to with [`Fb::leave_block`].
+    fn enter_block(&mut self, span: aether_syntax::Span) -> u32 {
+        let outer = self.loc.scope;
+        let loc = self.loc_of(span);
+        self.lexical.push(crate::Scope { parent: outer, loc });
+        self.loc.scope = self.lexical.len() as u32;
+        outer
+    }
+
+    fn leave_block(&mut self, outer: u32) {
+        self.loc.scope = outer;
     }
 
     /// Code lowered from now on comes from `span`. Returns where it came
@@ -690,7 +710,8 @@ impl<'c, 'a> Fb<'c, 'a> {
     }
 
     fn new_local(&mut self, ty: Ty, kind: LocalKind) -> Local {
-        self.locals.push(LocalDecl { ty, kind });
+        let loc = self.loc;
+        self.locals.push(LocalDecl { ty, kind, loc });
         Local(self.locals.len() as u32 - 1)
     }
 
@@ -1303,6 +1324,7 @@ impl<'c, 'a> Fb<'c, 'a> {
             blocks,
             frame: None,
             loc: self.decl,
+            scopes: self.lexical,
         };
         if self.is_async {
             f.frame = Some(crate::coroutine::frame(&f));

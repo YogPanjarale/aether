@@ -43,6 +43,12 @@ impl Fb<'_, '_> {
     }
 
     pub(super) fn block_into(&mut self, dest: Place, b: &ast::Block) {
+        let outer = self.enter_block(b.span);
+        self.block_here(dest, b);
+        self.leave_block(outer);
+    }
+
+    fn block_here(&mut self, dest: Place, b: &ast::Block) {
         self.push_scope(ScopeKind::Block);
         let n = b.stmts.len();
         for (i, s) in b.stmts.iter().enumerate() {

@@ -38,7 +38,12 @@ pub(crate) struct Fx<'a, 'ctx, 'm> {
     frame: Option<(FnId, PointerValue<'ctx>)>,
     /// Its subprogram, in a build with debug information.
     scope: Option<inkwell::debug_info::DIScope<'ctx>>,
+    /// Its lexical blocks, by [`aether_air::Loc::scope`] less one.
+    lexical: Vec<inkwell::debug_info::DIScope<'ctx>>,
 }
+
+/// `DW_OP_deref`: the variable is where the stored pointer points.
+const DW_OP_DEREF: i64 = 0x06;
 
 /// What `poll` of an async function returns.
 const POLL_READY: u64 = 0;
@@ -76,7 +81,21 @@ pub(crate) fn define(cg: &mut Codegen, index: usize) -> R<()> {
             )
         }),
         scope,
+        lexical: Vec::new(),
     };
+    if let (Some(sp), Some(d)) = (scope, &fx.cg.dwarf) {
+        for s in &f.scopes {
+            let parent = match s.parent {
+                0 => sp,
+                p => fx.lexical[p as usize - 1],
+            };
+            let block = d
+                .builder
+                .create_lexical_block(parent, d.file(s.loc), s.loc.line, s.loc.col);
+            fx.lexical
+                .push(inkwell::debug_info::AsDIScope::as_debug_info_scope(block));
+        }
+    }
     fx.slots()?;
     fx.variables(start);
     for (i, block) in f.blocks.iter().enumerate() {
@@ -183,7 +202,6 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         };
         let decl = self.f.loc;
         let file = d.file(decl);
-        let at = d.location(self.cg.ctx, scope, decl, decl);
         for (i, l) in self.f.locals.iter().enumerate() {
             let aether_air::LocalKind::Named { name, .. } = &l.kind else {
                 continue;
@@ -192,6 +210,15 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 continue;
             }
             let ty = self.cg.di_type(&l.ty);
+            let line = if l.loc.line == 0 { decl.line } else { l.loc.line };
+            // LLVM files a stack variable under the scope of its declare's
+            // location, so that's the variable's own block.
+            let own = if (1..=self.f.params as usize).contains(&i) {
+                scope
+            } else {
+                self.lexical_scope(scope, l.loc.scope)
+            };
+            let at = d.location(self.cg.ctx, own, l.loc, decl);
             let var = if (1..=self.f.params as usize).contains(&i) {
                 d.builder.create_parameter_variable(
                     scope,
@@ -205,16 +232,30 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 )
             } else {
                 d.builder
-                    .create_auto_variable(scope, name, file, decl.line, ty, true, DIFlags::ZERO, 0)
+                    .create_auto_variable(own, name, file, line, ty, true, DIFlags::ZERO, 0)
             };
-            let expr = d.builder.create_expression(Vec::new());
+            // A parameter passed by pointer: the pointer goes in a stack
+            // slot, so the debugger finds it after its register is reused.
+            let (storage, ops) = if self.locals[i].as_instruction().is_none() {
+                let ptr_ty = self.cg.ptr();
+                let Ok(slot) = self.entry.build_alloca(ptr_ty, &format!("{name}.ptr")) else {
+                    continue;
+                };
+                if self.entry.build_store(slot, self.locals[i]).is_err() {
+                    continue;
+                }
+                (slot, vec![DW_OP_DEREF])
+            } else {
+                (self.locals[i], Vec::new())
+            };
+            let expr = d.builder.create_expression(ops);
             // inkwell's `insert_declare_at_end` takes the record LLVM gives
             // back for an instruction, which it isn't since LLVM 19.
             unsafe {
                 use inkwell::llvm_sys::debuginfo::LLVMDIBuilderInsertDeclareRecordAtEnd;
                 LLVMDIBuilderInsertDeclareRecordAtEnd(
                     d.builder.as_mut_ptr(),
-                    inkwell::values::AsValueRef::as_value_ref(&self.locals[i]),
+                    inkwell::values::AsValueRef::as_value_ref(&storage),
                     var.as_mut_ptr(),
                     expr.as_mut_ptr(),
                     at.as_mut_ptr(),
@@ -224,10 +265,23 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         }
     }
 
+    /// Lexical scope `k` (see [`aether_air::Loc::scope`]), or the function.
+    fn lexical_scope(
+        &self,
+        function: inkwell::debug_info::DIScope<'ctx>,
+        k: u32,
+    ) -> inkwell::debug_info::DIScope<'ctx> {
+        match k {
+            0 => function,
+            k => self.lexical.get(k as usize - 1).copied().unwrap_or(function),
+        }
+    }
+
     /// Instructions made from now on come from `loc`, in a build with
     /// debug information.
     fn at(&self, loc: aether_air::Loc) {
         if let (Some(scope), Some(d)) = (self.scope, &self.cg.dwarf) {
+            let scope = self.lexical_scope(scope, loc.scope);
             let l = d.location(self.cg.ctx, scope, loc, self.f.loc);
             self.b.set_current_debug_location(l);
         }

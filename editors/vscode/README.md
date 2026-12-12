@@ -34,6 +34,42 @@ When you open or save an `.ae` file, the extension runs `aether check --message-
 - **Turning it off:** use `aether.checkOnSave`. **Aether: Check File** runs a check by hand.
 - **Program-level messages aren't shown:** a diagnostic without a source location has nowhere to go, so it isn't displayed. (Older compilers sent "type checking is not implemented yet" (`E0001`) this way; since sitting 25, `aether check` runs every check and no longer does.)
 
+## Debugging
+
+A debug build of a native program (`aether build` without `--release`) carries debug information (SPEC E.17). gdb shows Aether lines, functions and variables, and VS Code can drive it. The extension lets you set breakpoints in `.ae` files. The debugger itself comes from Microsoft's C/C++ extension (`ms-vscode.cpptools`), with gdb installed in WSL. A `.vscode/launch.json` for `src/main.ae` built into `build/`:
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Aether: debug build/main",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/main",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "preLaunchTask": "aether build"
+    }
+  ]
+}
+```
+
+and the task it runs first, in `.vscode/tasks.json`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "aether build", "type": "shell", "command": "aether build src/main.ae" }
+  ]
+}
+```
+
+- **What works in gdb** (checked by a test on every build): breaking at a function or line, stepping, the call stack with Aether names (`main.greet`, `main.Hello.main.body`), and printing numbers, structs, slices (`print *xs.ptr@xs.len`), `Option`, enums and tuples. Shadowed names are resolved by block.
+- **How values look:** enums and `Option` print as `{tag = Some, payload = {..., Some = {_0 = 41}}}`, slices as `{ptr, len}`.
+- **Not tried yet:** the launch configuration above in VS Code itself, and lldb.
+
 ## The file icon
 
 `.ae` files show Ori's visor: a navy pill with two amber eyes. VS Code shows a language's own icon only when the active file icon theme has nothing more specific for the file. The default theme, Seti, falls back to it. If your theme shows a generic icon instead, switch with **Preferences: File Icon Theme**.

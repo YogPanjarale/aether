@@ -88,6 +88,18 @@ pub struct Loc {
     pub file: u32,
     pub line: u32,
     pub col: u32,
+    /// The lexical scope: 0 for the function, otherwise one plus an index
+    /// into [`Function::scopes`].
+    pub scope: u32,
+}
+
+/// A block of source with its own bindings, for debug information.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scope {
+    /// The scope it's in, as in [`Loc::scope`].
+    pub parent: u32,
+    /// Where it starts.
+    pub loc: Loc,
 }
 
 /// A heap: `heap main: Heap<limit = 64 MiB, exhausted = raise>`.
@@ -352,6 +364,8 @@ pub struct Function {
     pub frame: Option<Frame>,
     /// Where it's declared. Line 0 for code the compiler makes up.
     pub loc: Loc,
+    /// Its blocks with bindings, for debug information.
+    pub scopes: Vec<Scope>,
 }
 
 /// How an async function runs as a state machine (SPEC D.4). A call
@@ -403,6 +417,9 @@ pub enum FnKind {
 pub struct LocalDecl {
     pub ty: Ty,
     pub kind: LocalKind,
+    /// Where it's declared, for debug information: the code being lowered
+    /// when it was made.
+    pub loc: Loc,
 }
 
 #[derive(Clone, Debug, PartialEq)]
