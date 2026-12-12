@@ -459,8 +459,8 @@ pub fn item(it: &Item) -> String {
             write!(s, " {})", block(&f.body)).unwrap();
             s
         }
-        ItemKind::Extend { ty, items } => {
-            let mut s = format!("(extend {}", ty.name);
+        ItemKind::Extend { ty, generics, items } => {
+            let mut s = format!("(extend {}{}", ty.name, generics_(generics));
             for i in items {
                 write!(s, " {}", item(i)).unwrap();
             }

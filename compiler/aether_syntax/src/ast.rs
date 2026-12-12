@@ -523,9 +523,12 @@ pub enum ItemKind {
         name: Ident,
         fields: Vec<PacketField>,
     },
-    /// `extend Type { fn ... }`; the items are functions.
+    /// `extend Type { fn ... }`; the items are functions. For a generic
+    /// type, `extend Pair<A, B> { ... }` names its type parameters for the
+    /// block: `generics`.
     Extend {
         ty: Ident,
+        generics: Vec<Ident>,
         items: Vec<Item>,
     },
     /// An item that was skipped: not parsed yet, or broken beyond recovery.

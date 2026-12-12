@@ -620,7 +620,15 @@ impl<'a> Cx<'a> {
         fb.declared_at(decl.name.span);
         fb.is_async = sig.is_async;
         if let (Some(p), DefKind::Method { owner }) = (sig.self_param, res.def(d).kind) {
-            let t = aether_types::Ty::Adt(owner, Vec::new());
+            // `Pair<A, B>` in `extend Pair<A, B>`, which `Cx::ty` replaces
+            // with the instance's arguments.
+            let args = (0..sig.outer)
+                .map(|i| aether_types::Ty::Param {
+                    index: i as u32,
+                    name: sig.generics[i].clone(),
+                })
+                .collect();
+            let t = aether_types::Ty::Adt(owner, args);
             let t = match p {
                 ast::SelfParam::Value => t,
                 ast::SelfParam::Ref | ast::SelfParam::RefVar => aether_types::Ty::Ref {

@@ -195,7 +195,7 @@ impl Cx<'_> {
                 let sig = sig.clone();
                 self.calls.push((super::key(self.file, span), d));
                 self.async_call(span, d);
-                let (params, ret) = self.instantiate(span, &name.name, &sig);
+                let (params, ret) = self.instantiate(span, &name.name, &sig, None);
                 self.arguments(span, &name.name, &params, args);
                 ret
             }
@@ -384,7 +384,7 @@ impl Cx<'_> {
             };
             let sig = sig.clone();
             let recv = sig.self_param;
-            let (params, ret) = self.instantiate(span, &name.name, &sig);
+            let (params, ret) = self.instantiate(span, &name.name, &sig, Some(t));
             self.calls.push((super::key(self.file, span), d));
             self.async_call(span, d);
             self.private(name, d);
@@ -752,11 +752,11 @@ impl Cx<'_> {
                     );
                     let n = name.name.clone();
                     self.add(i, |d| d.help(format!("call it on the type: `{shown}.{n}(...)`")));
-                    let (params, ret) = self.instantiate(span, &name.name, &sig);
+                    let (params, ret) = self.instantiate(span, &name.name, &sig, Some(&t));
                     self.arguments(span, &name.name, &params, args);
                     return ret;
                 };
-                let (params, ret) = self.instantiate(span, &name.name, &sig);
+                let (params, ret) = self.instantiate(span, &name.name, &sig, Some(&t));
                 Method {
                     recv: p.into(),
                     params,

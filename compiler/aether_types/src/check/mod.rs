@@ -112,21 +112,6 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
             sig.ret.clone(),
             &decl.name.name,
         );
-        // `extend Pair` for a generic `Pair` comes with `Self<A, B>`.
-        if let Some(o) = owner
-            && let params = crate::lower::type_params(program, res, o)
-            && !params.is_empty()
-        {
-            let name = &res.def(o).name;
-            cx.error(
-                decl.name.span,
-                "E0190",
-                format!("methods on generic types are not supported yet: `{name}` has type parameters"),
-                "a method of a generic type",
-            );
-            diags.extend(cx.diags);
-            continue;
-        }
         // JavaScript can't choose a type argument, so there would be no
         // instance to export.
         if let Some(g) = decl.generics.first()
@@ -558,7 +543,15 @@ impl Cx<'_> {
     /// parameter replaced by a new variable that the arguments and the
     /// context decide. The variables are recorded for the call at `span`,
     /// so code generation builds the right instance.
-    pub(super) fn instantiate(&mut self, span: Span, name: &str, sig: &FnSig) -> (Vec<(String, Ty)>, Ty) {
+    /// For a method, `owner` is the type it's called on: the type arguments
+    /// of `Pair<Int32, Str>` are its `extend` block's.
+    pub(super) fn instantiate(
+        &mut self,
+        span: Span,
+        name: &str,
+        sig: &FnSig,
+        owner: Option<&Ty>,
+    ) -> (Vec<(String, Ty)>, Ty) {
         if sig.generics.is_empty() {
             return (sig.params.clone(), sig.ret.clone());
         }
@@ -577,6 +570,13 @@ impl Cx<'_> {
                 t
             })
             .collect();
+        if let Some(Ty::Adt(_, args)) = owner.map(|t| self.shallow(t))
+            && args.len() == sig.outer
+        {
+            for (v, a) in vars.iter().zip(&args) {
+                self.unify(v, a);
+            }
+        }
         self.instances.push((key(self.file, span), vars.clone()));
         let params = sig
             .params
@@ -591,7 +591,14 @@ impl Cx<'_> {
     fn function(&mut self, decl: &FnDecl, sig: &FnSig, owner: Option<DefId>) {
         self.self_ty = owner.and_then(|o| {
             sig.self_param.map(|p| {
-                let t = Ty::Adt(o, Vec::new());
+                // `Pair<A, B>` in `extend Pair<A, B>`.
+                let args = (0..sig.outer)
+                    .map(|i| Ty::Param {
+                        index: i as u32,
+                        name: sig.generics[i].clone(),
+                    })
+                    .collect();
+                let t = Ty::Adt(o, args);
                 match p {
                     SelfParam::Value => t,
                     SelfParam::Ref | SelfParam::RefVar => Ty::Ref {
@@ -1747,7 +1754,7 @@ impl Cx<'_> {
                     self.awaited(span, &format!("`{name}` is an async function, so a call of it"));
                 }
                 let sig = sig.clone();
-                let (params, ret) = self.instantiate(span, &name, &sig);
+                let (params, ret) = self.instantiate(span, &name, &sig, None);
                 self.arguments(span, &name, &params, args);
                 ret
             }

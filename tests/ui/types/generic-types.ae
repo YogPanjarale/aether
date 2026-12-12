@@ -11,9 +11,9 @@ enum Shape<T> {
     Circle(T)
 }
 
-// Methods on generic types come later.
-extend Pair {
-    fn left(self) -> Int32 { 0 }
+extend Pair<A, B> {
+    fn first(self) -> A { self.first }
+    fn make(a: A, b: B) -> Self { Pair { first: a, second: b } }
 }
 
 fn mistakes() {
@@ -25,4 +25,9 @@ fn mistakes() {
     // One type, then another.
     var q = Pair { first: 1, second: 2 }
     q = Pair { first: true, second: 2 }
+    // A method's result has the receiver's type arguments.
+    let r = Pair { first: 1, second: "x" }
+    let t: Str = r.first()
+    // An associated function's come from the type wanted.
+    let u: Pair<Bool, Str> = Pair.make(1, "y")
 }

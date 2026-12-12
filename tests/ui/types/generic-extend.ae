@@ -1,0 +1,24 @@
+//@ check-fail
+// `extend` names a generic type's type parameters for its block, as many
+// as the type has (SPEC F.3).
+
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+struct Plain {
+    x: Int32
+}
+
+extend Pair {
+    fn one(self) -> Int32 { 0 }
+}
+
+extend Pair<A> {
+    fn two(self) -> Int32 { 0 }
+}
+
+extend Plain<T> {
+    fn three(self) -> Int32 { 0 }
+}

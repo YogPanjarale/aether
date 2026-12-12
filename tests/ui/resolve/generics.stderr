@@ -29,3 +29,11 @@ error[E0113]: the type parameter `U` is defined more than once
 27 | enum Twice<U, U> {
    |            - first defined here
    |               ^ defined again here
+
+error[E0113]: the type parameter `A` is defined more than once
+  --> tests/ui/resolve/generics.ae:38:14
+   |
+37 | extend Duo<A, B> {
+   |            - first defined here
+38 |     fn again<A>(self, x: A) -> Int32 { 0 }
+   |              ^ defined again here

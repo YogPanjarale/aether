@@ -27,3 +27,13 @@ struct Other {
 enum Twice<U, U> {
     One(U)
 }
+
+// A method's own type parameters can't reuse its block's names.
+struct Duo<A, B> {
+    a: A
+    b: B
+}
+
+extend Duo<A, B> {
+    fn again<A>(self, x: A) -> Int32 { 0 }
+}

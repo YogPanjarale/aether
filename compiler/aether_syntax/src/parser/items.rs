@@ -577,9 +577,10 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_extend(&mut self) -> ItemKind {
-        let ty = self.header(|p| {
+        let (ty, generics) = self.header(|p| {
             p.bump();
-            p.ident("a type name")
+            let ty = p.ident("a type name");
+            (ty, p.parse_generics())
         });
         let mut items = Vec::new();
         if self.open(&T::LBrace, true) {
@@ -607,7 +608,7 @@ impl<'a> Parser<'a> {
             self.pop_bracket();
         }
         match ty {
-            Some(ty) => ItemKind::Extend { ty, items },
+            Some(ty) => ItemKind::Extend { ty, generics, items },
             None => ItemKind::Error,
         }
     }

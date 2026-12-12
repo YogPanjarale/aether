@@ -339,3 +339,9 @@ AIR stays in every case: every target depends on it.
   - derives that hold when the arguments support them too.
 
   One bug found on the way and fixed: `==` compared two generic values' types before their inferred arguments were resolved. Methods on generic types are rejected for now and are sitting 109, which closes generic types. On plan.
+- **Sitting 109 (language features row, 4 of ~13; generic types 2 of 2, closing it):** methods on generic types (SPEC F.3).
+  - `extend Pair<A, B>` names the block's type parameters, and `Self` is `Pair<A, B>`.
+  - A method call takes the receiver's type arguments, and an associated function infers them.
+  - Methods can add their own type parameters and be async.
+  
+  **Generic types took their 2 sittings (108–109).** Constant parameters are next, from sitting 110.

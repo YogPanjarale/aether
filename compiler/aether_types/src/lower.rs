@@ -37,8 +37,11 @@ pub struct FnSig {
     /// state machine.
     pub is_async: bool,
     /// Type parameters' names, in order: `Ty::Param { index }` is the
-    /// `index`th.
+    /// `index`th. A method's start with its `extend` block's.
     pub generics: Vec<String>,
+    /// How many of `generics` are the `extend` block's: `Self`'s type
+    /// arguments, which a method call takes from its receiver.
+    pub outer: usize,
     pub self_param: Option<SelfParam>,
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
@@ -113,22 +116,42 @@ pub struct Types {
 
 /// Lowers every item's written types.
 /// The type parameters of a struct, enum or function, by name: none for
-/// any other definition.
+/// any other definition. A method's start with its `extend` block's.
 pub fn type_params(program: &Program, res: &Resolution, id: DefId) -> Vec<String> {
     let Some(path) = res.def(id).item else {
         return Vec::new();
     };
-    let item = &program.file(path.file).ast.items[path.index];
-    let item = match (&item.kind, path.member) {
-        (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
-        _ => item,
+    let top = &program.file(path.file).ast.items[path.index];
+    let (item, outer) = match (&top.kind, path.member) {
+        (ItemKind::Extend { items, generics, .. }, Some(m)) => (&items[m], generics.as_slice()),
+        _ => (top, &[][..]),
     };
     let generics = match &item.kind {
         ItemKind::Struct { generics, .. } | ItemKind::Enum { generics, .. } => generics,
         ItemKind::Fn(decl) => &decl.generics,
         _ => return Vec::new(),
     };
-    generics.iter().map(|g| g.name.clone()).collect()
+    outer.iter().chain(generics).map(|g| g.name.clone()).collect()
+}
+
+/// The type parameters of the `extend` block whose text holds `span`, as
+/// `Self`'s arguments inside it: `Pair<A, B>` in `extend Pair<A, B>`.
+pub fn self_args(program: &Program, file: FileId, span: Span) -> Vec<Ty> {
+    let items = &program.file(file).ast.items;
+    let Some(generics) = items.iter().find_map(|i| match &i.kind {
+        ItemKind::Extend { generics, .. } if i.span.lo <= span.lo && span.hi <= i.span.hi => Some(generics),
+        _ => None,
+    }) else {
+        return Vec::new();
+    };
+    generics
+        .iter()
+        .enumerate()
+        .map(|(i, g)| Ty::Param {
+            index: i as u32,
+            name: g.name.clone(),
+        })
+        .collect()
 }
 
 pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) {
@@ -156,6 +179,50 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
         };
         if let Some(sig) = cx.item(path.file, id, item, &mut types) {
             types.items.insert(id, sig);
+        }
+    }
+    // `extend Pair<A, B>` names as many type parameters as `Pair` has.
+    for (f, file) in program.files.iter().enumerate() {
+        let file_id = FileId(f as u32);
+        for item in &file.ast.items {
+            let ItemKind::Extend { ty, generics, .. } = &item.kind else {
+                continue;
+            };
+            let Some(Res::Def(owner)) = res.get(file_id, ty.span) else {
+                continue;
+            };
+            let params = type_params(program, res, owner);
+            if params.len() == generics.len() {
+                continue;
+            }
+            let written = format!("extend {}<{}>", ty.name, params.join(", "));
+            if params.is_empty() {
+                cx.error(
+                    file_id,
+                    generics[0].span,
+                    "E0202",
+                    format!("`{}` takes no type arguments", ty.name),
+                    "remove the `<...>`",
+                );
+            } else {
+                let n = params.len();
+                let i = cx.error(
+                    file_id,
+                    ty.span,
+                    "E0202",
+                    format!(
+                        "`{}` takes {n} type argument{}, and `extend` names {}",
+                        ty.name,
+                        if n == 1 { "" } else { "s" },
+                        generics.len()
+                    ),
+                    &format!("expected `{written}`"),
+                );
+                cx.help(
+                    i,
+                    format!("name its type parameters for the block: `{written} {{ ... }}`"),
+                );
+            }
         }
     }
     for (f, file) in program.files.iter().enumerate() {
@@ -423,7 +490,8 @@ impl Lower<'_> {
             ),
             ItemKind::Fn(decl) => ItemSig::Fn(FnSig {
                 is_async: decl.is_async,
-                generics: decl.generics.iter().map(|g| g.name.clone()).collect(),
+                generics: type_params(self.program, self.res, id),
+                outer: type_params(self.program, self.res, id).len() - decl.generics.len(),
                 self_param: decl.self_param,
                 params: decl
                     .params
@@ -607,9 +675,9 @@ impl Lower<'_> {
                     DefKind::Struct | DefKind::Enum if matches!(res, Res::Def(_)) => {
                         return self.adt_use(file, span, id, args);
                     }
-                    DefKind::Struct | DefKind::Enum | DefKind::Packet | DefKind::Device | DefKind::Board => {
-                        Ty::Adt(id, Vec::new())
-                    }
+                    // `Self` in `extend Pair<A, B>` is `Pair<A, B>`.
+                    DefKind::Struct | DefKind::Enum => Ty::Adt(id, self_args(self.program, file, span)),
+                    DefKind::Packet | DefKind::Device | DefKind::Board => Ty::Adt(id, Vec::new()),
                     DefKind::Builtin(_) => Ty::Builtin(id),
                     _ => Ty::Error,
                 };

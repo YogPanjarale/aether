@@ -489,7 +489,7 @@ impl Ctx<'_> {
         for (f, file) in program.files.iter().enumerate() {
             let file_id = FileId(f as u32);
             for (index, item) in file.ast.items.iter().enumerate() {
-                let ItemKind::Extend { ty, items } = &item.kind else {
+                let ItemKind::Extend { ty, items, .. } = &item.kind else {
                     continue;
                 };
                 let owner = self.extend_target(file_id, file.module, ty);
@@ -665,11 +665,20 @@ impl<'c, 'p> Walker<'c, 'p> {
     /// Declares a group of names that must be distinct (parameters, a
     /// task's `owns` and `state`), reporting repeats.
     /// Declares an item's type parameters, in order, in the current scope.
-    fn type_params(&mut self, generics: &[Ident]) {
+    /// `offset` is the number of type parameters before them: those of a
+    /// method's `extend` block.
+    fn type_params(&mut self, generics: &[Ident], offset: u32) {
         let generics: Vec<_> = generics
             .iter()
             .enumerate()
-            .map(|(i, g)| (g, LocalKind::TypeParam { index: i as u32 }))
+            .map(|(i, g)| {
+                (
+                    g,
+                    LocalKind::TypeParam {
+                        index: offset + i as u32,
+                    },
+                )
+            })
             .collect();
         self.declare_distinct(&generics, "the type parameter");
     }
@@ -918,7 +927,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             ItemKind::Struct { fields, generics, .. } => {
                 self.distinct_members(fields.iter().map(|f| &f.name), "the field");
                 self.push();
-                self.type_params(generics);
+                self.type_params(generics, 0);
                 for f in fields {
                     self.ty(&f.ty);
                 }
@@ -929,7 +938,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             } => {
                 self.distinct_members(variants.iter().map(|v| &v.name), "the variant");
                 self.push();
-                self.type_params(generics);
+                self.type_params(generics, 0);
                 for v in variants {
                     for t in &v.payload {
                         self.ty(t);
@@ -940,14 +949,19 @@ impl<'c, 'p> Walker<'c, 'p> {
                 }
                 self.pop();
             }
-            ItemKind::Fn(decl) => self.function(decl, None),
-            ItemKind::Extend { items, .. } => {
+            ItemKind::Fn(decl) => self.function(decl, None, &[]),
+            ItemKind::Extend { items, generics, .. } => {
                 let owner = self.cx.extend_owner.get(&(self.file, index)).copied().flatten();
+                // `extend Pair<A, B>`: `A` and `B` for every function in it,
+                // before each function's own.
+                self.push();
+                self.type_params(generics, 0);
                 for m in items {
                     if let ItemKind::Fn(decl) = &m.kind {
-                        self.function(decl, owner);
+                        self.function(decl, owner, generics);
                     }
                 }
+                self.pop();
             }
             ItemKind::System { members, .. } => self.system(members),
             ItemKind::Device { regs, .. } => {
@@ -1006,12 +1020,20 @@ impl<'c, 'p> Walker<'c, 'p> {
         }
     }
 
-    fn function(&mut self, decl: &FnDecl, self_type: Option<DefId>) {
+    /// A function's signature and body. `outer` are the type parameters of
+    /// its `extend` block, which its own come after.
+    fn function(&mut self, decl: &FnDecl, self_type: Option<DefId>, outer: &[Ident]) {
         self.self_type = self_type;
         self.self_value = decl.self_param.is_some();
         self.push();
         // Type parameters first: the parameters' types use them.
-        self.type_params(&decl.generics);
+        for g in &decl.generics {
+            if let Some(o) = outer.iter().find(|o| o.name == g.name) {
+                self.cx
+                    .duplicate(self.file, o.span, g.span, "the type parameter", &g.name);
+            }
+        }
+        self.type_params(&decl.generics, outer.len() as u32);
         for p in &decl.params {
             self.ty(&p.ty);
         }

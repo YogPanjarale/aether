@@ -15,7 +15,7 @@ pub fn dump(program: &Program, res: &Resolution, types: &Types) -> String {
         let _ = writeln!(out, "--- {}", file.source.name);
         for item in &file.ast.items {
             match &item.kind {
-                ItemKind::Extend { ty, items } => {
+                ItemKind::Extend { ty, items, .. } => {
                     for m in items {
                         if let ItemKind::Fn(decl) = &m.kind {
                             let line = sig_of(

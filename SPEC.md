@@ -1892,4 +1892,27 @@ let s: Shape<Float32> = Shape.Rect(2.0, 3.5)
 - **Generic functions** take and return them: `fn swap<A, B>(p: Pair<A, B>) -> Pair<B, A>`.
 - **Derives:** `@derive(Copy)`, `Eq`, `Hash` or `Debug` on a generic type holds for each use whose type arguments support it too, so `Cell<Int32>` is `Copy` and `Cell<Pair<Int32, Int32>>` is not (`E0301` says which argument isn't). `Debug` prints `Cell { value: 7 }`, without the arguments.
 - **Layout:** each set of type arguments is its own type, laid out as section 4 says for its fields (`Reading<UInt16>` is a tag and a `UInt16`). Channels, pools, task `state` and `report memory` use those sizes.
-- **Not yet:** methods on generic types (`extend Pair` is `E0190`, coming with `Self` for them), generic packets (`E0190`), and bounds. A generic type that contains itself, directly or through its arguments, isn't rejected yet (neither is a plain one), and instances nested more than 32 deep aren't built.
+- **Not yet:** generic packets (`E0190`) and bounds. Methods are in F.3. A generic type that contains itself, directly or through its arguments, isn't rejected yet (neither is a plain one), and instances nested more than 32 deep aren't built.
+
+### F.3 Methods on generic types
+
+```aether
+extend Pair<A, B> {
+    fn new(first: A, second: B) -> Self { Self { first: first, second: second } }
+    fn swap(self) -> Pair<B, A> { Pair { first: self.second, second: self.first } }
+    fn with<C>(self, c: C) -> (A, B, C) { (self.first, self.second, c) }
+}
+
+let p = Pair.new(1 as UInt8, "one")    // Pair<UInt8, Str>
+let q = p.swap()                       // Pair<Str, UInt8>
+```
+
+- **The block's parameters:** `extend Pair<A, B>` names the type's parameters for the block, in order, under any names. It names exactly as many as the type has (`E0202`, with the form to write). A type that isn't generic takes none.
+- **`Self`** is `Pair<A, B>` in the block's signatures and bodies. `Self { ... }`, `Self.Variant(x)` and `.Variant(x)` take their arguments from the type wanted, as in F.2.
+- **Calls:**
+  - a method called on a value (`p.swap()`, by value, `&self` or `&var self`) takes `A` and `B` from the value's type;
+  - an associated function (`Pair.new(...)`) takes them from its arguments or the type wanted.
+- **Own parameters:** a method can have its own type parameters after the block's: `fn with<C>(...)`. They can't reuse the block's names (`E0113`).
+- **Async:** methods of generic types can be `async`.
+- **Code:** each method is built once per set of all its type arguments, named like `obc.Pair.with<UInt8, Str, Float32>` in `aether debug air`.
+- **Not yet:** `Self` in patterns (for any type; write `.Variant(x)`).

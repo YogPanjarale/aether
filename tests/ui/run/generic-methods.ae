@@ -1,0 +1,120 @@
+//@ run-pass
+//@ run-for: 5ms
+// Methods on generic types (SPEC F.3): `extend Pair<A, B>` names the type
+// parameters, a call takes them from its receiver or the type wanted, and
+// `Self` is `Pair<A, B>`. Methods can add their own, and be async.
+
+@derive(Copy, Debug)
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+extend Pair<A, B> {
+    fn new(first: A, second: B) -> Self {
+        Pair { first: first, second: second }
+    }
+
+    fn swap(self) -> Pair<B, A> {
+        Pair { first: self.second, second: self.first }
+    }
+
+    fn first(self) -> A {
+        self.first
+    }
+
+    fn set_second(&var self, b: B) {
+        self.second = b
+    }
+
+    fn with<C>(self, c: C) -> (A, B, C) {
+        (self.first, self.second, c)
+    }
+}
+
+@derive(Debug)
+enum Maybe<T> {
+    Nothing
+    Just(T)
+}
+
+extend Maybe<T> {
+    fn or_else(self, fallback: T) -> T {
+        match self {
+            .Nothing => fallback
+            .Just(x) => x
+        }
+    }
+
+    fn is_just(&self) -> Bool {
+        match self {
+            .Nothing => false
+            .Just(_) => true
+        }
+    }
+}
+
+fn first_of<X, Y>(p: Pair<X, Y>) -> X {
+    p.first()
+}
+
+struct Box2<T> {
+    item: T
+}
+
+extend Box2<T> {
+    fn make(item: T) -> Self {
+        Self { item: item }
+    }
+
+    async fn later(self, wait: Duration) -> T {
+        sleep(wait).await
+        self.item
+    }
+}
+
+enum Tri<T> {
+    Low(T)
+    High(T)
+}
+
+extend Tri<T> {
+    fn flip(self) -> Self {
+        match self {
+            .Low(x) => Self.High(x)
+            .High(x) => .Low(x)
+        }
+    }
+
+    fn value(self) -> T {
+        match self {
+            .Low(x) | .High(x) => x
+        }
+    }
+}
+
+@profile(native)
+system Methods {
+    async task main {
+        var p = Pair.new(1 as UInt8, "one")
+        let q = p.swap()
+        let f = p.first()
+        p.set_second("uno")
+        let w = p.with(2.5)
+        let g = first_of(Pair.new(true, 'c'))
+        let m: Maybe<Int32> = .Just(4)
+        let n: Maybe<Int32> = .Nothing
+        let j = m.is_just()
+        let (a, b) = (m.or_else(0), n.or_else(-1))
+        log.info("{p:?} {q:?} {f} {w:?} {g} {a} {b} {j}")
+        let bx = Box2.make("boxed")
+        let s = bx.later(1 ms).await
+        let t = Tri.Low(3).flip()
+        let high = match t {
+            .High(_) => true
+            .Low(_) => false
+        }
+        let v = Tri.High(2.5).flip().value()
+        log.info("{s} {high} {v}")
+    }
+}
