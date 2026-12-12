@@ -1,0 +1,47 @@
+error[E0204]: `T` has no method `area`
+  --> tests/ui/types/bounds.ae:22:33
+   |
+22 | fn plain<T>(x: &T) -> Int32 { x.area() }
+   |                                 ^^^^ unknown method
+   |
+help: `Shape` declares `area`: add it to `T`'s bounds, as in `T: Shape`
+
+error[E0204]: `T` has no method `name`
+  --> tests/ui/types/bounds.ae:23:38
+   |
+23 | fn wrong<T: Shape>(x: &T) -> Str { x.name() }
+   |                                      ^^^^ unknown method
+   |
+help: `Named` declares `name`: add it to `T`'s bounds, as in `T: Named`
+
+error[E0212]: `U` doesn't implement `Shape`, which `T` of `total` needs
+  --> tests/ui/types/bounds.ae:24:32
+   |
+24 | fn passes<U>(x: &U) -> Int32 { total(x) }
+   |                                ^^^^^^^^ `T` is `U` here
+   |
+help: add the bound to `U`: `U: Shape`
+
+error[E0204]: `T` has no function `make`
+  --> tests/ui/types/bounds.ae:26:24
+   |
+26 | fn build<T>() -> T { T.make() }
+   |                        ^^^^ unknown function
+   |
+help: `Make` declares `make`: add it to `T`'s bounds, as in `T: Make`
+
+error[E0212]: `Circle` doesn't implement `Shape`, which `T` of `total` needs
+  --> tests/ui/types/bounds.ae:29:13
+   |
+29 |     let a = total(&Circle { r: 1 })
+   |             ^^^^^^^^^^^^^^^^^^^^^^^ `T` is `Circle` here
+   |
+help: implement it: `impl Shape for Circle { ... }`
+
+error[E0212]: `Int32` doesn't implement `Shape`, which `T` of `total` needs
+  --> tests/ui/types/bounds.ae:30:13
+   |
+30 |     let b = total(&5)
+   |             ^^^^^^^^^ `T` is `Int32` here
+   |
+help: pass a value of a type that implements `Shape`

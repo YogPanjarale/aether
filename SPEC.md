@@ -1044,6 +1044,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0209` | A value awaited that can't be, or an async call, `sleep` or `recv()` not awaited (M2, Appendix D.4) |
 | `E0210` | An async function awaits itself, directly or through others (M2, Appendix D.4) |
 | `E0211` | An `impl` that doesn't match its trait: a missing or extra method, a different signature, or more effects than the trait declares (Appendix F.5) |
+| `E0212` | A type argument that doesn't implement a trait its parameter is bounded by (Appendix F.6) |
 | `E0304` | A derive on a type with a field that doesn't support it |
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow, an array element, or a task's `owns` or `state` |
@@ -1858,14 +1859,14 @@ let s = pick(true, "left", "right")    // T = Str, from the arguments
   - Calls through a module (`util.pick(...)`) work the same way.
 - **Methods** in `extend` can be generic, whatever their receiver: `r.tag("adc")`, `r.update(700, 1.5)` on `&var self`, and associated functions such as `Reading.with(9, "made")`.
 - **Async functions** can be generic. Each instance is its own state machine, awaited as usual: `after(42, 2 ms).await`.
-- **Inside the body** a type parameter promises nothing, since bounds come with traits:
+- **Inside the body** a type parameter without bounds (F.6) promises nothing:
   - its values move (`E0301` on a second use), since it isn't `Copy`;
   - `==`, arithmetic and formatting with `{x}` are `E0201`.
   - Borrowing it, storing it in tuples, arrays, slices and options, passing it on and returning it all work.
 - **Code:** each set of type arguments gets its own copy of the function (monomorphisation), named like `util.pick<UInt8>` in `aether debug air`. A generic function that's never called isn't built.
 - **Everywhere:** instances are ordinary functions to the backend, so generic code builds for every profile, the Shrike-Lite and web pages included.
 - **Never generic:** a function exported to JavaScript (`E0201`), since JavaScript can't choose `T`; export one function per type that calls the generic one. Extern functions can't be generic either (`E0101`).
-- **Not yet** (`E0190`): bounds (`<T: Eq>`). Constant parameters are in F.4.
+- Bounds are in F.6, constant parameters in F.4.
 
 ### F.2 Generic structs and enums
 
@@ -1988,10 +1989,41 @@ impl Shape for Pair<A, B> { ... }               // the type's parameters, as in 
   - An unknown trait or a non-trait after `impl` is `E0111`, with a similar name suggested.
   - A trait where a type goes (`x: Shape`) is `E0111`, and as a value it's `E0201`.
   - A trait is imported like any item: `import shapes.{Shape}`.
-- **Calls** go straight to the implementation, as for `extend` methods (`s.area()`, `Square.make()`); there's no dispatch at run time. Calling through the trait (`Shape.area(...)`) is `E0204` for now.
+- **Calls** go straight to the implementation, as for `extend` methods (`s.area()`, `Square.make()`); there's no dispatch at run time. Calling through the trait (`Shape.area(...)`) is `E0204` for now; a generic function with a bound (F.6) does that job.
 - **Not yet:**
-  - bounds (`<T: Shape>`), sitting 112;
   - the built-in derives as traits, sitting 113;
   - associated types (`type Output`) and generic traits (`trait S<T>`), `E0190`;
   - default method bodies, `E0190`;
   - `dyn Trait`.
+
+### F.6 Bounds
+
+```aether
+fn total<T: Shape>(xs: &[T]) -> Int32 {
+    var sum = 0
+    for x in xs { sum += x.area() }
+    sum
+}
+
+fn label<T: Shape + Named>(x: &T) -> Str { x.name() }
+
+fn bigger<T>(x: T, by: Int32) -> T where T: Shape { ... }
+
+fn build<T: Make>() -> T { T.make() }
+
+extend Boxed<T: Shape> {
+    fn area(&self) -> Int32 { self.item.area() + 1 }
+}
+```
+
+- **Writing them:**
+  - A type parameter of a function, method or `extend` block can name traits after `:`, joined with `+`, or in a `where` clause after the signature.
+  - `where` can bound the function's parameters or its `extend` block's (`E0111` for anything else).
+  - Bounds name the program's own traits, imported as usual. A built-in trait (`Eq`, `Copy`, `Debug`, ...) is `E0190` until the derives become traits.
+  - Bounds on a struct's, an enum's or a trait method's parameters, and on associated types (`T.Output: Debug`), are `E0190`.
+- **Inside the body,** a bounded parameter has its traits' methods and associated functions: `x.area()`, `x.scale(2)` on `&var`, `x.into_side()` by value, and `T.make()`. Each takes the trait's signature with `Self` as the parameter.
+  - A method the bounds don't give is `E0204`, with a help naming the traits that declare it.
+  - A bounded parameter can be passed on to another function with the same bound.
+- **At a call,** each type argument must implement its parameter's bounds, through an `impl` or, for a type parameter of the caller, its own bounds. Otherwise it's `E0212` ("`Circle` doesn't implement `Shape`, which `T` of `total` needs"), with a help to write the `impl` or add the bound.
+- **Effects:** a call through a bound has the effects the trait declares for the method, since no implementation can use more. A public generic function declares them like any other (`E0401`).
+- **Code:** each instance calls its type's implementation directly (`total<Square>` calls `Square.area`). There's no dispatch at run time.

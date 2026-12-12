@@ -237,6 +237,22 @@ struct Cx<'a> {
     /// Calls of generic functions and their type arguments, resolved by
     /// [`Cx::finish`].
     instances: Vec<(Key, Vec<Ty>)>,
+    /// The traits each type parameter of the function being checked is
+    /// bounded by.
+    bounds: Vec<Vec<DefId>>,
+    /// Calls whose type arguments must implement their parameters'
+    /// bounds, checked once they're inferred.
+    bound_checks: Vec<BoundCheck>,
+}
+
+/// A call of a function with bounds: its span and name, its type
+/// arguments' variables, and its parameters' names and bounds.
+struct BoundCheck {
+    span: Span,
+    name: String,
+    args: Vec<Ty>,
+    params: Vec<String>,
+    bounds: Vec<Vec<DefId>>,
 }
 
 impl<'a> Cx<'a> {
@@ -278,6 +294,8 @@ impl<'a> Cx<'a> {
             mutates: Vec::new(),
             calls: Vec::new(),
             instances: Vec::new(),
+            bounds: Vec::new(),
+            bound_checks: Vec::new(),
         }
     }
 }
@@ -578,6 +596,65 @@ impl Cx<'_> {
             .into_iter()
             .map(|(k, ts)| (k, ts.iter().map(|t| self.resolve(t)).collect()))
             .collect();
+        for c in std::mem::take(&mut self.bound_checks) {
+            self.check_bounds(c);
+        }
+    }
+
+    /// `E0212`: each type argument of a call implements its parameter's
+    /// bounds.
+    fn check_bounds(&mut self, c: BoundCheck) {
+        for ((arg, param), bounds) in c.args.iter().zip(&c.params).zip(&c.bounds) {
+            let t = self.resolve(arg);
+            if t.is_error() {
+                continue;
+            }
+            for &b in bounds {
+                if self.implements(&t, b) {
+                    continue;
+                }
+                let shown = self.show(&t);
+                let trait_ = self.res.def(b).name.clone();
+                let i = self.error(
+                    c.span,
+                    "E0212",
+                    format!(
+                        "`{shown}` doesn't implement `{trait_}`, which `{param}` of `{}` needs",
+                        c.name
+                    ),
+                    &format!("`{param}` is `{shown}` here"),
+                );
+                let help = match t {
+                    Ty::Adt(id, _) if self.res.def(id).module == self.module => {
+                        format!(
+                            "implement it: `impl {trait_} for {} {{ ... }}`",
+                            self.res.def(id).name
+                        )
+                    }
+                    Ty::Param { ref name, .. } => format!("add the bound to `{name}`: `{name}: {trait_}`"),
+                    _ => format!("pass a value of a type that implements `{trait_}`"),
+                };
+                self.add(i, |d| d.help(help));
+            }
+        }
+    }
+
+    /// Whether `t` implements `trait_`: an `impl` for its type, or a bound
+    /// on the type parameter it is.
+    fn implements(&self, t: &Ty, trait_: DefId) -> bool {
+        match t {
+            Ty::Adt(id, _) => self
+                .res
+                .impls
+                .iter()
+                .any(|i| i.trait_ == trait_ && i.owner == *id),
+            Ty::Param { index, .. } => self
+                .bounds
+                .get(*index as usize)
+                .is_some_and(|b| b.contains(&trait_)),
+            Ty::Error => true,
+            _ => false,
+        }
     }
 
     /// A call's view of `sig`: its parameters and result, with each type
@@ -620,12 +697,26 @@ impl Cx<'_> {
                 t
             })
             .collect();
-        if let Some(Ty::Adt(_, args)) = owner.map(|t| self.shallow(t))
+        // A trait's method, through a bound: `Self` is the receiver.
+        if sig.outer == 1 && sig.generics.first().is_some_and(|g| g == "Self") {
+            if let Some(t) = owner {
+                self.unify(&vars[0], t);
+            }
+        } else if let Some(Ty::Adt(_, args)) = owner.map(|t| self.shallow(t))
             && args.len() == sig.outer
         {
             for (v, a) in vars.iter().zip(&args) {
                 self.unify(v, a);
             }
+        }
+        if sig.bounds.iter().any(|b| !b.is_empty()) {
+            self.bound_checks.push(BoundCheck {
+                span,
+                name: f.clone(),
+                args: vars.clone(),
+                params: sig.generics.clone(),
+                bounds: sig.bounds.clone(),
+            });
         }
         self.instances.push((key(self.file, span), vars.clone()));
         let params = sig
@@ -659,6 +750,7 @@ impl Cx<'_> {
             })
         });
         self.in_async = sig.is_async;
+        self.bounds = sig.bounds.clone();
         for (p, (_, t)) in decl.params.iter().zip(&sig.params) {
             if let Some(Res::Local(l)) = self.res.get(self.file, p.name.span) {
                 self.locals.insert(l, t.clone());

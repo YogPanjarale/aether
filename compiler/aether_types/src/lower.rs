@@ -44,6 +44,9 @@ pub struct FnSig {
     pub outer: usize,
     /// Which of `generics` are constant parameters (`const N: Size`).
     pub consts: Vec<bool>,
+    /// The traits each of `generics` is bounded by, from `<T: Shape>` and
+    /// `where T: Shape`.
+    pub bounds: Vec<Vec<DefId>>,
     pub self_param: Option<SelfParam>,
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
@@ -134,6 +137,7 @@ pub fn generic_params(program: &Program, res: &Resolution, id: DefId) -> Vec<ast
                     span: name.span,
                 },
                 ty: None,
+                bounds: Vec::new(),
             }];
             (&items[m], &self_param[..])
         }
@@ -599,6 +603,7 @@ impl Lower<'_> {
                     .iter()
                     .map(|g| g.is_const())
                     .collect(),
+                bounds: self.bounds(file, id, decl),
                 outer: type_params(self.program, self.res, id).len() - decl.generics.len(),
                 self_param: decl.self_param,
                 params: decl
@@ -915,6 +920,36 @@ impl Lower<'_> {
             return Ty::Error;
         }
         Ty::Adt(id, tys)
+    }
+
+    /// Each parameter's traits: those after its name, then those in the
+    /// function's `where` clause.
+    fn bounds(&self, file: FileId, id: DefId, decl: &ast::FnDecl) -> Vec<Vec<DefId>> {
+        let trait_of = |b: &ast::Ident| match self.res.get(file, b.span) {
+            Some(Res::Def(t)) if self.res.def(t).kind == DefKind::Trait => Some(t),
+            _ => None,
+        };
+        let mut out: Vec<Vec<DefId>> = generic_params(self.program, self.res, id)
+            .iter()
+            .map(|g| g.bounds.iter().filter_map(trait_of).collect())
+            .collect();
+        for w in &decl.where_ {
+            if let Some(Res::Local(l)) = self.res.get(file, w.param.span)
+                && let aether_resolve::LocalKind::TypeParam { index } = self.res.local(l).kind
+                && let Some(slot) = out.get_mut(index as usize)
+            {
+                slot.extend(w.bounds.iter().filter_map(trait_of));
+            }
+        }
+        for b in &mut out {
+            let mut seen = Vec::new();
+            b.retain(|t| {
+                let new = !seen.contains(t);
+                seen.push(*t);
+                new
+            });
+        }
+        out
     }
 
     /// `E0202`: a type where a struct or enum's constant parameter wants a

@@ -750,6 +750,7 @@ impl<'a> Parser<'a> {
             params,
             ret,
             effects,
+            where_: Vec::new(),
             body,
         })
     }
@@ -868,6 +869,7 @@ impl<'a> Parser<'a> {
                     params,
                     ret,
                     effects,
+                    where_: Vec::new(),
                     body: Block {
                         stmts: Vec::new(),
                         span: Span::new(span.hi as usize, span.hi as usize),
@@ -886,8 +888,7 @@ impl<'a> Parser<'a> {
     }
 
     /// An item's parameters in `<...>`, if there are any: type parameters
-    /// `<T, U>` and constant parameters `<const N: Size>`. Bounds (`T: Eq`)
-    /// come with traits.
+    /// `<T, U: Shape + Named>` and constant parameters `<const N: Size>`.
     fn parse_generics(&mut self) -> Vec<GenericParam> {
         let mut out = Vec::new();
         if !self.eat(&T::Lt) {
@@ -915,24 +916,67 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
-            out.push(GenericParam { name, ty });
-            if !is_const && self.at(&T::Colon) {
-                let span = self.peek_span();
-                self.error(
-                    "E0190",
-                    "bounds on type parameters are not supported yet",
-                    span,
-                    "a bound",
-                    Some("bounds come with traits, which Aether doesn't have yet; a parameter without a bound can be moved, borrowed, stored and returned"),
-                );
-                self.skip_generics_rest();
-                return out;
-            }
+            let bounds = if !is_const && self.eat(&T::Colon) {
+                match self.bounds() {
+                    Some(b) => b,
+                    None => {
+                        self.skip_generics_rest();
+                        return out;
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            out.push(GenericParam { name, ty, bounds });
             if !self.eat(&T::Comma) {
                 break;
             }
         }
         self.expect(&T::Gt);
+        out
+    }
+
+    /// Traits after `T:`: `Shape + Named`.
+    fn bounds(&mut self) -> Option<Vec<Ident>> {
+        let mut out = Vec::new();
+        loop {
+            out.push(self.ident("a trait name")?);
+            if !self.eat(&T::Plus) {
+                return Some(out);
+            }
+        }
+    }
+
+    /// `where T: Shape, U: Named + Eq` after a function's signature.
+    fn where_clause(&mut self) -> Vec<WherePred> {
+        let mut out = Vec::new();
+        if !self.eat_kw(K::Where) {
+            return out;
+        }
+        while let Some(param) = self.ident("a type parameter") {
+            if self.at(&T::Dot) {
+                let span = self.peek_span();
+                self.error(
+                    "E0190",
+                    "bounds on associated types are not supported yet",
+                    span,
+                    "an associated type",
+                    None,
+                );
+                while !matches!(self.peek(), T::Comma | T::LBrace | T::Eof) {
+                    self.bump();
+                }
+            } else {
+                if !self.expect(&T::Colon) {
+                    break;
+                }
+                let Some(bounds) = self.bounds() else { break };
+                out.push(WherePred { param, bounds });
+            }
+            if !self.eat(&T::Comma) || matches!(self.peek(), T::LBrace) {
+                break;
+            }
+        }
         out
     }
 
@@ -994,6 +1038,7 @@ impl<'a> Parser<'a> {
         let header = self.header(|p| {
             p.bump();
             let (name, generics, self_param, params, ret, effects) = p.parse_sig();
+            let where_ = p.where_clause();
             if let T::Keyword(kw @ (K::Requires | K::Ensures)) = p.peek() {
                 let kw = *kw;
                 let span = p.peek_span();
@@ -1008,9 +1053,9 @@ impl<'a> Parser<'a> {
                     p.bump();
                 }
             }
-            (name, generics, self_param, params, ret, effects)
+            (name, generics, self_param, params, ret, effects, where_)
         });
-        let (name, generics, self_param, params, ret, effects) = header;
+        let (name, generics, self_param, params, ret, effects, where_) = header;
         let body = self.parse_block();
         Some(FnDecl {
             is_async: false,
@@ -1022,6 +1067,7 @@ impl<'a> Parser<'a> {
             params,
             ret,
             effects,
+            where_,
             body,
         })
     }

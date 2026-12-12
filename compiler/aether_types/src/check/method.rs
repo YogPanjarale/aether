@@ -459,8 +459,40 @@ impl Cx<'_> {
             let l = list(&names);
             self.add(i, |d| d.note(format!("its associated functions are {l}")));
         }
+        self.bound_help(i, t, &name.name);
         self.skip_args(args);
         Ty::Error
+    }
+
+    /// For a function a type parameter doesn't have: the traits that
+    /// declare it, to add as a bound.
+    fn bound_help(&mut self, i: usize, t: &Ty, f: &str) {
+        let Ty::Param { name: p, .. } = t else { return };
+        let traits: Vec<String> = self
+            .res
+            .defs
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.kind == DefKind::Trait)
+            .filter(|(i, _)| {
+                self.res
+                    .methods
+                    .get(&DefId(*i as u32))
+                    .is_some_and(|ms| ms.iter().any(|&m| self.res.def(m).name == f))
+            })
+            .map(|(_, d)| d.name.clone())
+            .collect();
+        let help = match traits.as_slice() {
+            [] => format!(
+                "a type parameter has the functions of the traits it's bounded by, as in `{p}: Shape`"
+            ),
+            [t] => format!("`{t}` declares `{f}`: add it to `{p}`'s bounds, as in `{p}: {t}`"),
+            ts => format!(
+                "add one of the traits that declare `{f}` to `{p}`'s bounds: {}",
+                list(ts)
+            ),
+        };
+        self.add(i, |d| d.help(help));
     }
 
     /// `T.try_from(x)` and `T.clamp(x)` take any integer.
@@ -491,8 +523,19 @@ impl Cx<'_> {
         }
     }
 
-    /// The user's `extend` function `name` of a type.
+    /// The user's `extend` or `impl` function `name` of a type, or for a
+    /// type parameter, its bounds' method.
     fn user_method(&self, t: &Ty, name: &str) -> Option<DefId> {
+        if let Ty::Param { index, .. } = t {
+            return self
+                .bounds
+                .get(*index as usize)?
+                .iter()
+                .filter_map(|tr| self.res.methods.get(tr))
+                .flatten()
+                .copied()
+                .find(|&m| self.res.def(m).name == name);
+        }
         let Ty::Adt(owner, _) = t else { return None };
         self.res
             .methods
@@ -819,6 +862,7 @@ impl Cx<'_> {
                         let l = list(&names);
                         self.add(i, |d| d.note(format!("its methods are {l}")));
                     }
+                    self.bound_help(i, &t, &name.name);
                     self.skip_args(args);
                     return Ty::Error;
                 }

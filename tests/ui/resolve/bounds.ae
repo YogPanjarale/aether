@@ -1,0 +1,15 @@
+//@ check-fail
+// Naming bounds (SPEC F.6): where bounds aren't allowed, an unknown trait,
+// a built-in trait, a `where` on something that isn't a type parameter,
+// and a struct where a trait goes.
+
+trait Shape {
+    fn area(&self) -> Int32
+    fn same<T: Shape>(&self, x: T) -> Bool
+}
+struct Pair<A: Shape> { a: A }
+enum E<T: Shape> { A(T) }
+fn f<T: Shapes>(x: T) {}
+fn g<T: Eq>(x: T) {}
+fn h<T>(x: T) where U: Shape {}
+fn k<T: Pair>(x: T) {}

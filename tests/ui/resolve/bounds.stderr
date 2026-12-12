@@ -1,0 +1,51 @@
+error[E0190]: bounds on a trait method's parameters are not supported yet
+ --> tests/ui/resolve/bounds.ae:8:16
+  |
+8 |     fn same<T: Shape>(&self, x: T) -> Bool
+  |                ^^^^^ a bound
+  |
+help: write the bound on the functions that call it
+
+error[E0190]: bounds on a struct's parameters are not supported yet
+  --> tests/ui/resolve/bounds.ae:10:16
+   |
+10 | struct Pair<A: Shape> { a: A }
+   |                ^^^^^ a bound
+   |
+help: put the bound on the functions and `extend` blocks that need it
+
+error[E0190]: bounds on an enum's parameters are not supported yet
+  --> tests/ui/resolve/bounds.ae:11:11
+   |
+11 | enum E<T: Shape> { A(T) }
+   |           ^^^^^ a bound
+   |
+help: put the bound on the functions and `extend` blocks that need it
+
+error[E0111]: cannot find trait `Shapes` in this module
+  --> tests/ui/resolve/bounds.ae:12:9
+   |
+12 | fn f<T: Shapes>(x: T) {}
+   |         ^^^^^^ not found
+   |
+help: a similar name exists: `Shape`
+
+error[E0190]: the built-in trait `Eq` can't be a bound yet
+  --> tests/ui/resolve/bounds.ae:13:9
+   |
+13 | fn g<T: Eq>(x: T) {}
+   |         ^^ a built-in trait
+   |
+help: bounds can name the program's own traits for now; the built-in ones come next
+
+error[E0111]: `U` is not a type parameter of `h`
+  --> tests/ui/resolve/bounds.ae:14:21
+   |
+14 | fn h<T>(x: T) where U: Shape {}
+   |                     ^ not a type parameter
+
+error[E0111]: `Pair` is a struct, not a trait
+  --> tests/ui/resolve/bounds.ae:15:9
+   |
+15 | fn k<T: Pair>(x: T) {}
+   |         ^^^^ not a trait

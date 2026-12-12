@@ -172,6 +172,15 @@ trait Marker {}";
 }
 
 #[test]
+fn bounds_and_where() {
+    let src = "fn f<T: Shape + Named, U>(x: T, y: U) -> Int32\n    where U: Shape, T: Eq\n{ 1 }";
+    assert_eq!(
+        p(src),
+        "(fn f <(T: Shape + Named) U> (x T) (y U) -> Int32 (where U Shape) (where T Eq) {1})"
+    );
+}
+
+#[test]
 fn attribute_arguments_may_be_keywords() {
     assert_eq!(
         p("@budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)\nfn f() { }"),
@@ -220,8 +229,12 @@ fn error_messages() {
             &["error[E0101]: only functions can go in `impl`"],
         ),
         (
-            "fn id<T: Eq>(x: T) -> T { x }",
-            &["error[E0190]: bounds on type parameters are not supported yet"],
+            "fn f<T>(x: T) where T.Output: Debug { }",
+            &["error[E0190]: bounds on associated types are not supported yet"],
+        ),
+        (
+            "fn f<T: >(x: T) { }",
+            &["error[E0101]: expected a trait name, found `>`"],
         ),
         (
             "fn id<const N>(x: Int32) -> Int32 { x }",

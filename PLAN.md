@@ -358,3 +358,9 @@ AIR stays in every case: every target depends on it.
   - traits work across modules, in the browser and on the board.
 
   On the way: a type's name used as a value is now an error instead of being accepted silently, and method names are checked across all of a type's `extend` and `impl` blocks. **On plan.** Bounds are next (112).
+- **Sitting 112 (language features row, 7 of ~9):** bounds (SPEC F.6): `<T: Shape + Named>`, `where T: Shape`, and bounded `extend` blocks.
+  - A bounded parameter has its traits' methods and associated functions (`x.area()`, `T.make()`).
+  - Calls check type arguments against the bounds (`E0212`), and each instance calls its type's implementation directly.
+  - A call through a bound has the effects the trait declares.
+
+  **On plan.** The built-in derives as traits are next (113).

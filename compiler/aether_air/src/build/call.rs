@@ -301,13 +301,34 @@ impl Fb<'_, '_> {
         let ops = self.arguments(&names, args);
         let mut all: Vec<Operand> = recv.into_iter().collect();
         all.extend(ops);
-        let targs: Vec<aether_types::Ty> = self
+        let mut targs: Vec<aether_types::Ty> = self
             .cx
             .types
             .instances
             .get(&(self.file, span.lo, span.hi))
             .map(|ts| ts.iter().map(|t| t.subst(&self.cx.subst)).collect())
             .unwrap_or_default();
+        let mut d = d;
+        // Through a bound: `Self` is known in this instance, so the call
+        // goes to its type's implementation, with the type's arguments
+        // before the method's own.
+        if let DefKind::TraitMethod { .. } = self.cx.res.def(d).kind
+            && let Some(aether_types::Ty::Adt(owner, oargs)) = targs.first().cloned()
+        {
+            let name = &self.cx.res.def(d).name;
+            if let Some(&m) = self
+                .cx
+                .res
+                .methods
+                .get(&owner)
+                .and_then(|ms| ms.iter().find(|&&m| self.cx.res.def(m).name == *name))
+            {
+                d = m;
+                let mut all = oargs;
+                all.extend(targs.drain(1..));
+                targs = all;
+            }
+        }
         let f = self.cx.instance(d, targs);
         self.call(Callee::Fn(f), all, dest);
     }

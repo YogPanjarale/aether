@@ -51,6 +51,14 @@ impl Cx<'_> {
     pub(super) fn named_type(&self, res: Option<Res>) -> Option<Ty> {
         match res? {
             Res::SelfType(d) => Some(Ty::Adt(d, Vec::new())),
+            // `T` in `T.make()`.
+            Res::Local(l) => match self.res.local(l).kind {
+                aether_resolve::LocalKind::TypeParam { index } => Some(Ty::Param {
+                    index,
+                    name: self.res.local(l).name.clone(),
+                }),
+                _ => None,
+            },
             Res::Def(d) => match self.res.def(d).kind {
                 DefKind::Struct | DefKind::Enum | DefKind::Packet | DefKind::Device | DefKind::Board => {
                     Some(Ty::Adt(d, Vec::new()))

@@ -1,0 +1,93 @@
+//@ run-pass
+// Bounds (SPEC F.6): `<T: Shape>`, `where T: Shape`, `T: Shape + Named`,
+// a bounded function calling another, a bounded `extend`, methods by
+// reference, by `&var` and by value, an associated function `T.make()`,
+// and a trait method with its own constant parameter. Each instance calls
+// its type's implementation.
+
+trait Shape {
+    fn area(&self) -> Int32
+    fn scale(&var self, by: Int32)
+}
+
+trait Named {
+    fn name(&self) -> Str
+}
+
+struct Square { side: Int32 }
+struct Rect {
+    w: Int32
+    h: Int32
+}
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+    fn scale(&var self, by: Int32) { self.side *= by }
+}
+impl Named for Square {
+    fn name(&self) -> Str { "square" }
+}
+impl Shape for Rect {
+    fn area(&self) -> Int32 { self.w * self.h }
+    fn scale(&var self, by: Int32) { self.w *= by }
+}
+
+fn total<T: Shape>(xs: &[T]) -> Int32 {
+    var sum = 0
+    for x in xs {
+        sum += x.area()
+    }
+    sum
+}
+
+fn bigger<T>(x: T, by: Int32) -> T where T: Shape {
+    var y = x
+    y.scale(by)
+    y
+}
+
+fn label<T: Shape + Named>(x: &T) -> Int32 {
+    let n = x.name()
+    twice(x)
+}
+
+fn twice<S: Shape>(x: &S) -> Int32 { 2 * x.area() }
+
+trait Make {
+    fn make() -> Self
+    fn first<const N: Size>(&self, xs: [Int32; N]) -> Size
+    fn into_side(self) -> Int32
+}
+
+impl Make for Square {
+    fn make() -> Square { Square { side: 7 } }
+    fn first<const N: Size>(&self, xs: [Int32; N]) -> Size { N }
+    fn into_side(self) -> Int32 { self.side }
+}
+
+fn build<T: Make>() -> T { T.make() }
+fn count<T: Make>(x: &T) -> Size { x.first([1, 2, 3]) }
+fn side<T: Make>(x: T) -> Int32 { x.into_side() }
+
+struct Boxed<T> { item: T }
+
+extend Boxed<T: Shape> {
+    fn area(&self) -> Int32 { self.item.area() + 1 }
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let sq = [Square { side: 2 }, Square { side: 3 }]
+        let a = total(&sq)
+        let r = bigger(Rect { w: 2, h: 3 }, 10)
+        let ra = r.area()
+        let l = label(&Square { side: 5 })
+        let b = Boxed { item: Rect { w: 1, h: 1 } }
+        let ba = b.area()
+        let made: Square = build()
+        let n = count(&made)
+        let d = side(made)
+        log.info("{a} {ra} {l} {ba} {n} {d}")
+    }
+}

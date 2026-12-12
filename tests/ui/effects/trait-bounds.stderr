@@ -1,0 +1,7 @@
+error[E0401]: public function `poll` performs effects not declared in its signature
+ --> tests/ui/effects/trait-bounds.ae:9:8
+  |
+9 | pub fn poll<S: Sensor>(s: &var S) -> Int32 { s.read() }
+  |        ^^^^ inferred: `uses hw`
+  |
+help: add the effects to the signature: `pub fn poll<S: Sensor>(s: &var S) -> Int32 uses hw`

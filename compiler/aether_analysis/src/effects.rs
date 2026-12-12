@@ -337,14 +337,17 @@ impl<'a> Fx<'a> {
     /// A user function's file, item and declaration.
     fn function(&self, d: DefId) -> Option<(FileId, &'a Item, &'a FnDecl)> {
         let def = self.res.def(d);
-        if !matches!(def.kind, DefKind::Fn | DefKind::Method { .. }) {
+        if !matches!(
+            def.kind,
+            DefKind::Fn | DefKind::Method { .. } | DefKind::TraitMethod { .. }
+        ) {
             return None;
         }
         let path = def.item?;
         let program: &'a Program = self.program;
         let item = &program.file(path.file).ast.items[path.index];
         let item = match (&item.kind, path.member) {
-            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            (ItemKind::Extend { items, .. } | ItemKind::Trait { items, .. }, Some(m)) => &items[m],
             _ => item,
         };
         match &item.kind {
@@ -427,6 +430,30 @@ impl<'a> Fx<'a> {
         let Some((file, _, decl)) = self.function(d) else {
             return Summary::default();
         };
+        // A trait's method, called through a bound: whatever an
+        // implementation does is within the trait's `uses`.
+        if matches!(self.res.def(d).kind, DefKind::TraitMethod { .. }) {
+            let at = Site {
+                file,
+                span: decl.name.span,
+            };
+            let declared = self.declared(file, decl);
+            let s = Summary {
+                hw: declared.hw.then_some(at),
+                raises: declared
+                    .raises
+                    .iter()
+                    .map(|&fault| Raise {
+                        fault,
+                        text: self.res.def(fault).name.clone(),
+                        at,
+                    })
+                    .collect(),
+                ..Summary::default()
+            };
+            self.memo.insert(d, Some(s.clone()));
+            return s;
+        }
         self.memo.insert(d, None);
         self.active.push(d);
         let s = Body { fx: self, file }.block(&decl.body);

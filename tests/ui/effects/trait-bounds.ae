@@ -1,0 +1,11 @@
+//@ check-fail
+// A call through a bound has the effects the trait declares (SPEC F.6),
+// so a public generic function must declare them.
+
+trait Sensor {
+    fn read(&var self) -> Int32 uses hw
+}
+
+pub fn poll<S: Sensor>(s: &var S) -> Int32 { s.read() }
+
+pub fn poll_declared<S: Sensor>(s: &var S) -> Int32 uses hw { s.read() }

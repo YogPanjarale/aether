@@ -456,6 +456,10 @@ pub fn item(it: &Item) -> String {
                     .collect();
                 write!(s, " uses {}", effects.join(", ")).unwrap();
             }
+            for w in &f.where_ {
+                let b: Vec<&str> = w.bounds.iter().map(|b| b.name.as_str()).collect();
+                write!(s, " (where {} {})", w.param.name, b.join(" + ")).unwrap();
+            }
             write!(s, " {})", block(&f.body)).unwrap();
             s
         }
@@ -567,7 +571,11 @@ fn generics_(generics: &[GenericParam]) -> String {
         .iter()
         .map(|g| match &g.ty {
             Some(t) => format!("(const {} {})", g.name.name, type_(t)),
-            None => g.name.name.clone(),
+            None if g.bounds.is_empty() => g.name.name.clone(),
+            None => {
+                let b: Vec<&str> = g.bounds.iter().map(|b| b.name.as_str()).collect();
+                format!("({}: {})", g.name.name, b.join(" + "))
+            }
         })
         .collect();
     format!(" <{}>", names.join(" "))

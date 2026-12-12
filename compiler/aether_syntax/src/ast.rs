@@ -424,12 +424,21 @@ pub struct Item {
     pub span: Span,
 }
 
-/// One of an item's parameters in `<...>`: a type parameter `T`, or a
-/// constant parameter `const N: Size` (`ty` is its type).
+/// One of an item's parameters in `<...>`: a type parameter `T`, with
+/// the traits it's bounded by (`T: Shape + Named`), or a constant parameter
+/// `const N: Size` (`ty` is its type).
 #[derive(Clone, Debug, PartialEq)]
 pub struct GenericParam {
     pub name: Ident,
     pub ty: Option<Type>,
+    pub bounds: Vec<Ident>,
+}
+
+/// `T: Shape + Named` in a function's `where` clause.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WherePred {
+    pub param: Ident,
+    pub bounds: Vec<Ident>,
 }
 
 impl GenericParam {
@@ -494,6 +503,9 @@ pub struct FnDecl {
     pub params: Vec<Param>,
     pub ret: Option<Type>,
     pub effects: Vec<Effect>,
+    /// `where T: Shape, U: Named`: bounds on its type parameters, or on
+    /// its `extend` block's.
+    pub where_: Vec<WherePred>,
     pub body: Block,
 }
 

@@ -764,6 +764,12 @@ impl Ctx<'_> {
     }
 }
 
+/// The language's own traits, which can't be bounds yet.
+const BUILTIN_TRAITS: &[&str] = &[
+    "Copy", "Clone", "Eq", "Ord", "Debug", "Default", "Numeric", "Hash", "Encode", "Decode", "Drop", "Send",
+    "Share",
+];
+
 /// Where `board` may be used (SPEC 7.1).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BoardUse {
@@ -854,6 +860,9 @@ impl<'c, 'p> Walker<'c, 'p> {
             if let Some(t) = &g.ty {
                 self.ty(t);
             }
+            for b in &g.bounds {
+                self.bound(b);
+            }
         }
         let generics: Vec<_> = generics
             .iter()
@@ -869,6 +878,39 @@ impl<'c, 'p> Walker<'c, 'p> {
             })
             .collect();
         self.declare_distinct(&generics, "the parameter");
+    }
+
+    /// A trait a type parameter is bounded by.
+    fn bound(&mut self, b: &Ident) {
+        let known = self.cx.res.scopes[self.module.0 as usize].contains_key(&b.name);
+        if !known && BUILTIN_TRAITS.contains(&b.name.as_str()) {
+            let i = self.error(
+                b.span,
+                "E0190",
+                format!("the built-in trait `{}` can't be a bound yet", b.name),
+                "a built-in trait",
+            );
+            self.add_help(
+                i,
+                "bounds can name the program's own traits for now; the built-in ones come next".into(),
+            );
+            return;
+        }
+        self.cx.trait_name(self.file, self.module, b);
+    }
+
+    /// `E0190` for bounds where they aren't supported: `what` names the
+    /// place.
+    fn no_bounds(&mut self, generics: &[GenericParam], what: &str, help: &str) {
+        if let Some(b) = generics.iter().flat_map(|g| &g.bounds).next() {
+            let i = self.error(
+                b.span,
+                "E0190",
+                format!("bounds on {what} are not supported yet"),
+                "a bound",
+            );
+            self.add_help(i, help.into());
+        }
     }
 
     /// Declares a group of names that must be distinct (parameters, a
@@ -1124,6 +1166,11 @@ impl<'c, 'p> Walker<'c, 'p> {
             ItemKind::TypeAlias { ty, .. } => self.ty(ty),
             ItemKind::Struct { fields, generics, .. } => {
                 self.distinct_members(fields.iter().map(|f| &f.name), "the field");
+                self.no_bounds(
+                    generics,
+                    "a struct's parameters",
+                    "put the bound on the functions and `extend` blocks that need it",
+                );
                 self.push();
                 self.type_params(generics, 0);
                 for f in fields {
@@ -1135,6 +1182,11 @@ impl<'c, 'p> Walker<'c, 'p> {
                 variants, generics, ..
             } => {
                 self.distinct_members(variants.iter().map(|v| &v.name), "the variant");
+                self.no_bounds(
+                    generics,
+                    "an enum's parameters",
+                    "put the bound on the functions and `extend` blocks that need it",
+                );
                 self.push();
                 self.type_params(generics, 0);
                 for v in variants {
@@ -1158,6 +1210,7 @@ impl<'c, 'p> Walker<'c, 'p> {
                         span: name.span,
                     },
                     ty: None,
+                    bounds: Vec::new(),
                 }];
                 for m in items {
                     if let ItemKind::Fn(decl) = &m.kind {
@@ -1240,6 +1293,23 @@ impl<'c, 'p> Walker<'c, 'p> {
     fn function(&mut self, decl: &FnDecl, self_type: Option<DefId>, outer: &[GenericParam]) {
         self.self_type = self_type;
         self.self_value = decl.self_param.is_some();
+        // A trait's method is compared with each implementation's, which
+        // bounds would complicate.
+        if self_type.is_some_and(|t| self.cx.res.def(t).kind == DefKind::Trait) {
+            self.no_bounds(
+                &decl.generics,
+                "a trait method's parameters",
+                "write the bound on the functions that call it",
+            );
+            if let Some(w) = decl.where_.first() {
+                self.error(
+                    w.param.span,
+                    "E0190",
+                    "bounds on a trait method's parameters are not supported yet".into(),
+                    "a bound",
+                );
+            }
+        }
         self.push();
         // Type parameters first: the parameters' types use them.
         for g in &decl.generics {
@@ -1249,6 +1319,27 @@ impl<'c, 'p> Walker<'c, 'p> {
             }
         }
         self.type_params(&decl.generics, outer.len() as u32);
+        // `where T: Shape`: `T` is one of the function's type parameters,
+        // or its `extend` block's.
+        for w in &decl.where_ {
+            match self.lookup_local(&w.param.name) {
+                Some(Res::Local(l)) if matches!(self.cx.res.local(l).kind, LocalKind::TypeParam { .. }) => {
+                    self.record(w.param.span, Res::Local(l));
+                }
+                _ => {
+                    let f = decl.name.name.clone();
+                    self.error(
+                        w.param.span,
+                        "E0111",
+                        format!("`{}` is not a type parameter of `{f}`", w.param.name),
+                        "not a type parameter",
+                    );
+                }
+            }
+            for b in &w.bounds {
+                self.bound(b);
+            }
+        }
         for p in &decl.params {
             self.ty(&p.ty);
         }
@@ -1587,7 +1678,23 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.expr(e);
             }
             ExprKind::MethodCall { receiver, name, args } => {
-                let recv = self.expr(receiver);
+                // `T.make()`: a type parameter's associated function, from
+                // its bounds.
+                let recv = match &receiver.kind {
+                    ExprKind::Name(id)
+                        if matches!(
+                            self.lookup_local(&id.name),
+                            Some(Res::Local(l)) if matches!(self.cx.res.local(l).kind, LocalKind::TypeParam { .. })
+                        ) =>
+                    {
+                        let r = self.lookup_local(&id.name);
+                        if let Some(r) = r {
+                            self.record(id.span, r);
+                        }
+                        r
+                    }
+                    _ => self.expr(receiver),
+                };
                 if let Some(Res::Module(m)) = recv
                     && !name.name.is_empty()
                 {

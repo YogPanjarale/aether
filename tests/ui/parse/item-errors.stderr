@@ -10,14 +10,6 @@ error[E0101]: members are separated by new lines or `;`, not `,`
 7 | struct P { x: Int32, y: Int32 }
   |                    ^ write `;` or start a new line
 
-error[E0190]: bounds on type parameters are not supported yet
- --> tests/ui/parse/item-errors.ae:9:8
-  |
-9 | fn id<T: Eq>(x: T) -> T { x }
-  |        ^ a bound
-  |
-help: bounds come with traits, which Aether doesn't have yet; a parameter without a bound can be moved, borrowed, stored and returned
-
 error[E0101]: expected an item, found a variable declaration
   --> tests/ui/parse/item-errors.ae:11:1
    |

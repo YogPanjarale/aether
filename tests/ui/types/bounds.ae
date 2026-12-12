@@ -1,0 +1,32 @@
+//@ check-fail
+// Bounds not met (SPEC F.6): a method a parameter's bounds don't give, a
+// type argument that doesn't implement the bound, and a parameter passed
+// on without it.
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+trait Make {
+    fn make() -> Self
+}
+trait Named {
+    fn name(&self) -> Str
+}
+struct Square { side: Int32 }
+struct Circle { r: Int32 }
+impl Shape for Square {
+    fn area(&self) -> Int32 { 1 }
+}
+
+fn total<T: Shape>(x: &T) -> Int32 { x.area() }
+fn plain<T>(x: &T) -> Int32 { x.area() }
+fn wrong<T: Shape>(x: &T) -> Str { x.name() }
+fn passes<U>(x: &U) -> Int32 { total(x) }
+
+fn build<T>() -> T { T.make() }
+
+fn calls() -> Int32 {
+    let a = total(&Circle { r: 1 })
+    let b = total(&5)
+    a + b
+}

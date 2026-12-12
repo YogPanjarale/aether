@@ -203,6 +203,22 @@ Example:
     }",
     ),
     (
+        "E0212",
+        "A type argument doesn't implement a bound",
+        "A type parameter bounded by a trait (`<T: Shape>`) can only be given a
+type that implements it, since the function's body calls the trait's
+methods. Implement the trait for the type, or pass a value of a type that
+does.
+
+Example:
+
+    fn total<T: Shape>(x: &T) -> Int32 { x.area() }
+    total(&Circle { r: 1 })    // error: no `impl Shape for Circle`
+
+Inside another generic function, add the bound to the parameter that's
+passed on: `fn twice<U: Shape>(x: &U) -> Int32 { 2 * total(x) }`.",
+    ),
+    (
         "E0301",
         "Use of a moved value",
         "A value that isn't `Copy` has one owner. Passing it to a function or
