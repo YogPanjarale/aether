@@ -883,6 +883,9 @@ fn a_websocket_client_sends_and_receives() {
 /// The link and dashboard examples both use port 8090.
 static PORT_8090: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// The simulator's raw link in the ground-station tests.
+static PORT_8091: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn the_link_example_reconnects() {
     let _port = PORT_8090.lock().unwrap_or_else(|e| e.into_inner());
@@ -2114,6 +2117,7 @@ fn gdb_shows_aether_source_and_values() {
 /// started again.
 #[test]
 fn the_ground_station_receives_the_satellites_downlink() {
+    let _port = PORT_8091.lock().unwrap_or_else(|e| e.into_inner());
     let Some(rt) = aether_tests::build_os_runtime() else {
         panic!("the runtime for native programs didn't build");
     };
@@ -2212,5 +2216,115 @@ fn the_ground_station_receives_the_satellites_downlink() {
         )),
         "{again}"
     );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The M2 dashboard, unchanged, served by the ground station instead of the
+/// simulator's bridge (SPEC E.18): the satellite runs with only `--link`,
+/// and the ground station serves pages on port 8090. The page shows what
+/// the simulator's ground side printed; in a browser, its Send button's
+/// `SetMode` goes through the ground station and up the link, and the
+/// satellite's next packet says Safe.
+#[test]
+fn the_ground_station_serves_the_dashboard() {
+    let _page = PORT_8090.lock().unwrap_or_else(|e| e.into_inner());
+    let _link = PORT_8091.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-ground-page-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir"])
+        .arg(&dir)
+        .arg("examples/native/ground/src/main.ae")
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let station = Command::new(dir.join("main"))
+        .args(["--for", "22s"])
+        .current_dir(&dir)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut sim = Command::new(env!("CARGO_BIN_EXE_aether"));
+    sim.args([
+        "sim",
+        "--for",
+        "18s",
+        "--link",
+        "8091",
+        "examples/obc/src/main.ae",
+    ])
+    .current_dir(root)
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped());
+    if let Some(rt) = aether_tests::build_runtime() {
+        sim.env("AETHER_RT_LIB", rt);
+    }
+    let sim = sim.spawn().unwrap();
+    let out = run_in_node(
+        "dashboard-ground",
+        "examples/web/dashboard/src/main.ae",
+        "import { readFileSync } from \"node:fs\";\n\
+         import { document, element } from \"./fakedom.mjs\";\n\
+         globalThis.document = document;\n\
+         const e = {};\n\
+         for (const id of [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\", \"command\", \"send\", \"sent\", \"log\"]) e[id] = element(\"span\", id);\n\
+         const m = await import(\"./main.js\");\n\
+         const p = await m.start({ wasm: readFileSync(new URL(\"./main.wasm\", import.meta.url)) });\n\
+         const done = () => {\n\
+           p.stop();\n\
+           console.log([\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"].map((id) => e[id].textContent).join(\"|\"));\n\
+           process.exit(0);\n\
+         };\n\
+         const t = setInterval(() => { if (Number(e.packets.textContent) >= 2) { clearInterval(t); done(); } }, 20);\n\
+         setTimeout(done, 9000);\n",
+    );
+    // In the browser, it also sends `SetMode` with the Send button: the
+    // satellite's next packet says Safe, and its log line confirming the
+    // command arrives over the bridge as text and shows in the page's log.
+    let browser = run_in_browser(
+        "dashboard-ground-browser",
+        "dashboard",
+        500,
+        "(async () => {\n\
+           const wait = (t) => new Promise((r) => setTimeout(r, t));\n\
+           for (let i = 0; i < 90 && Number(document.querySelector(\"#packets\").textContent) < 2; i++) await wait(100);\n\
+           const t = (id) => document.getElementById(id).textContent;\n\
+           const shown = [\"status\", \"mode\", \"temp\", \"battery\", \"samples\", \"faults\", \"packets\", \"rejected\"].map(t).join(\"|\");\n\
+           document.getElementById(\"send\").click();\n\
+           for (let i = 0; i < 30 && t(\"mode\") !== \"Safe\"; i++) await wait(100);\n\
+           const log = [...document.querySelectorAll(\"#log li\")].map((l) => l.textContent);\n\
+           return shown + \" / \" + t(\"sent\") + \" / \" + t(\"mode\") + \" / \" + log.join(\"; \");\n\
+         })()",
+    );
+    let sim = sim.wait_with_output().unwrap();
+    let station = station.wait_with_output().unwrap();
+    let ground = String::from_utf8_lossy(&sim.stdout).into_owned();
+    let served = String::from_utf8_lossy(&station.stdout).into_owned();
+    assert!(served.contains("info serve: a page connected"), "{served}");
+    dashboard_shows(out.lines().next().unwrap_or(""), "", &ground);
+    if let Some(b) = browser {
+        let shown = result_line(&b).trim_matches('"').to_string();
+        let [shown, sent, mode, _log] = shown.split(" / ").collect::<Vec<_>>()[..] else {
+            panic!("{b}\n{ground}");
+        };
+        dashboard_shows(shown, "0", &ground);
+        assert_eq!((sent, mode), ("sent: Safe", "Safe"), "{b}\n{ground}\n{served}");
+        assert!(served.contains("info serve: a command of "), "{served}");
+        assert!(
+            ground.contains("ground uart2: sent SetMode seq=0 op_mode=Safe")
+                && ground.contains("info uplink: command: mode Safe"),
+            "{ground}"
+        );
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

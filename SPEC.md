@@ -1808,7 +1808,14 @@ From sitting 100. `examples/native/ground` is a ground station written in Aether
   - **The format:** the downlink itself, packet after packet. It's read back with the same framing (a `Framer` struct shared by the link and the archive).
   - **Durability:** each packet is synced before it counts as stored. `stored(seq, durable: fs.Durable)` prints `packet 3 stored: the archive has 48 bytes on disk`. Passing it the `Pending` that `append` gives is `E1505` (E.15).
   - **Restarting:** started again, the ground station reads the archive first and prints `the archive holds 3 packets, the last one 3`, then appends after them.
-- **The test:** a build test runs the satellite with `--link 8091` and the ground station built for Linux, in a directory of its own.
+- **Serving the dashboard** (from sitting 102): the ground station serves pages on port 8090 with the bridge's protocol (D.8), so the M2 dashboard works with it unchanged.
+  - **To the page:** each packet received goes to the page as a binary message, damaged or not. A page that connects gets the latest packet at once.
+  - **From the page:** each binary message from the page, such as the dashboard's `SetMode`, goes up the link as bytes, and the ground station prints `a command of N bytes sent up`.
+  - **No log lines:** the satellite's log lines don't reach the page, since the raw link carries only packets.
+  - **Tasks:** `downlink` (the link and the archive), `serve` (pages and their commands) and `forward` (packets to the page). They pass packets, the link and the page through channels.
+  - **One page at a time,** as `net.ws_server` serves them (E.12): a second page waits until the first closes.
+- **The tests:** two build tests run the satellite with `--link 8091` and the ground station built for Linux, each in a directory of its own.
   - It checks that the ground station's line for packet 2 has the values the simulator's ground side printed.
   - It checks that the archive is 16 bytes per stored packet, and that a second, short run reads it back.
-- **Not yet:** serving packets to the dashboard (sitting 102), and sending commands up.
+  - The second runs the dashboard against the ground station, in Node and, if there's a headless Chromium, in a browser. It checks the page's fields against the simulator's ground side. In the browser it presses Send: the satellite takes `SetMode`, and the page then shows Safe.
+- **Not yet:** the demo script and DEMO.md (sitting 103), several pages at once, and the satellite's log on the page.

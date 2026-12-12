@@ -19,4 +19,16 @@ python3 -m http.server 8000               # the page; any static file server wil
 
 `aether report size` shows the page's download and where the module's bytes go; `aether build --release` fails if the download after gzip is over the manifest's `[budget] download`.
 
-Then open <http://localhost:8000/web/>. A packet arrives each second. Add `--script test/eclipse.sim` to the simulator's command to watch the battery sag and the fault count climb over the first ten seconds.
+Then open <http://localhost:8000/web/>. A packet arrives each second.
+
+**Through the ground station.** The page can also be served by the ground station written in Aether (`examples/native/ground`), which speaks the bridge's protocol on the same port. Run the satellite with `--link 8091` instead of `--bridge 8090`, then the ground station:
+
+```sh
+cargo build-os                            # once, in runtime/aether_rt: the runtime for Linux programs
+cd examples/obc
+aether sim --for 600s --link 8091 &       # the satellite's downlink as raw bytes on port 8091
+cd ../native/ground
+aether build && build/main                # receives, stores in telemetry.ccsds, serves port 8090
+```
+
+The page is the same. Its log shows nothing then: a radio link carries packets, not the satellite's log lines. Add `--script test/eclipse.sim` to the simulator's command to watch the battery sag and the fault count climb over the first ten seconds.

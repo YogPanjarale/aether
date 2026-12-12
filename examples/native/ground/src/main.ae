@@ -11,9 +11,15 @@
 // once a sync has put it on disk: `stored` takes an `fs.Durable`, which only
 // a sync makes. Started again, the ground station reads the archive first
 // and carries on after the packets already there.
+//
+// It serves the M2 dashboard (`examples/web/dashboard`) on port 8090, as
+// the simulator's bridge would: each packet goes to the page as a binary
+// WebSocket message, and each binary message the page sends, a command,
+// goes up the link. A page that connects gets the last packet at once.
 
 import io.fs
 import net.tcp
+import net.ws_server
 import obc.telemetry.{Housekeeping}
 
 /// Where the simulator's raw link listens.
@@ -22,11 +28,32 @@ const LINK_PORT: UInt16 = 8091
 /// The archive, relative to where the ground station runs.
 const ARCHIVE: Str = "telemetry.ccsds"
 
+/// Where pages connect, as they would to the simulator's bridge.
+const PAGE_PORT: UInt16 = 8090
+
 /// A CCSDS primary header's length.
 const HEADER: Size = 6
 
 /// The longest packet taken, as on the satellite's side.
 const PACKET_MAX: Size = 256
+
+/// A packet as received, to pass between tasks.
+@derive(Copy)
+struct Frame {
+    bytes: [UInt8; 256]
+    len: Size
+}
+
+extend Frame {
+    fn of(data: &[UInt8]) -> Frame {
+        var f = Frame { bytes: [0; 256], len: 0 }
+        while f.len < data.len() bound 256 {
+            f.bytes[f.len] = data[f.len]
+            f.len += 1
+        }
+        f
+    }
+}
 
 /// Finds packets in a byte stream: bytes go in with `push`, and `next`
 /// says how long the packet at the front is once all of it is there.
@@ -148,6 +175,15 @@ async fn read_archive(file: &fs.File) -> (Int64, Int64) {
 
 @profile(native)
 system Ground {
+    // Packets for the page, in order.
+    channel packets: Channel<Frame, capacity = 8, overflow = drop_oldest>
+    // The latest packet, for a page that connects.
+    channel latest: Channel<Frame, capacity = 1, overflow = drop_oldest>
+    // Each new connection to the satellite, for commands to go up.
+    channel links: Channel<tcp.Stream, capacity = 1, overflow = drop_oldest>
+    // Each page that connects, for packets to go to.
+    channel pages: Channel<ws_server.Socket, capacity = 1, overflow = drop_oldest>
+
     async task downlink {
         let archive = match fs.open(ARCHIVE, fs.Access.Append).await {
             Ok(f) => f,
@@ -167,6 +203,7 @@ system Ground {
             match tcp.connect("127.0.0.1", LINK_PORT).await {
                 Ok(conn) => {
                     log.info("connected to the satellite's link")
+                    links.tx.send(conn)
                     var framer = Framer.new()
                     var open = true
                     while open {
@@ -193,6 +230,8 @@ system Ground {
                                     }
                                     // Kept as it arrived, damaged or not.
                                     let seq = sequence(frame)
+                                    packets.tx.send(Frame.of(frame))
+                                    latest.tx.send(Frame.of(frame))
                                     match archive.append(frame).await {
                                         Ok(pending) => match pending.sync().await {
                                             Ok(durable) => stored(seq, durable),
@@ -212,6 +251,73 @@ system Ground {
                 Err(e) => log.info("no link yet: {e:?}"),
             }
             sleep(1 s).await
+        }
+    }
+
+    // Pages: one at a time, as `net.ws_server` serves them. Each gets the
+    // latest packet when it connects; what it sends goes up the link.
+    async task serve {
+        let listener = match tcp.listen(PAGE_PORT) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("can't listen for pages on port 8090: {e:?}")
+                return
+            }
+        }
+        var last: Frame? = None
+        var up: tcp.Stream? = None
+        var buf: [UInt8; 64] = [0; 64]
+        loop {
+            let conn = match listener.accept().await {
+                Ok(c) => c,
+                Err(_) => return,
+            }
+            let page = match ws_server.accept(conn).await {
+                Ok(p) => p,
+                Err(e) => {
+                    log.warn("not a WebSocket: {e:?}")
+                    continue
+                }
+            }
+            log.info("a page connected")
+            pages.tx.send(page)
+            for f in latest.rx.drain() { last = Some(f) }
+            if let Some(f) = last {
+                let _ = page.send_binary(&f.bytes[0..f.len]).await
+            }
+            loop {
+                match page.recv(&var buf).await {
+                    ws_server.Message.Binary(n) => {
+                        for l in links.rx.drain() { up = Some(l) }
+                        match up {
+                            Some(l) => match l.write_all(&buf[0..n]).await {
+                                Ok(()) => log.info("a command of {n} bytes sent up"),
+                                Err(e) => log.warn("command not sent: {e:?}"),
+                            },
+                            None => log.warn("command not sent: no link"),
+                        }
+                    }
+                    ws_server.Message.Text(_) => {}
+                    ws_server.Message.TooBig(n) => log.warn("dropped a message of {n} bytes"),
+                    ws_server.Message.Closed => break,
+                }
+            }
+            log.info("the page closed")
+        }
+    }
+
+    // Packets to the page that connected last.
+    async task forward {
+        var page: ws_server.Socket? = None
+        loop {
+            let f = packets.rx.recv().await
+            for p in pages.rx.drain() { page = Some(p) }
+            if let Some(p) = page {
+                match p.send_binary(&f.bytes[0..f.len]).await {
+                    Ok(()) => {}
+                    Err(_) => { page = None }
+                }
+            }
         }
     }
 }
