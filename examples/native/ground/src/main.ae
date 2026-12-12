@@ -4,12 +4,23 @@
 // header's length field, and decodes it with the satellite's own
 // `Housekeeping` definition. If the simulator isn't running, it tries again
 // each second.
+//
+// It keeps every packet it receives, as it arrived, in `telemetry.ccsds`
+// where it runs: the archive is the downlink itself, packet after packet,
+// so it's read back with the same framing. A packet counts as stored only
+// once a sync has put it on disk: `stored` takes an `fs.Durable`, which only
+// a sync makes. Started again, the ground station reads the archive first
+// and carries on after the packets already there.
 
+import io.fs
 import net.tcp
 import obc.telemetry.{Housekeeping}
 
 /// Where the simulator's raw link listens.
 const LINK_PORT: UInt16 = 8091
+
+/// The archive, relative to where the ground station runs.
+const ARCHIVE: Str = "telemetry.ccsds"
 
 /// A CCSDS primary header's length.
 const HEADER: Size = 6
@@ -17,11 +28,60 @@ const HEADER: Size = 6
 /// The longest packet taken, as on the satellite's side.
 const PACKET_MAX: Size = 256
 
-/// A packet's total length from its primary header: the data length field
-/// counts the bytes after the header, less one.
-fn packet_length(header: &[UInt8]) -> Size {
-    let count = (header[4] as Size) * 256 + (header[5] as Size)
-    HEADER + count + 1
+/// Finds packets in a byte stream: bytes go in with `push`, and `next`
+/// says how long the packet at the front is once all of it is there.
+struct Framer {
+    bytes: [UInt8; 512]
+    have: Size
+}
+
+extend Framer {
+    fn new() -> Framer {
+        Framer { bytes: [0; 512], have: 0 }
+    }
+
+    /// Adds `data` after what's there. If the buffer fills with no whole
+    /// packet in it, what it held is dropped.
+    fn push(&var self, data: &[UInt8]) {
+        var i: Size = 0
+        while i < data.len() bound 512 {
+            if self.have == self.bytes.len() {
+                self.have = 0
+            }
+            self.bytes[self.have] = data[i]
+            self.have += 1
+            i += 1
+        }
+    }
+
+    /// The length of the whole packet at the front, if there is one. A
+    /// header claiming more than `PACKET_MAX` bytes drops what was held.
+    fn next(&var self) -> Size? {
+        if self.have < HEADER {
+            return None
+        }
+        let count = (self.bytes[4] as Size) * 256 + (self.bytes[5] as Size)
+        let total = HEADER + count + 1
+        if total > PACKET_MAX {
+            log.warn("a packet of {total} bytes; dropping what was received")
+            self.have = 0
+            return None
+        }
+        if self.have < total {
+            return None
+        }
+        Some(total)
+    }
+
+    /// Removes the first `total` bytes.
+    fn take(&var self, total: Size) {
+        var j: Size = 0
+        while j + total < self.have bound 512 {
+            self.bytes[j] = self.bytes[j + total]
+            j += 1
+        }
+        self.have -= total
+    }
 }
 
 /// The packet's sequence count: the low 14 bits of bytes 2 and 3.
@@ -48,12 +108,58 @@ fn receive(bytes: &[UInt8]) -> Bool {
     }
 }
 
+/// Says a packet is safe: on disk, with the archive up to `durable.end()`.
+fn stored(seq: Int64, durable: fs.Durable) {
+    let bytes = durable.end()
+    log.info("packet {seq} stored: the archive has {bytes} bytes on disk")
+}
+
+/// Reads the archive from the start: how many packets it holds, and the
+/// last one's sequence count.
+async fn read_archive(file: &fs.File) -> (Int64, Int64) {
+    var framer = Framer.new()
+    var buf: [UInt8; 256] = [0; 256]
+    var packets: Int64 = 0
+    var last: Int64 = -1
+    var offset: UInt64 = 0
+    loop {
+        let n = match file.read_at(&var buf, offset).await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        if n == 0 {
+            break
+        }
+        offset += n as UInt64
+        framer.push(&buf[0..n])
+        var more = true
+        while more bound 64 {
+            more = false
+            if let Some(total) = framer.next() {
+                last = sequence(&framer.bytes[0..total])
+                packets += 1
+                framer.take(total)
+                more = true
+            }
+        }
+    }
+    (packets, last)
+}
+
 @profile(native)
 system Ground {
     async task downlink {
-        // Bytes received and not yet taken as packets.
-        var pending: [UInt8; 512] = [0; 512]
-        var have: Size = 0
+        let archive = match fs.open(ARCHIVE, fs.Access.Append).await {
+            Ok(f) => f,
+            Err(e) => {
+                log.error("can't open the archive: {e:?}")
+                return
+            }
+        }
+        let (kept, last) = read_archive(&archive).await
+        if kept > 0 {
+            log.info("the archive holds {kept} packets, the last one {last}")
+        }
         var buf: [UInt8; 256] = [0; 256]
         var received: Int64 = 0
         var rejected: Int64 = 0
@@ -61,7 +167,7 @@ system Ground {
             match tcp.connect("127.0.0.1", LINK_PORT).await {
                 Ok(conn) => {
                     log.info("connected to the satellite's link")
-                    have = 0
+                    var framer = Framer.new()
                     var open = true
                     while open {
                         let n = match conn.read(&var buf).await {
@@ -72,39 +178,31 @@ system Ground {
                             open = false
                             continue
                         }
-                        var i: Size = 0
-                        while i < n bound 256 {
-                            if have == pending.len() {
-                                // Nothing sensible fills the buffer: start again.
-                                have = 0
-                            }
-                            pending[have] = buf[i]
-                            have += 1
-                            i += 1
-                        }
+                        framer.push(&buf[0..n])
                         // Take every whole packet at the front.
                         var more = true
                         while more bound 64 {
                             more = false
-                            if have >= HEADER {
-                                let total = packet_length(&pending[0..HEADER])
-                                if total > PACKET_MAX {
-                                    log.warn("a packet of {total} bytes; dropping what was received")
-                                    have = 0
-                                } else if have >= total {
-                                    if receive(&pending[0..total]) {
+                            if let Some(total) = framer.next() {
+                                {
+                                    let frame = &framer.bytes[0..total]
+                                    if receive(frame) {
                                         received += 1
                                     } else {
                                         rejected += 1
                                     }
-                                    var j: Size = 0
-                                    while j + total < have bound 512 {
-                                        pending[j] = pending[j + total]
-                                        j += 1
+                                    // Kept as it arrived, damaged or not.
+                                    let seq = sequence(frame)
+                                    match archive.append(frame).await {
+                                        Ok(pending) => match pending.sync().await {
+                                            Ok(durable) => stored(seq, durable),
+                                            Err(e) => log.error("can't sync the archive: {e:?}"),
+                                        },
+                                        Err(e) => log.error("can't write the archive: {e:?}"),
                                     }
-                                    have -= total
-                                    more = true
                                 }
+                                framer.take(total)
+                                more = true
                             }
                         }
                     }

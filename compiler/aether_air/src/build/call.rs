@@ -29,18 +29,9 @@ impl Fb<'_, '_> {
         }
         // Arrays passed where slices are wanted.
         let params: Vec<Option<Ty>> = match &callee {
-            Callee::Fn(f) => {
-                let g = self.cx.module.function(*f);
-                (1..=g.params)
-                    .map(|i| g.locals.get(i as usize).map(|l| l.ty.clone()))
-                    .collect()
-            }
-            Callee::Start(f) => {
-                let g = self.cx.module.function(*f);
-                std::iter::once(None)
-                    .chain((1..=g.params).map(|i| g.locals.get(i as usize).map(|l| l.ty.clone())))
-                    .collect()
-            }
+            Callee::Fn(f) => self.wanted(*f),
+            // The frame comes first.
+            Callee::Start(f) => std::iter::once(None).chain(self.wanted(*f)).collect(),
             Callee::Poll(_) => Vec::new(),
             Callee::Builtin(Builtin::UartWrite) => {
                 vec![
@@ -99,6 +90,38 @@ impl Fb<'_, '_> {
                 self.set_flag(dest.local, true);
             }
         }
+    }
+
+    /// The types `f`'s parameters want, where an argument may need
+    /// coercing: from its signature, so that it doesn't matter whether its
+    /// body has been built yet. `None` for `self`, which never needs it.
+    fn wanted(&mut self, f: FnId) -> Vec<Option<Ty>> {
+        let sig = self
+            .cx
+            .defs
+            .get(&f)
+            .and_then(|d| match self.cx.types.items.get(d) {
+                Some(aether_types::ItemSig::Fn(sig)) => Some(sig),
+                _ => None,
+            });
+        if let Some(sig) = sig {
+            let has_self = sig.self_param.is_some();
+            let params: Vec<aether_types::Ty> = sig.params.iter().map(|(_, t)| t.clone()).collect();
+            let mut out: Vec<Option<Ty>> = Vec::new();
+            if has_self {
+                out.push(None);
+            }
+            for t in &params {
+                out.push(Some(self.cx.ty(t)));
+            }
+            return out;
+        }
+        // Functions the compiler makes, such as `par` bodies, are built
+        // before they're called.
+        let g = self.cx.module.function(f);
+        (1..=g.params)
+            .map(|i| g.locals.get(i as usize).map(|l| l.ty.clone()))
+            .collect()
     }
 
     /// `f(args).await`: starts the call in a frame that is a local of

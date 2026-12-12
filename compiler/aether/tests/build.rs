@@ -2109,7 +2109,9 @@ fn gdb_shows_aether_source_and_values() {
 /// downlink as bytes over the raw link (`aether sim --link 8091`), and
 /// `examples/native/ground`, built for Linux, connects, finds the packets in
 /// the byte stream and decodes them with the satellite's `Housekeeping`.
-/// What it prints matches what the simulator's own ground side printed.
+/// What it prints matches what the simulator's own ground side printed, and
+/// it keeps the packets durably in its archive, which it reads back when
+/// started again.
 #[test]
 fn the_ground_station_receives_the_satellites_downlink() {
     let Some(rt) = aether_tests::build_os_runtime() else {
@@ -2142,8 +2144,10 @@ fn the_ground_station_receives_the_satellites_downlink() {
     let sim = sim.spawn().unwrap();
     // It tries the link each second until the simulator is up, and gives up
     // on this run when it closes.
+    // In its own directory, where it keeps `telemetry.ccsds`.
     let ground = Command::new(dir.join("main"))
         .args(["--for", "12s"])
+        .current_dir(&dir)
         .output()
         .unwrap();
     let sim = sim.wait_with_output().unwrap();
@@ -2180,5 +2184,33 @@ fn the_ground_station_receives_the_satellites_downlink() {
         "{got}"
     );
     assert!(got.contains("packets, 0 rejected"), "{got}");
+    // Each packet is stored after a sync, and the archive is the packets as
+    // they arrived: 16 bytes each.
+    let stored = got
+        .lines()
+        .filter(|l| l.contains(" stored: the archive has "))
+        .count();
+    let archive = std::fs::read(dir.join("telemetry.ccsds")).unwrap();
+    assert!(stored >= 2, "{got}");
+    assert_eq!(archive.len(), stored * 16, "{got}");
+    let last = got.lines().rfind(|l| l.contains(" stored: ")).unwrap();
+    assert!(
+        last.ends_with(&format!("the archive has {} bytes on disk", stored * 16)),
+        "{got}"
+    );
+    // Started again, it reads the archive back first.
+    let again = Command::new(dir.join("main"))
+        .args(["--for", "100ms"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let again = String::from_utf8_lossy(&again.stdout).into_owned();
+    let seq = archive[archive.len() - 16 + 3];
+    assert!(
+        again.contains(&format!(
+            "info downlink: the archive holds {stored} packets, the last one {seq}"
+        )),
+        "{again}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }

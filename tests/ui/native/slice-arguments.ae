@@ -1,0 +1,34 @@
+//@ run-pass
+//@ run-for: 10ms
+// An array passed where a method or function wants a slice, borrowed or
+// exclusive, coerces whichever order the functions are lowered in, and
+// through an `async` call too: the parameter types come from the
+// signature, not from the lowered callee.
+
+struct F { h: Int32 }
+extend F {
+    async fn fill(&self, buf: &var [UInt8]) -> Size { buf.len() }
+    fn fill_now(&self, buf: &var [UInt8]) -> Size { buf.len() }
+}
+async fn by_ref(f: &F) -> Size {
+    var buf: [UInt8; 4] = [0; 4]
+    f.fill(&var buf).await
+}
+fn by_ref_now(f: &F) -> Size {
+    var buf: [UInt8; 4] = [0; 4]
+    f.fill_now(&var buf)
+}
+async fn by_value(f: F) -> Size {
+    var buf: [UInt8; 4] = [0; 4]
+    f.fill(&var buf).await
+}
+@profile(native)
+system S {
+    async task main {
+        let f = F { h: 1 }
+        let a = by_ref(&f).await
+        let b = by_ref_now(&f)
+        let c = by_value(f).await
+        log.info("{a} {b} {c}")
+    }
+}

@@ -37,6 +37,7 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         std_adts: HashMap::new(),
         copy: HashMap::new(),
         fns: HashMap::new(),
+        defs: HashMap::new(),
         items: HashMap::new(),
     };
     cx.module.board = program
@@ -66,6 +67,7 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
             cx.module.functions[id.0 as usize].frame = Some(Frame::default());
         }
         cx.fns.insert(d, id);
+        cx.defs.insert(id, d);
         bodies.push((d, path, id));
     }
     for (d, path, id) in bodies {
@@ -111,6 +113,8 @@ pub(crate) struct Cx<'a> {
     /// Which ADTs are `Copy`.
     copy: HashMap<AdtId, bool>,
     fns: HashMap<DefId, FnId>,
+    /// The other way: the definition each source function comes from.
+    defs: HashMap<FnId, DefId>,
     /// Channels and pools, by their resolved name.
     items: HashMap<LocalId, SysItem>,
 }

@@ -1804,5 +1804,11 @@ From sitting 100. `examples/native/ground` is a ground station written in Aether
     [1.413 s] info downlink: packet 1: Nominal, 22.02 °C, 3.934 V, 0 faults
     ```
   - **Bad input:** a rejected packet is a `warn` line. A header claiming more than 256 bytes drops what was received.
-- **The test:** a build test runs the satellite with `--link 8091` and the ground station built for Linux. It checks that the ground station's line for packet 2 has the values the simulator's ground side printed.
-- **Not yet:** storing packets (sitting 101), serving them to the dashboard (102), and sending commands up.
+- **The archive** (from sitting 101): each packet is appended, as it arrived, to `telemetry.ccsds` where the ground station runs.
+  - **The format:** the downlink itself, packet after packet. It's read back with the same framing (a `Framer` struct shared by the link and the archive).
+  - **Durability:** each packet is synced before it counts as stored. `stored(seq, durable: fs.Durable)` prints `packet 3 stored: the archive has 48 bytes on disk`. Passing it the `Pending` that `append` gives is `E1505` (E.15).
+  - **Restarting:** started again, the ground station reads the archive first and prints `the archive holds 3 packets, the last one 3`, then appends after them.
+- **The test:** a build test runs the satellite with `--link 8091` and the ground station built for Linux, in a directory of its own.
+  - It checks that the ground station's line for packet 2 has the values the simulator's ground side printed.
+  - It checks that the archive is 16 bytes per stored packet, and that a second, short run reads it back.
+- **Not yet:** serving packets to the dashboard (sitting 102), and sending commands up.
