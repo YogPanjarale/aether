@@ -93,7 +93,7 @@ Chosen by the owner after M3, one row at a time from "Deferred until after M3".
 
 | Sittings | Work |
 | --- | --- |
-| 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). A REPL is a later row of its own |
+| 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). Done. A REPL is a later row of its own |
 
 ## Cuts if behind
 
@@ -316,3 +316,7 @@ AIR stays in every case: every target depends on it.
   - **Where it starts:** at sitting 83, ending around 113, now that all of M2's buffer (77–82) is used. (Written as 78 and 108 before sittings 78 to 82 used the buffer.)
   - **Riskiest rows:** scoped threads (a new analysis with no M1 or M2 counterpart) and `Text`, which also brings text formatting.
 - **Sitting 104 (after M3: JIT row 1 of 2):** the owner chose the JIT for development. `aether sim --jit` checks the program, measures its stacks from object code in memory (so `E0501` still stops it), and runs `main` in LLVM's MCJIT inside `aether`, with the simulator's runtime linked once into `libaether_rt_jit.so` and loaded. The demo's output is byte-for-byte the linked simulator's, and a test checks that. `sim --for 10ms` on the demo took about 0.12 s against 0.45 s, the link being most of the difference. On plan.
+- **Sitting 105 (JIT row 2 of 2, closing it):**
+  - **`report schedule`:** its estimating run is now `aether sim --jit --timing` in a child process; a program for a board keeps the linked build. On `tests/ui/m1/report-schedule-estimates.ae` the report took about 0.53 s against 0.8–1.2 s.
+  - **The UI tests:** `run-pass` tests run their debug build in the JIT and their release build linked, and the two must match, so all 29 also check the JIT against linked code. The UI suite took 18.8 s against 28.5 s, one run each.
+  - **`aether sim --timing`** is added. **The JIT row took its 2 sittings.** A REPL stays deferred.

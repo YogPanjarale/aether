@@ -759,7 +759,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether build [--release] [--sim] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. From sitting 89, a native program (Appendix E.10) is linked into a Linux program instead, unless `--sim` asks for the simulator. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js`. From sitting 98, a debug build carries debug information for a debugger, except for a web page (Appendix E.17) |
 | `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
 | `aether monitor [--for <duration>] [--from <file>] <file.ae>` | The ground station for a program on the board (Appendix B.2): reads the board's USB serial port (in WSL, through PowerShell), prints its log and fault lines, and decodes the packets it writes to `usb` as `aether sim`'s ground side does (`[t] ground usb: …`). The board's measured times are saved, not printed, in `target/rp2040/timing.txt` (outside a project, `build/<file>.timing.txt`) for `report schedule`. `--for` stops after that much wall time; `--from` reads a saved capture of the port instead |
-| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--bridge <port>] [--link <port>] [--jit] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's. `--jit` runs it in LLVM's JIT instead of building it (section 11.4) |
+| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--bridge <port>] [--link <port>] [--timing] [--jit] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's. `--jit` runs it in LLVM's JIT instead of building it (section 11.4) |
 | `aether new <name>` | Creates a project (section 11.3) |
 | `aether explain <code>` | Prints a longer explanation of a diagnostic code (section 14), with an example for the codes the demo shows. An unknown code is a usage error |
 
@@ -873,6 +873,10 @@ From sitting 104. A tool for development: `aether sim --jit` runs a simulator pr
 - **Output and exit codes** are the linked simulator's. A test runs the demo with its eclipse script and a program a fault stops both ways and compares them.
 - **Time:** the demo's `aether sim --for 10ms` took about 0.12 s with `--jit` and 0.45 s without, most of the difference being the link, on the development machine in WSL. The first run after the runtime changes takes about 2 s more, for the shared library.
 - **Only on x86-64 Linux** so far, where the runtime's static library is position-independent.
+- **Where it's used** (from sitting 105):
+  - **`report schedule`** runs its estimating run this way (section 12.3), in a process of its own so the program's output doesn't mix with the report.
+  - **The UI tests:** `run-pass` tests run their debug build with `aether sim --jit` and their release build linked, which must give the same output. So every such test also compares the JIT with a linked program.
+- **`--timing`** on `aether sim` passes the simulator's `--timing` on (section 11.1), for tools such as `report schedule`.
 
 ## 12. Output formats
 
@@ -953,7 +957,7 @@ Schedule report · system Two · profile realtime
 
 **Assumptions:** the section lists every `@wcet` and every task without one (`no @wcet`). It's left out if there are none.
 
-**Estimates.** If a task has no `@wcet`, the command builds the program (debug), runs it on the simulator for 10 s with `--timing` (section 11.1), and uses each such task's longest measured activation as its execution time:
+**Estimates.** If a task has no `@wcet`, the command runs the program (debug) on the simulator for 10 s with `--timing` (section 11.1): in the JIT, as `aether sim --jit --timing` in a process of its own (from sitting 105, section 11.4), or for a program for a board, built for the simulator and linked. It uses each such task's longest measured activation as its execution time:
 
 - The estimate, and every response and slack that depends on one (the task's own, or an interfering task's), is written with a leading `~`. A response that passes the period is written `> ~R`, with slack `< 0`.
 - A task that was never released in the run stays unanalysed.

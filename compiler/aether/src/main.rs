@@ -71,6 +71,7 @@ Sim options:
   --bridge <port>    Run in real time; packets to WebSocket clients on the port
   --link <port>      Run in real time; packets as bytes to TCP clients on the port
   --jit              Run in LLVM's JIT, without writing or linking the program
+  --timing           Print each task's measured time at the end (for tools)
   --release          Run the optimised build
 
 Monitor options:
@@ -397,7 +398,7 @@ fn report(t: &Target, kind: &str) -> ExitCode {
                 .flatten();
             let measured = match on_board {
                 Some(m) => Some((m, aether_analysis::Measured::Board)),
-                None => measure(&module).map(|m| (m, aether_analysis::Measured::Simulator)),
+                None => measure(&module, &t.file).map(|m| (m, aether_analysis::Measured::Simulator)),
             };
             aether_analysis::schedule_report(
                 &program,
@@ -537,11 +538,15 @@ fn timing_lines(text: &str) -> Vec<(String, String, u64, i64)> {
         .collect()
 }
 
-/// For `report schedule`: if a task has no `@wcet`, builds the program,
-/// runs it on the simulator with `--timing`, and returns each task's
-/// measured time as `(system, task, activations, longest in ns)`. If it
-/// can't, says why on stderr and returns `None`.
-fn measure(module: &aether_air::Module) -> Option<Vec<(String, String, u64, i64)>> {
+/// For `report schedule`: if a task has no `@wcet`, runs the program on
+/// the simulator with `--timing`, and returns each task's measured time as
+/// `(system, task, activations, longest in ns)`. If it can't, says why on
+/// stderr and returns `None`.
+///
+/// A simulator program runs in the JIT (`aether sim --jit`, in a process of
+/// its own, so its output doesn't mix with the report). A program for a
+/// board, which `sim` doesn't take, is built for the simulator and linked.
+fn measure(module: &aether_air::Module, file: &str) -> Option<Vec<(String, String, u64, i64)>> {
     if module
         .systems
         .iter()
@@ -549,6 +554,30 @@ fn measure(module: &aether_air::Module) -> Option<Vec<(String, String, u64, i64)
         .all(|t| t.wcet_ns.is_some())
     {
         return None;
+    }
+    if module.board.is_none() || module.board.as_deref() == Some("SimSat") {
+        let output = std::env::current_exe()
+            .map_err(|e| e.to_string())
+            .and_then(|exe| {
+                std::process::Command::new(exe)
+                    .args([
+                        "sim",
+                        "--jit",
+                        "--timing",
+                        "--for",
+                        aether_analysis::ESTIMATE_RUN,
+                        file,
+                    ])
+                    .output()
+                    .map_err(|e| format!("couldn't run the simulator: {e}"))
+            });
+        return match output {
+            Ok(o) => timed(&o),
+            Err(why) => {
+                eprintln!("warning: tasks without @wcet aren't estimated: {why}");
+                None
+            }
+        };
     }
     let dir = std::env::temp_dir().join(format!("aether-measure-{}", std::process::id()));
     let request = aether_air::backend::Request {
@@ -569,14 +598,25 @@ fn measure(module: &aether_air::Module) -> Option<Vec<(String, String, u64, i64)
                 .map_err(|e| format!("couldn't run the simulator: {e}"))
         });
     let _ = std::fs::remove_dir_all(&dir);
-    let output = match result {
-        Ok(o) => o,
+    match result {
+        Ok(o) => timed(&o),
         Err(why) => {
             eprintln!("warning: tasks without @wcet aren't estimated: {why}");
-            return None;
+            None
         }
-    };
+    }
+}
+
+/// The `timing` lines of a measuring run, with a warning if it stopped
+/// early.
+fn timed(output: &std::process::Output) -> Option<Vec<(String, String, u64, i64)>> {
     let measured = timing_lines(&String::from_utf8_lossy(&output.stdout));
+    if measured.is_empty() && !output.status.success() {
+        let why = String::from_utf8_lossy(&output.stderr);
+        let why = why.lines().next().unwrap_or("the simulator failed");
+        eprintln!("warning: tasks without @wcet aren't estimated: {why}");
+        return None;
+    }
     if !output.status.success() {
         eprintln!(
             "warning: the simulator stopped early while measuring tasks without @wcet; the estimates cover the time before that"
@@ -1014,12 +1054,14 @@ fn sim(args: &[&str]) -> ExitCode {
     let mut bridge = None;
     let mut raw_link = None;
     let mut jit = false;
+    let mut timing = false;
     let mut opt = aether_air::backend::OptLevel::Debug;
     let mut i = 0;
     while i < args.len() {
         match (args[i], args.get(i + 1)) {
             ("--release", _) => opt = aether_air::backend::OptLevel::Release,
             ("--jit", _) => jit = true,
+            ("--timing", _) => timing = true,
             ("--for", Some(d)) => {
                 run_for = d.to_string();
                 i += 1;
@@ -1069,6 +1111,9 @@ fn sim(args: &[&str]) -> ExitCode {
     }
     if trace {
         run_args.push("--trace".into());
+    }
+    if timing {
+        run_args.push("--timing".into());
     }
     if let Some(f) = trace_file {
         run_args.extend(["--trace-file".into(), f.to_string()]);

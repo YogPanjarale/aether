@@ -5,9 +5,12 @@
 //!
 //! - `//@ check-pass`: `aether check` must succeed.
 //! - `//@ check-fail`: `aether check` must fail with errors (exit code 1).
-//! - `//@ run-pass`: `aether build` must succeed; then the program runs on
-//!   the simulator, and its output is compared instead of the compiler's.
-//!   The release build runs too, and must give the same output.
+//! - `//@ run-pass`: the program runs on the simulator in LLVM's JIT
+//!   (`aether sim --jit`), and its output, less `sim`'s summary line, is
+//!   compared instead of the compiler's. The release build is built with
+//!   `aether build`, which must succeed silently, and run too, and must give
+//!   the same output: so each test also compares the JIT with a linked
+//!   program.
 //!   `//@ run-for: <duration>` sets its `--for` (default `1s`), and
 //!   `//@ run-exit: <code>` the exit code it must give (default 0).
 //!   `//@ script: <file>` runs it with `--script`, the file being next to
@@ -492,17 +495,17 @@ fn temp_dir(rel: &str) -> PathBuf {
         .join(rel.replace('/', "_"))
 }
 
-/// `aether build`s a `run-pass` test into a temporary directory, then runs
-/// it. The build must succeed without output. The release build is made
-/// and run too, and must behave the same.
+/// Runs a `run-pass` test's debug build in the JIT, then `aether build`s
+/// its release build into a temporary directory and runs that, which must
+/// behave the same.
 fn build_and_run(config: &Config, rel: &str, d: &Directives) -> Result<std::process::Output, String> {
-    let debug = build_and_run_one(config, rel, d, false)?;
+    let debug = run_in_jit(config, rel, d)?;
     let release = build_and_run_one(config, rel, d, true)?;
     if (&release.stdout, &release.stderr, release.status.code())
         != (&debug.stdout, &debug.stderr, debug.status.code())
     {
         return Err(format!(
-            "the release build behaves differently (exit {:?}):\n{}",
+            "the release build, linked, behaves differently from the debug build in the JIT (exit {:?}):\n{}",
             release.status.code(),
             diff(
                 &String::from_utf8_lossy(&debug.stdout),
@@ -511,6 +514,46 @@ fn build_and_run(config: &Config, rel: &str, d: &Directives) -> Result<std::proc
         ));
     }
     Ok(debug)
+}
+
+/// `aether sim --jit` on a `run-pass` test, with its `--for` and
+/// `--script`, without the summary line `sim` adds.
+fn run_in_jit(config: &Config, rel: &str, d: &Directives) -> Result<std::process::Output, String> {
+    let mut run = Command::new(&config.aether);
+    run.args(["sim", "--jit", "--for", d.run_for.as_deref().unwrap_or("1s")]);
+    if let Some(s) = &d.script {
+        run.arg("--script").arg(script_path(config, rel, s));
+    }
+    run.arg(rel);
+    if let Some(rt) = &config.runtime {
+        run.env("AETHER_RT_LIB", rt);
+    }
+    let mut out = run
+        .current_dir(&config.root)
+        .output()
+        .map_err(|e| format!("cannot run {}: {e}", config.aether.display()))?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let kept: String = text.split_inclusive('\n').filter(|l| !is_summary(l)).collect();
+    out.stdout = kept.into_bytes();
+    Ok(out)
+}
+
+/// Whether `line` is the summary line `aether sim` adds:
+/// `[t] finished · …` or `[t] stopped early · …`.
+fn is_summary(line: &str) -> bool {
+    line.starts_with('[')
+        && (line.contains("] finished · ") || line.contains("] stopped early · "))
+        && line.trim_end().ends_with("refused as busy")
+}
+
+/// A test's `//@ script:` file, next to the test.
+fn script_path(config: &Config, rel: &str, script: &str) -> std::path::PathBuf {
+    config
+        .root
+        .join(rel)
+        .parent()
+        .map(|p| p.join(script))
+        .unwrap_or_default()
 }
 
 fn build_and_run_one(
@@ -548,13 +591,7 @@ fn build_and_run_one(
     let mut run = Command::new(&exe);
     run.args(["--for", d.run_for.as_deref().unwrap_or("1s")]);
     if let Some(s) = &d.script {
-        let at = config
-            .root
-            .join(rel)
-            .parent()
-            .map(|p| p.join(s))
-            .unwrap_or_default();
-        run.arg("--script").arg(at);
+        run.arg("--script").arg(script_path(config, rel, s));
     }
     let run = run
         .output()
@@ -592,6 +629,18 @@ fn diff(expected: &str, actual: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_summary_line_is_dropped() {
+        assert!(is_summary(
+            "[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy\n"
+        ));
+        assert!(is_summary(
+            "[250 ms] stopped early · 1 deadline miss · 1 fault · 1 packet received · 1 write refused as busy"
+        ));
+        assert!(!is_summary("[1 s] info main: finished · done\n"));
+        assert!(!is_summary("expect line 3: met\n"));
+    }
 
     fn mode(source: &str) -> Result<Mode, String> {
         parse_directives(source).map(|d| d.mode)
