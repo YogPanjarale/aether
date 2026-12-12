@@ -2104,3 +2104,81 @@ fn gdb_shows_aether_source_and_values() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The ground station (SPEC E.18): the simulated satellite sends its
+/// downlink as bytes over the raw link (`aether sim --link 8091`), and
+/// `examples/native/ground`, built for Linux, connects, finds the packets in
+/// the byte stream and decodes them with the satellite's `Housekeeping`.
+/// What it prints matches what the simulator's own ground side printed.
+#[test]
+fn the_ground_station_receives_the_satellites_downlink() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-ground-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir"])
+        .arg(&dir)
+        .arg("examples/native/ground/src/main.ae")
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let mut sim = Command::new(env!("CARGO_BIN_EXE_aether"));
+    sim.args(["sim", "--for", "4s", "--link", "8091", "examples/obc/src/main.ae"])
+        .current_dir(root)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some(rt) = aether_tests::build_runtime() {
+        sim.env("AETHER_RT_LIB", rt);
+    }
+    let sim = sim.spawn().unwrap();
+    // It tries the link each second until the simulator is up, and gives up
+    // on this run when it closes.
+    let ground = Command::new(dir.join("main"))
+        .args(["--for", "12s"])
+        .output()
+        .unwrap();
+    let sim = sim.wait_with_output().unwrap();
+    let sat = String::from_utf8_lossy(&sim.stdout).into_owned();
+    let got = String::from_utf8_lossy(&ground.stdout).into_owned();
+    // Packet 2 on both sides: the ground station's line has the same
+    // values as the simulator's.
+    let theirs = sat
+        .lines()
+        .find(|l| l.contains("Housekeeping seq=2 "))
+        .unwrap_or_else(|| panic!("no packet 2 at the simulator's ground side:\n{sat}"));
+    let field = |name: &str| {
+        let at = theirs.find(&format!("{name}=")).unwrap() + name.len() + 1;
+        let rest = &theirs[at..];
+        let end = rest
+            .find(" faults=")
+            .or_else(|| rest.find(" samples="))
+            .unwrap_or(rest.len());
+        rest[..end].split(' ').take(2).collect::<Vec<_>>().join(" ")
+    };
+    let want = format!(
+        "info downlink: packet 2: {}, {}, {}, {} faults",
+        field("op_mode").split(' ').next().unwrap(),
+        field("temp"),
+        field("battery"),
+        field("faults").split(' ').next().unwrap(),
+    );
+    assert!(
+        got.contains(&want),
+        "no `{want}` in:\n{got}\nthe simulator:\n{sat}"
+    );
+    assert!(
+        got.contains("info downlink: connected to the satellite's link"),
+        "{got}"
+    );
+    assert!(got.contains("packets, 0 rejected"), "{got}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -25,6 +25,17 @@ pub const ADDRESS_IN_USE: i64 = -3;
 pub const UNSUPPORTED: i64 = -4;
 /// Anything else.
 pub const FAILED: i64 = -5;
+/// Nothing listens at the address `connect` was given.
+pub const REFUSED: i64 = -6;
+
+/// The IPv4 address `host` names, in network order: a dotted address such
+/// as `127.0.0.1`, or `localhost`.
+pub fn ipv4(host: &[u8]) -> Option<u32> {
+    let host = core::str::from_utf8(host).ok()?;
+    let host = if host == "localhost" { "127.0.0.1" } else { host };
+    let a: core::net::Ipv4Addr = host.parse().ok()?;
+    Some(u32::from_ne_bytes(a.octets()))
+}
 
 /// A socket's key, for `io_event`: above the keys the loop uses for its own
 /// descriptors.
@@ -57,6 +68,9 @@ pub mod os {
     const ECONNRESET: i32 = 104;
     const EPIPE: i32 = 32;
     const ECONNABORTED: i32 = 103;
+    const ECONNREFUSED: i32 = 111;
+    const EINPROGRESS: i32 = 115;
+    const SO_ERROR: i32 = 4;
 
     #[repr(C)]
     struct SockAddrIn {
@@ -81,6 +95,9 @@ pub mod os {
         fn listen(fd: i32, backlog: i32) -> i32;
         fn accept4(fd: i32, addr: *mut SockAddrIn, len: *mut u32, flags: i32) -> i32;
         fn getsockname(fd: i32, addr: *mut SockAddrIn, len: *mut u32) -> i32;
+        fn getpeername(fd: i32, addr: *mut SockAddrIn, len: *mut u32) -> i32;
+        fn connect(fd: i32, addr: *const SockAddrIn, len: u32) -> i32;
+        fn getsockopt(fd: i32, level: i32, name: i32, value: *mut c_void, len: *mut u32) -> i32;
         fn recv(fd: i32, buf: *mut c_void, len: usize, flags: i32) -> isize;
         fn send(fd: i32, buf: *const c_void, len: usize, flags: i32) -> isize;
         fn close(fd: i32) -> i32;
@@ -104,6 +121,7 @@ pub mod os {
         match errno() {
             EAGAIN | EINTR => WOULD_BLOCK,
             ECONNRESET | EPIPE | ECONNABORTED => CLOSED,
+            ECONNREFUSED => REFUSED,
             EADDRINUSE => ADDRESS_IN_USE,
             _ => FAILED,
         }
@@ -149,6 +167,64 @@ pub mod os {
                 return FAILED as i32;
             }
             fd
+        }
+    }
+
+    /// Starts connecting to `host` (`len` bytes: see [`ipv4`]) on `port`:
+    /// the socket, still connecting, or a negative result.
+    /// [`aether_rt_tcp_connected`] says when it's done.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_tcp_connect(host: *const u8, len: i64, port: u32) -> i32 {
+        let host = unsafe { core::slice::from_raw_parts(host, len.max(0) as usize) };
+        let Some(ip) = ipv4(host) else {
+            return FAILED as i32;
+        };
+        unsafe {
+            let fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+            if fd < 0 {
+                return FAILED as i32;
+            }
+            let addr = SockAddrIn {
+                family: AF_INET as u16,
+                port: (port as u16).to_be(),
+                addr: ip,
+                zero: [0; 8],
+            };
+            if connect(fd, &addr, size_of::<SockAddrIn>() as u32) != 0 && errno() != EINPROGRESS {
+                let why = failure();
+                close(fd);
+                return why as i32;
+            }
+            if !watch(fd) {
+                close(fd);
+                return FAILED as i32;
+            }
+            fd
+        }
+    }
+
+    /// Whether `fd`'s connection is made: 0 when it is, [`WOULD_BLOCK`]
+    /// while it's still being made, or a negative result if it failed.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_tcp_connected(fd: i32) -> i64 {
+        let mut peer = SockAddrIn {
+            family: 0,
+            port: 0,
+            addr: 0,
+            zero: [0; 8],
+        };
+        let mut len = size_of::<SockAddrIn>() as u32;
+        if unsafe { getpeername(fd, &mut peer, &mut len) } == 0 {
+            return 0;
+        }
+        let mut err: i32 = 0;
+        let mut size = 4u32;
+        unsafe { getsockopt(fd, SOL_SOCKET, SO_ERROR, (&mut err as *mut i32).cast(), &mut size) };
+        match err {
+            0 => WOULD_BLOCK,
+            ECONNREFUSED => REFUSED,
+            ECONNRESET | ECONNABORTED => CLOSED,
+            _ => FAILED,
         }
     }
 
@@ -248,6 +324,16 @@ mod sim {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_tcp_connect(_host: *const u8, _len: i64, _port: u32) -> i32 {
+        UNSUPPORTED as i32
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_tcp_connected(_fd: i32) -> i64 {
+        UNSUPPORTED
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn aether_rt_tcp_accept(_fd: i32) -> i32 {
         UNSUPPORTED as i32
     }
@@ -281,5 +367,19 @@ mod sim {
     pub extern "C" fn aether_rt_wait_signal(_key: u32) -> u8 {
         unsafe { crate::state() }.stop = Some("internal error: the simulator has no sockets to wait for");
         1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_are_dotted_addresses_or_localhost() {
+        assert_eq!(ipv4(b"127.0.0.1"), Some(u32::from_ne_bytes([127, 0, 0, 1])));
+        assert_eq!(ipv4(b"localhost"), ipv4(b"127.0.0.1"));
+        assert_eq!(ipv4(b"10.1.2.3"), Some(u32::from_ne_bytes([10, 1, 2, 3])));
+        assert_eq!(ipv4(b"example.org"), None);
+        assert_eq!(ipv4(b"1.2.3"), None);
     }
 }

@@ -759,7 +759,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether build [--release] [--sim] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. From sitting 89, a native program (Appendix E.10) is linked into a Linux program instead, unless `--sim` asks for the simulator. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js`. From sitting 98, a debug build carries debug information for a debugger, except for a web page (Appendix E.17) |
 | `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
 | `aether monitor [--for <duration>] [--from <file>] <file.ae>` | The ground station for a program on the board (Appendix B.2): reads the board's USB serial port (in WSL, through PowerShell), prints its log and fault lines, and decodes the packets it writes to `usb` as `aether sim`'s ground side does (`[t] ground usb: …`). The board's measured times are saved, not printed, in `target/rp2040/timing.txt` (outside a project, `build/<file>.timing.txt`) for `report schedule`. `--for` stops after that much wall time; `--from` reads a saved capture of the port instead |
-| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--bridge <port>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
+| `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--bridge <port>] [--link <port>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
 | `aether new <name>` | Creates a project (section 11.3) |
 | `aether explain <code>` | Prints a longer explanation of a diagnostic code (section 14), with an example for the codes the demo shows. An unknown code is a usage error |
 
@@ -776,6 +776,7 @@ This is the simulator as of the end of M1's runtime and demo rows.
 - **`--trace`:** prints scheduling events among the output, one line each: `[t] trace task: start`, or `start, D after its release` when it started late; `preempted`; `resumed`; `end, response R` (from its release); and `still running when the run ends`.
 - **`--trace-file <path>`:** writes the run to `path` in the Chrome trace event format (JSON), which ui.perfetto.dev and chrome://tracing show as a timeline. Each task is a row, in the scheduler's order, with a bar for each stretch it ran; a last row, `ground`, has a mark for each packet received, and faults are marks on their task's row. Times are in microseconds.
 - **`--bridge <port>`:** runs in real time and sends each packet the ground side receives to WebSocket clients on `127.0.0.1:<port>` (D.8).
+- **`--link <port>`:** runs in real time and sends the same packets as bytes to TCP clients on `127.0.0.1:<port>`; what they send goes up the uplink (E.18).
 - **`--summary`:** ends the output with `[time] finished|stopped early · N deadline misses · N faults · N packets received · N writes refused as busy`, where `time` is when the run ended and `stopped early` means a fault or error stopped it. A count of 1 is singular (`1 fault`). Script results come after it.
 - **`--timing`:** at the end, whether the time ran out or the program stopped, one line per task in declaration order: `timing <system> <task> <activations> <longest>`. `system` is qualified (`main.Obc`), and `longest` is the most processor time a finished activation took, in nanoseconds: only the time it ran, including a restart after a fault, not time spent waiting or preempted. This is the interface `report schedule` reads; it isn't meant for people.
 - **Start:** each task's `owns`, then its `state`, in declaration order.
@@ -1607,19 +1608,20 @@ system Echo {
   | `tcp.listen(port: UInt16) -> Result<Listener, Error>` | Listens on every IPv4 address; port 0 lets the system choose |
   | `listener.port() -> UInt16` | The port it listens on |
   | `listener.accept().await -> Result<Stream, Error>` | The next connection |
+  | `tcp.connect(host: Str, port: UInt16).await -> Result<Stream, Error>` | Connects to `host`, an IPv4 address such as `127.0.0.1` or `localhost`; names aren't looked up (from sitting 100) |
   | `stream.read(&var buf).await -> Result<Size, Error>` | Waits until something arrives and copies it to the start of `buf`: the count, or 0 once the other side has finished sending |
   | `stream.write_all(bytes).await -> Result<(), Error>` | Sends all of `bytes`, waiting while the connection's buffer is full |
   | `stream.write_str(text).await -> Result<(), Error>` | Sends all of a `Str`, as UTF-8 (from sitting 93) |
   | `listener.close()`, `stream.close()` | Closes it |
 
-  `Error` is `AddressInUse`, `Closed` (reset or closed by the other side), `Unsupported` (the simulator) or `Failed`. `Listener` and `Stream` are `Copy` handles; nothing closes them but `close()`.
+  `Error` is `AddressInUse`, `Closed` (reset or closed by the other side), `Refused` (nothing listens where `connect` went, from sitting 100), `Unsupported` (the simulator) or `Failed`. `Listener` and `Stream` are `Copy` handles; nothing closes them but `close()`.
 - **Native only:** `import net.tcp` (or `net.ws_server`, E.13, or `io.fs`, E.14) in a program for another profile is `E1203` "`net.tcp` is for native programs, but the program's profile is `wasm-browser`", with help to use `@profile(native)`, or `net.ws` in a web page.
 - **On Linux,** each socket is non-blocking and in the event loop's `epoll` instance (E.10), edge-triggered, under a key of its own. An operation that would block waits for the key and tries again; the loop signals the key when `epoll` reports the socket. With nothing scheduled but sockets open, the loop waits for them instead of ending.
 - **On the simulator** there are no sockets: `listen` returns `Err(Error.Unsupported)`, and the program goes on.
 - **How it's built:** two things only standard modules may use.
   - `extern "rt" { fn name(...) -> T }` declares the runtime's C function `aether_rt_<name>`. Integers narrower than 32 bits and `Bool` cross as 32-bit integers, `Str` and slices as a pointer and a 64-bit length. Elsewhere it's `E0190` "`f` is in an `extern "rt"` block, which only the standard library may have".
   - `io_event(key).await` waits until the runtime signals `key`, as `js_event` does in a web page (D.6).
-- **Not yet:** one task serves one connection at a time (there's no way to start a task per connection), connecting out (`connect`), addresses other than "every IPv4 address", IPv6, timeouts (`with_timeout`), and UDP.
+- **Not yet:** one task serves one connection at a time (there's no way to start a task per connection), host names in `connect`, listening on addresses other than "every IPv4 address", IPv6, timeouts (`with_timeout`), and UDP.
 
 ### E.13 WebSocket servers: `net.ws_server`
 
@@ -1785,3 +1787,22 @@ From sitting 98. A debug build (`aether build` without `--release`) carries DWAR
   - lldb;
   - the launch configuration tried in VS Code itself;
   - debug information in release builds (`-g` with optimisation).
+
+### E.18 The ground station
+
+From sitting 100. `examples/native/ground` is a ground station written in Aether, for Linux. It's built in sittings 100 to 103: receiving telemetry, storing it durably, serving it to the M2 dashboard, and the demo.
+
+- **The raw link:** `aether sim --link <port>` runs the simulator in real time, like `--bridge`. It listens for TCP connections on `127.0.0.1:<port>`.
+  - **Down:** each packet the simulator's ground side receives goes to every client as bytes, as it arrived, one after another: the byte stream a radio would give. Log lines don't go down it.
+  - **Up:** bytes a client sends go up `uart2`, as the bridge's binary messages do.
+  - `--bridge` and `--link` can run together.
+- **The ground station** (`examples/native/ground/src/main.ae`) depends on the satellite's project, as the dashboard does. It connects with `tcp.connect("127.0.0.1", 8091)`, trying again each second.
+  - **Framing:** it finds each packet in the byte stream by its primary header's length field. It decodes the packet with the satellite's own `Housekeeping.decode`, which checks the header, the length and the CRC.
+  - **Output:** one line per packet, with its sequence count and fields:
+
+    ```text
+    [1.413 s] info downlink: packet 1: Nominal, 22.02 °C, 3.934 V, 0 faults
+    ```
+  - **Bad input:** a rejected packet is a `warn` line. A header claiming more than 256 bytes drops what was received.
+- **The test:** a build test runs the satellite with `--link 8091` and the ground station built for Linux. It checks that the ground station's line for packet 2 has the values the simulator's ground side printed.
+- **Not yet:** storing packets (sitting 101), serving them to the dashboard (102), and sending commands up.

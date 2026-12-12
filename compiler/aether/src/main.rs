@@ -943,10 +943,11 @@ fn compile(
 }
 
 /// `aether sim [--for <duration>] [--script <file>] [--bridge <port>]
-/// [--release] <file>`: builds the program in a temporary directory and
-/// runs it on the simulator with `--summary`, passing its output and exit
-/// code through (SPEC 11.2). `--bridge` runs it in real time and sends its
-/// packets to WebSocket clients (SPEC D.8).
+/// [--link <port>] [--release] <file>`: builds the program in a temporary
+/// directory and runs it on the simulator with `--summary`, passing its
+/// output and exit code through (SPEC 11.2). `--bridge` runs it in real
+/// time and sends its packets to WebSocket clients (SPEC D.8); `--link`
+/// sends them as bytes to TCP clients (SPEC E.18).
 fn sim(args: &[&str]) -> ExitCode {
     let mut file = None;
     let mut run_for = "10s".to_string();
@@ -954,6 +955,7 @@ fn sim(args: &[&str]) -> ExitCode {
     let mut trace = false;
     let mut trace_file = None;
     let mut bridge = None;
+    let mut raw_link = None;
     let mut opt = aether_air::backend::OptLevel::Debug;
     let mut i = 0;
     while i < args.len() {
@@ -980,6 +982,14 @@ fn sim(args: &[&str]) -> ExitCode {
                 i += 1;
             }
             ("--bridge", None) => return usage("`--bridge` needs a port, e.g. `--bridge 8090`"),
+            ("--link", Some(p)) => {
+                if p.parse::<u16>().is_err() {
+                    return usage(&format!("`--link` needs a port number, not `{p}`"));
+                }
+                raw_link = Some(*p);
+                i += 1;
+            }
+            ("--link", None) => return usage("`--link` needs a port, e.g. `--link 8091`"),
             ("--trace-file", None) => return usage("`--trace-file` needs a path"),
             ("--for", None) => return usage("`--for` needs a duration, e.g. `--for 10s`"),
             ("--script", None) => return usage("`--script` needs a file"),
@@ -1015,6 +1025,9 @@ fn sim(args: &[&str]) -> ExitCode {
     }
     if let Some(p) = bridge {
         command.args(["--bridge", p]);
+    }
+    if let Some(p) = raw_link {
+        command.args(["--link", p]);
     }
     let status = command.status();
     let _ = std::fs::remove_dir_all(&dir);

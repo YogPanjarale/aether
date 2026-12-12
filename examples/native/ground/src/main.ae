@@ -1,0 +1,119 @@
+// The ground station: receives the satellite's downlink as raw bytes, as a
+// radio would give them, from the simulator's link (`aether sim --link 8091`
+// in `examples/obc`). It finds each CCSDS packet in the byte stream by its
+// header's length field, and decodes it with the satellite's own
+// `Housekeeping` definition. If the simulator isn't running, it tries again
+// each second.
+
+import net.tcp
+import obc.telemetry.{Housekeeping}
+
+/// Where the simulator's raw link listens.
+const LINK_PORT: UInt16 = 8091
+
+/// A CCSDS primary header's length.
+const HEADER: Size = 6
+
+/// The longest packet taken, as on the satellite's side.
+const PACKET_MAX: Size = 256
+
+/// A packet's total length from its primary header: the data length field
+/// counts the bytes after the header, less one.
+fn packet_length(header: &[UInt8]) -> Size {
+    let count = (header[4] as Size) * 256 + (header[5] as Size)
+    HEADER + count + 1
+}
+
+/// The packet's sequence count: the low 14 bits of bytes 2 and 3.
+fn sequence(bytes: &[UInt8]) -> Int64 {
+    ((bytes[2] as Int64) % 64) * 256 + (bytes[3] as Int64)
+}
+
+/// Decodes and shows one packet; whether it was a good housekeeping packet.
+fn receive(bytes: &[UInt8]) -> Bool {
+    let seq = sequence(bytes)
+    match Housekeeping.decode(bytes) {
+        Ok(h) => {
+            let op_mode = h.op_mode
+            let temp = h.temp
+            let battery = h.battery
+            let faults = h.faults
+            log.info("packet {seq}: {op_mode:?}, {temp}, {battery}, {faults} faults")
+            true
+        }
+        Err(e) => {
+            log.warn("packet {seq} rejected: {e:?}")
+            false
+        }
+    }
+}
+
+@profile(native)
+system Ground {
+    async task downlink {
+        // Bytes received and not yet taken as packets.
+        var pending: [UInt8; 512] = [0; 512]
+        var have: Size = 0
+        var buf: [UInt8; 256] = [0; 256]
+        var received: Int64 = 0
+        var rejected: Int64 = 0
+        loop {
+            match tcp.connect("127.0.0.1", LINK_PORT).await {
+                Ok(conn) => {
+                    log.info("connected to the satellite's link")
+                    have = 0
+                    var open = true
+                    while open {
+                        let n = match conn.read(&var buf).await {
+                            Ok(n) => n,
+                            Err(_) => 0,
+                        }
+                        if n == 0 {
+                            open = false
+                            continue
+                        }
+                        var i: Size = 0
+                        while i < n bound 256 {
+                            if have == pending.len() {
+                                // Nothing sensible fills the buffer: start again.
+                                have = 0
+                            }
+                            pending[have] = buf[i]
+                            have += 1
+                            i += 1
+                        }
+                        // Take every whole packet at the front.
+                        var more = true
+                        while more bound 64 {
+                            more = false
+                            if have >= HEADER {
+                                let total = packet_length(&pending[0..HEADER])
+                                if total > PACKET_MAX {
+                                    log.warn("a packet of {total} bytes; dropping what was received")
+                                    have = 0
+                                } else if have >= total {
+                                    if receive(&pending[0..total]) {
+                                        received += 1
+                                    } else {
+                                        rejected += 1
+                                    }
+                                    var j: Size = 0
+                                    while j + total < have bound 512 {
+                                        pending[j] = pending[j + total]
+                                        j += 1
+                                    }
+                                    have -= total
+                                    more = true
+                                }
+                            }
+                        }
+                    }
+                    conn.close()
+                    log.warn("the link closed after {received} packets, {rejected} rejected")
+                }
+                Err(e) => log.info("no link yet: {e:?}"),
+            }
+            sleep(1 s).await
+        }
+    }
+}

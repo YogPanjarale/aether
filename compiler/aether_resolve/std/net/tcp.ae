@@ -9,6 +9,8 @@
 extern "rt" {
     fn tcp_listen(port: UInt32) -> Int32
     fn tcp_port(socket: Int32) -> UInt32
+    fn tcp_connect(host: Str, port: UInt32) -> Int32
+    fn tcp_connected(socket: Int32) -> Int64
     fn tcp_accept(listener: Int32) -> Int32
     fn tcp_read(socket: Int32, buf: &var [UInt8]) -> Int64
     fn tcp_write(socket: Int32, bytes: &[UInt8]) -> Int64
@@ -24,6 +26,8 @@ pub enum Error {
     AddressInUse
     /// The other side reset or closed the connection.
     Closed
+    /// Nothing listens at the address `connect` was given.
+    Refused
     /// No sockets here: the program runs on the simulator.
     Unsupported
     /// Anything else the operating system refused.
@@ -56,6 +60,9 @@ fn error(code: Int64) -> Error {
     if code == -4 {
         return Error.Unsupported
     }
+    if code == -6 {
+        return Error.Refused
+    }
     Error.Failed
 }
 
@@ -67,6 +74,27 @@ pub fn listen(port: UInt16) -> Result<Listener, Error> {
         return Err(error(fd as Int64))
     }
     Ok(Listener { fd: fd, key: tcp_key(fd) })
+}
+
+/// Connects to `port` at `host`: an IPv4 address such as `127.0.0.1`, or
+/// `localhost`. Names aren't looked up; anything else is `Failed`.
+pub async fn connect(host: Str, port: UInt16) -> Result<Stream, Error> {
+    let fd = tcp_connect(host, port as UInt32)
+    if fd < 0 {
+        return Err(error(fd as Int64))
+    }
+    let s = Stream { fd: fd, key: tcp_key(fd) }
+    loop {
+        let r = tcp_connected(fd)
+        if r == 0 {
+            return Ok(s)
+        }
+        if r != -1 {
+            tcp_close(fd)
+            return Err(error(r))
+        }
+        io_event(s.key).await
+    }
 }
 
 extend Listener {

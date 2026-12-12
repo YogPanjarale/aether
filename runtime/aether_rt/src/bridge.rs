@@ -6,6 +6,12 @@
 //! sends goes up `uart2` (SimSat's uplink), as the ground station would
 //! send it.
 //!
+//! The raw link (`--link <port>`) is the same without WebSocket, as a
+//! ground station's radio would give it: each TCP client on
+//! `127.0.0.1:<port>` gets the downlink's packets as bytes, one after
+//! another, and the bytes it sends go up `uart2`. Log lines don't go down
+//! it.
+//!
 //! The server is small: the RFC 6455 handshake ([`crate::ws`]),
 //! unmasked binary frames to clients, and masked frames from them, read
 //! whole. Text messages, pings and fragmented messages are ignored. A client
@@ -20,6 +26,9 @@ use std::vec::Vec;
 
 /// The connected clients.
 static CLIENTS: Mutex<Vec<TcpStream>> = Mutex::new(Vec::new());
+
+/// The raw link's clients.
+static LINKS: Mutex<Vec<TcpStream>> = Mutex::new(Vec::new());
 
 /// Binary messages from clients, oldest first, until the simulator takes
 /// them.
@@ -57,7 +66,42 @@ pub fn start(port: u16) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Whether the bridge is running.
+/// Starts the raw link on `127.0.0.1:port`, and real-time pacing.
+pub fn start_link(port: u16) -> std::io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let _ = START.set(Instant::now());
+    std::thread::Builder::new()
+        .name("aether-link".into())
+        .spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let _ = stream.set_nodelay(true);
+                let Ok(writer) = stream.try_clone() else { continue };
+                if let Ok(mut links) = LINKS.lock() {
+                    links.push(writer);
+                }
+                std::thread::spawn(move || read_raw(stream));
+            }
+        })?;
+    Ok(())
+}
+
+/// Puts what a raw link's client sends in the inbox, as it arrives, until
+/// it closes.
+fn read_raw(mut s: TcpStream) {
+    let mut buf = [0u8; MESSAGE_MAX as usize];
+    loop {
+        match s.read(&mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => {
+                if let Ok(mut inbox) = INBOX.lock() {
+                    inbox.push(buf[..n].to_vec());
+                }
+            }
+        }
+    }
+}
+
+/// Whether the bridge or the raw link is running.
 pub fn running() -> bool {
     START.get().is_some()
 }
@@ -75,6 +119,11 @@ pub fn pace(t: i64) {
 /// Sends a packet to every client, as a binary message.
 pub fn packet(bytes: &[u8]) {
     send(0x82, bytes);
+    if running()
+        && let Ok(mut links) = LINKS.lock()
+    {
+        links.retain_mut(|c| c.write_all(bytes).is_ok());
+    }
 }
 
 /// Sends one of the program's log or fault lines to every client, as a
