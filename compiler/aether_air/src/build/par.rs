@@ -330,7 +330,10 @@ impl Fb<'_, '_> {
         let name = format!("{}.par{}", self.name, self.pars);
         let id = self.cx.reserve(name.clone());
         let file = self.file;
+        let (decl, loc) = (self.decl, self.loc);
         let mut fb = Fb::new(self.cx, file, name, FnKind::Fn, Ty::unit());
+        fb.decl = decl;
+        fb.loc = loc;
         let env_param = fb.new_local(
             Ty::reference(false, env_ty),
             LocalKind::Named {

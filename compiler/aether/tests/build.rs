@@ -1931,3 +1931,107 @@ fn par_runs_on_threads_on_the_simulator_and_linux() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// An LLVM tool from the LLVM the compiler is built with.
+fn llvm_tool(name: &str) -> std::path::PathBuf {
+    let out = Command::new("llvm-config")
+        .arg("--bindir")
+        .output()
+        .expect("llvm-config");
+    std::path::PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()).join(name)
+}
+
+#[test]
+fn debug_builds_map_code_to_aether_source() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/debug_info.ae");
+    let dir = std::env::temp_dir().join(format!("aether-debug-info-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let build = |args: &[&str]| {
+        let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+            .arg("build")
+            .args(args)
+            .arg(file)
+            .env("AETHER_RT_OS_LIB", &rt)
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    };
+    // Where `debug_info.greet` starts, from the symbol table.
+    let address = |exe: &std::path::Path| -> u64 {
+        let nm = Command::new(llvm_tool("llvm-nm")).arg(exe).output().unwrap();
+        let text = String::from_utf8_lossy(&nm.stdout).into_owned();
+        let line = text
+            .lines()
+            .find(|l| l.ends_with(" debug_info.greet"))
+            .unwrap_or_else(|| panic!("no `debug_info.greet` in:\n{text}"));
+        u64::from_str_radix(line.split(' ').next().unwrap(), 16).unwrap()
+    };
+    let symbolize = |exe: &std::path::Path, at: u64| -> String {
+        let r = Command::new(llvm_tool("llvm-symbolizer"))
+            .arg(format!("--obj={}", exe.display()))
+            .arg(format!("{at:#x}"))
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&r.stdout).into_owned()
+    };
+    build(&["--out-dir", "debug"]);
+    let exe = dir.join("debug/debug_info");
+    let at = address(&exe);
+    let here = symbolize(&exe, at);
+    assert!(here.starts_with("debug_info.greet\n"), "{here}");
+    assert!(
+        here.contains("debug_info.ae:9:"),
+        "the declaration's line: {here}"
+    );
+    // A few bytes on, past the prologue: the body's first line.
+    let lines: Vec<String> = (1..64).map(|k| symbolize(&exe, at + k)).collect();
+    assert!(lines.iter().any(|l| l.contains("debug_info.ae:10:")), "{lines:?}");
+    // Variables, with their types as the source writes them.
+    let info = Command::new(llvm_tool("llvm-dwarfdump"))
+        .arg("--debug-info")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    let info = String::from_utf8_lossy(&info.stdout).into_owned();
+    let variable = |name: &str| -> String {
+        let at = info
+            .find(&format!("DW_AT_name\t(\"{name}\")"))
+            .unwrap_or_else(|| panic!("no variable `{name}`"));
+        info[at..]
+            .lines()
+            .take(4)
+            .find(|l| l.contains("DW_AT_type"))
+            .unwrap_or("")
+            .to_string()
+    };
+    for (name, ty) in [
+        ("twice", "Int64"),
+        ("r", "Reading"),
+        ("xs", "&[Int64]"),
+        ("o", "Option<Int64>"),
+        ("count", "UInt16"),
+        ("a", "Int64"),
+    ] {
+        let line = variable(name);
+        assert!(line.contains(&format!("\"{ty}\"")), "`{name}`: {line}");
+    }
+    for member in ["temp", "count", "tag", "payload", "ptr", "len"] {
+        assert!(
+            info.contains(&format!("DW_AT_name\t(\"{member}\")")),
+            "no member `{member}`"
+        );
+    }
+    // The program still runs as before.
+    let run = Command::new(&exe).output().unwrap();
+    assert!(String::from_utf8_lossy(&run.stdout).contains("info main: done 41 45"));
+    // Release builds carry none for Aether code.
+    build(&["--release", "--out-dir", "release"]);
+    let exe = dir.join("release/debug_info");
+    let here = symbolize(&exe, address(&exe));
+    assert!(!here.contains("debug_info.ae"), "{here}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

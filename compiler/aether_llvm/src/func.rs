@@ -6,6 +6,7 @@ use aether_air::{
 };
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
+use inkwell::debug_info::{DIFlags, DIFlagsConstants};
 use inkwell::intrinsics::Intrinsic;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{
@@ -35,6 +36,8 @@ pub(crate) struct Fx<'a, 'ctx, 'm> {
     raised: Option<BasicBlock<'ctx>>,
     /// An async function: its id and its frame, the parameter of `poll`.
     frame: Option<(FnId, PointerValue<'ctx>)>,
+    /// Its subprogram, in a build with debug information.
+    scope: Option<inkwell::debug_info::DIScope<'ctx>>,
 }
 
 /// What `poll` of an async function returns.
@@ -52,6 +55,11 @@ pub(crate) fn define(cg: &mut Codegen, index: usize) -> R<()> {
         .collect();
     let entry = ctx.create_builder();
     entry.position_at_end(start);
+    let scope = cg
+        .dwarf
+        .as_ref()
+        .and_then(|d| d.function(fv, &f.name, f.loc))
+        .map(inkwell::debug_info::AsDIScope::as_debug_info_scope);
     let mut fx = Fx {
         cg,
         f,
@@ -67,8 +75,10 @@ pub(crate) fn define(cg: &mut Codegen, index: usize) -> R<()> {
                 fv.get_nth_param(0).unwrap().into_pointer_value(),
             )
         }),
+        scope,
     };
     fx.slots()?;
+    fx.variables(start);
     for (i, block) in f.blocks.iter().enumerate() {
         fx.b.position_at_end(fx.blocks[i]);
         fx.block(block)?;
@@ -151,7 +161,8 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
 
     fn block(&mut self, block: &Block) -> R<()> {
         self.count_cycles(block.stmts.len() as u64 + 1)?;
-        for s in &block.stmts {
+        for (i, s) in block.stmts.iter().enumerate() {
+            self.at(block.locs.get(i).copied().unwrap_or_default());
             match s {
                 Stmt::Assign(place, rv) => {
                     let dest = self.place(place)?;
@@ -160,7 +171,66 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 Stmt::Drop { place, flag } => self.drop(place, *flag)?,
             }
         }
+        self.at(block.term_loc);
         self.terminator(&block.term)
+    }
+
+    /// Describes each local with a name in the source, in a build with
+    /// debug information: parameters, `let` and `var` bindings, and `self`.
+    fn variables(&self, start: BasicBlock<'ctx>) {
+        let (Some(scope), Some(d)) = (self.scope, &self.cg.dwarf) else {
+            return;
+        };
+        let decl = self.f.loc;
+        let file = d.file(decl);
+        let at = d.location(self.cg.ctx, scope, decl, decl);
+        for (i, l) in self.f.locals.iter().enumerate() {
+            let aether_air::LocalKind::Named { name, .. } = &l.kind else {
+                continue;
+            };
+            if self.cg.is_zst(&l.ty) || matches!(l.ty, Ty::Never) {
+                continue;
+            }
+            let ty = self.cg.di_type(&l.ty);
+            let var = if (1..=self.f.params as usize).contains(&i) {
+                d.builder.create_parameter_variable(
+                    scope,
+                    name,
+                    i as u32,
+                    file,
+                    decl.line,
+                    ty,
+                    true,
+                    DIFlags::ZERO,
+                )
+            } else {
+                d.builder
+                    .create_auto_variable(scope, name, file, decl.line, ty, true, DIFlags::ZERO, 0)
+            };
+            let expr = d.builder.create_expression(Vec::new());
+            // inkwell's `insert_declare_at_end` takes the record LLVM gives
+            // back for an instruction, which it isn't since LLVM 19.
+            unsafe {
+                use inkwell::llvm_sys::debuginfo::LLVMDIBuilderInsertDeclareRecordAtEnd;
+                LLVMDIBuilderInsertDeclareRecordAtEnd(
+                    d.builder.as_mut_ptr(),
+                    inkwell::values::AsValueRef::as_value_ref(&self.locals[i]),
+                    var.as_mut_ptr(),
+                    expr.as_mut_ptr(),
+                    at.as_mut_ptr(),
+                    start.as_mut_ptr(),
+                );
+            }
+        }
+    }
+
+    /// Instructions made from now on come from `loc`, in a build with
+    /// debug information.
+    fn at(&self, loc: aether_air::Loc) {
+        if let (Some(scope), Some(d)) = (self.scope, &self.cg.dwarf) {
+            let l = d.location(self.cg.ctx, scope, loc, self.f.loc);
+            self.b.set_current_debug_location(l);
+        }
     }
 
     fn drop(&mut self, place: &Place, flag: Option<Local>) -> R<()> {

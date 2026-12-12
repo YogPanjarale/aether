@@ -91,6 +91,7 @@
 
 mod builtin;
 mod debug;
+mod dwarf;
 mod encode;
 mod func;
 mod glue;
@@ -385,7 +386,11 @@ fn optimised<'ctx>(
     opt: OptLevel,
     target: Target,
 ) -> Result<LlModule<'ctx>, backend::Error> {
-    let module = codegen_for(context, air, machine, name, target)?;
+    // Debug builds carry debug information, except for a web page, whose
+    // download size is checked (and browsers' DWARF support is an
+    // extension).
+    let debug_info = opt == OptLevel::Debug && target != Target::Wasm32;
+    let module = codegen_for(context, air, machine, name, target, debug_info)?;
     if opt == OptLevel::Release {
         module
             .run_passes("default<O2>", machine, PassBuilderOptions::create())
@@ -493,17 +498,19 @@ pub fn codegen<'ctx>(
     machine: &TargetMachine,
     name: &str,
 ) -> Result<LlModule<'ctx>, backend::Error> {
-    codegen_for(context, air, machine, name, Target::SimSat)
+    codegen_for(context, air, machine, name, Target::SimSat, false)
 }
 
-/// [`codegen`] for `target`. Only the simulator's time comes from the
-/// cycle count, so code for Linux doesn't count cycles.
+/// [`codegen`] for `target`, with debug information if `debug_info`.
+/// Only the simulator's time comes from the cycle count, so code for Linux
+/// doesn't count cycles.
 pub fn codegen_for<'ctx>(
     context: &'ctx Context,
     air: &Module,
     machine: &TargetMachine,
     name: &str,
     target: Target,
+    debug_info: bool,
 ) -> Result<LlModule<'ctx>, backend::Error> {
     let module = context.create_module(name);
     module.set_triple(&machine.get_triple());
@@ -526,7 +533,11 @@ pub fn codegen_for<'ctx>(
         frames: HashMap::new(),
         threads: uses_par(air),
         counts_cycles: target != Target::Host,
+        dwarf: None,
     };
+    if debug_info {
+        cg.dwarf = Some(dwarf::Dwarf::new(context, &cg.module, air));
+    }
     for i in 0..air.adts.len() {
         cg.adt_ty(AdtId(i as u32));
     }
@@ -546,6 +557,9 @@ pub fn codegen_for<'ctx>(
     // names (SPEC D.5).
     if !air.systems.is_empty() || air.browser {
         cg.emit_program().map_err(|e| backend::Error::new(e.0))?;
+    }
+    if let Some(d) = &cg.dwarf {
+        d.finish();
     }
     cg.module
         .verify()
@@ -593,6 +607,8 @@ pub(crate) struct Codegen<'ctx, 'm> {
     /// Whether blocks add to the cycle count: not on Linux, where the
     /// clock is real.
     pub counts_cycles: bool,
+    /// Debug information, in debug builds (see `dwarf.rs`).
+    pub dwarf: Option<dwarf::Dwarf<'ctx>>,
 }
 
 impl<'ctx> Codegen<'ctx, '_> {

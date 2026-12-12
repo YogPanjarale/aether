@@ -115,6 +115,7 @@ impl Cx<'_> {
         let setup = self.reserve(format!("{prefix}.setup"));
         let ret = self.ty(&owns_ty);
         let mut fb = Fb::new(self, file, format!("{prefix}.setup"), FnKind::TaskSetup, ret);
+        fb.declared_at(t.name.span);
         let ops = owns.iter().map(|(_, o)| fb.operand(&o.value)).collect();
         fb.assign(Place::local(Local(0)), Rvalue::Aggregate(Aggregate::Tuple, ops));
         let f = fb.finish();
@@ -124,6 +125,7 @@ impl Cx<'_> {
         let init = self.reserve(format!("{prefix}.init"));
         let ret = self.ty(&state_ty);
         let mut fb = Fb::new(self, file, format!("{prefix}.init"), FnKind::TaskInit, ret);
+        fb.declared_at(t.name.span);
         let ops = state.iter().map(|(_, s)| fb.operand(&s.value)).collect();
         fb.assign(Place::local(Local(0)), Rvalue::Aggregate(Aggregate::Tuple, ops));
         let f = fb.finish();
@@ -132,6 +134,7 @@ impl Cx<'_> {
         // body: one activation.
         let body = self.reserve(format!("{prefix}.body"));
         let mut fb = Fb::new(self, file, format!("{prefix}.body"), FnKind::TaskBody, Ty::unit());
+        fb.declared_at(t.name.span);
         let by_ref = |t: SrcTy| SrcTy::Ref {
             mutable: true,
             inner: Box::new(t),

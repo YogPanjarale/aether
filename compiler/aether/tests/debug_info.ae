@@ -1,0 +1,32 @@
+// Debug information (SPEC E.17): `debug_builds_map_code_to_aether_source`
+// in `build.rs` builds this and looks it up with LLVM's tools.
+
+struct Reading {
+    temp: Float64
+    count: UInt16
+}
+
+fn greet(n: Int64) -> Int64 {
+    let twice = n * 2
+    log.info("hello {twice}")
+    twice + 1
+}
+
+fn first(r: Reading, xs: &[Int64], o: Option<Int64>) -> Int64 {
+    let count = r.count
+    log.info("{count}")
+    match o {
+        Some(x) => x + xs[0],
+        None => xs[0],
+    }
+}
+
+@profile(native)
+system Hello {
+    async task main {
+        let a = greet(20)
+        let xs = [4, 5, 6]
+        let b = first(Reading { temp: 21.5, count: 3 }, &xs, Some(a))
+        log.info("done {a} {b}")
+    }
+}

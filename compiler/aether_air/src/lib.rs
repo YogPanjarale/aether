@@ -75,6 +75,19 @@ pub struct Module {
     pub js_exports: Vec<FnId>,
     /// The program's heaps (`@profile(native)`), by [`HeapId`].
     pub heaps: Vec<Heap>,
+    /// The source files, by [`Loc::file`]: their names as the compiler
+    /// was given them, for debug information.
+    pub files: Vec<String>,
+}
+
+/// Where in the source an AIR statement, terminator or function comes
+/// from, for debug information: a file of [`Module::files`], and a line and
+/// column counted from 1. Line 0 means unknown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Loc {
+    pub file: u32,
+    pub line: u32,
+    pub col: u32,
 }
 
 /// A heap: `heap main: Heap<limit = 64 MiB, exhausted = raise>`.
@@ -337,6 +350,8 @@ pub struct Function {
     /// An async function or task body: a state machine. `None` for the
     /// others.
     pub frame: Option<Frame>,
+    /// Where it's declared. Line 0 for code the compiler makes up.
+    pub loc: Loc,
 }
 
 /// How an async function runs as a state machine (SPEC D.4). A call
@@ -410,7 +425,10 @@ pub enum LocalKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     pub stmts: Vec<Stmt>,
+    /// Where each statement comes from, as many as there are statements.
+    pub locs: Vec<Loc>,
     pub term: Terminator,
+    pub term_loc: Loc,
     /// A cleanup block, reached only by unwinding.
     pub cleanup: bool,
 }

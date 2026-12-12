@@ -47,6 +47,7 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
     let profile = aether_types::attrs::program_profile(program);
     cx.module.browser = profile == Some(aether_types::attrs::Profile::WasmBrowser);
     cx.module.native = profile == Some(aether_types::attrs::Profile::Native);
+    cx.module.files = program.files.iter().map(|f| f.source.name.clone()).collect();
     cx.declare_adts();
     cx.declare_heaps();
     // Functions get their ids first, so calls can refer to any of them.
@@ -136,6 +137,7 @@ impl<'a> Cx<'a> {
             locals: Vec::new(),
             blocks: Vec::new(),
             frame: None,
+            loc: Loc::default(),
         });
         FnId(self.module.functions.len() as u32 - 1)
     }
@@ -488,6 +490,7 @@ impl<'a> Cx<'a> {
         let ret = self.ty(&sig.ret);
         let res = self.res;
         let mut fb = Fb::new(self, file, name, FnKind::Fn, ret);
+        fb.declared_at(decl.name.span);
         fb.is_async = sig.is_async;
         if let (Some(p), DefKind::Method { owner }) = (sig.self_param, res.def(d).kind) {
             let t = aether_types::Ty::Adt(owner);
@@ -548,7 +551,9 @@ fn number(n: &aether_syntax::token::Number) -> f64 {
 
 struct BlockData {
     stmts: Vec<Stmt>,
+    locs: Vec<Loc>,
     term: Option<Terminator>,
+    term_loc: Loc,
     cleanup: bool,
 }
 
@@ -615,6 +620,10 @@ pub(crate) struct Fb<'c, 'a> {
     par: Option<par::ParEnv>,
     /// How many `par` bodies this function has, for their names.
     pars: u32,
+    /// Where the code being lowered comes from (see [`Fb::at`]), and where
+    /// the function is declared.
+    loc: Loc,
+    decl: Loc,
 }
 
 impl<'c, 'a> Fb<'c, 'a> {
@@ -644,6 +653,8 @@ impl<'c, 'a> Fb<'c, 'a> {
             cleanups: HashMap::new(),
             par: None,
             pars: 0,
+            loc: Loc::default(),
+            decl: Loc::default(),
         };
         fb.locals.push(LocalDecl {
             ty: ret,
@@ -654,6 +665,29 @@ impl<'c, 'a> Fb<'c, 'a> {
     }
 
     // ---- locals ----------------------------------------------------------
+
+    /// Where `span` is, in this function's file.
+    fn loc_of(&self, span: aether_syntax::Span) -> Loc {
+        let (line, col) = self.cx.program.file(self.file).source.line_col(span.lo);
+        Loc {
+            file: self.file.0,
+            line,
+            col,
+        }
+    }
+
+    /// Code lowered from now on comes from `span`. Returns where it came
+    /// from before, to go back to with `self.loc = ...`.
+    fn at(&mut self, span: aether_syntax::Span) -> Loc {
+        let loc = self.loc_of(span);
+        std::mem::replace(&mut self.loc, loc)
+    }
+
+    /// The function is declared at `span`: its code starts there too.
+    fn declared_at(&mut self, span: aether_syntax::Span) {
+        self.decl = self.loc_of(span);
+        self.loc = self.decl;
+    }
 
     fn new_local(&mut self, ty: Ty, kind: LocalKind) -> Local {
         self.locals.push(LocalDecl { ty, kind });
@@ -774,20 +808,26 @@ impl<'c, 'a> Fb<'c, 'a> {
     fn new_block(&mut self) -> BlockId {
         self.blocks.push(BlockData {
             stmts: Vec::new(),
+            locs: Vec::new(),
             term: None,
+            term_loc: Loc::default(),
             cleanup: false,
         });
         BlockId(self.blocks.len() as u32 - 1)
     }
 
     fn push(&mut self, s: Stmt) {
-        self.blocks[self.cur.0 as usize].stmts.push(s);
+        let b = &mut self.blocks[self.cur.0 as usize];
+        b.stmts.push(s);
+        b.locs.push(self.loc);
     }
 
     /// Ends the current block. Code after a terminator goes into a new
     /// block, which is removed at the end if nothing reaches it.
     fn terminate(&mut self, t: Terminator) {
-        self.blocks[self.cur.0 as usize].term = Some(t);
+        let b = &mut self.blocks[self.cur.0 as usize];
+        b.term = Some(t);
+        b.term_loc = self.loc;
         self.cur = self.new_block();
     }
 
@@ -1213,7 +1253,10 @@ impl<'c, 'a> Fb<'c, 'a> {
             .into_iter()
             .map(|f| Stmt::Assign(Place::local(f), Rvalue::Use(Operand::Const(Const::Bool(false)))))
             .collect();
+        let n = init.len();
         self.blocks[0].stmts.splice(0..0, init);
+        let first = self.blocks[0].locs.first().copied().unwrap_or(self.decl);
+        self.blocks[0].locs.splice(0..0, std::iter::repeat_n(first, n));
         self.thread_jumps();
         let mut order = Vec::new();
         let mut seen = vec![false; self.blocks.len()];
@@ -1245,7 +1288,9 @@ impl<'c, 'a> Fb<'c, 'a> {
                 }
                 Block {
                     stmts: std::mem::take(&mut data.stmts),
+                    locs: std::mem::take(&mut data.locs),
                     term,
+                    term_loc: data.term_loc,
                     cleanup: data.cleanup,
                 }
             })
@@ -1257,6 +1302,7 @@ impl<'c, 'a> Fb<'c, 'a> {
             locals: self.locals,
             blocks,
             frame: None,
+            loc: self.decl,
         };
         if self.is_async {
             f.frame = Some(crate::coroutine::frame(&f));

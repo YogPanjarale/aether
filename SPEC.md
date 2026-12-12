@@ -756,7 +756,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether report assumptions [<file.ae>]` | Check, then list what the program takes on trust: for now each `fs.Durable.by_policy` (E.15). Exit 0 |
 | `aether report size [<file.ae>]` | For a web page: builds the release module in a temporary directory and prints its download size and where the module's bytes go (D.9). Exit 1 with `E0507` after the report if it's over the budget; exit 2 for a program that isn't a web page |
 | `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3). For a Shrike-Lite program, times `aether monitor` saved from the board are used instead, when there are any, marked "measured on the board" |
-| `aether build [--release] [--sim] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. From sitting 89, a native program (Appendix E.10) is linked into a Linux program instead, unless `--sim` asks for the simulator. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js` |
+| `aether build [--release] [--sim] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. From sitting 89, a native program (Appendix E.10) is linked into a Linux program instead, unless `--sim` asks for the simulator. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js`. From sitting 98, a debug build carries debug information for a debugger, except for a web page (Appendix E.17) |
 | `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
 | `aether monitor [--for <duration>] [--from <file>] <file.ae>` | The ground station for a program on the board (Appendix B.2): reads the board's USB serial port (in WSL, through PowerShell), prints its log and fault lines, and decodes the packets it writes to `usb` as `aether sim`'s ground side does (`[t] ground usb: …`). The board's measured times are saved, not printed, in `target/rp2040/timing.txt` (outside a project, `build/<file>.timing.txt`) for `report schedule`. `--for` stops after that much wall time; `--from` reads a saved capture of the port instead |
 | `aether sim [--for <duration>] [--script <file>] [--trace] [--trace-file <path>] [--bridge <port>] [--release] <file.ae>` | Runs `check`, builds the program in a temporary directory, and runs it on the simulator with `--summary` (section 11.2), passing on the other options. `--for` defaults to `10s`. Its output and exit code are the simulator's |
@@ -1754,3 +1754,26 @@ The guide's `Send` and `Share` traits aren't written in this version: the rules 
   - going over lists and maps with `par for`.
 
   Web pages and the board can't use `par` (`E1203`). If they could, the runtime would run the indices in turn there.
+
+### E.17 Debug information
+
+From sitting 98. A debug build (`aether build` without `--release`) carries DWARF debug information for Aether code, so a debugger, `llvm-symbolizer` or a profiler can show Aether source. This works for Linux programs, the simulator and the RP2040. It isn't there for web pages, whose download size is checked, and where browsers support DWARF only through an extension. Release builds carry none for Aether code. The runtime brings its own, as it did before.
+
+- **Lines:** each instruction has the file, line and column of the statement or expression it comes from. Code the compiler adds, such as drops at the end of a block, takes the position of the code around it.
+- **Functions:** each function from source has a subprogram named as AIR names it, which is also its symbol: `store.Store.t.body`, `main.greet`, and `main.greet.par1` for a `par` body. Functions the compiler makes up (drop glue, equality, the program table) have none.
+- **Variables:** parameters, `let` and `var` bindings, and `self`, in the function's scope, with their stack slots. An async function's locals are described in its frame. Shadowed names appear once for each binding: lexical scopes aren't described yet.
+- **Types** carry the names the source writes (`Int64`, `&[Float32]`, `Option<Reading>`):
+  - numbers, `Bool` and `Char` are basic types;
+  - structs and packets have their fields by name, and tuples have fields `_0`, `_1`, ...;
+  - arrays are arrays;
+  - `Str` and slices are `{ ptr, len }`, and `List` and `Text` are `{ ptr, len, cap }`;
+  - references and `Owned<T>` are pointers;
+  - enums, `Option` and `Result` are `{ tag, payload }`: the tag is an enumeration of the variants (`None`/`Some`, `Ok`/`Err`, or the enum's own with their discriminants), and the payload is a union with one struct per variant, named after it;
+  - other runtime types (`HashMap`, `Ring`, frames) are described from their layout, with fields `_0`, `_1`, ....
+- **The language** is given as C, which every debugger reads. There's no demangling, and none is needed.
+- **The test:** a build test builds `compiler/aether/tests/debug_info.ae`. It checks with `llvm-symbolizer` that `greet` maps to its declaration and its first line, and with `llvm-dwarfdump` that the variables have the types the source writes. It also checks that a release build has no debug information for Aether code.
+- **Not yet:**
+  - checks in gdb and lldb themselves (neither is installed where the compiler is developed);
+  - lexical scopes;
+  - a launch configuration for VS Code;
+  - debug information in release builds (`-g` with optimisation).

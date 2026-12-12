@@ -64,6 +64,12 @@ impl Fb<'_, '_> {
     }
 
     pub(super) fn stmt(&mut self, s: &ast::Stmt) {
+        let outer = self.at(s.span);
+        self.stmt_here(s);
+        self.loc = outer;
+    }
+
+    fn stmt_here(&mut self, s: &ast::Stmt) {
         self.push_scope(ScopeKind::Stmt);
         match &s.kind {
             StmtKind::Let {
@@ -429,6 +435,12 @@ impl Fb<'_, '_> {
 
     /// Evaluates `e` and writes its value to `dest`.
     pub(super) fn expr_into(&mut self, dest: Place, e: &Expr) {
+        let outer = self.at(strip(e).span);
+        self.expr_here(dest, e);
+        self.loc = outer;
+    }
+
+    fn expr_here(&mut self, dest: Place, e: &Expr) {
         let e = strip(e);
         if let Some(c) = self.constant(e) {
             self.assign(dest, Rvalue::Use(Operand::Const(c)));
