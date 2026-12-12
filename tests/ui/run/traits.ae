@@ -1,0 +1,71 @@
+//@ run-pass
+// Traits and `impl` (SPEC F.5): a trait from another module implemented
+// for a struct and a generic struct, a type with both `impl` and
+// `extend`, `&var self` methods, `Self`, associated functions, and a
+// trait with no methods. Calls go straight to the implementation.
+
+import auxiliary.shapes.{Shape}
+
+trait Resize {
+    fn scale(&var self, by: Int32)
+}
+
+trait Same {
+    fn same(&self, other: &Self) -> Bool
+    fn make() -> Self
+}
+
+trait Marker {}
+
+struct Square { side: Int32 }
+
+struct Pair<A, B> {
+    a: A
+    b: B
+}
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+    fn grown(self, by: Int32) -> Square { Square { side: self.side + by } }
+    fn first<const M: Size>(&self, xs: [Int32; M]) -> Size { xs.len() + M }
+}
+
+impl Resize for Square {
+    fn scale(&var self, by: Int32) { self.side *= by }
+}
+
+impl Same for Square {
+    fn same(&self, other: &Square) -> Bool { self.side == other.side }
+    fn make() -> Self { Self { side: 1 } }
+}
+
+impl Marker for Square {}
+
+impl Shape for Pair<A, B> {
+    fn area(&self) -> Int32 { 7 }
+    fn grown(self, by: Int32) -> Self { Pair { a: self.a, b: self.b } }
+    fn first<const N: Size>(&self, xs: [Int32; N]) -> Size { N }
+}
+
+extend Square {
+    fn double(&self) -> Int32 { 2 * self.area() }
+}
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        var s = Square { side: 3 }
+        s.scale(2)
+        let a = s.area()
+        let d = s.double()
+        let f = s.first([10, 20])
+        let one = Square.make()
+        let same = one.same(&Square { side: 1 })
+        let g = s.grown(1)
+        let ga = g.area()
+        let p = Pair { a: 1 as UInt8, b: true }
+        let pf = p.first([1, 2, 3, 4])
+        let pa = p.grown(2).area()
+        log.info("{a} {d} {f} {same} {ga} {pf} {pa}")
+    }
+}

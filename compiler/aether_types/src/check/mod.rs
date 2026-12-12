@@ -1555,8 +1555,32 @@ impl Cx<'_> {
                     self.add(i, |d| d.help(format!("call it: `{name}(...)`")));
                     Ty::Error
                 }
-                // A type used as a value: its variants and associated
+                DefKind::Trait => {
+                    self.error(
+                        id.span,
+                        "E0201",
+                        format!("`{}` is a trait, not a value", id.name),
+                        "a trait",
+                    );
+                    Ty::Error
+                }
+                // A type used as a value. Its variants and associated
                 // functions are handled where it's the base of `.`.
+                DefKind::Struct | DefKind::Enum | DefKind::Packet | DefKind::TypeAlias => {
+                    let i = self.error(
+                        id.span,
+                        "E0201",
+                        format!("`{}` is a type, not a value", id.name),
+                        "a type",
+                    );
+                    let name = id.name.clone();
+                    self.add(i, |d| {
+                        d.help(format!(
+                            "build a value with `{name} {{ ... }}`, or name one of its variants or functions with `{name}.`"
+                        ))
+                    });
+                    Ty::Error
+                }
                 _ => Ty::Error,
             },
             _ => Ty::Error,

@@ -352,3 +352,9 @@ AIR stays in every case: every target depends on it.
   - one copy per value.
 
   One fix on the way: constants written as a generic type's arguments (`Buf<Bool, 2>`) weren't evaluated. **Constant parameters took their 1 sitting.** Traits and bounds are next, from sitting 111.
+- **Sitting 111 (language features row, 6 of ~9):** traits and `impl` (SPEC F.5):
+  - `trait Shape { fn area(&self) -> Int32 }` declares method signatures;
+  - `impl Shape for Square` and `impl Shape for Pair<A, B>` are checked against the trait (`E0211`: missing, extra or different methods, more effects), and calls go directly to the implementation;
+  - traits work across modules, in the browser and on the board.
+
+  On the way: a type's name used as a value is now an error instead of being accepted silently, and method names are checked across all of a type's `extend` and `impl` blocks. **On plan.** Bounds are next (112).

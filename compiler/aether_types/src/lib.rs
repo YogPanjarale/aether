@@ -13,6 +13,7 @@ pub mod exhaust;
 pub mod format;
 pub mod lower;
 pub mod ops;
+pub mod traits;
 pub mod ty;
 
 pub use check::check;
@@ -31,6 +32,7 @@ pub fn analyse(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
     errors.extend(attrs::check_derives(program, res, &types));
     if lowered {
         errors.extend(evaluate(program, res, &mut types));
+        errors.extend(traits::check_impls(program, res, &types));
         errors.extend(check(program, res, &mut types));
     }
     (types, errors)

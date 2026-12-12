@@ -540,9 +540,18 @@ pub enum ItemKind {
     /// `extend Type { fn ... }`; the items are functions. For a generic
     /// type, `extend Pair<A, B> { ... }` names its type parameters for the
     /// block: `generics`.
+    /// `extend Type { ... }`, or `impl Trait for Type { ... }` with
+    /// `trait_` set: methods added to a struct or enum.
     Extend {
         ty: Ident,
         generics: Vec<GenericParam>,
+        items: Vec<Item>,
+        trait_: Option<Ident>,
+    },
+    /// `trait Shape { fn area(&self) -> Int32 }`: method signatures, whose
+    /// bodies are empty blocks.
+    Trait {
+        name: Ident,
         items: Vec<Item>,
     },
     /// An item that was skipped: not parsed yet, or broken beyond recovery.

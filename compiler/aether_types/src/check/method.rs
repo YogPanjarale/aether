@@ -172,6 +172,46 @@ impl Cx<'_> {
             }
             _ => {}
         }
+        // `Shape.area(...)`: through a trait, which has no code of its own.
+        if let Some(Res::Def(d)) = self.target(receiver)
+            && self.res.def(d).kind == DefKind::Trait
+        {
+            let trait_ = self.res.def(d).name.clone();
+            let i = self.error(
+                receiver.span,
+                "E0204",
+                format!(
+                    "`{trait_}.{}` calls through a trait, which isn't supported yet",
+                    name.name
+                ),
+                "a trait",
+            );
+            let takes_self = self.res.methods.get(&d).into_iter().flatten().any(|&m| {
+                self.res.def(m).name == name.name
+                    && matches!(self.types.items.get(&m), Some(ItemSig::Fn(s)) if s.self_param.is_some())
+            });
+            let owner = self
+                .res
+                .impls
+                .iter()
+                .find(|m| m.trait_ == d)
+                .map(|m| self.res.def(m.owner).name.clone());
+            let m = &name.name;
+            let help = match owner {
+                _ if takes_self => Some(format!(
+                    "call it on a value whose type implements `{trait_}`: `x.{m}(...)`"
+                )),
+                Some(o) => Some(format!(
+                    "call it on a type that implements `{trait_}`: `{o}.{m}(...)`"
+                )),
+                None => None,
+            };
+            if let Some(help) = help {
+                self.add(i, |diag| diag.help(help));
+            }
+            self.skip_args(args);
+            return Ty::Error;
+        }
         if let Some(t) = self.named_type(self.target(receiver)) {
             let t = self.adopt(t, expected);
             let prefix = self.text(receiver.span);

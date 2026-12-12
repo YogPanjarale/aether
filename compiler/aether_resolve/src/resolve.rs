@@ -42,6 +42,12 @@ pub enum DefKind {
     Device,
     Board,
     Packet,
+    /// `trait Shape { ... }`.
+    Trait,
+    /// A method signature in a trait.
+    TraitMethod {
+        trait_: DefId,
+    },
     /// A member of a standard module.
     Builtin(BuiltinItemKind),
 }
@@ -59,6 +65,8 @@ impl DefKind {
             DefKind::Device => "device",
             DefKind::Board => "board",
             DefKind::Packet => "packet",
+            DefKind::Trait => "trait",
+            DefKind::TraitMethod { .. } => "trait method",
             DefKind::Builtin(BuiltinItemKind::Type) => "built-in type",
             DefKind::Builtin(BuiltinItemKind::Fn) => "built-in function",
         }
@@ -85,6 +93,16 @@ pub struct ItemPath {
     pub file: FileId,
     pub index: usize,
     pub member: Option<usize>,
+}
+
+/// An `impl Trait for Type` block.
+#[derive(Clone, Copy, Debug)]
+pub struct Impl {
+    pub trait_: DefId,
+    pub owner: DefId,
+    pub file: FileId,
+    /// The block's index in the file's items.
+    pub index: usize,
 }
 
 /// A module-level definition.
@@ -189,8 +207,11 @@ pub struct Resolution {
     pub items: Vec<HashMap<String, DefId>>,
     /// Each module's namespace: its items plus its imports.
     pub scopes: Vec<HashMap<String, Binding>>,
-    /// Functions added to a type with `extend`.
+    /// Functions added to a type with `extend` or `impl`, and a trait's
+    /// method signatures.
     pub methods: HashMap<DefId, Vec<DefId>>,
+    /// Each `impl Trait for Type` block.
+    pub impls: Vec<Impl>,
     /// Every resolved name, keyed by file and span. Declarations of locals
     /// are included: a local's own span maps to itself.
     names: BTreeMap<(FileId, u32, u32), Res>,
@@ -275,6 +296,7 @@ fn item_name(kind: &ItemKind) -> Option<(&Ident, DefKind)> {
         ItemKind::Device { name, .. } => (name, DefKind::Device),
         ItemKind::Board { name, .. } => (name, DefKind::Board),
         ItemKind::Packet { name, .. } => (name, DefKind::Packet),
+        ItemKind::Trait { name, .. } => (name, DefKind::Trait),
         ItemKind::ComptimeAssert(_) | ItemKind::Extend { .. } | ItemKind::Error => return None,
     })
 }
@@ -496,29 +518,90 @@ impl Ctx<'_> {
         for (f, file) in program.files.iter().enumerate() {
             let file_id = FileId(f as u32);
             for (index, item) in file.ast.items.iter().enumerate() {
-                let ItemKind::Extend { ty, items, .. } = &item.kind else {
+                if let ItemKind::Trait { name, items } = &item.kind {
+                    self.trait_methods(file_id, file.module, index, name, items);
+                    continue;
+                }
+                let ItemKind::Extend {
+                    ty, items, trait_, ..
+                } = &item.kind
+                else {
                     continue;
                 };
-                let owner = self.extend_target(file_id, file.module, ty);
+                let block = if trait_.is_some() { "impl" } else { "extend" };
+                let owner = self.extend_target(file_id, file.module, ty, block);
                 self.extend_owner.insert((file_id, index), owner);
                 let Some(owner) = owner else { continue };
                 self.res.record(file_id, ty.span, Res::Def(owner));
-                let mut seen: HashMap<String, Span> = HashMap::new();
+                let implements = trait_
+                    .as_ref()
+                    .and_then(|t| self.trait_name(file_id, file.module, t));
+                // An `impl`'s methods are as visible as the trait.
+                let trait_pub = implements.is_some_and(|t| self.res.def(t).is_pub);
+                if let (Some(t), Some(trait_)) = (trait_, implements) {
+                    if let Some(prev) = self
+                        .res
+                        .impls
+                        .iter()
+                        .find(|i| i.trait_ == trait_ && i.owner == owner)
+                        .copied()
+                    {
+                        let first = match &program.file(prev.file).ast.items[prev.index].kind {
+                            ItemKind::Extend { trait_: Some(t), .. } => t.span,
+                            _ => t.span,
+                        };
+                        let i = self.error(
+                            file_id,
+                            t.span,
+                            "E0113",
+                            format!("`{}` is implemented for `{}` more than once", t.name, ty.name),
+                            "implemented again",
+                        );
+                        if prev.file == file_id {
+                            self.secondary(i, file_id, first, "first implemented here");
+                        }
+                        // Its methods would only repeat the error.
+                        continue;
+                    } else {
+                        self.res.impls.push(Impl {
+                            trait_,
+                            owner,
+                            file: file_id,
+                            index,
+                        });
+                    }
+                }
                 for (member, m) in items.iter().enumerate() {
                     let ItemKind::Fn(decl) = &m.kind else { continue };
                     if decl.name.name.is_empty() {
                         continue;
                     }
-                    if let Some(&first) = seen.get(&decl.name.name) {
-                        self.duplicate(file_id, first, decl.name.span, "the method", &decl.name.name);
+                    // Across every `extend` and `impl` of the type.
+                    let earlier = self.res.methods.get(&owner).and_then(|ms| {
+                        ms.iter()
+                            .map(|&m| self.res.def(m))
+                            .find(|d| d.name == decl.name.name)
+                            .and_then(|d| d.site)
+                    });
+                    if let Some((first_file, first)) = earlier {
+                        if first_file == file_id {
+                            self.duplicate(file_id, first, decl.name.span, "the method", &decl.name.name);
+                        } else {
+                            self.error(
+                                file_id,
+                                decl.name.span,
+                                "E0113",
+                                format!("the method `{}` is defined more than once", decl.name.name),
+                                "defined again",
+                            );
+                        }
                         continue;
                     }
-                    seen.insert(decl.name.name.clone(), decl.name.span);
                     let id = self.res.new_def(Def {
                         name: decl.name.name.clone(),
                         kind: DefKind::Method { owner },
                         module: file.module,
-                        is_pub: m.is_pub,
+                        is_pub: m.is_pub || trait_pub,
                         site: Some((file_id, decl.name.span)),
                         item: Some(ItemPath {
                             file: file_id,
@@ -532,9 +615,93 @@ impl Ctx<'_> {
         }
     }
 
-    /// The struct or enum `extend ty` adds to; it must be declared in the
-    /// same module (SPEC 3.7).
-    fn extend_target(&mut self, file: FileId, module: ModuleId, ty: &Ident) -> Option<DefId> {
+    /// A trait's method signatures, as definitions listed under the trait
+    /// in `methods`.
+    fn trait_methods(
+        &mut self,
+        file_id: FileId,
+        module: ModuleId,
+        index: usize,
+        name: &Ident,
+        items: &[Item],
+    ) {
+        let Some(trait_) = self.res.def_at(file_id, name.span) else {
+            return;
+        };
+        let mut seen: HashMap<String, Span> = HashMap::new();
+        for (member, m) in items.iter().enumerate() {
+            let ItemKind::Fn(decl) = &m.kind else { continue };
+            if decl.name.name.is_empty() {
+                continue;
+            }
+            if let Some(&first) = seen.get(&decl.name.name) {
+                self.duplicate(file_id, first, decl.name.span, "the method", &decl.name.name);
+                continue;
+            }
+            seen.insert(decl.name.name.clone(), decl.name.span);
+            let id = self.res.new_def(Def {
+                name: decl.name.name.clone(),
+                kind: DefKind::TraitMethod { trait_ },
+                module,
+                is_pub: self.res.def(trait_).is_pub,
+                site: Some((file_id, decl.name.span)),
+                item: Some(ItemPath {
+                    file: file_id,
+                    index,
+                    member: Some(member),
+                }),
+            });
+            self.res.methods.entry(trait_).or_default().push(id);
+        }
+    }
+
+    /// The trait `impl t for ...` implements, from this module's scope.
+    fn trait_name(&mut self, file: FileId, module: ModuleId, t: &Ident) -> Option<DefId> {
+        if t.name.is_empty() {
+            return None;
+        }
+        match self.res.scopes[module.0 as usize].get(&t.name).map(|b| b.res) {
+            Some(Res::Def(id)) if self.res.def(id).kind == DefKind::Trait => {
+                self.res.record(file, t.span, Res::Def(id));
+                Some(id)
+            }
+            Some(Res::Def(id)) => {
+                let kind = self.res.def(id).kind.describe();
+                self.error(
+                    file,
+                    t.span,
+                    "E0111",
+                    format!("`{}` is a {kind}, not a trait", t.name),
+                    "not a trait",
+                );
+                None
+            }
+            Some(_) => None,
+            None => {
+                let i = self.error(
+                    file,
+                    t.span,
+                    "E0111",
+                    format!("cannot find trait `{}` in this module", t.name),
+                    "not found",
+                );
+                let traits: Vec<String> = self.res.scopes[module.0 as usize]
+                    .iter()
+                    .filter(|(_, b)| matches!(b.res, Res::Def(d) if self.res.def(d).kind == DefKind::Trait))
+                    .map(|(n, _)| n.clone())
+                    .collect();
+                if let Some(s) = similar(&t.name, traits.iter().map(String::as_str)) {
+                    let diag = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
+                    self.diags[i] = diag.help(format!("a similar name exists: `{s}`"));
+                }
+                None
+            }
+        }
+    }
+
+    /// The struct or enum `extend ty` (or `impl ... for ty`, with `block`
+    /// "impl") adds to; it must be declared in the same module (SPEC 3.7).
+    fn extend_target(&mut self, file: FileId, module: ModuleId, ty: &Ident, block: &str) -> Option<DefId> {
         if ty.name.is_empty() {
             return None;
         }
@@ -552,17 +719,27 @@ impl Ctx<'_> {
                     file,
                     ty.span,
                     "E0190",
-                    format!("`extend` on a {} is not supported yet", kind.describe()),
-                    "only structs and enums can be extended in M1",
+                    format!("`{block}` on a {} is not supported yet", kind.describe()),
+                    "only structs and enums can have methods added",
                 );
                 None
             }
-            Some(Res::Def(_) | Res::Prelude(_)) => {
+            Some(Res::Prelude(_)) => {
                 self.error(
                     file,
                     ty.span,
                     "E0190",
-                    "`extend` on a type from another module is not supported yet".into(),
+                    format!("`{block}` on a built-in type is not supported yet"),
+                    "a built-in type",
+                );
+                None
+            }
+            Some(Res::Def(_)) => {
+                self.error(
+                    file,
+                    ty.span,
+                    "E0190",
+                    format!("`{block}` on a type from another module is not supported yet"),
                     "declared outside this module",
                 );
                 None
@@ -851,8 +1028,8 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.error(
                     ident.span,
                     "E0111",
-                    "`Self` is only available inside `extend`".into(),
-                    "not inside `extend`",
+                    "`Self` is only available inside `extend`, `impl` and traits".into(),
+                    "not inside `extend`, `impl` or a trait",
                 );
                 None
             }
@@ -971,6 +1148,23 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.pop();
             }
             ItemKind::Fn(decl) => self.function(decl, None, &[]),
+            ItemKind::Trait { name, items } => {
+                // `Self`, the implementing type, is the methods' hidden
+                // parameter 0; their own come after it.
+                let trait_ = self.cx.res.def_at(self.file, name.span);
+                let self_param = [GenericParam {
+                    name: Ident {
+                        name: "Self".into(),
+                        span: name.span,
+                    },
+                    ty: None,
+                }];
+                for m in items {
+                    if let ItemKind::Fn(decl) = &m.kind {
+                        self.function(decl, trait_, &self_param);
+                    }
+                }
+            }
             ItemKind::Extend { items, generics, .. } => {
                 let owner = self.cx.extend_owner.get(&(self.file, index)).copied().flatten();
                 // `extend Pair<A, B>`: `A` and `B` for every function in it,

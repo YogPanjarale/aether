@@ -11,7 +11,7 @@ pub mod program;
 pub mod resolve;
 
 pub use program::{FileId, FileSystem, MemoryFs, ModuleId, Program, RealFs, load};
-pub use resolve::{Def, DefId, DefKind, Local, LocalId, LocalKind, Res, Resolution, resolve};
+pub use resolve::{Def, DefId, DefKind, Impl, Local, LocalId, LocalKind, Res, Resolution, resolve};
 
 use aether_diag::Diagnostic;
 use aether_syntax::SourceFile;

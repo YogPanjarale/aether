@@ -1,0 +1,78 @@
+error[E0211]: `Square` doesn't implement all of `Shape`: the method `name`
+  --> tests/ui/types/impls.ae:20:6
+   |
+ 9 |     fn name(&self) -> Str
+   |        ---- declared here
+...
+20 | impl Shape for Square {
+   |      ^^^^^ missing `name`
+   |
+help: add `fn name(&self) -> Str { ... }`
+
+error[E0211]: `area` takes `&var self` here, but `&self` in `Shape`
+  --> tests/ui/types/impls.ae:21:8
+   |
+ 7 |     fn area(&self) -> Int32
+   |     ----------------------- the trait's declaration
+...
+21 |     fn area(&var self) -> Int32 { self.side * self.side }
+   |        ^^^^ a different `self`
+
+error[E0211]: `by` of `scale` is `Int16` here, but `Int32` in `Shape`
+  --> tests/ui/types/impls.ae:22:29
+   |
+ 8 |     fn scale(&var self, by: Int32)
+   |     ------------------------------ the trait's declaration
+...
+22 |     fn scale(&var self, by: Int16) {}
+   |                             ^^^^^ a different type
+
+error[E0211]: `perimeter` is not a method of `Shape`
+  --> tests/ui/types/impls.ae:23:8
+   |
+23 |     fn perimeter(&self) -> Int32 { 4 * self.side }
+   |        ^^^^^^^^^ not in the trait
+   |
+help: declare it in `trait Shape`, or move it to `extend Square { ... }`
+
+error[E0211]: `read` uses `alloc`, but `Sensor` declares only `uses io` for it
+  --> tests/ui/types/impls.ae:27:42
+   |
+13 |     fn read(&var self) -> Int32 uses io
+   |     ----------------------------------- the trait's declaration
+...
+27 |     fn read(&var self) -> Int32 uses io, alloc { self.v }
+   |                                          ^^^^^ more than the trait allows
+   |
+help: an implementation can use fewer effects than its trait, never more: add `alloc` to the trait's `read`, or remove it here
+
+error[E0211]: `reset` returns `Int32` here, but `Bool` in `Sensor`
+  --> tests/ui/types/impls.ae:28:28
+   |
+14 |     fn reset(&var self) -> Bool
+   |     --------------------------- the trait's declaration
+...
+28 |     fn reset(&var self) -> Int32 { 0 }
+   |                            ^^^^^ a different return type
+
+error[E0201]: `Shape` is a trait, not a value
+  --> tests/ui/types/impls.ae:32:13
+   |
+32 |     let s = Shape
+   |             ^^^^^ a trait
+
+error[E0201]: `Square` is a type, not a value
+  --> tests/ui/types/impls.ae:33:13
+   |
+33 |     let t = Square
+   |             ^^^^^^ a type
+   |
+help: build a value with `Square { ... }`, or name one of its variants or functions with `Square.`
+
+error[E0204]: `Shape.area` calls through a trait, which isn't supported yet
+  --> tests/ui/types/impls.ae:34:5
+   |
+34 |     Shape.area()
+   |     ^^^^^ a trait
+   |
+help: call it on a value whose type implements `Shape`: `x.area(...)`

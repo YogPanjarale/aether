@@ -996,7 +996,7 @@ Memory report · system Mem · profile realtime
 | --- | --- | --- |
 | Index out of bounds | `E0801` unless provable | Runtime check raising `ContractFault` (section 5.5) |
 | Contracts (`requires`, `ensures`, `invariant`, `assume`) | Proven, checked or assumed | Not in M1 |
-| Closures, iterators, user generics, traits, `impl` | Yes | Not in M1. Use `for` loops. Generic functions came after M3 (Appendix F.1) |
+| Closures, iterators, user generics, traits, `impl` | Yes | Not in M1. Use `for` loops. Generics and traits came after M3 (Appendix F) |
 | `async` tasks, `await` | Yes | Not in M1. The demo's `downlink` is a low-priority periodic task |
 | `shared`, modes, `supervise` | Yes | Not in M1 (buffer goal). Per-task `on fault restart` or `ignore` only |
 | Register access, `E0701` | Yes | `device` is parsed and validated; SimSat peripherals are built-in types |
@@ -1043,6 +1043,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0208` | `.await` outside an async function or task, or `uses await` on a function that isn't async (M2, Appendix D.4) |
 | `E0209` | A value awaited that can't be, or an async call, `sleep` or `recv()` not awaited (M2, Appendix D.4) |
 | `E0210` | An async function awaits itself, directly or through others (M2, Appendix D.4) |
+| `E0211` | An `impl` that doesn't match its trait: a missing or extra method, a different signature, or more effects than the trait declares (Appendix F.5) |
 | `E0304` | A derive on a type with a field that doesn't support it |
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow, an array element, or a task's `owns` or `state` |
@@ -1952,3 +1953,45 @@ let b: Buf<Bool, 2> = Buf { items: [true, true], used: 0 }
 - **Types:** a generic type is written with a constant for each constant parameter: `Buf<Bool, 2>`, or `Buf<T, N>` inside a generic item. A type where a constant goes, or a constant where a type goes, is `E0202`.
 - **Code:** each value gets its own copy, named like `sum<3>` in `aether debug air`. Array sizes are exact in each, so stack sizes and memory budgets stay exact.
 - **Not yet:** constant parameters on the built-in types' capacities (`Vec<T, N>` with a parameter `N`), and arithmetic on them in types.
+
+### F.5 Traits and `impl`
+
+```aether
+pub trait Shape {
+    fn area(&self) -> Int32
+    fn grown(self, by: Int32) -> Self
+    fn read(&var self) -> Int32 uses io
+}
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+    fn grown(self, by: Int32) -> Square { Square { side: self.side + by } }
+    fn read(&var self) -> Int32 { self.side }    // fewer effects: allowed
+}
+
+impl Shape for Pair<A, B> { ... }               // the type's parameters, as in `extend`
+```
+
+- **A trait** declares method signatures, without bodies, which end at the end of the line. A method can take any `self` or none (an associated function), have its own type and constant parameters, and say `uses`. `Self` is the implementing type. A trait can have no methods (`trait Marker {}`).
+- **`impl Trait for Type`** gives the methods:
+  - It goes in the type's module, like `extend` (`E0190` otherwise, and for built-in types).
+  - It must have each of the trait's methods, with the trait's signature (`Self` and the type written out are the same), and no others. Anything else is `E0211`, with the trait's declaration labelled when it's in the same file:
+    - a missing method (the help gives its signature);
+    - an extra one (the help says to move it to `extend`);
+    - a different `self`, parameter count or type, return type, `async`, or parameters.
+  - **Effects:** an implementation may use fewer effects than the trait's `uses`, never more (`E0211`). Each `raise(F)` fault type must be the trait's too. Durations in `block(...)` aren't compared yet.
+- **Rules across blocks:**
+  - Implementing a trait twice for the same type is `E0113`.
+  - So is a method name given twice across a type's `extend` and `impl` blocks.
+  - An `impl`'s methods are as visible as the trait: a `pub` trait's methods can be called from other modules without `pub fn`.
+- **Names:**
+  - An unknown trait or a non-trait after `impl` is `E0111`, with a similar name suggested.
+  - A trait where a type goes (`x: Shape`) is `E0111`, and as a value it's `E0201`.
+  - A trait is imported like any item: `import shapes.{Shape}`.
+- **Calls** go straight to the implementation, as for `extend` methods (`s.area()`, `Square.make()`); there's no dispatch at run time. Calling through the trait (`Shape.area(...)`) is `E0204` for now.
+- **Not yet:**
+  - bounds (`<T: Shape>`), sitting 112;
+  - the built-in derives as traits, sitting 113;
+  - associated types (`type Output`) and generic traits (`trait S<T>`), `E0190`;
+  - default method bodies, `E0190`;
+  - `dyn Trait`.

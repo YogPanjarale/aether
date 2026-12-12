@@ -1,0 +1,43 @@
+error[E0113]: `Shape` is implemented for `Square` more than once
+  --> tests/ui/resolve/traits.ae:17:6
+   |
+13 | impl Shape for Square {
+   |      ----- first implemented here
+...
+17 | impl Shape for Square {
+   |      ^^^^^ implemented again
+
+error[E0113]: the method `area` is defined more than once
+  --> tests/ui/resolve/traits.ae:22:8
+   |
+14 |     fn area(&self) -> Int32 { 1 }
+   |        ---- first defined here
+...
+22 |     fn area(&self) -> Int32 { 3 }
+   |        ^^^^ defined again here
+
+error[E0111]: cannot find trait `Shapes` in this module
+  --> tests/ui/resolve/traits.ae:25:6
+   |
+25 | impl Shapes for Gauge {}
+   |      ^^^^^^ not found
+   |
+help: a similar name exists: `Shape`
+
+error[E0111]: `Square` is a struct, not a trait
+  --> tests/ui/resolve/traits.ae:26:6
+   |
+26 | impl Square for Gauge {}
+   |      ^^^^^^ not a trait
+
+error[E0190]: `impl` on a built-in type is not supported yet
+  --> tests/ui/resolve/traits.ae:27:16
+   |
+27 | impl Shape for Int32 {}
+   |                ^^^^^ a built-in type
+
+error[E0111]: `Shape` is not a type
+  --> tests/ui/resolve/traits.ae:29:9
+   |
+29 | fn f(s: Shape) {}
+   |         ^^^^^ this is a trait

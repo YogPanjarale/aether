@@ -1,0 +1,370 @@
+//! `impl Trait for Type`: each block must give every method the trait
+//! declares, with the trait's signature, and no more effects (SPEC F.5).
+
+use std::collections::HashMap;
+
+use aether_diag::Diagnostic;
+use aether_resolve::{DefId, FileId, Impl, Program, Resolution};
+use aether_syntax::Span;
+use aether_syntax::ast::{FnDecl, Item, ItemKind, SelfParam};
+
+use crate::lower::{self, FnSig, ItemSig, Types};
+use crate::ty::Ty;
+
+/// Checks every `impl` block against its trait. Runs after constant
+/// evaluation, so lengths in the signatures are values and compare exactly.
+pub fn check_impls(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
+    let mut cx = Check {
+        program,
+        res,
+        types,
+        diags: Vec::new(),
+    };
+    for imp in &res.impls {
+        cx.impl_(imp);
+    }
+    cx.diags
+}
+
+struct Check<'a> {
+    program: &'a Program,
+    res: &'a Resolution,
+    types: &'a Types,
+    diags: Vec<Diagnostic>,
+}
+
+/// A method's declaration and lowered signature.
+struct Method<'a> {
+    file: FileId,
+    item: &'a Item,
+    decl: &'a FnDecl,
+    sig: &'a FnSig,
+}
+
+impl<'a> Check<'a> {
+    fn error(&mut self, file: FileId, span: Span, message: String, label: &str) -> usize {
+        let diag = Diagnostic::error(message).with_code("E0211");
+        self.diags
+            .push(self.program.file(file).source.primary(diag, span, label));
+        self.diags.len() - 1
+    }
+
+    fn secondary(&mut self, index: usize, file: FileId, span: Span, label: &str) {
+        // Labels only point into the error's own file.
+        let Some(first) = self.diags[index].file.clone() else {
+            return;
+        };
+        if first != self.program.file(file).source.name {
+            return;
+        }
+        let d = std::mem::replace(&mut self.diags[index], Diagnostic::error(""));
+        self.diags[index] = self.program.file(file).source.secondary(d, span, label);
+    }
+
+    fn help(&mut self, index: usize, text: String) {
+        let d = std::mem::replace(&mut self.diags[index], Diagnostic::error(""));
+        self.diags[index] = d.help(text);
+    }
+
+    fn text(&self, file: FileId, span: Span) -> &'a str {
+        self.program.file(file).source.slice(span)
+    }
+
+    fn method(&self, id: DefId) -> Option<Method<'a>> {
+        let path = self.res.def(id).item?;
+        let top = &self.program.file(path.file).ast.items[path.index];
+        let item = match (&top.kind, path.member) {
+            (ItemKind::Extend { items, .. } | ItemKind::Trait { items, .. }, Some(m)) => &items[m],
+            _ => return None,
+        };
+        let ItemKind::Fn(decl) = &item.kind else {
+            return None;
+        };
+        let Some(ItemSig::Fn(sig)) = self.types.items.get(&id) else {
+            return None;
+        };
+        Some(Method {
+            file: path.file,
+            item,
+            decl,
+            sig,
+        })
+    }
+
+    fn impl_(&mut self, imp: &Impl) {
+        let top = &self.program.file(imp.file).ast.items[imp.index];
+        let ItemKind::Extend {
+            ty,
+            items,
+            trait_: Some(trait_name),
+            ..
+        } = &top.kind
+        else {
+            return;
+        };
+        let trait_ = self.res.def(imp.trait_).name.clone();
+        let ty_name = &ty.name;
+        let declared: Vec<DefId> = self.res.methods.get(&imp.trait_).cloned().unwrap_or_default();
+        let mut wanted: HashMap<&str, DefId> = HashMap::new();
+        for &d in &declared {
+            wanted.insert(self.res.def(d).name.as_str(), d);
+        }
+        // `Self` inside the block: the type with the block's parameters.
+        let self_ty = Ty::Adt(imp.owner, lower::self_args(self.program, imp.file, top.span));
+        let mut given: Vec<&str> = Vec::new();
+        for m in items {
+            let ItemKind::Fn(decl) = &m.kind else { continue };
+            let name = decl.name.name.as_str();
+            given.push(name);
+            let Some(&t) = wanted.get(name) else {
+                let i = self.error(
+                    imp.file,
+                    decl.name.span,
+                    format!("`{name}` is not a method of `{trait_}`"),
+                    "not in the trait",
+                );
+                self.help(
+                    i,
+                    format!("declare it in `trait {trait_}`, or move it to `extend {ty_name} {{ ... }}`"),
+                );
+                continue;
+            };
+            let Some(id) = self.res.def_at(imp.file, decl.name.span) else {
+                continue;
+            };
+            if let (Some(want), Some(have)) = (self.method(t), self.method(id)) {
+                self.compare(&trait_, &self_ty, &want, &have);
+            }
+        }
+        let missing: Vec<DefId> = declared
+            .iter()
+            .copied()
+            .filter(|&d| !given.contains(&self.res.def(d).name.as_str()))
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let names: Vec<String> = missing
+            .iter()
+            .map(|&d| format!("`{}`", self.res.def(d).name))
+            .collect();
+        let s = if missing.len() == 1 { "" } else { "s" };
+        let i = self.error(
+            imp.file,
+            trait_name.span,
+            format!(
+                "`{ty_name}` doesn't implement {} of `{trait_}`: the method{s} {}",
+                if missing.len() == 1 {
+                    "all"
+                } else {
+                    "all the methods"
+                },
+                names.join(", ")
+            ),
+            &format!("missing {}", names.join(", ")),
+        );
+        let sigs: Vec<String> = missing
+            .iter()
+            .filter_map(|&d| self.method(d))
+            .map(|m| format!("`{} {{ ... }}`", self.text(m.file, m.item.span).trim()))
+            .collect();
+        self.help(i, format!("add {}", sigs.join(", ")));
+        if let Some(&d) = missing.first()
+            && let Some((file, span)) = self.res.def(d).site
+        {
+            self.secondary(i, file, span, "declared here");
+        }
+    }
+
+    /// The implementation `have` against the trait's `want`, whose `Self`
+    /// is `self_ty`.
+    fn compare(&mut self, trait_: &str, self_ty: &Ty, want: &Method<'a>, have: &Method<'a>) {
+        let name = have.decl.name.name.clone();
+        let span = have.decl.name.span;
+        let file = have.file;
+        // What the trait's signature says, in the block's terms: `Self` is
+        // the type, and the method's own parameters are the block's.
+        let own = have.sig.generics.len() - have.sig.outer;
+        let want_own = want.sig.generics.len() - want.sig.outer;
+        if own != want_own || have.sig.consts[have.sig.outer..] != want.sig.consts[want.sig.outer..] {
+            let i = self.error(
+                file,
+                span,
+                format!("`{name}` has different parameters from `{trait_}`'s"),
+                "parameters differ",
+            );
+            self.declared(i, want);
+            return;
+        }
+        let mut args = vec![self_ty.clone()];
+        args.extend((0..own).map(|k| {
+            let index = have.sig.outer + k;
+            let name = have.sig.generics[index].clone();
+            if have.sig.consts[index] {
+                Ty::Value(crate::ty::Const::Param {
+                    index: index as u32,
+                    name,
+                })
+            } else {
+                Ty::Param {
+                    index: index as u32,
+                    name,
+                }
+            }
+        }));
+        let show = |t: &Ty| t.display(self.res);
+        if have.sig.self_param != want.sig.self_param {
+            let i = self.error(
+                file,
+                span,
+                format!(
+                    "`{name}` takes {} here, but {} in `{trait_}`",
+                    self_text(have.sig.self_param),
+                    self_text(want.sig.self_param)
+                ),
+                "a different `self`",
+            );
+            self.declared(i, want);
+            return;
+        }
+        if have.sig.is_async != want.sig.is_async {
+            let (a, b) = if have.sig.is_async {
+                ("async", "not")
+            } else {
+                ("not async", "async")
+            };
+            let i = self.error(
+                file,
+                span,
+                format!("`{name}` is {a} here, but {b} in `{trait_}`"),
+                "async differs",
+            );
+            self.declared(i, want);
+            return;
+        }
+        if have.sig.params.len() != want.sig.params.len() {
+            let n = want.sig.params.len();
+            let i = self.error(
+                file,
+                span,
+                format!(
+                    "`{name}` takes {} parameter{} here, but {n} in `{trait_}`",
+                    have.sig.params.len(),
+                    if have.sig.params.len() == 1 { "" } else { "s" }
+                ),
+                "parameters differ",
+            );
+            self.declared(i, want);
+            return;
+        }
+        for (k, ((p, have_t), (_, want_t))) in have.sig.params.iter().zip(&want.sig.params).enumerate() {
+            let want_t = want_t.subst(&args);
+            if *have_t != want_t && !have_t.is_error() && !want_t.is_error() {
+                let at = have.decl.params.get(k).map_or(span, |p| p.ty.span);
+                let i = self.error(
+                    file,
+                    at,
+                    format!(
+                        "`{p}` of `{name}` is `{}` here, but `{}` in `{trait_}`",
+                        show(have_t),
+                        show(&want_t)
+                    ),
+                    "a different type",
+                );
+                self.declared(i, want);
+                return;
+            }
+        }
+        let want_ret = want.sig.ret.subst(&args);
+        if have.sig.ret != want_ret && !have.sig.ret.is_error() && !want_ret.is_error() {
+            let at = have.decl.ret.as_ref().map_or(span, |t| t.span);
+            let i = self.error(
+                file,
+                at,
+                format!(
+                    "`{name}` returns `{}` here, but `{}` in `{trait_}`",
+                    show(&have.sig.ret),
+                    show(&want_ret)
+                ),
+                "a different return type",
+            );
+            self.declared(i, want);
+            return;
+        }
+        self.effects(trait_, want, have);
+    }
+
+    /// An implementation may use fewer effects than the trait declares,
+    /// never more: callers rely on the trait's `uses`.
+    fn effects(&mut self, trait_: &str, want: &Method<'a>, have: &Method<'a>) {
+        let name = &have.decl.name.name;
+        for e in &have.decl.effects {
+            let effect = e.name.name.as_str();
+            let declared = want.decl.effects.iter().find(|w| w.name.name == effect);
+            let extra = match declared {
+                None => Some(self.text(have.file, effect_span(e)).to_string()),
+                // `raise(F)`: each fault type must be the trait's.
+                Some(w) if effect == "raise" => {
+                    let allowed: Vec<&str> = w
+                        .args
+                        .iter()
+                        .flatten()
+                        .map(|a| self.text(want.file, a.span))
+                        .collect();
+                    e.args
+                        .iter()
+                        .flatten()
+                        .map(|a| self.text(have.file, a.span))
+                        .find(|a| !allowed.contains(a))
+                        .map(|a| format!("raise({a})"))
+                }
+                Some(_) => None,
+            };
+            let Some(extra) = extra else { continue };
+            let declared: Vec<&str> = want
+                .decl
+                .effects
+                .iter()
+                .map(|w| self.text(want.file, effect_span(w)))
+                .collect();
+            let allows = if declared.is_empty() {
+                "declares no effects".to_string()
+            } else {
+                format!("declares only `uses {}`", declared.join(", "))
+            };
+            let i = self.error(
+                have.file,
+                effect_span(e),
+                format!("`{name}` uses `{extra}`, but `{trait_}` {allows} for it"),
+                "more than the trait allows",
+            );
+            self.help(
+                i,
+                format!("an implementation can use fewer effects than its trait, never more: add `{extra}` to the trait's `{name}`, or remove it here"),
+            );
+            self.declared(i, want);
+        }
+    }
+
+    /// Points at the trait's declaration of a method, when it's in the
+    /// same file.
+    fn declared(&mut self, i: usize, want: &Method<'a>) {
+        self.secondary(i, want.file, want.item.span, "the trait's declaration");
+    }
+}
+
+fn effect_span(e: &aether_syntax::ast::Effect) -> Span {
+    match e.args.as_ref().and_then(|a| a.last()) {
+        Some(last) => e.name.span.to(last.span),
+        None => e.name.span,
+    }
+}
+
+fn self_text(s: Option<SelfParam>) -> &'static str {
+    match s {
+        Some(SelfParam::Value) => "`self`",
+        Some(SelfParam::Ref) => "`&self`",
+        Some(SelfParam::RefVar) => "`&var self`",
+        None => "no `self`",
+    }
+}

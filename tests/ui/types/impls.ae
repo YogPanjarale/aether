@@ -1,0 +1,35 @@
+//@ check-fail
+// An `impl` that doesn't match its trait (SPEC F.5): a missing method, an
+// extra one, a different `self`, parameter or return type, more effects
+// than the trait declares, and calls through a trait.
+
+trait Shape {
+    fn area(&self) -> Int32
+    fn scale(&var self, by: Int32)
+    fn name(&self) -> Str
+}
+
+trait Sensor {
+    fn read(&var self) -> Int32 uses io
+    fn reset(&var self) -> Bool
+}
+
+struct Square { side: Int32 }
+struct Gauge { v: Int32 }
+
+impl Shape for Square {
+    fn area(&var self) -> Int32 { self.side * self.side }
+    fn scale(&var self, by: Int16) {}
+    fn perimeter(&self) -> Int32 { 4 * self.side }
+}
+
+impl Sensor for Gauge {
+    fn read(&var self) -> Int32 uses io, alloc { self.v }
+    fn reset(&var self) -> Int32 { 0 }
+}
+
+fn calls() -> Int32 {
+    let s = Shape
+    let t = Square
+    Shape.area()
+}

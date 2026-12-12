@@ -1,6 +1,7 @@
 //@ check-pass
 // Generic functions in a program for the Shrike-Lite (SPEC F.1): the
-// instances are built like any function, and their stacks measured.
+// instances are built like any function, and their stacks measured. And a
+// trait's method (SPEC F.5), called directly.
 // `generic_functions_build_for_the_board_and_the_browser` builds it.
 
 import boards.ShrikeLite
@@ -20,6 +21,14 @@ extend Blinker {
     }
 }
 
+trait Tick {
+    fn tick(&var self) -> Bool
+}
+
+impl Tick for Blinker {
+    fn tick(&var self) -> Bool { self.next(true, false) }
+}
+
 @profile(realtime)
 system Blink {
     board = ShrikeLite.take()
@@ -29,7 +38,7 @@ system Blink {
         state step: UInt8 = 0
     {
         var b = Blinker { step: step }
-        let on = b.next(true, false)
+        let on = b.tick()
         step = b.step
         if on {
             led.set_high()

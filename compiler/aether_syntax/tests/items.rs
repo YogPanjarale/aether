@@ -151,6 +151,27 @@ fn extend_and_self() {
 }
 
 #[test]
+fn traits_and_impls() {
+    let src = "pub trait Shape {
+    /// The area.
+    fn area(&self) -> Int32
+    fn grow(&var self, by: Int32) uses io
+
+    fn make() -> Self
+}
+impl Shape for Pair<A, B> {
+    fn area(&self) -> Int32 { 1 }
+}
+trait Marker {}";
+    assert_eq!(
+        p(src),
+        "pub (trait Shape (fn area &self -> Int32 {}) (fn grow &var self (by Int32) uses io {}) (fn make -> Self {}))\n\
+         (impl Shape for Pair <A B> (fn area &self -> Int32 {1}))\n\
+         (trait Marker)"
+    );
+}
+
+#[test]
 fn attribute_arguments_may_be_keywords() {
     assert_eq!(
         p("@budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)\nfn f() { }"),
@@ -170,8 +191,34 @@ fn error_messages() {
             &["error[E0101]: expected an item, found a variable declaration"],
         ),
         ("x + 1", &["error[E0101]: expected an item, found identifier `x`"]),
-        ("trait Shape { }", &["error[E0190]: `trait` is not supported yet"]),
-        ("impl Foo { }", &["error[E0190]: `impl` is not supported yet"]),
+        (
+            "impl Foo { }",
+            &["error[E0101]: expected `for` and a type after the trait"],
+        ),
+        (
+            "impl<T> Shape for P<T> { }",
+            &["error[E0101]: `impl` takes no parameters before the trait"],
+        ),
+        (
+            "trait S { fn f() { } }",
+            &["error[E0190]: default method bodies are not supported yet"],
+        ),
+        (
+            "trait S { type Output }",
+            &["error[E0190]: associated types are not supported yet"],
+        ),
+        (
+            "trait S<T> { }",
+            &["error[E0190]: traits with type parameters are not supported yet"],
+        ),
+        (
+            "trait S { const X = 1 }",
+            &["error[E0101]: only method signatures can go in a trait"],
+        ),
+        (
+            "impl S for T { const X = 1 }",
+            &["error[E0101]: only functions can go in `impl`"],
+        ),
         (
             "fn id<T: Eq>(x: T) -> T { x }",
             &["error[E0190]: bounds on type parameters are not supported yet"],
@@ -206,7 +253,6 @@ fn error_messages() {
             "extend T { const X = 1 }",
             &["error[E0101]: only functions can go in `extend`"],
         ),
-        ("trait S { }", &["error[E0190]: `trait` is not supported yet"]),
         (
             "fn f() { } fn g() { }",
             &["error[E0101]: expected end of line, found keyword `fn`"],
@@ -257,9 +303,9 @@ fn errors_inside_extend_stay_inside() {
 fn fuzz_no_panics() {
     let pieces = [
         "fn", "struct", "enum", "extend", "const", "type", "comptime", "assert", "import", "pub", "packet",
-        "system", "trait", "@", "derive", "(", ")", "{", "}", "[", "]", "<", ">", ">>", ",", ";", ":", ".",
-        "=", "->", "uses", "self", "&", "var", "let", "a", "B", "1", "5 ms", "\n", "range", "..", "*",
-        "requires",
+        "system", "trait", "impl", "for", "@", "derive", "(", ")", "{", "}", "[", "]", "<", ">", ">>", ",",
+        ";", ":", ".", "=", "->", "uses", "self", "&", "var", "let", "a", "B", "1", "5 ms", "\n", "range",
+        "..", "*", "requires",
     ];
     let mut seed: u64 = 0x2545_F491_4F6C_DD1D;
     for _ in 0..20_000 {

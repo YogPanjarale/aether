@@ -186,6 +186,23 @@ Fix: write the repetition as a loop, or make the function that recurses
 an ordinary `fn`.",
     ),
     (
+        "E0211",
+        "An `impl` that doesn't match its trait",
+        "`impl Trait for Type` must give every method the trait declares, each
+with the trait's signature (`Self` standing for the type), and nothing
+else. Methods that aren't the trait's go in `extend Type { ... }`.
+
+An implementation may use fewer effects than the trait's `uses`, never
+more: code that calls through the trait relies on what it declares.
+
+Example:
+
+    trait Shape { fn area(&self) -> Int32 }
+    impl Shape for Square {
+        fn area(&var self) -> Int32 { ... }  // error: not `&self`
+    }",
+    ),
+    (
         "E0301",
         "Use of a moved value",
         "A value that isn't `Copy` has one owner. Passing it to a function or

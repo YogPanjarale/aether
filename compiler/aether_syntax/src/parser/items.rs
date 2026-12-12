@@ -39,8 +39,6 @@ pub fn parse_file(file: &SourceFile, tokens: &[Token]) -> (File, Vec<Diagnostic>
 /// Item keywords for features outside M1 (`E0190`).
 fn not_in_m1(kw: K) -> Option<&'static str> {
     Some(match kw {
-        K::Trait => "traits are not in M1",
-        K::Impl => "`impl` is not in M1; use `extend` to add methods",
         K::Static => "`static` items are not in M1; use `const`, or `state` inside a task",
         K::Unit | K::Quantity => "user-defined units and quantities are not in M1",
         K::Protocol | K::Schema | K::Service | K::Message => "this item is planned for a later milestone",
@@ -71,6 +69,8 @@ fn starts_item(kind: &T) -> bool {
                     | K::Comptime
                     | K::Import
                     | K::Extend
+                    | K::Trait
+                    | K::Impl
                     | K::Let
                     | K::Var
                     | K::System
@@ -341,6 +341,8 @@ impl<'a> Parser<'a> {
                 }
             }
             T::Keyword(K::Extend) => self.parse_extend(),
+            T::Keyword(K::Impl) if !nested => self.parse_impl(),
+            T::Keyword(K::Trait) if !nested => self.parse_trait(),
             T::Keyword(K::Extern) if !nested => match self.parse_extern(&attrs, is_pub, start) {
                 Some(kind) => kind,
                 None => ItemKind::Error,
@@ -582,6 +584,178 @@ impl<'a> Parser<'a> {
             let ty = p.ident("a type name");
             (ty, p.parse_generics())
         });
+        let items = self.methods("extend");
+        match ty {
+            Some(ty) => ItemKind::Extend {
+                ty,
+                generics,
+                items,
+                trait_: None,
+            },
+            None => ItemKind::Error,
+        }
+    }
+
+    /// `impl Shape for Square { ... }`, and `impl Shape for Pair<A, B>`
+    /// with the type's parameters named as in `extend`.
+    fn parse_impl(&mut self) -> ItemKind {
+        let header = self.header(|p| {
+            p.bump();
+            if p.at(&T::Lt) {
+                let span = p.peek_span();
+                p.error(
+                    "E0101",
+                    "`impl` takes no parameters before the trait",
+                    span,
+                    "parameters here",
+                    Some("name the type's parameters after it, as in `impl Shape for Pair<A, B>`"),
+                );
+                p.parse_generics();
+            }
+            let trait_ = p.ident("a trait name");
+            if !p.eat_kw(K::For) {
+                let span = p.peek_span();
+                p.error(
+                    "E0101",
+                    "expected `for` and a type after the trait",
+                    span,
+                    "expected `for`",
+                    Some("write `impl Trait for Type { ... }`; to add methods that aren't a trait's, use `extend Type { ... }`"),
+                );
+                return None;
+            }
+            let ty = p.ident("a type name");
+            Some((trait_, ty, p.parse_generics()))
+        });
+        let items = self.methods("impl");
+        match header {
+            Some((Some(trait_), Some(ty), generics)) => ItemKind::Extend {
+                ty,
+                generics,
+                items,
+                trait_: Some(trait_),
+            },
+            _ => ItemKind::Error,
+        }
+    }
+
+    /// `trait Shape { fn area(&self) -> Int32 ... }`: signatures without
+    /// bodies.
+    fn parse_trait(&mut self) -> ItemKind {
+        let name = self.header(|p| {
+            p.bump();
+            let name = p.ident("a trait name");
+            if p.at(&T::Lt) {
+                let span = p.peek_span();
+                p.error(
+                    "E0190",
+                    "traits with type parameters are not supported yet",
+                    span,
+                    "parameters",
+                    None,
+                );
+                p.parse_generics();
+            }
+            name
+        });
+        let mut items = Vec::new();
+        if self.open(&T::LBrace, true) {
+            loop {
+                self.skip_separators();
+                if matches!(self.peek(), T::RBrace | T::Eof) {
+                    break;
+                }
+                let before = self.pos;
+                let start = self.peek_span();
+                match self.peek() {
+                    T::Keyword(K::Fn) => {
+                        if let Some(f) = self.trait_fn() {
+                            let span = start.to(self.prev_span);
+                            items.push(Item {
+                                attrs: Vec::new(),
+                                is_pub: false,
+                                kind: ItemKind::Fn(f),
+                                span,
+                            });
+                        }
+                        // The signature's header may have read past the
+                        // line's end already.
+                        if !matches!(self.tokens[self.pos - 1].kind, T::Newline) {
+                            self.expect_item_end(true);
+                        }
+                    }
+                    T::Keyword(K::Type) => {
+                        self.error(
+                            "E0190",
+                            "associated types are not supported yet",
+                            start,
+                            "an associated type",
+                            None,
+                        );
+                        self.recover(true);
+                    }
+                    _ => {
+                        self.error(
+                            "E0101",
+                            "only method signatures can go in a trait",
+                            start,
+                            "not a method signature",
+                            Some("write `fn name(&self, ...) -> Type`, without a body"),
+                        );
+                        self.recover(true);
+                    }
+                }
+                self.ensure_progress(before);
+            }
+            self.close(&T::RBrace);
+        } else {
+            self.pop_bracket();
+        }
+        match name {
+            Some(name) => ItemKind::Trait { name, items },
+            None => ItemKind::Error,
+        }
+    }
+
+    /// A trait's method: a signature, ended by the line.
+    fn trait_fn(&mut self) -> Option<FnDecl> {
+        let (name, generics, self_param, params, ret, effects) = self.header(|p| {
+            p.bump();
+            p.parse_sig()
+        });
+        let body_span = self.peek_span();
+        let body = if self.at(&T::LBrace) {
+            let body = self.parse_block();
+            self.error(
+                "E0190",
+                "default method bodies are not supported yet",
+                body_span,
+                "a body",
+                Some("write the body in each `impl`"),
+            );
+            body
+        } else {
+            Block {
+                stmts: Vec::new(),
+                span: body_span,
+            }
+        };
+        Some(FnDecl {
+            is_async: false,
+            extern_js: false,
+            extern_rt: false,
+            name: name?,
+            generics,
+            self_param,
+            params,
+            ret,
+            effects,
+            body,
+        })
+    }
+
+    /// The functions of an `extend` or `impl` block.
+    fn methods(&mut self, block: &str) -> Vec<Item> {
         let mut items = Vec::new();
         if self.open(&T::LBrace, true) {
             loop {
@@ -594,10 +768,10 @@ impl<'a> Parser<'a> {
                 if !matches!(item.kind, ItemKind::Fn(_) | ItemKind::Error) {
                     self.error(
                         "E0101",
-                        "only functions can go in `extend`",
+                        format!("only functions can go in `{block}`"),
                         item.span,
                         "not a function",
-                        Some("declare it outside the `extend` block"),
+                        Some(&format!("declare it outside the `{block}` block")),
                     );
                 }
                 items.push(item);
@@ -607,10 +781,7 @@ impl<'a> Parser<'a> {
         } else {
             self.pop_bracket();
         }
-        match ty {
-            Some(ty) => ItemKind::Extend { ty, generics, items },
-            None => ItemKind::Error,
-        }
+        items
     }
 
     /// `extern "js" { fn f(...) -> T uses ... }`: each function becomes an

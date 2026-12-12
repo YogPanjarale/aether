@@ -1,0 +1,29 @@
+//@ check-fail
+// Naming traits (SPEC F.5): an unknown trait, a struct where a trait goes,
+// a trait where a type goes, an `impl` given twice, and a method in both
+// `impl` and `extend`.
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Square { side: Int32 }
+struct Gauge { v: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { 1 }
+}
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { 2 }
+}
+
+extend Square {
+    fn area(&self) -> Int32 { 3 }
+}
+
+impl Shapes for Gauge {}
+impl Square for Gauge {}
+impl Shape for Int32 {}
+
+fn f(s: Shape) {}

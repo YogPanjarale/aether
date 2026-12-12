@@ -291,7 +291,7 @@
           }
         },
         {
-          "match": "\\b(struct|enum|type|extend|board|system)\\s+([A-Za-z_]\\w*)",
+          "match": "\\b(struct|enum|type|extend|trait|impl|board|system)\\s+([A-Za-z_]\\w*)",
           "captures": {
             "1": {
               "name": "keyword.other.declaration.aether"

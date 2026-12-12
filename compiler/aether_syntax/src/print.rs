@@ -459,8 +459,23 @@ pub fn item(it: &Item) -> String {
             write!(s, " {})", block(&f.body)).unwrap();
             s
         }
-        ItemKind::Extend { ty, generics, items } => {
-            let mut s = format!("(extend {}{}", ty.name, generics_(generics));
+        ItemKind::Extend {
+            ty,
+            generics,
+            items,
+            trait_,
+        } => {
+            let mut s = match trait_ {
+                Some(t) => format!("(impl {} for {}{}", t.name, ty.name, generics_(generics)),
+                None => format!("(extend {}{}", ty.name, generics_(generics)),
+            };
+            for i in items {
+                write!(s, " {}", item(i)).unwrap();
+            }
+            s + ")"
+        }
+        ItemKind::Trait { name, items } => {
+            let mut s = format!("(trait {}", name.name);
             for i in items {
                 write!(s, " {}", item(i)).unwrap();
             }

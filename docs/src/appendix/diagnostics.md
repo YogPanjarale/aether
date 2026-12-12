@@ -48,6 +48,7 @@ Every compiler error has a code. Run `aether explain <code>` for a longer explan
 | `E0208` | `.await` outside an async function or task | [Async tasks](../concurrency/async-tasks.md) |
 | `E0209` | Something awaited that can't be, or an async call not awaited | [Async tasks](../concurrency/async-tasks.md) |
 | `E0210` | An async function awaits itself | [Async tasks](../concurrency/async-tasks.md) |
+| `E0211` | An `impl` that doesn't match its trait: a missing or extra method, a different signature, or more effects | [Traits and generics](../basics/traits-and-generics.md) |
 | `E0301` | Use of a moved value | [Ownership and moves](../memory/ownership.md) |
 | `E0302` | Conflicting borrows | [Borrowing](../memory/borrowing.md) |
 | `E0303` | Returned borrow is not derived from the parameters named in `from` | [Borrowing](../memory/borrowing.md) |

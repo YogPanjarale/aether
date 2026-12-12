@@ -157,7 +157,9 @@ fn kind_name(kind: &ItemKind) -> &'static str {
         ItemKind::Device { .. } => "device",
         ItemKind::Board { .. } => "board",
         ItemKind::Packet { .. } => "packet",
+        ItemKind::Extend { trait_: Some(_), .. } => "`impl`",
         ItemKind::Extend { .. } => "`extend`",
+        ItemKind::Trait { .. } => "trait",
         ItemKind::Error => "item",
     }
 }

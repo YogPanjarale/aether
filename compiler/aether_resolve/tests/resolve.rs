@@ -318,7 +318,9 @@ fn self_and_extend() {
     );
     assert_eq!(
         errors("fn f() -> Self { }"),
-        ["E0111: `Self` is only available inside `extend` @ main.ae:1:11 (not inside `extend`)"]
+        [
+            "E0111: `Self` is only available inside `extend`, `impl` and traits @ main.ae:1:11 (not inside `extend`, `impl` or a trait)"
+        ]
     );
     assert_eq!(
         errors("extend Missing { }"),

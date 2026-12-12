@@ -117,14 +117,26 @@ pub struct Types {
 }
 
 /// The type and constant parameters of a struct, enum or function: none
-/// for any other definition. A method's start with its `extend` block's.
+/// for any other definition. A method's start with its `extend` block's,
+/// and a trait method's with `Self`.
 pub fn generic_params(program: &Program, res: &Resolution, id: DefId) -> Vec<ast::GenericParam> {
     let Some(path) = res.def(id).item else {
         return Vec::new();
     };
     let top = &program.file(path.file).ast.items[path.index];
+    let self_param;
     let (item, outer) = match (&top.kind, path.member) {
         (ItemKind::Extend { items, generics, .. }, Some(m)) => (&items[m], generics.as_slice()),
+        (ItemKind::Trait { name, items }, Some(m)) => {
+            self_param = [ast::GenericParam {
+                name: ast::Ident {
+                    name: "Self".into(),
+                    span: name.span,
+                },
+                ty: None,
+            }];
+            (&items[m], &self_param[..])
+        }
         _ => (top, &[][..]),
     };
     let generics = match &item.kind {
@@ -192,7 +204,7 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
         let Some(path) = def.item else { continue };
         let item = &program.file(path.file).ast.items[path.index];
         let item = match (&item.kind, path.member) {
-            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            (ItemKind::Extend { items, .. } | ItemKind::Trait { items, .. }, Some(m)) => &items[m],
             _ => item,
         };
         if let Some(sig) = cx.item(path.file, id, item, &mut types) {
@@ -654,7 +666,12 @@ impl Lower<'_> {
                 }
                 ItemSig::System
             }
-            ItemKind::ComptimeAssert(_) | ItemKind::Extend { .. } | ItemKind::Error => return None,
+            ItemKind::ComptimeAssert(_)
+            | ItemKind::Extend { .. }
+            | ItemKind::Trait { .. }
+            | ItemKind::Error => {
+                return None;
+            }
         })
     }
 
@@ -785,6 +802,11 @@ impl Lower<'_> {
                     DefKind::Struct | DefKind::Enum => Ty::Adt(id, self_args(self.program, file, span)),
                     DefKind::Packet | DefKind::Device | DefKind::Board => Ty::Adt(id, Vec::new()),
                     DefKind::Builtin(_) => Ty::Builtin(id),
+                    // `Self` in a trait: the implementing type, parameter 0.
+                    DefKind::Trait if matches!(res, Res::SelfType(_)) => Ty::Param {
+                        index: 0,
+                        name: "Self".into(),
+                    },
                     _ => Ty::Error,
                 };
                 if !args.is_empty() && !t.is_error() {

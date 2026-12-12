@@ -1,0 +1,8 @@
+// A trait declared in another module, for `run/traits.ae`.
+
+/// Something with an area.
+pub trait Shape {
+    fn area(&self) -> Int32
+    fn grown(self, by: Int32) -> Self
+    fn first<const N: Size>(&self, xs: [Int32; N]) -> Size
+}
