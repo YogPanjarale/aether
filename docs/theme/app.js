@@ -115,3 +115,38 @@
     document.querySelectorAll("article h2[id], article h3[id]").forEach((h) => obs.observe(h));
   }
 })();
+
+// Keep copy controls outside the selectable text and its scrolling area.
+document.querySelectorAll(".code-block pre").forEach((pre) => {
+  const block = pre.parentElement;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "copy-code";
+  button.setAttribute("aria-live", "polite");
+  const icons = {
+    copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/>',
+    copied: '<path d="m4 12 5 5L20 6"/>',
+    selected: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="4 2"/>',
+  };
+  function show(state, label) {
+    button.dataset.state = state;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24">${icons[state]}</svg>`;
+  }
+  const reset = () => show("copy", "Copy code");
+  let timer;
+  reset();
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      show("copied", "Copied");
+    } catch {
+      getSelection().selectAllChildren(pre);
+      show("selected", "Code selected. Use your device’s copy command.");
+    }
+    clearTimeout(timer);
+    timer = setTimeout(reset, 1800);
+  });
+  (block.querySelector(".code-head") || block).append(button);
+});

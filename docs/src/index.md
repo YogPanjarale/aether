@@ -1,29 +1,29 @@
-# The Aether Programming Language
+<section class="intro">
+<div class="eyebrow">Language guide</div>
+<h1>Aether</h1>
+<p>A systems language for flight computers, robots and embedded devices. Write down what each task owns and when it must finish. The compiler checks those limits together.</p>
+<div class="actions"><a href="tour.html">Take the tour →</a><a href="getting-started/in-the-browser.html">Run in browser ↗</a></div>
+</section>
 
-Aether is a general-purpose systems programming language, designed first for machines that cannot afford surprises: satellite onboard computers, autonomous robots, flight-control boards and other resource-constrained intelligent systems. It targets **real-time embedded hardware**, **WebAssembly in the browser** and **native servers and desktops**, so firmware, web interfaces, databases and game engines can share one language and one set of checked definitions. Its compiler understands **memory, time, concurrency, hardware and communication together**, and it either proves your program stays within the limits you declare or tells you exactly where it does not.
+## Start with a sensor
 
-:::planned Status: version 0.0.1
-A first compiler exists. It builds programs for a simulated satellite board and the Shrike-Lite (RP2040) board, for web pages (WebAssembly) and for Linux. This guide describes the whole language as designed, which is more than that compiler accepts. `SPEC.md` in the repository says exactly what it accepts, rejects and prints. Boxes like this one mark what isn't built yet, including closures, `thread.scope` and trait objects. Code samples and messages here are illustrative. See [Implementation roadmap and estimate](appendix/roadmap.md) for the longer-term plan.
-:::
+This task wakes every 100 milliseconds. It has 20 milliseconds to read the sensor and send the result. The `owns` clause gives it exclusive access to the converter.
 
 ```aether src/main.ae
-import core.units.{Celsius, Volt}
-
-@profile(realtime)
-@budget(stack = 8 KiB, pool = 16 KiB)
-system Obc {
-    channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>
-
-    task sample every 100 ms deadline 20 ms priority 3
-        owns adc = board.adc1
-    {
-        let r = sensors.read(&var adc).or_raise(SensorFault.ReadFailed)
-        readings.tx.send(r)
-    }
+task sample every 100 ms deadline 20 ms priority 3
+    owns adc = board.adc1
+    on fault restart
+{
+    let r = sensors.read(&var adc).or_raise(SensorFault.ReadFailed)
+    readings.tx.send(r)
 }
 ```
 
-That small program already carries facts the compiler checks: the task's period and deadline, the peripheral it owns, the channel's capacity and overflow policy, the memory budget of the whole system, and the fault the task may raise.
+Follow the reading through [Hello, Satellite](getting-started/hello-satellite.md), or [install the compiler](getting-started/installation.md) to run the simulator locally.
+
+:::planned Implementation status
+The compiler supports SimSat, Shrike-Lite (RP2040), WebAssembly and Linux. This guide also describes planned features. For the implemented subset, see `SPEC.md` in the repository and the [roadmap](appendix/roadmap.md).
+:::
 
 ## Who this guide is for
 

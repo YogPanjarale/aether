@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+ <defs>
+  <pattern id="cells" width="23" height="17" patternUnits="userSpaceOnUse">
+   <rect width="23" height="17" fill="#284d89" stroke="#86baf0" stroke-width="1.3"/>
+  </pattern>
+  <linearGradient id="earth" x2="0" y2="1">
+   <stop stop-color="#5998e6"/><stop offset=".18" stop-color="#223f79"/><stop offset=".55" stop-color="#102042"/>
+  </linearGradient>
+  <g id="wing" stroke="#b2d5ff" stroke-width="2">
+   <rect x="54" y="-33" width="116" height="68" fill="url(#cells)"/>
+   <path d="M112 -33v68"/>
+  </g>
+  <path id="star" d="M0 -8 2 -2 8 0 2 2 0 8 -2 2 -8 0 -2 -2Z"/>
+ </defs>
+ <g fill="#ffcb75">
+  <use href="#star" x="110" y="77"/><use href="#star" x="337" y="199"/>
+  <use href="#star" x="205" y="297"/>
+ </g>
+ <g fill="#b9deff"><circle cx="46" cy="165" r="2"/><circle cx="293" cy="48" r="2"/><circle cx="82" cy="310" r="3"/><circle cx="377" cy="88" r="2"/><circle cx="166" cy="120" r="2"/></g>
+ <g fill="none" stroke="#6093ce">
+  <ellipse cx="223" cy="191" rx="231" ry="82" transform="rotate(-38 223 191)" stroke-dasharray="5 7"/>
+  <path d="M15 400 Q45 128 400 56" opacity=".45"/>
+ </g>
+ <circle cx="375" cy="674" r="391" fill="url(#earth)" stroke="#acdfff" stroke-width="4"/>
+ <g transform="translate(207 181) rotate(-23)">
+  <path d="M-70 0H70" stroke="#c9dee9" stroke-width="12"/>
+  <use href="#wing"/><use href="#wing" transform="scale(-1 1)"/>
+  <g stroke="#0e1b36" stroke-width="3" stroke-linejoin="round">
+   <path fill="#f2a541" d="M-37 -42H33L46 -28V40L32 51H-37Z"/>
+   <path fill="#ffd184" d="M-37 -42H33V39H-37Z"/>
+   <rect x="-26" y="-31" width="47" height="56" rx="4" fill="#162847"/>
+   <circle cy="-7" cx="-2" r="15" fill="#4481bd"/><circle cx="-6" cy="-11" r="6" fill="#fff"/>
+   <path d="M0 51v24" stroke="#c1dcfe" stroke-width="7"/>
+   <path d="M-27 84Q0 43 27 84Z" fill="#eef6ff"/>
+   <path d="M-13 -42v-24" stroke="#fff"/><circle cx="-13" cy="-68" r="5" fill="#ffb448"/>
+  </g>
+  <path d="M-13 95Q0 103 13 95M-24 106Q0 122 24 106" stroke="#ffbd63" stroke-width="4" fill="none"/>
+ </g>
+</svg>

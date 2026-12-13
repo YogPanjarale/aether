@@ -25,8 +25,6 @@ function decorate(body, p, rel) {
   body = body.replace(/<span class="badge-fails"/g,
     `${img("ori-confused", "mascot-code", 30, 30, ' title="Ori is puzzled: this example does not compile"')}<span class="badge-fails"`);
   // Ori stays in a few small, useful places only; see appendix/mascots.md.
-  if (p.file === "index.md") body = body.replace("</h1>", `</h1>
-${img("ori-wave", "mascot-hero", 120, 120)}`);
   if (p.file === "getting-started/hello-satellite.md")
     body += `
 <p class="mascot-done">${img("ori-joy", "", 72, 72)}<span>That's a working satellite. Ori is pleased.</span></p>`;
@@ -207,16 +205,29 @@ function renderMarkdown(src) {
 
 // ---------- page template ----------
 function navHtml(sections, current, rel) {
+  const icons = {
+    "index.md": "M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20",
+    "tour.md": "M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12M16 8L13.5 13.5L8 16L10.5 10.5Z",
+  };
   return sections
     .map((s) => {
       const items = s.pages
         .map((p) => {
           const href = rel + p.file.replace(/\.md$/, ".html");
           const active = p.index === current.index ? ' class="active" aria-current="page"' : "";
-          return `<li class="depth-${p.depth}"><a href="${href}"${active}>${esc(p.title)}</a></li>`;
+          const icon = icons[p.file]
+            ? `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[p.file]}"/></svg>`
+            : "";
+          return `<li class="depth-${p.depth}"><a href="${href}"${active}>${icon}${esc(p.title)}</a></li>`;
         })
         .join("");
-      return `${s.title ? `<p class="nav-section">${esc(s.title)}</p>` : ""}<ul>${items}</ul>`;
+      if (!s.title) return `<ul class="guide-links">${items}</ul>`;
+      const selected = s.pages.some(p => p.index === current.index);
+      const expanded = selected || (sections[0].pages.includes(current) && s === sections[1]);
+      return `<details${expanded ? " open" : ""}>
+        <summary>${esc(s.title)}</summary>
+        <ul>${items}</ul>
+      </details>`;
     })
     .join("");
 }
@@ -245,20 +256,33 @@ function page({ sections, flat, p, body, toc, title }) {
 <link rel="stylesheet" href="${rel}assets/style.css">
 <script>try{var t=localStorage.getItem("aether-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
-<body>
+<body class="${p.file === "index.md" ? "home" : "chapter"}">
+<a class="skip" href="#main">Skip to content</a>
 <header class="topbar">
-  <button class="menu-btn" aria-label="Toggle navigation" aria-expanded="false">☰</button>
-  <a class="brand" href="${rel}index.html"><img src="${rel}assets/logo.svg" alt="" width="26" height="26"><span>Aether</span></a>
-  <span class="status-chip" title="Aether is a language design. Nothing in this guide is implemented yet.">Design draft · v0.1</span>
+  <button class="menu-btn" aria-label="Toggle navigation" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+  <div class="identity">
+  <a class="brand" aria-label="Aether documentation" href="${rel}index.html"><img src="${rel}assets/logo.svg" alt="" width="32" height="32"><span>Aether</span> <small>Docs</small></a>
+  <span class="status-chip" title="The guide includes planned features beyond the current compiler.">Design draft</span>
+  </div>
   <div class="search">
-    <input type="search" id="search" placeholder="Search the guide  ( / )" autocomplete="off" aria-label="Search the guide">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+    <kbd aria-hidden="true">/</kbd>
+    <input type="search" id="search" placeholder="Search docs" autocomplete="off" aria-label="Search the guide">
     <div class="search-results" id="search-results" hidden></div>
   </div>
-  <button class="theme-btn" id="theme-btn" aria-label="Toggle dark mode">◐</button>
+  <nav class="quick-links" aria-label="Quick links">
+    <a href="${rel}tour.html">Language tour</a>
+    <a href="${rel}getting-started/in-the-browser.html">Browser demos <span aria-hidden="true">↗</span></a>
+  </nav>
+  <button class="theme-btn" id="theme-btn" aria-label="Toggle dark mode">
+    <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+    <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+  </button>
 </header>
 <div class="layout">
   <nav class="sidebar" aria-label="Chapters">${navHtml(sections, p, rel)}</nav>
-  <main class="content">
+  <main class="content" id="main">
+    ${p.file === "index.md" ? "" : `<div class="trail"><a href="${rel}index.html">Guide</a> / ${esc(sections.find(s => s.pages.includes(p))?.title || p.title)}</div>`}
     <article>${decorate(body, p, rel)}</article>
     <nav class="pager">${link(prev, "prev")}${link(next, "next")}</nav>
     <footer class="foot">${SITE_TITLE} · design draft. Syntax, diagnostics and outputs are illustrative and may change.<img class="mascot-peek" src="${rel}assets/mascots/ori-happy.svg" alt="" width="60" height="60" loading="lazy"></footer>
@@ -300,7 +324,7 @@ function build() {
       x: stripTags(html).slice(0, 4000),
     });
   }
-  for (const f of ["style.css", "app.js", "logo.svg"]) fs.copyFileSync(path.join(THEME, f), path.join(OUT, "assets", f));
+  for (const f of ["style.css", "app.js", "logo.svg", "orbit.svg"]) fs.copyFileSync(path.join(THEME, f), path.join(OUT, "assets", f));
   writeMascots(path.join(OUT, "assets", "mascots"));
   fs.mkdirSync(path.join(OUT, "live"), { recursive: true });
   buildLive();
