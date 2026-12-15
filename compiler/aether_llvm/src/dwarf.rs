@@ -172,6 +172,7 @@ fn source_name(m: &Module, t: &Ty) -> String {
         Ty::Ring(x, n) => format!("Ring<{}, capacity = {n}>", source_name(m, x)),
         Ty::Owned(x) => format!("Owned<{}>", source_name(m, x)),
         Ty::Box(x, h) => format!("Box<{}, in {}>", source_name(m, x), heap(h)),
+        Ty::Slot(x, n) => format!("Slot<{}, {n}>", source_name(m, x)),
         Ty::List(x, h) => format!("List<{}, in {}>", source_name(m, x), heap(h)),
         Ty::Text(h) => format!("Text<in {}>", heap(h)),
         Ty::Map(k, v, h) => format!(
@@ -369,6 +370,16 @@ impl<'ctx> Codegen<'ctx, '_> {
                 self.composite(d, &name, &st, members)
             }
             // The value's address and its vtable's (SPEC F.12).
+            // The vtable's address, then the value's bytes (SPEC F.15).
+            Ty::Slot(_, n) => {
+                let names = ["vtable".to_string(), "value".to_string()];
+                let tys = [
+                    Ty::reference(false, Ty::Int(aether_air::IntTy::U8)),
+                    Ty::Array(Box::new(Ty::Int(aether_air::IntTy::U64)), n.div_ceil(8)),
+                ];
+                let members = self.members(d, ll.into_struct_type(), &names, &tys);
+                self.composite(d, &name, &ll, members)
+            }
             Ty::Ref { inner, .. } | Ty::Box(inner, _) if matches!(**inner, Ty::Dyn(_)) => {
                 let names = ["data".to_string(), "vtable".to_string()];
                 let byte = Ty::reference(false, Ty::Int(aether_air::IntTy::U8));

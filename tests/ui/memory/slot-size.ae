@@ -1,0 +1,27 @@
+//@ check-fail
+// Slots (SPEC F.15): the value must fit in the slot's bytes.
+
+trait Sensor {
+    fn read(&var self) -> Int32
+}
+
+struct Small { raw: Int32 }
+struct Big { samples: [Int32; 8] }
+
+impl Sensor for Small {
+    fn read(&var self) -> Int32 { self.raw }
+}
+
+impl Sensor for Big {
+    fn read(&var self) -> Int32 { self.samples[0] }
+}
+
+fn fits() -> Int32 {
+    var s: Slot<dyn Sensor, 4> = Slot.new(Small { raw: 1 })
+    s.read()
+}
+
+fn too_big() -> Int32 {
+    var s: Slot<dyn Sensor, 16> = Slot.new(Big { samples: [0; 8] })
+    s.read()
+}

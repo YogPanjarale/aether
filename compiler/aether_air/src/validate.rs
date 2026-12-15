@@ -201,6 +201,15 @@ impl Validator<'_> {
                 let name = v.name.split(" for ").next().unwrap_or_default().to_string();
                 Ty::reference(*mutable, Ty::Dyn(name))
             }
+            Rvalue::DynSlot { value, vtable, size } => {
+                self.operand(value)?;
+                let Some(v) = self.m.vtables.get(vtable.0 as usize) else {
+                    self.problem(format_args!("vtable {} doesn't exist", vtable.0));
+                    return None;
+                };
+                let name = v.name.split(" for ").next().unwrap_or_default().to_string();
+                Ty::Slot(Box::new(Ty::Dyn(name)), *size)
+            }
             Rvalue::DynBox { value, vtable } => {
                 let Ty::Box(_, h) = self.operand(value)? else {
                     self.problem("a `dyn` box made from a value that isn't a box");

@@ -24,6 +24,7 @@ pub(super) struct Found {
     pub mutates: Vec<Key>,
     pub calls: Vec<(Key, aether_resolve::DefId)>,
     pub instances: Vec<(Key, Vec<Ty>)>,
+    pub slots: Vec<(Key, Key)>,
 }
 
 impl Found {
@@ -35,6 +36,7 @@ impl Found {
         self.mutates.extend(cx.mutates);
         self.calls.extend(cx.calls);
         self.instances.extend(cx.instances);
+        self.slots.extend(cx.slots);
     }
 }
 
@@ -190,7 +192,7 @@ impl Cx<'_> {
             ExprKind::MethodCall { receiver, args, .. } => {
                 let typed = self.named_type(self.target(receiver)).is_some()
                     || matches!(self.target(receiver),
-                        Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text" | "HashMap"));
+                        Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text" | "HashMap" | "Slot"));
                 typed && all(&mut args.iter().map(|a| &a.value))
             }
             _ => false,

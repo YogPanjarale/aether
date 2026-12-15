@@ -22,6 +22,7 @@ fn held(t: &Ty, inside: Option<&'static str>) -> Option<&'static str> {
         Ty::Full(t) | Ty::OutOfMemory(t) => held(t, Some("a `Result`")),
         Ty::List(t, _) => held(t, Some("a collection")),
         Ty::Box(t, _) => held(t, Some("a `Box`")),
+        Ty::Slot(t, _) => held(t, Some("a `Slot`")),
         Ty::Map(k, v, _) => held(k, Some("a collection")).or_else(|| held(v, Some("a collection"))),
         Ty::Vec(t, _) | Ty::Ring(t, _) => held(t, Some("a collection")),
         Ty::Channel { elem, .. } => held(elem, Some("a channel")),

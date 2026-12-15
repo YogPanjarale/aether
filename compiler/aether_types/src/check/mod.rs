@@ -83,6 +83,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
     let mut mutates = std::collections::HashSet::new();
     let mut calls = HashMap::new();
     let mut instances = HashMap::new();
+    let mut slots = Vec::new();
     for i in 0..res.defs.len() {
         let id = DefId(i as u32);
         let def = res.def(id);
@@ -140,6 +141,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
         mutates.extend(cx.mutates);
         calls.extend(cx.calls);
         instances.extend(cx.instances);
+        slots.extend(cx.slots);
     }
     for (f, file) in program.files.iter().enumerate() {
         for item in &file.ast.items {
@@ -152,6 +154,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
                 mutates.extend(found.mutates);
                 calls.extend(found.calls);
                 instances.extend(found.instances);
+                slots.extend(found.slots);
             }
         }
     }
@@ -160,6 +163,7 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
     types.mutates = mutates;
     types.calls = calls;
     types.instances = instances;
+    types.slots = slots;
     types.locals.extend(locals);
     diags.extend(asyncs::cycles(program, res, types));
     diags.extend(js::check(program, res, types));
@@ -247,6 +251,9 @@ struct Cx<'a> {
     mutates: Vec<Key>,
     /// User functions that method-style calls resolved to.
     calls: Vec<(Key, DefId)>,
+    /// Each `Slot.new(x)`: the call and `x`, whose size the memory
+    /// analysis checks against the slot's (SPEC F.15).
+    slots: Vec<(Key, Key)>,
     /// Calls of generic functions and their type arguments, resolved by
     /// [`Cx::finish`].
     instances: Vec<(Key, Vec<Ty>)>,
@@ -327,6 +334,7 @@ impl<'a> Cx<'a> {
             consumes: Vec::new(),
             mutates: Vec::new(),
             calls: Vec::new(),
+            slots: Vec::new(),
             instances: Vec::new(),
             bounds: Vec::new(),
             bound_checks: Vec::new(),
@@ -488,6 +496,7 @@ impl Cx<'_> {
             Ty::Map(k, v, h) => Ty::Map(r(&k), r(&v), h),
             Ty::Owned(e) => Ty::Owned(r(&e)),
             Ty::Box(e, h) => Ty::Box(r(&e), h),
+            Ty::Slot(e, n) => Ty::Slot(r(&e), self.resolve_const(&n)),
             Ty::Vec(e, n) => Ty::Vec(r(&e), self.resolve_const(&n)),
             Ty::Ring(e, n) => Ty::Ring(r(&e), self.resolve_const(&n)),
             Ty::Pool(e, n) => Ty::Pool(r(&e), self.resolve_const(&n)),
@@ -547,6 +556,7 @@ impl Cx<'_> {
             (Ty::Array(x, n), Ty::Array(y, m))
             | (Ty::Vec(x, n), Ty::Vec(y, m))
             | (Ty::Ring(x, n), Ty::Ring(y, m))
+            | (Ty::Slot(x, n), Ty::Slot(y, m))
             | (Ty::Pool(x, n), Ty::Pool(y, m)) => self.unify_const(n, m) && self.unify(x, y),
             (Ty::Value(n), Ty::Value(m)) => self.unify_const(n, m),
             (Ty::List(x, h), Ty::List(y, g)) => h == g && self.unify(x, y),
@@ -1371,7 +1381,7 @@ impl Cx<'_> {
 
     /// A value of type `a` made into a `dyn tr`, behind a reference or in a
     /// box: `a` must implement the trait.
-    fn coerce_dyn(&mut self, e: &Expr, f: &Ty, x: &Ty, a: &Ty, tr: DefId) {
+    pub(super) fn coerce_dyn(&mut self, e: &Expr, f: &Ty, x: &Ty, a: &Ty, tr: DefId) {
         let a = self.shallow(a);
         if a == Ty::Dyn(tr) || a.is_error() || self.implements(&a, Bound::plain(tr)) {
             return;
@@ -2019,7 +2029,7 @@ impl Cx<'_> {
         }
         let bt = self.expr(base, None);
         let mut t = self.shallow(&bt);
-        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) = t {
+        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) | Ty::Slot(x, _) = t {
             t = self.shallow(&x);
         }
         let fields: Vec<(String, Ty, bool)> = match &t {
@@ -2758,7 +2768,7 @@ impl Cx<'_> {
     fn index(&mut self, base: &Expr, index: &Expr) -> Ty {
         let bt = self.expr(base, None);
         let mut t = self.shallow(&bt);
-        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) = t {
+        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) | Ty::Slot(x, _) = t {
             t = self.shallow(&x);
         }
         let is_list = matches!(t, Ty::List(..));
@@ -2862,9 +2872,10 @@ impl Cx<'_> {
             (UnOp::Not, _) => bad(self, "needs a `Bool`"),
             (UnOp::BitNot, Ty::Int(_) | Ty::Var(_, VarKind::Int)) => s,
             (UnOp::BitNot, _) => bad(self, "needs an integer"),
-            (UnOp::Deref, Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _)) => {
-                inner.as_ref().clone()
-            }
+            (
+                UnOp::Deref,
+                Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _) | Ty::Slot(inner, _),
+            ) => inner.as_ref().clone(),
             (UnOp::Deref, _) => bad(self, "needs a borrow"),
         }
     }
@@ -2921,7 +2932,9 @@ impl Cx<'_> {
         );
         match t {
             // `&dyn Shape`, `Box<dyn Shape, in h>` (SPEC F.12, F.13).
-            Ty::Ref { ref inner, .. } | Ty::Box(ref inner, _) if matches!(**inner, Ty::Dyn(_)) => {
+            Ty::Ref { ref inner, .. } | Ty::Box(ref inner, _) | Ty::Slot(ref inner, _)
+                if matches!(**inner, Ty::Dyn(_)) =>
+            {
                 let Ty::Dyn(tr_) = **inner else { unreachable!() };
                 let name = self.res.def(tr_).name.clone();
                 self.add(i, |d| {

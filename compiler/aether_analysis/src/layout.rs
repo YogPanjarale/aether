@@ -117,6 +117,8 @@ impl<'a> Layouts<'a> {
             // A `dyn` box is the address and the vtable's (SPEC F.13).
             Ty::Box(x, _) if matches!(**x, Ty::Dyn(_)) => Layout::new(16, 8),
             Ty::Box(..) => Layout::new(8, 8),
+            // The vtable's address, then the value's bytes (SPEC F.15).
+            Ty::Slot(_, n) => Layout::new(8 + round_up(self.constant(n)?, 8), 8),
             // The function's address and its environment's (SPEC F.9).
             Ty::Fn { .. } => Layout::new(16, 8),
             // A pointer to the buffer, the length and the capacity.

@@ -154,7 +154,10 @@ impl Fb<'_, '_> {
 
     /// Follows references and `Owned<T>` to the value.
     pub(super) fn deref_all(&self, mut p: Place) -> Place {
-        while matches!(self.place_ty(&p), Ty::Ref { .. } | Ty::Owned(_) | Ty::Box(..)) {
+        while matches!(
+            self.place_ty(&p),
+            Ty::Ref { .. } | Ty::Owned(_) | Ty::Box(..) | Ty::Slot(..)
+        ) {
             p = p.deref();
         }
         p

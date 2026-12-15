@@ -253,6 +253,9 @@ pub enum Ty {
     Owned(Box<Ty>),
     /// `Box<T, in h>`: one value in heap `h`, or a `dyn Trait` (SPEC F.13).
     Box(Box<Ty>, String),
+    /// `Slot<dyn Trait, N>`: a trait object stored in `N` bytes, with no
+    /// heap (SPEC F.15). The first argument is always a `Ty::Dyn`.
+    Slot(Box<Ty>, Const),
     /// `ch.tx` (`rx: false`) or `ch.rx` of a channel; `channel` is the
     /// `Channel` type (SPEC 7.2).
     Endpoint {
@@ -363,6 +366,7 @@ impl Ty {
             }
             Ty::Owned(t) => format!("Owned<{}>", show(t)),
             Ty::Box(t, h) => format!("Box<{}, in {h}>", show(t)),
+            Ty::Slot(t, n) => format!("Slot<{}, {}>", show(t), n.text()),
             Ty::Endpoint { rx, channel } => format!("{}.{}", show(channel), if *rx { "rx" } else { "tx" }),
             Ty::Drain(t) => format!("Drain<{}>", show(t)),
             Ty::Iter(t) => format!("Iter<{}>", show(t)),
@@ -437,6 +441,7 @@ impl Ty {
             Ty::Map(k, v, h) => Ty::Map(s(k), s(v), h.clone()),
             Ty::Owned(t) => Ty::Owned(s(t)),
             Ty::Box(t, h) => Ty::Box(s(t), h.clone()),
+            Ty::Slot(t, n) => Ty::Slot(s(t), n.subst(args)),
             Ty::Endpoint { rx, channel } => Ty::Endpoint {
                 rx: *rx,
                 channel: s(channel),
@@ -458,7 +463,7 @@ impl Ty {
             Ty::Param { .. } | Ty::Value(Const::Param { .. }) => true,
             Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().any(Ty::has_params),
             Ty::Fn { params, ret } => params.iter().any(Ty::has_params) || ret.has_params(),
-            Ty::Array(_, Const::Param { .. }) => true,
+            Ty::Array(_, Const::Param { .. }) | Ty::Slot(_, Const::Param { .. }) => true,
             Ty::Array(t, _)
             | Ty::Slice(t)
             | Ty::Ref { inner: t, .. }

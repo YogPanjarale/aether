@@ -401,8 +401,9 @@ fn system_errors() {
         with("pool slots", "pool data"),
         [
             "E0113: the name `data` is defined more than once @ main.ae:5:10 (defined again here)",
-            // The pool isn't called `slots` any more.
-            "E0111: cannot find `slots` in this scope @ main.ae:12:17 (not found)",
+            // The pool isn't called `slots` any more; the prelude's
+            // `Slot` is the nearest name.
+            "E0111: cannot find `slots` in this scope @ main.ae:12:17 (not found) help: a similar name exists: `Slot`",
         ]
     );
     // One task can't see another's `owns`.

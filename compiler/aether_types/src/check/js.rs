@@ -299,6 +299,11 @@ fn crossing(
             format!("`{shown}` can't cross to JavaScript: it holds a pool slot that Aether must give back"),
             None,
         )),
+        Ty::Slot(..) => Some((
+            "E1201",
+            format!("`{shown}` can't cross to JavaScript: it holds a trait object"),
+            None,
+        )),
         Ty::Box(..) => Some((
             "E1201",
             format!("`{shown}` can't cross to JavaScript: it holds heap memory that Aether must free"),

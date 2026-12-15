@@ -107,6 +107,7 @@ impl<'ctx> Codegen<'ctx, '_> {
             // F.13).
             Ty::Box(x, _) if matches!(**x, Ty::Dyn(_)) => self.closure_ty().into(),
             Ty::Box(..) => self.ptr().into(),
+            Ty::Slot(_, n) => self.slot_ty(*n).into(),
             Ty::List(..) | Ty::Text(_) => self.list_ty().into(),
             Ty::Map(..) => self.map_ty().into(),
             Ty::Peripheral(_) => ctx.i64_type().into(),
@@ -123,6 +124,13 @@ impl<'ctx> Codegen<'ctx, '_> {
     pub fn closure_ty(&self) -> StructType<'ctx> {
         self.ctx
             .struct_type(&[self.ptr().into(), self.ptr().into()], false)
+    }
+
+    /// `{ ptr vtable, [k x i64] }`: a `Slot<dyn Trait, N>`, with `N`
+    /// bytes rounded up to 8 for the value (SPEC F.15).
+    pub fn slot_ty(&self, n: u64) -> StructType<'ctx> {
+        let words = self.ctx.i64_type().array_type(n.div_ceil(8) as u32);
+        self.ctx.struct_type(&[self.ptr().into(), words.into()], false)
     }
 
     /// `{ ptr, i64 }`: `Str` and `&[T]`.

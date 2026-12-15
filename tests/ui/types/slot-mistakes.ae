@@ -1,0 +1,31 @@
+//@ check-fail
+// Slots (SPEC F.15): `Slot.new` takes its trait and size from the context,
+// has no other functions, and takes only a type that implements the trait.
+// A value of a type parameter can't go in a slot yet, and a slot moves.
+
+trait Sensor {
+    fn read(&var self) -> Int32
+}
+
+struct Thermistor { raw: Int32 }
+struct Flag { on: Bool }
+
+impl Sensor for Thermistor {
+    fn read(&var self) -> Int32 { self.raw }
+}
+
+fn unknown() {
+    let s = Slot.new(Thermistor { raw: 1 })
+}
+
+fn other() {
+    let s: Slot<dyn Sensor, 8> = Slot.empty()
+}
+
+fn wrong() {
+    let s: Slot<dyn Sensor, 8> = Slot.new(Flag { on: true })
+}
+
+fn generic<T: Sensor>(t: T) {
+    let s: Slot<dyn Sensor, 8> = Slot.new(t)
+}

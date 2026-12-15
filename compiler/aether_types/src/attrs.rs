@@ -767,7 +767,8 @@ pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &T
         | Ty::Drain(_)
         | Ty::Iter(_)
         | Ty::Scope
-        | Ty::Dyn(_) => false,
+        | Ty::Dyn(_)
+        | Ty::Slot(..) => false,
         // A list owns its buffer, so it moves; printing one comes later.
         Ty::Text(_) => matches!(tr, Trait::Eq | Trait::Hash),
         Ty::List(..) | Ty::Map(..) => false,

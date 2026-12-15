@@ -1482,7 +1482,8 @@ impl Body<'_, '_> {
         }
         let mut s = Summary::default();
         let mut t = self.ty(receiver);
-        while let Some(Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _)) = t {
+        while let Some(Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _) | Ty::Slot(inner, _)) = t
+        {
             t = Some(inner);
         }
         // `Box.new(x)` allocates from the box's heap (SPEC F.13).

@@ -73,7 +73,7 @@ for i in 0..systems.len() { systems[i].update(&var world, dt) }
 
 Dropping the box drops the value, whatever its type, and gives its memory back to the heap.
 
-A `dyn` call has the effects its trait declares, so dynamic dispatch hides the implementation but never what it may do. On embedded profiles, where there is no heap, [slotted trait objects](../basics/traits-and-generics.md#no-trait-objects-by-default) store the value in a fixed-size slot instead.
+A `dyn` call has the effects its trait declares, so dynamic dispatch hides the implementation but never what it may do. On embedded profiles, where there is no heap, a [slot](../basics/traits-and-generics.md#no-trait-objects-by-default) (`Slot<dyn Trait, N>`) stores the value in place, in `N` bytes, instead.
 
 ## Arenas for requests and frames
 

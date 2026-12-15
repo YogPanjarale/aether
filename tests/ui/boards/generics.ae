@@ -4,7 +4,8 @@
 // trait's method (SPEC F.5), called directly. A closure (SPEC F.9),
 // called through a function that takes one, whose stack is counted in the
 // task's. An iterator chain (SPEC F.10). And a trait object (SPEC F.12),
-// whose method is called through its vtable.
+// whose method is called through its vtable. Two types in one array of
+// slots (SPEC F.15), which need no heap.
 // `generic_functions_build_for_the_board_and_the_browser` builds it.
 
 import boards.ShrikeLite
@@ -38,6 +39,12 @@ impl Tick for Blinker {
 
 fn tick_any(t: &var dyn Tick) -> Bool { t.tick() }
 
+struct Always {}
+
+impl Tick for Always {
+    fn tick(&var self) -> Bool { true }
+}
+
 @profile(realtime)
 system Blink {
     board = ShrikeLite.take()
@@ -50,6 +57,8 @@ system Blink {
         var on = b.tick() or tick_any(&var b)
         step = b.step
         times(2, |i| { if i == step { on = true } })
+        var ticks: [Slot<dyn Tick, 8>; 2] = [Slot.new(Always {}), Slot.new(Blinker { step: step })]
+        for i in 0..2 { if ticks[i].tick() { on = true } }
         // An iterator chain (SPEC F.10), one loop on the board.
         if (0..4).filter(|i| i % 2 == 0).any(|i| i == step) { on = true }
         if on {

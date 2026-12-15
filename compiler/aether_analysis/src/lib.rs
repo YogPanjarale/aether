@@ -19,6 +19,7 @@ mod memory;
 mod moves;
 mod owns;
 mod schedule;
+mod slots;
 mod storage;
 
 /// Each task's total blocking bound in nanoseconds, or `None` when it has
@@ -103,6 +104,7 @@ pub use schedule::{ESTIMATE_RUN, Measured};
 /// Runs every analysis and returns its errors.
 pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
     let mut diags = storage::check(program, res, types);
+    diags.extend(slots::check(program, res, types));
     diags.extend(effects::check(program, res, types));
     for m in memory::systems(program, res, types) {
         diags.extend(m.check(program));

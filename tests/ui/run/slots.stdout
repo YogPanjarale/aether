@@ -1,0 +1,12 @@
+[470 ns] info t: thermistor 21
+[770 ns] info t: sensor 5
+[1.26 us] info t: total 26, again 25, thermistor, kept 101
+[1.5 us] info t: pooled 7
+[1 s] info t: thermistor 21
+[1 s] info t: sensor 5
+[1 s] info t: total 26, again 25, thermistor, kept 102
+[1 s] info t: pooled 7
+[2 s] info t: thermistor 21
+[2 s] info t: sensor 5
+[2 s] info t: total 26, again 25, thermistor, kept 103
+[2 s] info t: pooled 7

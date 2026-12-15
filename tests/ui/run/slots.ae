@@ -1,0 +1,68 @@
+//@ run-pass
+//@ run-for: 3s
+// Slots (SPEC F.15): trait objects kept in place, with no heap, for
+// boards. Different types in one array of `Slot<dyn Sensor, 16>`, calls
+// through `&self` and `&var self` (the trait's default included), a slot
+// passed by `&var` and borrowed as `&dyn`, and a value owning a pool slot:
+// dropping its `Slot` gives the pool slot back, so the one-slot pool has
+// room again at every activation. A slot in a task's `state` keeps its
+// value from one activation to the next.
+
+trait Sensor {
+    fn read(&var self) -> Int32
+    fn name(&self) -> Str { "sensor" }
+}
+
+struct Thermistor { raw: Int32 }
+struct Counter { n: Int32; step: Int32 }
+struct Pooled { held: Owned<Int32> }
+
+impl Sensor for Thermistor {
+    fn read(&var self) -> Int32 { self.raw }
+    fn name(&self) -> Str { "thermistor" }
+}
+
+impl Sensor for Counter {
+    fn read(&var self) -> Int32 {
+        self.n += self.step
+        self.n
+    }
+}
+
+impl Sensor for Pooled {
+    fn read(&var self) -> Int32 { *self.held }
+}
+
+fn twice(s: &var Slot<dyn Sensor, 16>) -> Int32 { s.read() + s.read() }
+
+fn named(s: &dyn Sensor) -> Str { s.name() }
+
+@profile(realtime)
+system Sys {
+    pool cells: Pool<Int32, 1>
+
+    task t every 1 s
+        state kept: Slot<dyn Sensor, 8> = Slot.new(Counter { n: 100, step: 1 })
+    {
+        var all: [Slot<dyn Sensor, 16>; 2] = [Slot.new(Thermistor { raw: 21 }), Slot.new(Counter { n: 0, step: 5 })]
+        var total: Int32 = 0
+        for i in 0..2 {
+            let r = all[i].read()
+            let n = all[i].name()
+            log.info("{n} {r}")
+            total += r
+        }
+        let again = twice(&var all[1])
+        let which = named(&*all[0])
+        let k = kept.read()
+        log.info("total {total}, again {again}, {which}, kept {k}")
+        match cells.take(7) {
+            Some(o) => {
+                var p: Slot<dyn Sensor, 16> = Slot.new(Pooled { held: o })
+                let v = p.read()
+                log.info("pooled {v}")
+            },
+            None => log.warn("the pool slot was never given back"),
+        }
+    }
+}

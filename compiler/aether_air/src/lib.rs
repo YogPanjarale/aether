@@ -199,7 +199,10 @@ impl Module {
                 return None;
             }
             t = match (proj, t) {
-                (Proj::Deref, Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _)) => *inner,
+                (
+                    Proj::Deref,
+                    Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _) | Ty::Slot(inner, _),
+                ) => *inner,
                 (Proj::Index(_), Ty::Array(x, _) | Ty::Slice(x)) => *x,
                 (Proj::Variant(v), t) => {
                     if *v >= self.variant_count(&t)? {
@@ -281,6 +284,10 @@ pub enum Ty {
     /// it. `Box<dyn Trait, in h>` is the address and the value's vtable
     /// (SPEC F.13).
     Box(Box<Ty>, HeapId),
+    /// `Slot<dyn Trait, N>`: the value's vtable, then `N` bytes (rounded up
+    /// to 8) holding the value, at an alignment of 8; dereferences to the
+    /// `dyn Trait` (SPEC F.15).
+    Slot(Box<Ty>, u64),
     /// `List<T, in h>`: a buffer in heap `h`, its length and its capacity.
     List(Box<Ty>, HeapId),
     /// `Text<in h>`: UTF-8 bytes in heap `h`, laid out like a list of `u8`.
@@ -648,6 +655,13 @@ pub enum Rvalue {
     DynBox {
         value: Operand,
         vtable: VtableId,
+    },
+    /// `Slot.new(value)`: the value moved into a `Slot<dyn Trait, N>`, with
+    /// its type's vtable (SPEC F.15).
+    DynSlot {
+        value: Operand,
+        vtable: VtableId,
+        size: u64,
     },
     /// `&place[lo..hi]`, after its bounds are checked.
     Subslice {

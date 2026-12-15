@@ -1,0 +1,31 @@
+error[E0201]: the trait and size of `Slot.new(...)` aren't known here
+  --> tests/ui/types/slot-mistakes.ae:18:13
+   |
+18 |     let s = Slot.new(Thermistor { raw: 1 })
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the type isn't known
+   |
+help: write the type on the binding, as in `let s: Slot<dyn Sensor, 64> = Slot.new(t)`
+
+error[E0204]: `Slot` has no function `empty`
+  --> tests/ui/types/slot-mistakes.ae:22:39
+   |
+22 |     let s: Slot<dyn Sensor, 8> = Slot.empty()
+   |                                       ^^^^^ unknown function
+   |
+note: its only associated function is `Slot.new(value)`
+
+error[E0201]: expected `Slot<dyn Sensor, 8>`, found `Flag`
+  --> tests/ui/types/slot-mistakes.ae:26:43
+   |
+26 |     let s: Slot<dyn Sensor, 8> = Slot.new(Flag { on: true })
+   |                                           ^^^^^^^^^^^^^^^^^ this is `Flag`
+   |
+help: implement it: `impl Sensor for Flag { ... }`
+
+error[E0190]: a value of type parameter `T` can't go in a slot yet
+  --> tests/ui/types/slot-mistakes.ae:30:43
+   |
+30 |     let s: Slot<dyn Sensor, 8> = Slot.new(t)
+   |                                           ^ its size isn't known here
+   |
+help: make the slot where the type is known, and pass the slot

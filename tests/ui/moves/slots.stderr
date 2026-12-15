@@ -1,0 +1,17 @@
+error[E0301]: use of moved value `s`
+  --> tests/ui/moves/slots.ae:20:10
+   |
+19 |     keep(s)
+   |          - value moved here
+20 |     keep(s)
+   |          ^ value used after move
+   |
+note: `Slot<dyn Sensor, 8>` is not `Copy`, so it moves
+
+error[E0306]: cannot move `*s` out of `Slot<dyn Sensor, 8>`
+  --> tests/ui/moves/slots.ae:25:13
+   |
+25 |     let v = *s
+   |             ^^ moves a `dyn Sensor`, which is not `Copy`
+   |
+help: borrow it with `&` instead

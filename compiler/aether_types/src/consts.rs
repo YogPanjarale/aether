@@ -1356,7 +1356,7 @@ impl Subst<'_> {
                 self.ty(e);
                 self.set(n);
             }
-            Ty::Vec(e, n) | Ty::Ring(e, n) | Ty::Pool(e, n) => {
+            Ty::Vec(e, n) | Ty::Ring(e, n) | Ty::Pool(e, n) | Ty::Slot(e, n) => {
                 self.ty(e);
                 self.capacity(n);
             }

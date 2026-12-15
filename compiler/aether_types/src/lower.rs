@@ -114,6 +114,9 @@ pub enum ItemSig {
     System,
 }
 
+/// An expression's key in `Types::exprs`: its file and span.
+pub type ExprKey = (FileId, u32, u32);
+
 /// Every declared type in a program.
 #[derive(Default)]
 pub struct Types {
@@ -152,6 +155,9 @@ pub struct Types {
     /// in `impl Convert<Celsius> for Reading` (SPEC F.14). They can name
     /// the block's type parameters.
     pub impl_args: HashMap<(DefId, DefId), Vec<Ty>>,
+    /// Each `Slot.new(x)` (SPEC F.15): the call's key and `x`'s, in
+    /// `exprs`.
+    pub slots: Vec<(ExprKey, ExprKey)>,
 }
 
 /// The type and constant parameters of a struct, enum or function: none
@@ -507,6 +513,7 @@ fn shape(name: &str) -> Option<Shape> {
         "Pool" => s(1, 1, &[], "Pool<T, N>"),
         "List" => s(1, 0, &[], "List<T, in main>"),
         "Box" => s(1, 0, &[], "Box<T, in main>"),
+        "Slot" => s(1, 1, &[], "Slot<dyn Sensor, 64>"),
         "Text" => s(0, 0, &[], "Text<in main>"),
         "HashMap" => s(2, 0, &[], "HashMap<K, V, in main>"),
         "Heap" => s(
@@ -1314,7 +1321,9 @@ impl Lower<'_> {
             if i < shape.types {
                 match a {
                     // `Box<dyn Shape, in main>` (SPEC F.13).
-                    GenericArg::Type(t) if name == "Box" && matches!(t.kind, TypeKind::Dyn(_)) => {
+                    GenericArg::Type(t)
+                        if matches!(name, "Box" | "Slot") && matches!(t.kind, TypeKind::Dyn(_)) =>
+                    {
                         let TypeKind::Dyn(n) = &t.kind else { unreachable!() };
                         types.push(self.dyn_of(file, n).map_or(Ty::Error, Ty::Dyn));
                     }
@@ -1403,6 +1412,25 @@ impl Lower<'_> {
             "List" => Ty::List(next_ty(), heap.unwrap_or_default()),
             "Text" => Ty::Text(heap.unwrap_or_default()),
             "Box" => Ty::Box(next_ty(), heap.unwrap_or_default()),
+            // A slot holds a trait object (SPEC F.15).
+            "Slot" => {
+                let t = next_ty();
+                if !matches!(*t, Ty::Dyn(_) | Ty::Error) {
+                    let i = self.error(
+                        file,
+                        span,
+                        "E0201",
+                        "a `Slot` holds a trait object".into(),
+                        "not `dyn Trait`",
+                    );
+                    self.help(
+                        i,
+                        "write the trait it holds, as in `Slot<dyn Sensor, 64>`; a value of one type needs no slot".into(),
+                    );
+                    return Ty::Error;
+                }
+                Ty::Slot(t, consts.next().unwrap_or(Const::Value(0)))
+            }
             "HashMap" => {
                 let k = next_ty();
                 Ty::Map(k, next_ty(), heap.unwrap_or_default())

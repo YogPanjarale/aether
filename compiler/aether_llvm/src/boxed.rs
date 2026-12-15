@@ -58,6 +58,20 @@ impl<'ctx> Codegen<'ctx, '_> {
         fv
     }
 
+    /// Drops the value in the slot at `slot` (SPEC F.15), with its vtable's
+    /// drop.
+    pub fn slot_drop(&mut self, b: &Builder<'ctx>, slot: PointerValue<'ctx>, n: u64) -> R<()> {
+        let st = self.slot_ty(n);
+        let table = b
+            .build_load(self.ptr(), b.build_struct_gep(st, slot, 0, "")?, "vtable")?
+            .into_pointer_value();
+        let drop = b.build_load(self.ptr(), table, "drop")?.into_pointer_value();
+        let value = b.build_struct_gep(st, slot, 1, "")?;
+        let drop_ty = self.ctx.void_type().fn_type(&[self.ptr().into()], false);
+        b.build_indirect_call(drop_ty, drop, &[value.into()], "")?;
+        Ok(())
+    }
+
     /// Drops the box at `boxed`: the value inside, then its memory.
     pub fn box_drop(&mut self, b: &Builder<'ctx>, boxed: PointerValue<'ctx>, inner: &Ty, h: HeapId) -> R<()> {
         let i64t = self.ctx.i64_type();

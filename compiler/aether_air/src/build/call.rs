@@ -615,7 +615,11 @@ impl Fb<'_, '_> {
             return;
         }
         let mut t = self.src(receiver);
-        while let SrcTy::Ref { inner, .. } | SrcTy::Owned(inner) | SrcTy::Box(inner, _) = t {
+        while let SrcTy::Ref { inner, .. }
+        | SrcTy::Owned(inner)
+        | SrcTy::Box(inner, _)
+        | SrcTy::Slot(inner, _) = t
+        {
             t = *inner;
         }
         // An array or slice's length.
@@ -783,6 +787,27 @@ impl Fb<'_, '_> {
                 self.builtin_into(dest, Builtin::ListNew, Vec::new())
             }
             Some(Res::Prelude(p)) if p.name == "Box" => self.box_new(dest, e, args),
+            Some(Res::Prelude(p)) if p.name == "Slot" => {
+                // `Slot.new(x)` (SPEC F.15): `x` moves in, with its type's
+                // vtable.
+                let Some(a) = args.first() else { return };
+                let x = self.operand(&a.value);
+                let Ty::Slot(inner, size) = self.ty_of(e) else {
+                    return;
+                };
+                let Ty::Dyn(trait_) = *inner else { return };
+                let t = self.ty_of(&a.value);
+                if let Some(vtable) = self.cx.vtable(&t, &trait_) {
+                    self.assign(
+                        dest,
+                        Rvalue::DynSlot {
+                            value: x,
+                            vtable,
+                            size,
+                        },
+                    );
+                }
+            }
             Some(Res::Prelude(p)) if p.name == "Text" => {
                 self.builtin_into(dest, Builtin::TextNew, Vec::new())
             }

@@ -16,7 +16,7 @@ impl<'ctx> Codegen<'ctx, '_> {
     /// buffer.
     pub fn needs_drop(&self, t: &Ty) -> bool {
         match t {
-            Ty::Owned(_) | Ty::Box(..) | Ty::List(..) | Ty::Text(_) | Ty::Map(..) => true,
+            Ty::Owned(_) | Ty::Box(..) | Ty::Slot(..) | Ty::List(..) | Ty::Text(_) | Ty::Map(..) => true,
             Ty::Tuple(ts) => ts.iter().any(|t| self.needs_drop(t)),
             Ty::Array(x, _) | Ty::Option(x) | Ty::Vec(x, _) | Ty::Ring(x, _) => self.needs_drop(x),
             Ty::Result(a, b) => self.needs_drop(a) || self.needs_drop(b),
@@ -69,6 +69,7 @@ impl<'ctx> Codegen<'ctx, '_> {
                 g.b.build_call(free, &[slot.into()], "")?;
             }
             Ty::Box(inner, h) => self.box_drop(&g.b, ptr, inner, *h)?,
+            Ty::Slot(_, n) => self.slot_drop(&g.b, ptr, *n)?,
             Ty::Text(h) => self.list_free(&g.b, ptr, &Ty::Int(aether_air::IntTy::U8), *h)?,
             Ty::Map(k, v, h) => self.map_drop(&g, ptr, k, v, *h)?,
             Ty::List(x, h) => {

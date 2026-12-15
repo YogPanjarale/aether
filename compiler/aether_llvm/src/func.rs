@@ -337,6 +337,18 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                         p.vtable = Some(self.b.build_extract_value(v, 1, "")?.into_pointer_value());
                         p.ty = *inner;
                     }
+                    // The value is inside the slot, after its vtable.
+                    Ty::Slot(inner, n) => {
+                        let st = self.cg.slot_ty(n);
+                        let vp = self.b.build_struct_gep(st, p.ptr, 0, "")?;
+                        p.vtable = Some(
+                            self.b
+                                .build_load(self.cg.ptr(), vp, "vtable")?
+                                .into_pointer_value(),
+                        );
+                        p.ptr = self.b.build_struct_gep(st, p.ptr, 1, "")?;
+                        p.ty = *inner;
+                    }
                     Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _) => {
                         p.ptr = self.b.build_load(self.cg.ptr(), p.ptr, "")?.into_pointer_value();
                         p.ty = *inner;
@@ -490,6 +502,14 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let p1 = self.b.build_struct_gep(st, dest.ptr, 1, "")?;
                 self.b.build_store(p1, env)?;
                 Ok(())
+            }
+            Rvalue::DynSlot { value, vtable, size } => {
+                let st = self.cg.slot_ty(*size);
+                let v = self.cg.vtables[vtable.0 as usize].as_pointer_value();
+                self.b
+                    .build_store(self.b.build_struct_gep(st, dest.ptr, 0, "")?, v)?;
+                let at = self.b.build_struct_gep(st, dest.ptr, 1, "")?;
+                self.write(at, value)
             }
             Rvalue::DynBox { value, vtable } => {
                 let p = self.scalar(value)?.into_pointer_value();

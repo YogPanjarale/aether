@@ -1,0 +1,13 @@
+error[E0201]: a `Slot` holds a trait object
+ --> tests/ui/types/slot-types.ae:9:13
+  |
+9 | fn plain(s: Slot<Int32, 8>) {}
+  |             ^^^^^^^^^^^^^^ not `dyn Trait`
+  |
+help: write the trait it holds, as in `Slot<dyn Sensor, 64>`; a value of one type needs no slot
+
+error[E0202]: `Slot` takes 2 positional arguments, but 1 was given
+  --> tests/ui/types/slot-types.ae:10:13
+   |
+10 | fn sized(s: Slot<dyn Sensor>) {}
+   |             ^^^^^^^^^^^^^^^^ expected `Slot<dyn Sensor, 64>`

@@ -156,6 +156,14 @@ all.push(Box.new(Rect { w: 2, h: 5 }))
 for s in &all { total += s.area() }
 ```
 
-:::planned TODO: slotted trait objects
-Boards have no heap. For them, trait objects stored in fixed-size slots (`Slot<dyn Sensor, 64>`) are designed but not built; today a collection there is an enum, as above.
-:::
+Boards have no heap. There, keep each value in a **slot**: `Slot<dyn Sensor, 16>` holds any type that implements `Sensor` and fits in 16 bytes, in place, with the address of its type's method table. Slots go in arrays, `state` and anywhere else a value can, and the compiler checks that each value put in one fits (`E0506`):
+
+```aether
+var sensors: [Slot<dyn Sensor, 16>; 2] = [
+    Slot.new(Thermistor { raw: 21 }),
+    Slot.new(Counter { n: 0, step: 5 }),
+]
+for i in 0..2 { total += sensors[i].read() }
+```
+
+Every slot of one type takes the same space, the size of the largest value you mean to keep, so an enum is smaller when the set of types is known.

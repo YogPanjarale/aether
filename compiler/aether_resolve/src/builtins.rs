@@ -55,6 +55,7 @@ const TYPES: &[&str] = &[
     "HashMap",
     "Owned",
     "Box",
+    "Slot",
     "RangeError",
     "EncodeError",
     "DecodeError",

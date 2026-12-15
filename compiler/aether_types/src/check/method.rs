@@ -171,6 +171,7 @@ impl Cx<'_> {
                 return self.collection_new(span, p.name, name, args, expected);
             }
             Some(Res::Prelude(p)) if p.name == "Box" => return self.box_new(span, name, args, expected),
+            Some(Res::Prelude(p)) if p.name == "Slot" => return self.slot_new(span, name, args, expected),
             _ => {}
         }
         // `Shape.area(...)`: through a trait, which has no code of its own.
@@ -440,6 +441,76 @@ impl Cx<'_> {
         } else {
             boxed
         }
+    }
+
+    /// `Slot.new(x)`: the trait and size come from the context, as for
+    /// `Box.new`, and `x` is any value whose type implements the trait
+    /// (SPEC F.15). The memory analysis checks it fits.
+    fn slot_new(&mut self, span: Span, name: &Ident, args: &[Arg], expected: Option<&Ty>) -> Ty {
+        if name.name != "new" {
+            let i = self.error(
+                name.span,
+                "E0204",
+                format!("`Slot` has no function `{}`", name.name),
+                "unknown function",
+            );
+            self.add(i, |d| d.note("its only associated function is `Slot.new(value)`"));
+            self.skip_args(args);
+            return Ty::Error;
+        }
+        let slot = match expected.map(|t| self.shallow(t)) {
+            Some(t @ Ty::Slot(..)) => t,
+            Some(Ty::Error) => {
+                self.skip_args(args);
+                return Ty::Error;
+            }
+            _ => {
+                let i = self.error(
+                    span,
+                    "E0201",
+                    "the trait and size of `Slot.new(...)` aren't known here".into(),
+                    "the type isn't known",
+                );
+                self.add(i, |d| {
+                    d.help("write the type on the binding, as in `let s: Slot<dyn Sensor, 64> = Slot.new(t)`")
+                });
+                self.skip_args(args);
+                return Ty::Error;
+            }
+        };
+        let Ty::Slot(inner, _) = &slot else { unreachable!() };
+        let Ty::Dyn(tr) = **inner else {
+            self.skip_args(args);
+            return Ty::Error;
+        };
+        let [Arg { name: None, value }] = args else {
+            self.error(
+                span,
+                "E0202",
+                "`Slot.new` takes one value".into(),
+                "needs one value",
+            );
+            self.skip_args(args);
+            return Ty::Error;
+        };
+        let t = self.expr(value, None);
+        let t = self.shallow(&t);
+        if let Ty::Param { name: p, .. } = &t {
+            let i = self.error(
+                value.span,
+                "E0190",
+                format!("a value of type parameter `{p}` can't go in a slot yet"),
+                "its size isn't known here",
+            );
+            self.add(i, |d| {
+                d.help("make the slot where the type is known, and pass the slot")
+            });
+            return slot;
+        }
+        self.coerce_dyn(value, &t, &slot, &t, tr);
+        self.slots
+            .push((super::key(self.file, span), super::key(self.file, value.span)));
+        slot
     }
 
     /// `Type.name(args)`.
@@ -865,7 +936,7 @@ impl Cx<'_> {
 
     fn value_method(&mut self, span: Span, receiver: &Expr, rt: &Ty, name: &Ident, args: &[Arg]) -> Ty {
         let mut t = self.shallow(rt);
-        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) = t {
+        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) | Ty::Slot(x, _) = t {
             t = self.shallow(&x);
         }
         match (&t, name.name.as_str()) {

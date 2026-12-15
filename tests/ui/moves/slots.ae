@@ -1,0 +1,26 @@
+//@ check-fail
+// Slots (SPEC F.15) move like the values in them, and the value can't be
+// moved out of one (`E0306`).
+
+trait Sensor {
+    fn read(&var self) -> Int32
+}
+
+struct Thermistor { raw: Int32 }
+
+impl Sensor for Thermistor {
+    fn read(&var self) -> Int32 { self.raw }
+}
+
+fn keep(s: Slot<dyn Sensor, 8>) {}
+
+fn twice() {
+    let s: Slot<dyn Sensor, 8> = Slot.new(Thermistor { raw: 1 })
+    keep(s)
+    keep(s)
+}
+
+fn out() {
+    let s: Slot<dyn Sensor, 8> = Slot.new(Thermistor { raw: 1 })
+    let v = *s
+}

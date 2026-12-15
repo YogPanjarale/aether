@@ -386,6 +386,14 @@ Example:
 raise the budget.",
     ),
     (
+        "E0506",
+        "Value too big for its slot",
+        "A `Slot<dyn Trait, N>` keeps its value in place, in `N` bytes, so it
+needs no heap. `Slot.new(x)` with an `x` whose type is bigger than `N`
+bytes, or needs an alignment above 8, can't go in it. Make the slot
+bigger, or keep less in the value.",
+    ),
+    (
         "E0507",
         "Download size exceeds the budget",
         "A web page's release build, its `.wasm` module, `.js` loader and

@@ -274,7 +274,10 @@ impl<'a> Mv<'a> {
                 if self.res.get(self.file, name.span).is_some() {
                     return None;
                 }
-                if matches!(self.ty(base), Some(Ty::Ref { .. } | Ty::Owned(_) | Ty::Box(..))) {
+                if matches!(
+                    self.ty(base),
+                    Some(Ty::Ref { .. } | Ty::Owned(_) | Ty::Box(..) | Ty::Slot(..))
+                ) {
                     return None;
                 }
                 let mut p = self.place(base)?;
@@ -305,7 +308,7 @@ impl<'a> Mv<'a> {
                 op: UnOp::Deref,
                 expr,
             } => match self.ty(expr) {
-                Some(t @ (Ty::Owned(_) | Ty::Box(..))) => Some(format!("`{}`", self.show(&t))),
+                Some(t @ (Ty::Owned(_) | Ty::Box(..) | Ty::Slot(..))) => Some(format!("`{}`", self.show(&t))),
                 _ => Some("a borrow".into()),
             },
             ExprKind::Index { base, .. } => {

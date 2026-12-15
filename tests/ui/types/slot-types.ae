@@ -1,0 +1,10 @@
+//@ check-fail
+// Slots (SPEC F.15) hold a trait object: `Slot<Int32, 8>` is an error, and
+// so is a slot without its size.
+
+trait Sensor {
+    fn read(&var self) -> Int32
+}
+
+fn plain(s: Slot<Int32, 8>) {}
+fn sized(s: Slot<dyn Sensor>) {}

@@ -1050,6 +1050,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0306` | Cannot move out of a borrow, a box, an array element, or a task's `owns` or `state` |
 | `E0406` | `priority`, `deadline` or `@wcet` in a profile without real-time tasks (`wasm-browser`, from M2) |
 | `E0505` | Static memory exceeds the budget |
+| `E0506` | A value too big for its `Slot` (Appendix F.15) |
 | `E0604` | `rx.take()` outside a task released by that channel |
 | `E0605` | Deadline longer than the period |
 | `E0703` | Malformed device declaration |
@@ -2274,7 +2275,7 @@ for s in &all { total += s.area() }
 - **Values:** a box owns its value, so it moves, is never `Copy`, and drops its value and frees its memory when it's dropped, including when a raise ends an activation and when `restart` resets a task's state. A box is `Debug` if its value is; a `dyn` one isn't, and printing it is `E0201`, with a note on why. A box can't cross to JavaScript (`E1201`), and a box can't hold a borrow (`E0190`, as for lists).
 - **What it is:** `Box<T, in h>` is the value's address (8 bytes in `aether report memory`). `Box<dyn Trait, in h>` is the address and the vtable's (16 bytes). Every vtable now starts with the type's drop function, size and alignment, which dropping a `dyn` box uses to drop the value and give its memory back.
 - **Not yet:**
-  - the guide's `Slot<dyn Sensor, 64>`, a trait object in fixed-size storage for boards, where heaps aren't allowed;
+  - trait objects in fixed-size storage for boards, which are F.15;
   - `Box<[T], in h>` and `Box<Str, in h>`;
   - moving a value out of a box with `*b` when it isn't `Copy`, which would end the box.
 
@@ -2304,3 +2305,27 @@ fn first<T, C: Convert<T>>(c: &C) -> T { c.convert() }
   - implementing a generic trait more than once for a type, with different arguments (`E0113`, with a note): methods are still found by name on the type;
   - trait objects of generic traits (`&dyn Convert<Int64>`, `E0190`);
   - bounds and constant parameters on a trait's parameters (`E0190`).
+
+### F.15 Slots
+
+From sitting 124.
+
+```aether
+var sensors: [Slot<dyn Sensor, 16>; 2] = [
+    Slot.new(Thermistor { raw: 21 }),
+    Slot.new(Counter { n: 0, step: 5 }),
+]
+for i in 0..2 { total += sensors[i].read() }
+
+task t every 1 s
+    state kept: Slot<dyn Sensor, 8> = Slot.new(Counter { n: 100, step: 1 })
+{ ... }
+```
+
+- **The type:** `Slot<dyn Trait, N>` holds a value of any type that implements `Trait`, in place, in `N` bytes, so it needs no heap and works on every profile. The first argument must be `dyn Trait` (`E0201`, with a help), and `N` is a constant (`E0202` if it's missing).
+- **`Slot.new(x)`:** the trait and size come from the expected type, as for `Box.new` (`E0201` if it isn't known, with a help). `x`'s type must implement the trait, by the rules for `&dyn` (F.12, `E0201` otherwise). A value of a type parameter can't go in a slot yet (`E0190`). `Slot` has no other functions (`E0204`). `Slot.new(...)` with constant arguments can start a task's `state`.
+- **The size:** after checking, each `Slot.new(x)` is measured: a type bigger than `N` bytes, or with an alignment above 8, is `E0506` "`Big` is 32 bytes, more than `Slot<dyn Sensor, 16>` holds", with a help giving the size that fits.
+- **Use:** calls through a slot are the calls F.12 allows, through `&self` and `&var self` (on a `var` slot). `&*s` is a `&dyn Trait`.
+- **Values:** a slot owns its value, so it moves, is never `Copy`, and drops its value when it's dropped, through the vtable (F.13). A `Slot` isn't `Debug` (`E0201`) and can't cross to JavaScript (`E1201`).
+- **What it is:** the vtable's address, then `N` bytes rounded up to 8, at an alignment of 8: `8 + N` bytes in `aether report memory` for `N` a multiple of 8.
+- **Not yet:** moving a value out of a slot; slots of generic traits (as for `&dyn`, F.14).
