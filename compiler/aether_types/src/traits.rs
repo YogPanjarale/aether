@@ -24,13 +24,64 @@ pub fn project(
 ) -> Option<Ty> {
     let alias = res
         .impl_types
-        .get(&(trait_, owner))?
-        .iter()
+        .get(&(trait_, owner))
+        .into_iter()
+        .flatten()
         .copied()
-        .find(|&d| res.def(d).name == name)?;
-    match types.items.get(&alias)? {
-        ItemSig::Alias(t) => Some(t.subst(args)),
-        _ => None,
+        .find(|&d| res.def(d).name == name);
+    match alias.and_then(|a| types.items.get(&a)) {
+        Some(ItemSig::Alias(t)) => Some(t.subst(args)),
+        Some(_) => None,
+        // The trait's default, with the type for `Self` and the `impl`'s
+        // arguments for the trait's parameters.
+        None => {
+            if !res.impls.iter().any(|i| i.trait_ == trait_ && i.owner == owner) {
+                return None;
+            }
+            let default = types.assoc.get(&(trait_, name.to_string()))?.default.as_ref()?;
+            let mut with = vec![Ty::Adt(owner, args.to_vec())];
+            with.extend(
+                types
+                    .impl_args
+                    .get(&(trait_, owner))
+                    .into_iter()
+                    .flatten()
+                    .map(|a| a.subst(args)),
+            );
+            Some(default.subst(&with))
+        }
+    }
+}
+
+/// Whether `t` meets `bound` where the type parameters promise `params`:
+/// an `impl` with the same arguments, a bound, or a built-in trait.
+pub fn meets(
+    types: &Types,
+    res: &Resolution,
+    params: &[Vec<lower::Bound>],
+    t: &Ty,
+    bound: &lower::Bound,
+) -> bool {
+    use lower::Bound;
+    match bound {
+        Bound::Builtin(tr) => crate::attrs::supports_in(types, res, params, t, *tr),
+        Bound::Trait(d, args) => match t {
+            Ty::Adt(id, targs) => {
+                res.impls.iter().any(|i| i.trait_ == *d && i.owner == *id)
+                    && types.impl_args.get(&(*d, *id)).map_or(args.is_empty(), |have| {
+                        have.len() == args.len()
+                            && have
+                                .iter()
+                                .zip(args)
+                                .all(|(h, a)| h.subst(targs) == *a || a.is_error())
+                    })
+            }
+            Ty::Param { index, .. } => params
+                .get(*index as usize)
+                .is_some_and(|b| b.iter().any(|b| b == bound)),
+            Ty::Error => true,
+            _ => false,
+        },
     }
 }
 
@@ -267,6 +318,81 @@ impl<'a> Check<'a> {
             }
             if let Some(ItemSig::Alias(t)) = self.types.items.get(&d) {
                 assoc.insert(def.name.clone(), t.clone());
+            }
+        }
+        // A type the block leaves out is the trait's default (SPEC F.8).
+        let mut with = vec![self_ty.clone()];
+        with.extend(trait_args.iter().cloned());
+        for n in &declared_types {
+            if !assoc.contains_key(n)
+                && let Some(t) = self
+                    .types
+                    .assoc
+                    .get(&(imp.trait_, n.clone()))
+                    .and_then(|d| d.default.as_ref())
+            {
+                assoc.insert(n.clone(), t.subst(&with));
+            }
+        }
+        // Each meets the trait's bounds on it, where the block's own
+        // parameters promise their bounds.
+        let params: Vec<Vec<lower::Bound>> = items
+            .iter()
+            .find_map(|m| {
+                let ItemKind::Fn(decl) = &m.kind else { return None };
+                let id = self.res.def_at(imp.file, decl.name.span)?;
+                match self.types.items.get(&id)? {
+                    ItemSig::Fn(sig) => Some(sig.bounds[..sig.outer.min(sig.bounds.len())].to_vec()),
+                    _ => None,
+                }
+            })
+            .unwrap_or_default();
+        for n in &declared_types {
+            let (Some(t), Some(decl)) = (assoc.get(n), self.types.assoc.get(&(imp.trait_, n.clone()))) else {
+                continue;
+            };
+            for b in &decl.bounds {
+                let b = b.subst(&with);
+                if meets(self.types, self.res, &params, t, &b) {
+                    continue;
+                }
+                // At the block's `type Output = ...`, or its trait's name
+                // for a default.
+                let named = self
+                    .res
+                    .impl_types
+                    .get(&(imp.trait_, imp.owner))
+                    .into_iter()
+                    .flatten()
+                    .find(|&&d| self.res.def(d).name == *n)
+                    .and_then(|&d| self.res.def(d).site);
+                let site = named.unwrap_or((imp.file, trait_name.span));
+                let shown = t.display(self.res);
+                let bound = match &b {
+                    lower::Bound::Trait(d, args) if args.is_empty() => self.res.def(*d).name.clone(),
+                    lower::Bound::Trait(d, args) => {
+                        let a: Vec<String> = args.iter().map(|a| a.display(self.res)).collect();
+                        format!("{}<{}>", self.res.def(*d).name, a.join(", "))
+                    }
+                    lower::Bound::Builtin(tr) => tr.name().to_string(),
+                };
+                let i = self.error(
+                    site.0,
+                    site.1,
+                    format!("`{shown}` doesn't implement `{bound}`, which `{trait_}` needs of `{n}`"),
+                    "doesn't meet the bound",
+                );
+                self.diags[i].code = Some("E0212");
+                let help = if named.is_some() {
+                    format!(
+                        "`trait {trait_}` declares `type {n}: {bound}`; implement it for `{shown}`, or name another type"
+                    )
+                } else {
+                    format!(
+                        "`{shown}` is the trait's default for `{n}`; name another in the block: `type {n} = ...`"
+                    )
+                };
+                self.help(i, help);
             }
         }
         let missing_types: Vec<String> = declared_types

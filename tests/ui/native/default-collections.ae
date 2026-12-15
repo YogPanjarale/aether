@@ -1,0 +1,37 @@
+//@ run-pass
+//@ run-for: 30ms
+// `Default` for collections (SPEC F.7): each is empty, which allocates
+// nothing, so a struct with a `Vec`, a `Ring`, a `List`, a `Text` and a
+// `HashMap` derives it, and `T.default()` makes one in generic code. The
+// list grows after, from `main`, and is freed at the activation's end.
+
+@derive(Default)
+struct Log {
+    recent: Vec<Int32, 4>
+    window: Ring<Int32, 2>
+    all: List<Int32, in main>
+    note: Text<in main>
+    counts: HashMap<Int32, Int32, in main>
+}
+
+fn fresh<T: Default>() -> T { T.default() }
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+
+    task t every 10 ms priority 3 {
+        var l = Log.default()
+        let a = l.recent.len()
+        let b = l.window.len()
+        let c = l.all.len()
+        let d = l.note.len()
+        let e = l.counts.len()
+        log.info("empty {a} {b} {c} {d} {e}")
+        l.all.push(7)
+        let _ = l.recent.push(3)
+        let v: Vec<Int32, 8> = fresh()
+        let n = v.len() + l.all.len() + l.recent.len()
+        log.info("then {n}")
+    }
+}

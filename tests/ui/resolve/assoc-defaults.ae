@@ -1,0 +1,14 @@
+//@ check-fail
+// An `impl` that takes an associated type's default (SPEC F.8) can't name
+// it as `Self.Unit` yet: it names its own to use it.
+
+trait Sensor {
+    type Unit = Int32
+    fn scale(&self) -> Self.Unit
+}
+
+struct Counter { n: Int32 }
+
+impl Sensor for Counter {
+    fn scale(&self) -> Self.Unit { 10 }
+}

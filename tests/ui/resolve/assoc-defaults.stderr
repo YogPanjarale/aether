@@ -1,0 +1,7 @@
+error[E0111]: `Self` has no associated type `Unit`
+  --> tests/ui/resolve/assoc-defaults.ae:13:29
+   |
+13 |     fn scale(&self) -> Self.Unit { 10 }
+   |                             ^^^^ not found
+   |
+help: name it in the `impl` block: `type Unit = ...`

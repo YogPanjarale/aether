@@ -610,9 +610,13 @@ pub enum ItemKind {
         items: Vec<Item>,
     },
     /// `type Output` in a trait: a type each implementation names with
-    /// `type Output = Celsius`, a `TypeAlias` in the `impl` block.
+    /// `type Output = Celsius`, a `TypeAlias` in the `impl` block. It can
+    /// have bounds the named type must meet (`type Output: Debug`) and a
+    /// default for blocks that don't name it (`type Output = Int32`).
     AssocType {
         name: Ident,
+        bounds: Vec<TraitRef>,
+        default: Option<Type>,
     },
     /// An item that was skipped: not parsed yet, or broken beyond recovery.
     Error,

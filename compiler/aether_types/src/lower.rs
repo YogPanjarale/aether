@@ -69,6 +69,14 @@ pub enum Bound {
 }
 
 impl Bound {
+    /// The bound with `args` for the type parameters in its arguments.
+    pub fn subst(&self, args: &[Ty]) -> Bound {
+        match self {
+            Bound::Trait(t, a) => Bound::Trait(*t, a.iter().map(|x| x.subst(args)).collect()),
+            Bound::Builtin(b) => Bound::Builtin(*b),
+        }
+    }
+
     /// The program's trait, if it is one.
     pub fn user(&self) -> Option<DefId> {
         match self {
@@ -155,6 +163,9 @@ pub struct Types {
     /// in `impl Convert<Celsius> for Reading` (SPEC F.14). They can name
     /// the block's type parameters.
     pub impl_args: HashMap<(DefId, DefId), Vec<Ty>>,
+    /// Each trait's associated types' bounds and defaults, by trait and
+    /// name (SPEC F.8).
+    pub assoc: HashMap<(DefId, String), AssocDecl>,
     /// Each `Slot.new(x)` (SPEC F.15): the call's key and `x`'s, in
     /// `exprs`.
     pub slots: Vec<(ExprKey, ExprKey)>,
@@ -270,8 +281,36 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
         pending: HashMap::new(),
         heaps: heap_policies(program),
         defaults: HashMap::new(),
+        assoc: HashMap::new(),
     };
     cx.defaults = default_heaps(program, &cx.heaps);
+    // Associated types' bounds and defaults, before the signatures that
+    // take them on.
+    for (f, file) in program.files.iter().enumerate() {
+        let file_id = FileId(f as u32);
+        for item in &file.ast.items {
+            let ItemKind::Trait { name, items, .. } = &item.kind else {
+                continue;
+            };
+            let Some(trait_) = res.def_at(file_id, name.span) else {
+                continue;
+            };
+            for m in items {
+                let ItemKind::AssocType {
+                    name,
+                    bounds,
+                    default,
+                } = &m.kind
+                else {
+                    continue;
+                };
+                let bounds = bounds.iter().filter_map(|b| cx.bound(file_id, b)).collect();
+                let default = default.as_ref().map(|t| cx.ty(file_id, t));
+                cx.assoc
+                    .insert((trait_, name.name.clone()), AssocDecl { bounds, default });
+            }
+        }
+    }
     let mut types = Types {
         heaps: heap_policies(program),
         ..Types::default()
@@ -302,6 +341,7 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
             types.impl_args.insert((imp.trait_, imp.owner), args);
         }
     }
+    types.assoc = cx.assoc.clone();
     // Constant parameters' types: integers, as array lengths and other
     // constants in types are.
     for (f, file) in program.files.iter().enumerate() {
@@ -596,6 +636,17 @@ struct Lower<'a> {
     heaps: HashMap<String, Exhausted>,
     /// Each file's `@default_alloc` heap, for collections without `in h`.
     defaults: HashMap<FileId, String>,
+    /// Each trait's associated types' bounds and defaults (SPEC F.8).
+    assoc: HashMap<(DefId, String), AssocDecl>,
+}
+
+/// What a trait says of one of its associated types: `type Output: Debug
+/// = Int32` (SPEC F.8). Both are in terms of the trait's own parameters:
+/// `Self` is 0, then the trait's type parameters.
+#[derive(Clone, Debug, Default)]
+pub struct AssocDecl {
+    pub bounds: Vec<Bound>,
+    pub default: Option<Ty>,
 }
 
 /// The heap each file names with `@default_alloc(h)` before its first item
@@ -1109,8 +1160,29 @@ impl Lower<'_> {
                 .collect();
             slot.push(Bound::Trait(trait_, args));
         }
-        let hidden = self.res.assoc_params.get(&id).map_or(0, Vec::len);
-        out.extend((0..hidden).map(|_| Vec::new()));
+        // `T.Output` meets what the trait says of `Output` (SPEC F.8),
+        // with `T` for `Self` and its bound's arguments for the trait's.
+        for a in self.res.assoc_params.get(&id).into_iter().flatten() {
+            let Some(decl) = self.assoc.get(&(a.trait_, a.name.clone())) else {
+                out.push(Vec::new());
+                continue;
+            };
+            let name = params
+                .get(a.param as usize)
+                .map_or(String::new(), |g| g.name.name.clone());
+            let mut args = vec![Ty::Param { index: a.param, name }];
+            if let Some(b) = out.get(a.param as usize) {
+                args.extend(
+                    b.iter()
+                        .find_map(|b| match b {
+                            Bound::Trait(t, x) if *t == a.trait_ => Some(x.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_default(),
+                );
+            }
+            out.push(decl.bounds.iter().map(|b| b.subst(&args)).collect());
+        }
         for w in &decl.where_ {
             // `where T.Output: Debug` bounds the hidden parameter.
             let at = w.assoc.as_ref().map_or(w.param.span, |a| a.span);

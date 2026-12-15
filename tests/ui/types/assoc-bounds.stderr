@@ -1,0 +1,23 @@
+error[E0212]: `Plain` doesn't implement `Debug`, which `Sensor` needs of `Output`
+  --> tests/ui/types/assoc-bounds.ae:18:10
+   |
+18 |     type Output = Plain
+   |          ^^^^^^ doesn't meet the bound
+   |
+help: `trait Sensor` declares `type Output: Debug`; implement it for `Plain`, or name another type
+
+error[E0212]: `Plain` doesn't implement `Copy`, which `Sensor` needs of `Unit`
+  --> tests/ui/types/assoc-bounds.ae:23:6
+   |
+23 | impl Sensor for Gauge {
+   |      ^^^^^^ doesn't meet the bound
+   |
+help: `Plain` is the trait's default for `Unit`; name another in the block: `type Unit = ...`
+
+error[E0201]: `>` needs `S.Output` to be `Ord`
+  --> tests/ui/types/assoc-bounds.ae:31:7
+   |
+31 |     a > b
+   |       ^ `S.Output` is not `Ord`
+   |
+help: add `where S.Output: Ord` after the signature

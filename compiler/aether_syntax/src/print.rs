@@ -514,7 +514,20 @@ pub fn item(it: &Item) -> String {
             }
             s + ")"
         }
-        ItemKind::AssocType { name } => format!("(type {})", name.name),
+        ItemKind::AssocType {
+            name,
+            bounds,
+            default,
+        } => {
+            let mut s = format!("(type {}", name.name);
+            for b in bounds {
+                write!(s, " (: {})", trait_ref(b)).unwrap();
+            }
+            if let Some(t) = default {
+                write!(s, " (= {})", type_(t)).unwrap();
+            }
+            s + ")"
+        }
         ItemKind::Trait {
             name,
             generics,

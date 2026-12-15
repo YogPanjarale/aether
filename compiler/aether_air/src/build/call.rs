@@ -889,6 +889,12 @@ impl Fb<'_, '_> {
         };
         match t {
             SrcTy::Option(_) => self.assign(dest, Rvalue::Aggregate(Aggregate::Option(air, 0), Vec::new())),
+            // Empty collections, as `Vec.new()` makes them.
+            SrcTy::Vec(..) => self.builtin_into(dest, Builtin::VecNew, Vec::new()),
+            SrcTy::Ring(..) => self.builtin_into(dest, Builtin::RingNew, Vec::new()),
+            SrcTy::List(..) => self.builtin_into(dest, Builtin::ListNew, Vec::new()),
+            SrcTy::Text(_) => self.builtin_into(dest, Builtin::TextNew, Vec::new()),
+            SrcTy::Map(..) => self.builtin_into(dest, Builtin::MapNew, Vec::new()),
             SrcTy::Tuple(ts) => {
                 let ops = ts.iter().map(|t| part(self, t)).collect();
                 self.assign(dest, Rvalue::Aggregate(Aggregate::Tuple, ops));

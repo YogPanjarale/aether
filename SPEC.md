@@ -2073,7 +2073,8 @@ fn count<T: Eq>(xs: &[T], v: &T) -> Int32 { ... if x == v { n += 1 } ... }
   - **Calls:** `T.default()`, `Int32.default()` and `Config.default()` make a value. Without the trait, a call is `E0201`, with a help to derive it, write the `impl` or add the bound.
   - **Code:** in generic code, each instance builds its type's value. For a derived struct that means each field's default in turn, and for an `impl` a call of it.
 - **Not traits you implement:** `impl Eq for Point` is `E0190`, with help to derive it. `Ord` and `Numeric` can't be given to the program's types yet. `Clone`, `Encode`, `Decode`, `Drop`, `Send` and `Share` as bounds are `E0190`.
-- **Not yet:** quantities as `Numeric` (`Meters * Meters` isn't `Meters`), and converting into `T` with `as`. `Vec`, `Ring`, `Text` and enums with a `@default` variant don't have `Default`.
+- **Collections** (from sitting 125): `Vec`, `Ring`, `List`, `Text` and `HashMap` have `Default`, which is the empty collection. Making one allocates nothing, so it has no effects.
+- **Not yet:** quantities as `Numeric` (`Meters * Meters` isn't `Meters`, so a quantity can't promise `*` and `/` giving the same type; this needs a trait of its own), and converting into `T` with `as`. Enums with a `@default` variant don't have `Default`; write the `impl`.
 
 ### F.8 Associated types
 
@@ -2095,7 +2096,11 @@ fn log_all<S>(sensors: &var [S]) where S: Sensor, S.Output: Debug {
 }
 ```
 
-- **Declaring:** a trait lists its associated types as `type Output`, beside its methods. One declared twice is `E0113`. Bounds on it (`type Output: Debug`) and defaults (`type Output = Int32`) are `E0190`: bound it where it's used instead.
+- **Declaring:** a trait lists its associated types as `type Output`, beside its methods. One declared twice is `E0113`.
+- **Bounds and defaults** (from sitting 125): `type Output: Debug + Copy = Int32`, either or both.
+  - **Bounds:** each `impl`'s type must meet them, where the block's own parameters promise their bounds (`E0212` at its `type Output = ...`, with a help naming the trait's declaration). In generic code, `T.Output` meets them without a `where` clause; a `where` clause can add more.
+  - **Defaults:** an `impl` that doesn't name the type takes the default, which can use `Self` and the trait's parameters. A default that doesn't meet the bounds is `E0212` at the `impl`, for the type that takes it. Calls decide `T.Output` from the default as from a named type.
+  - **Not yet:** `Self.Output` inside an `impl` that takes the default (`E0111`, with a help to name it in the block), and `Counter.Output` for a named type.
 - **Implementing:** each `impl` names every one: `type Output = Celsius`, or `type Item = T` in a generic `impl`.
   - A missing one, or one the trait doesn't declare, is `E0211`. One named twice is `E0113`.
   - In `extend`, `type` is `E0101`.

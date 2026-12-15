@@ -114,7 +114,7 @@ AIR stays in every case: every target depends on it.
 - A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
 - A Cranelift backend for fast debug builds.
 - A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget. **Started in sitting 104** (see "After M3").
-- The rest of traits, left out of the language-features row (see `sessions/114-assoc-types.md`): `Default` and `T.default()` (done in 120), generic traits (`trait S<T>`, done in 123), default method bodies (done in 119), trait objects (borrowed in 121, boxed in 122, slots in 124), bounds on associated types in the trait (`type Output: Debug`), and quantities as `Numeric`. About 2–3 sittings together.
+- The rest of traits, left out of the language-features row (see `sessions/114-assoc-types.md`): `Default` and `T.default()` (done in 120), generic traits (`trait S<T>`, done in 123), default method bodies (done in 119), trait objects (borrowed in 121, boxed in 122, slots in 124), bounds on associated types in the trait (`type Output: Debug`, done in 125), and quantities as `Numeric`. About 2–3 sittings together.
 - Function types and closures (about 3 sittings), then iterator adapters over slices (`map`, `filter`, `sum`; about 1), then `thread.scope` and `spawn`, which need closures. Taken out of the language-features row by the owner after sitting 109. **Closures done in 115–116, iterators in 117, and `thread.scope` and `spawn` in 118** (the 0.0.x row in "After M3").
 - User-written generics (**started in sitting 106**, see "After M3"), flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
 - Release packaging with LLVM and lld bundled: about 3–4 sittings.
@@ -433,4 +433,6 @@ AIR stays in every case: every target depends on it.
   - **Checks:** a value bigger than the slot is `E0506`; a slot of a type that isn't `dyn` is `E0201`.
   - **Board:** the RP2040 build test keeps two types in an array of slots.
   - **Row done:** the 0.0.x row took 10 sittings against ~9 planned. `README.md` has no TODO items left.
+- **Sitting 125 (rest of traits, chosen by the owner):** bounds and defaults on associated types (`type Output: Debug = Int32`, SPEC F.8), and `Default` for `Vec`, `Ring`, `List`, `Text` and `HashMap` (F.7).
+  - **Left:** quantities as `Numeric`, which needs the owner's choice of design, since `*` and `/` change a quantity's type; a `@default` variant for enums; several `impl`s of one generic trait per type, and `dyn` of generic traits. The owner asked for the smaller deferred items next.
 

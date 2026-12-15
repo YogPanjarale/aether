@@ -1,0 +1,63 @@
+//@ run-pass
+//@ run-for: 1s
+// Associated types with bounds and defaults (SPEC F.8). `type Output:
+// Debug + Copy` lets generic code print and copy `S.Output` without a
+// `where` clause. `type Unit = Int32` is a default: `Counter` leaves it
+// out, `Gauge` names its own. A default can use `Self`.
+
+trait Sensor {
+    type Output: Debug + Copy
+    type Unit = Int32
+    type Me = Self
+    fn read(&var self) -> Self.Output
+    fn scale(&self) -> Self.Unit
+}
+
+@derive(Debug, Copy)
+struct Reading { raw: Int32 }
+
+struct Counter { n: Int32 }
+struct Gauge { level: Int32 }
+
+impl Sensor for Counter {
+    type Output = Int32
+    fn read(&var self) -> Int32 {
+        self.n += 1
+        self.n
+    }
+    fn scale(&self) -> Int32 { 10 }
+}
+
+impl Sensor for Gauge {
+    type Output = Reading
+    type Unit = Float32
+    fn read(&var self) -> Reading { Reading { raw: self.level } }
+    fn scale(&self) -> Float32 { 0.5 }
+}
+
+fn twice<S: Sensor>(s: &var S) -> (S.Output, S.Output) {
+    let a = s.read()
+    let b = a
+    log.info("read {a:?} and {b:?}")
+    (a, b)
+}
+
+fn scale_of<S: Sensor>(s: &S) -> S.Unit { s.scale() }
+
+// `S.Me` is `Self`'s default, decided per call: `Counter` here.
+fn pass<S: Sensor>(s: &S, x: S.Me) -> S.Me { x }
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        var c = Counter { n: 0 }
+        var g = Gauge { level: 7 }
+        let (x, y) = twice(&var c)
+        let (r, _) = twice(&var g)
+        let u: Int32 = scale_of(&c)
+        let v: Float32 = scale_of(&g)
+        let me: Counter = pass(&c, Counter { n: 3 })
+        let n = me.n
+        log.info("{x} {y} {r:?} {u} {v} {n}")
+    }
+}

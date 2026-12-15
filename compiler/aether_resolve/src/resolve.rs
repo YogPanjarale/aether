@@ -727,7 +727,7 @@ impl Ctx<'_> {
         let mut seen: HashMap<String, Span> = HashMap::new();
         let mut types: HashMap<String, Span> = HashMap::new();
         for (member, m) in items.iter().enumerate() {
-            if let ItemKind::AssocType { name } = &m.kind {
+            if let ItemKind::AssocType { name, .. } = &m.kind {
                 if let Some(&first) = types.get(&name.name) {
                     self.duplicate(file_id, first, name.span, "the associated type", &name.name);
                 } else {
@@ -1387,8 +1387,22 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.push();
                 self.type_params(generics, 1);
                 for m in items {
-                    if let ItemKind::Fn(decl) = &m.kind {
-                        self.function(decl, trait_, &outer);
+                    match &m.kind {
+                        ItemKind::Fn(decl) => self.function(decl, trait_, &outer),
+                        // An associated type's bounds and default (SPEC
+                        // F.8), where `Self` and the trait's parameters
+                        // are in scope.
+                        ItemKind::AssocType { bounds, default, .. } => {
+                            self.self_type = trait_;
+                            for b in bounds {
+                                self.bound(b);
+                            }
+                            if let Some(t) = default {
+                                self.ty(t);
+                            }
+                            self.self_type = None;
+                        }
+                        _ => {}
                     }
                 }
                 self.pop();

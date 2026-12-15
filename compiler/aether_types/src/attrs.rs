@@ -709,6 +709,8 @@ pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &T
                 | Ty::Value(_) => true,
                 Ty::Tuple(ts) => all(ts),
                 Ty::Array(x, _) => supports(x, tr),
+                // Empty, which allocates nothing (SPEC F.7).
+                Ty::Vec(..) | Ty::Ring(..) | Ty::List(..) | Ty::Text(_) | Ty::Map(..) => true,
                 Ty::Adt(id, args) => {
                     res.default_impls.contains_key(id)
                         || (types

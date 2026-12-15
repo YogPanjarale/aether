@@ -63,6 +63,16 @@ Constant generics (`const N: Size`) are how capacities flow through the type sys
 
 Generic code is monomorphised: each instantiation is compiled separately, so generics have no runtime cost. The [resource analyzer](../memory/budgets.md) runs after monomorphisation and measures each instantiation on its own.
 
+An associated type can carry bounds and a default. Generic code can rely on the bounds without a `where` clause, and an `impl` that doesn't name the type gets the default:
+
+```aether
+trait Sensor {
+    type Output: Debug + Copy
+    type Unit = Int32
+    fn read(&var self) -> Self.Output
+}
+```
+
 ## Trait bounds
 
 Bounds go after the type parameter, or in a `where` clause when they get long:

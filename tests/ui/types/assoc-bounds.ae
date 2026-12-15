@@ -1,0 +1,32 @@
+//@ check-fail
+// Associated types' bounds (SPEC F.8): the type an `impl` names, or the
+// default it takes, must meet them (`E0212`). Generic code gets only the
+// bounds the trait declares; `Ord` here isn't one.
+
+trait Sensor {
+    type Output: Debug
+    type Unit: Copy = Plain
+    fn read(&var self) -> Self.Output
+}
+
+struct Plain { raw: Int32 }
+
+struct Counter { n: Int32 }
+struct Gauge { level: Int32 }
+
+impl Sensor for Counter {
+    type Output = Plain
+    type Unit = Int32
+    fn read(&var self) -> Plain { Plain { raw: self.n } }
+}
+
+impl Sensor for Gauge {
+    type Output = Int32
+    fn read(&var self) -> Int32 { self.level }
+}
+
+fn larger<S: Sensor>(s: &var S) -> Bool {
+    let a = s.read()
+    let b = s.read()
+    a > b
+}

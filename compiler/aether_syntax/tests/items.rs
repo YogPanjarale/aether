@@ -210,6 +210,15 @@ fn generic_traits() {
 }
 
 #[test]
+fn associated_type_bounds_and_defaults() {
+    let src = "trait S {\n    type Output: Debug + Convert<Int32>\n    type Unit = Int32\n    type Both: Copy = Self\n    type Plain\n}";
+    assert_eq!(
+        p(src),
+        "(trait S (type Output (: Debug) (: (Convert Int32))) (type Unit (= Int32)) (type Both (: Copy) (= Self)) (type Plain))"
+    );
+}
+
+#[test]
 fn attribute_arguments_may_be_keywords() {
     assert_eq!(
         p("@budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)\nfn f() { }"),
@@ -236,14 +245,6 @@ fn error_messages() {
         (
             "impl<T> Shape for P<T> { }",
             &["error[E0101]: `impl` takes no parameters before the trait"],
-        ),
-        (
-            "trait S { type Output: Debug }",
-            &["error[E0190]: bounds on an associated type are not supported yet"],
-        ),
-        (
-            "trait S { type Output = Int32 }",
-            &["error[E0190]: default associated types are not supported yet"],
         ),
         (
             "fn f(c: &dyn Convert<Int32>) { }",

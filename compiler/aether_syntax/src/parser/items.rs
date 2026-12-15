@@ -679,39 +679,30 @@ impl<'a> Parser<'a> {
                     T::Keyword(K::Type) => {
                         self.bump();
                         let name = self.ident("a type name");
-                        if matches!(self.peek(), T::Colon | T::Eq) {
-                            let span = self.peek_span();
-                            let n = name.as_ref().map_or("Output", |n| n.name.as_str());
-                            let (what, help) = if self.at(&T::Colon) {
-                                (
-                                    "bounds on an associated type",
-                                    format!("bound it where it's used, as in `where T.{n}: Debug`"),
-                                )
-                            } else {
-                                (
-                                    "default associated types",
-                                    format!("name the type in each `impl`: `type {n} = ...`"),
-                                )
-                            };
-                            self.error(
-                                "E0190",
-                                format!("{what} are not supported yet"),
-                                span,
-                                "here",
-                                Some(&help),
-                            );
-                            self.recover(true);
+                        // `type Output: Debug + Ord = Int32` (SPEC F.8).
+                        let bounds = if self.eat(&T::Colon) {
+                            self.bounds().unwrap_or_default()
                         } else {
-                            if let Some(name) = name {
-                                items.push(Item {
-                                    attrs: Vec::new(),
-                                    is_pub: false,
-                                    kind: ItemKind::AssocType { name },
-                                    span: start.to(self.prev_span),
-                                });
-                            }
-                            self.expect_item_end(true);
+                            Vec::new()
+                        };
+                        let default = if self.eat(&T::Eq) {
+                            Some(self.parse_type())
+                        } else {
+                            None
+                        };
+                        if let Some(name) = name {
+                            items.push(Item {
+                                attrs: Vec::new(),
+                                is_pub: false,
+                                kind: ItemKind::AssocType {
+                                    name,
+                                    bounds,
+                                    default,
+                                },
+                                span: start.to(self.prev_span),
+                            });
                         }
+                        self.expect_item_end(true);
                     }
                     _ => {
                         self.error(
