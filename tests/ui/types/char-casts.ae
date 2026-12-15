@@ -1,0 +1,7 @@
+//@ check-fail
+// A `Char` converts with `as` only into an integer type that holds every
+// code (SPEC 4): not `UInt8` or `Int16`, and not a float.
+
+fn narrow(c: Char) -> UInt8 { c as UInt8 }
+fn small(c: Char) -> Int16 { c as Int16 }
+fn float(c: Char) -> Float64 { c as Float64 }

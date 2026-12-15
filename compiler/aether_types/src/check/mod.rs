@@ -3186,6 +3186,20 @@ impl Cx<'_> {
         };
         let int_source = matches!(s, Ty::Int(_) | Ty::Range { .. } | Ty::Var(_, VarKind::Int));
         match &target {
+            // A character's code, which is at most `0x10FFFF`: every
+            // integer type of 32 bits or more except `Int32`'s negatives
+            // holds it.
+            Ty::Int(t) if matches!(s, Ty::Char) => {
+                let (lo, hi) = int_range(*t);
+                if lo > 0 || hi < 0x10FFFF {
+                    lossy(
+                        self,
+                        Some(format!(
+                            "a `Char` is up to `0x10FFFF`; convert to `UInt32`, then use `{to}.try_from(x)`"
+                        )),
+                    );
+                }
+            }
             Ty::Int(t) if int_source => {
                 let (lo, hi) = int_range(*t);
                 match self.interval(x, &s) {

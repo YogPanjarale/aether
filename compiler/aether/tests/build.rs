@@ -1721,6 +1721,130 @@ fn native_tcp_echoes_on_linux() {
     assert_eq!(status.code(), Some(130));
 }
 
+/// The key-value store (`examples/native/kv`) answers the Redis protocol:
+/// commands split across writes, pipelined, and each of its errors, as
+/// `redis-cli` would send them. SIGINT then ends it.
+#[test]
+fn the_kv_example_speaks_resp() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-kv-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "examples/native/kv/src/main.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let mut child = Command::new(dir.join("main"))
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = lines.next().unwrap().unwrap();
+    assert!(first.ends_with("listening on port 6380"), "{first}");
+
+    let mut conn = std::net::TcpStream::connect(("127.0.0.1", 6380)).unwrap();
+    conn.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let ask = |conn: &mut std::net::TcpStream, sent: &[u8], want: &str| {
+        conn.write_all(sent).unwrap();
+        let mut got = vec![0u8; want.len()];
+        conn.read_exact(&mut got).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&got),
+            want,
+            "{}",
+            String::from_utf8_lossy(sent)
+        );
+    };
+    ask(&mut conn, b"*1\r\n$4\r\nPING\r\n", "+PONG\r\n");
+    ask(
+        &mut conn,
+        b"*3\r\n$3\r\nset\r\n$8\r\ngreeting\r\n$11\r\nhello world\r\n",
+        "+OK\r\n",
+    );
+    ask(
+        &mut conn,
+        b"*2\r\n$3\r\nGET\r\n$8\r\ngreeting\r\n",
+        "$11\r\nhello world\r\n",
+    );
+    ask(&mut conn, b"*2\r\n$3\r\nGET\r\n$7\r\nmissing\r\n", "$-1\r\n");
+    // Pipelined: three commands in one write.
+    ask(
+        &mut conn,
+        b"*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$1\r\nv\r\n*2\r\n$6\r\nEXISTS\r\n$1\r\nk\r\n*1\r\n$6\r\nDBSIZE\r\n",
+        "+OK\r\n:1\r\n:2\r\n",
+    );
+    // A command split across writes.
+    conn.write_all(b"*2\r\n$3\r\nDEL\r\n$8\r\ngree").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    ask(&mut conn, b"ting\r\n", ":1\r\n");
+    ask(&mut conn, b"*2\r\n$3\r\nDEL\r\n$8\r\ngreeting\r\n", ":0\r\n");
+    let long = format!("*3\r\n$3\r\nSET\r\n$40\r\n{}\r\n$1\r\nx\r\n", "k".repeat(40));
+    ask(
+        &mut conn,
+        long.as_bytes(),
+        "-ERR keys are up to 32 bytes, values up to 128\r\n",
+    );
+    ask(
+        &mut conn,
+        b"*1\r\n$3\r\nGET\r\n",
+        "-ERR wrong number of arguments\r\n",
+    );
+    ask(
+        &mut conn,
+        b"*2\r\n$4\r\nINCR\r\n$1\r\nk\r\n",
+        "-ERR unknown command\r\n",
+    );
+    ask(
+        &mut conn,
+        b"GET k\r\n",
+        "-ERR only RESP arrays of bulk strings\r\n",
+    );
+    drop(conn);
+
+    let mut rest = Vec::new();
+    for line in lines.by_ref() {
+        let line = line.unwrap();
+        let gone = line.contains("client gone");
+        rest.push(line);
+        if gone {
+            break;
+        }
+    }
+    let kill = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    rest.extend(lines.map(|l| l.unwrap()));
+    let status = child.wait().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let messages: Vec<&str> = rest
+        .iter()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "info serve: a client",
+            "info serve: client gone; 1 keys stored",
+            "stopped by SIGINT"
+        ],
+        "{rest:?}"
+    );
+    assert_eq!(status.code(), Some(130));
+}
+
 /// `net.ws_server` on Linux (SPEC E.13), with `tests/ui/native/ws-server.ae`:
 /// a raw client checks the handshake, a greeting, text echoed as binary, a
 /// ping, a message too big for the server's buffer, the closing handshake

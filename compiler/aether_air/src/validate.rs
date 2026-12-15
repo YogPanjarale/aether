@@ -278,7 +278,8 @@ impl Validator<'_> {
             }
             Rvalue::Cast(x, to) => {
                 let from = self.operand(x)?;
-                if !is_number(&from) || !is_number(to) {
+                // A `Char`'s code is a number too (SPEC 4).
+                if !(is_number(&from) || matches!(from, Ty::Char)) || !is_number(to) {
                     let (a, b) = (self.show(&from), self.show(to));
                     self.problem(format_args!("cast from `{a}` to `{b}`"));
                 }

@@ -3,7 +3,9 @@
 This guide sketches how to build an in-memory key–value server in Aether, compatible with the Redis protocol so that existing clients and `redis-benchmark` work against it. It is not part of the language; it is a test of whether the language is good enough to build serious infrastructure, and a map of which features each part relies on.
 
 :::note Illustrative
-Aether does not exist yet, so neither does this server. The code shows how the design maps onto the language; it has not been compiled or measured, and no performance numbers are claimed.
+The server described here hasn't been built. The code shows how the design maps onto the language; it has not been compiled or measured, and no performance numbers are claimed.
+
+A first piece of it has: `examples/native/kv` answers `PING`, `SET`, `GET`, `DEL`, `EXISTS` and `DBSIZE` over RESP, so `redis-cli -p 6380` works against it. It serves one connection at a time, keeps keys of up to 32 bytes and values of up to 128 in a `HashMap` in one limited heap, and parses commands in place in its read buffer.
 :::
 
 ## The design

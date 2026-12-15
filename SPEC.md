@@ -368,6 +368,7 @@ The only generic types in M1 are the built-in ones in the table above. User-writ
 - `as` converts between numeric types only when no value can be lost: widening integer to integer, and integer to float when the float holds every value exactly, so up to 24 bits into `Float32` and 53 into `Float64`.
   - The source's range type counts: a `Size range 0..=10` can be cast `as UInt8`.
   - Float to int is not done with `as`. Use `x.round()`, `x.floor()` or `x.ceil()`, which return `Int`, saturating.
+  - A `Char` converts to its code (from sitting 126) with `as`, into an integer type that holds every code up to `0x10FFFF`: `UInt32`, `Int32`, `UInt64`, `Int64` or `Size`. Narrower types and floats are `E0205`, with a help to go through `UInt32` and `try_from`.
 - Floats also have `x.abs()`, `x.sqrt()`, `x.sin()` and `x.cos()` (radians), each giving the same float type. They follow IEEE 754 where it defines the result (`sqrt` of a negative number is NaN); `sin` and `cos` may differ in the last bit between targets. In a web page they are the browser's `Math.sin` and `Math.cos`.
   - Other uses of `as` are `E0205`.
   - Casting into a range type follows section 5.4.

@@ -1,0 +1,21 @@
+error[E0205]: `Char` can't be converted to `UInt8` with `as`
+ --> tests/ui/types/char-casts.ae:5:31
+  |
+5 | fn narrow(c: Char) -> UInt8 { c as UInt8 }
+  |                               ^^^^^^^^^^ this conversion could lose the value
+  |
+help: a `Char` is up to `0x10FFFF`; convert to `UInt32`, then use `UInt8.try_from(x)`
+
+error[E0205]: `Char` can't be converted to `Int16` with `as`
+ --> tests/ui/types/char-casts.ae:6:30
+  |
+6 | fn small(c: Char) -> Int16 { c as Int16 }
+  |                              ^^^^^^^^^^ this conversion could lose the value
+  |
+help: a `Char` is up to `0x10FFFF`; convert to `UInt32`, then use `Int16.try_from(x)`
+
+error[E0205]: `Char` can't be converted to `Float64` with `as`
+ --> tests/ui/types/char-casts.ae:7:32
+  |
+7 | fn float(c: Char) -> Float64 { c as Float64 }
+  |                                ^^^^^^^^^^^^ this conversion could lose the value

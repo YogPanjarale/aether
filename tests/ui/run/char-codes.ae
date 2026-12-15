@@ -1,0 +1,15 @@
+//@ run-pass
+// A `Char`'s code with `as` (SPEC 4): into an integer type that holds
+// every code, up to `0x10FFFF`.
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let a = 'A' as UInt32
+        let e = 'é' as Int32
+        let top = '\u{10FFFF}' as UInt64
+        let c = 'z'
+        let lower = (c as Int64) - ('a' as Int64)
+        log.info("{a} {e} {top} {lower}")
+    }
+}
