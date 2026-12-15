@@ -170,6 +170,7 @@ impl Cx<'_> {
             Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text" | "HashMap") => {
                 return self.collection_new(span, p.name, name, args, expected);
             }
+            Some(Res::Prelude(p)) if p.name == "Box" => return self.box_new(span, name, args, expected),
             _ => {}
         }
         // `Shape.area(...)`: through a trait, which has no code of its own.
@@ -383,6 +384,61 @@ impl Cx<'_> {
                 self.add(i, |d| d.help(help));
                 Ty::Error
             }
+        }
+    }
+
+    /// `Box.new(x)`: the heap comes from the context, as for `List.new()`,
+    /// and the value's type from `x` (SPEC F.13). With `exhausted =
+    /// error`, the result is `Result<Box<T, in h>, OutOfMemory<T>>`.
+    fn box_new(&mut self, span: Span, name: &Ident, args: &[Arg], expected: Option<&Ty>) -> Ty {
+        if name.name != "new" {
+            let i = self.error(
+                name.span,
+                "E0204",
+                format!("`Box` has no function `{}`", name.name),
+                "unknown function",
+            );
+            self.add(i, |d| d.note("its only associated function is `Box.new(value)`"));
+            self.skip_args(args);
+            return Ty::Error;
+        }
+        let wanted = match expected.map(|t| self.shallow(t)) {
+            Some(Ty::Box(x, h)) => Some((*x, h)),
+            Some(Ty::Result(ok, _)) => match self.shallow(&ok) {
+                Ty::Box(x, h) if self.types.heaps.get(&h) == Some(&crate::Exhausted::Error) => Some((*x, h)),
+                _ => None,
+            },
+            Some(Ty::Error) => {
+                self.skip_args(args);
+                return Ty::Error;
+            }
+            _ => None,
+        };
+        let Some((inner, h)) = wanted else {
+            let i = self.error(
+                span,
+                "E0201",
+                "the heap of `Box.new(...)` isn't known here".into(),
+                "the type isn't known",
+            );
+            self.add(i, |d| {
+                d.help("write the type on the binding, as in `let b: Box<Reading, in main> = Box.new(r)`")
+            });
+            self.skip_args(args);
+            return Ty::Error;
+        };
+        // A `dyn` box takes any value: the coercion that follows checks
+        // its type implements the trait.
+        let inner = match self.shallow(&inner) {
+            Ty::Dyn(_) => self.new_var(VarKind::Any),
+            t => t,
+        };
+        self.arguments(span, "Box.new", &[("value".into(), inner.clone())], args);
+        let boxed = Ty::Box(Box::new(inner.clone()), h.clone());
+        if self.types.heaps.get(&h) == Some(&crate::Exhausted::Error) {
+            Ty::Result(Box::new(boxed), Box::new(Ty::OutOfMemory(Box::new(inner))))
+        } else {
+            boxed
         }
     }
 
@@ -809,7 +865,7 @@ impl Cx<'_> {
 
     fn value_method(&mut self, span: Span, receiver: &Expr, rt: &Ty, name: &Ident, args: &[Arg]) -> Ty {
         let mut t = self.shallow(rt);
-        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) = t {
+        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) = t {
             t = self.shallow(&x);
         }
         match (&t, name.name.as_str()) {

@@ -1482,8 +1482,18 @@ impl Body<'_, '_> {
         }
         let mut s = Summary::default();
         let mut t = self.ty(receiver);
-        while let Some(Ty::Ref { inner, .. } | Ty::Owned(inner)) = t {
+        while let Some(Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _)) = t {
             t = Some(inner);
+        }
+        // `Box.new(x)` allocates from the box's heap (SPEC F.13).
+        if name == "new"
+            && let Some(Ty::Box(_, h)) = self.ty(call).map(|t| match t {
+                Ty::Result(ok, _) => (**ok).clone(),
+                t => t.clone(),
+            })
+        {
+            s.allocs.push((h, site));
+            return s;
         }
         match t {
             // Growing a list allocates from its heap (SPEC E.4).

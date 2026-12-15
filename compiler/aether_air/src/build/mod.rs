@@ -332,6 +332,7 @@ impl<'a> Cx<'a> {
         let id = VtableId(self.module.vtables.len() as u32);
         self.module.vtables.push(Vtable {
             name: format!("{trait_name} for {}{shown}", self.module_prefix(owner)),
+            ty: t.clone(),
             methods,
         });
         self.vtables.insert(key, id);
@@ -570,6 +571,7 @@ impl<'a> Cx<'a> {
             T::Vec(x, n) => Ty::Vec(Box::new(self.ty(x)), self.constant(n)),
             T::Ring(x, n) => Ty::Ring(Box::new(self.ty(x)), self.constant(n)),
             T::Owned(x) => Ty::Owned(Box::new(self.ty(x))),
+            T::Box(x, h) => Ty::Box(Box::new(self.ty(x)), self.heap(h)),
             T::List(x, h) => Ty::List(Box::new(self.ty(x)), self.heap(h)),
             T::Text(h) => Ty::Text(self.heap(h)),
             T::Map(k, v, h) => Ty::Map(Box::new(self.ty(k)), Box::new(self.ty(v)), self.heap(h)),
@@ -636,6 +638,7 @@ impl<'a> Cx<'a> {
             | Ty::Vec(..)
             | Ty::Ring(..)
             | Ty::Owned(_)
+            | Ty::Box(..)
             | Ty::List(..)
             | Ty::Text(_)
             | Ty::Map(..)
@@ -648,7 +651,7 @@ impl<'a> Cx<'a> {
     /// buffer.
     fn needs_drop(&self, t: &Ty) -> bool {
         match t {
-            Ty::Owned(_) | Ty::List(..) | Ty::Text(_) | Ty::Map(..) => true,
+            Ty::Owned(_) | Ty::Box(..) | Ty::List(..) | Ty::Text(_) | Ty::Map(..) => true,
             Ty::Tuple(ts) => ts.iter().any(|t| self.needs_drop(t)),
             Ty::Array(x, _) | Ty::Option(x) | Ty::Vec(x, _) | Ty::Ring(x, _) => self.needs_drop(x),
             Ty::Result(a, b) => self.needs_drop(a) || self.needs_drop(b),
@@ -1126,6 +1129,30 @@ impl<'c, 'a> Fb<'c, 'a> {
     /// `&[T; N]` where `&[T]` is wanted becomes `&(*r)[0..N]` (SPEC 5.5),
     /// and `&T` where `&dyn Trait` is wanted takes `T`'s vtable (F.12).
     fn unsize(&mut self, rv: Rvalue, want: &Ty) -> Rvalue {
+        // `Box<T, in h>` where `Box<dyn Trait, in h>` is wanted (F.13).
+        if let Ty::Box(inner, _) = want
+            && let Ty::Dyn(trait_) = &**inner
+        {
+            let Rvalue::Use(o @ (Operand::Copy(_) | Operand::Move(_))) = &rv else {
+                return rv;
+            };
+            let (Operand::Copy(p) | Operand::Move(p)) = o else {
+                unreachable!()
+            };
+            let Ty::Box(t, _) = self.place_ty(p) else {
+                return rv;
+            };
+            if matches!(*t, Ty::Dyn(_)) {
+                return rv;
+            }
+            return match self.cx.vtable(&t, trait_) {
+                Some(vtable) => Rvalue::DynBox {
+                    value: Operand::Move(p.clone()),
+                    vtable,
+                },
+                None => rv,
+            };
+        }
         let Ty::Ref { inner, .. } = want else { return rv };
         if let Ty::Dyn(trait_) = &**inner {
             let (mutable, place) = match &rv {
@@ -1184,6 +1211,8 @@ impl<'c, 'a> Fb<'c, 'a> {
                     && matches!(&have, Ty::Ref { inner, .. } if matches!(**inner, Ty::Array(..))))
                     || (matches!(want, Ty::Ref { inner, .. } if matches!(**inner, Ty::Dyn(_)))
                         && matches!(&have, Ty::Ref { inner, .. } if !matches!(**inner, Ty::Dyn(_))))
+                    || (matches!(want, Ty::Box(inner, _) if matches!(**inner, Ty::Dyn(_)))
+                        && matches!(&have, Ty::Box(inner, _) if !matches!(**inner, Ty::Dyn(_))))
             }
             Operand::Const(_) => false,
         };
@@ -1192,7 +1221,8 @@ impl<'c, 'a> Fb<'c, 'a> {
         }
         let t = self.temp(want.clone());
         self.assign(Place::local(t), Rvalue::Use(arg));
-        Operand::Copy(Place::local(t))
+        // A box moves into the call.
+        self.use_place(Place::local(t))
     }
 
     // ---- scopes and drops --------------------------------------------------

@@ -1,0 +1,25 @@
+//@ check-fail
+// `Box.new` allocates from the box's heap (SPEC F.13), so a public
+// function that makes one declares `alloc` for it.
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Square { side: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side }
+}
+
+pub fn make() -> Box<dyn Shape, in main> {
+    Box.new(Square { side: 1 })
+}
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms {
+        let s = make()
+    }
+}

@@ -745,7 +745,9 @@ pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &T
             Trait::Copy => !mutable,
             _ => supports(inner, tr),
         },
-        Ty::Slice(x) | Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::Owned(x) => tr == Trait::Debug && supports(x, tr),
+        Ty::Slice(x) | Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::Owned(x) | Ty::Box(x, _) => {
+            tr == Trait::Debug && supports(x, tr)
+        }
         // A generic type's derive holds for an instance when each type
         // argument supports the trait too.
         Ty::Adt(id, args) => {

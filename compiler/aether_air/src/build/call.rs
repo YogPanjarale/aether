@@ -62,6 +62,26 @@ impl Fb<'_, '_> {
                     Some(Ty::reference(true, Ty::Slice(Box::new(Ty::Int(IntTy::U8))))),
                 ]
             }
+            // The element a collection is given, which can be a box made
+            // into a `dyn` one (SPEC F.13).
+            Callee::Builtin(
+                Builtin::VecPush | Builtin::ListPush | Builtin::ListTryPush | Builtin::RingPushOverwrite,
+            ) => match args.first().and_then(|a| self.arg_ty(a)) {
+                Some(Ty::Ref { inner, .. }) => match *inner {
+                    Ty::Vec(x, _) | Ty::List(x, _) | Ty::Ring(x, _) => vec![None, Some(*x)],
+                    _ => Vec::new(),
+                },
+                _ => Vec::new(),
+            },
+            Callee::Builtin(Builtin::MapInsert | Builtin::MapTryInsert) => {
+                match args.first().and_then(|a| self.arg_ty(a)) {
+                    Some(Ty::Ref { inner, .. }) => match *inner {
+                        Ty::Map(_, v, _) => vec![None, None, Some(*v)],
+                        _ => Vec::new(),
+                    },
+                    _ => Vec::new(),
+                }
+            }
             Callee::Builtin(_) => Vec::new(),
         };
         let args = args
@@ -242,6 +262,53 @@ impl Fb<'_, '_> {
 
     pub(super) fn builtin_into(&mut self, dest: Place, b: Builtin, args: Vec<Operand>) {
         self.call(Callee::Builtin(b), args, dest);
+    }
+
+    fn arg_ty(&self, o: &Operand) -> Option<Ty> {
+        match o {
+            Operand::Copy(p) | Operand::Move(p) => Some(self.place_ty(p)),
+            Operand::Const(_) => None,
+        }
+    }
+
+    /// `Box.new(x)` (SPEC F.13). With `exhausted = raise`, a full heap
+    /// raises `MemoryFault.Exhausted`; with `error`, the result is a
+    /// `Result` with `x` back.
+    fn box_new(&mut self, dest: Place, e: &Expr, args: &[Arg]) {
+        let Some(a) = args.first() else { return };
+        let x = self.operand(&a.value);
+        let h = match self.src(e) {
+            SrcTy::Box(_, h) => h,
+            SrcTy::Result(ok, _) => match *ok {
+                SrcTy::Box(_, h) => {
+                    let h = self.cx.heap(&h);
+                    self.builtin_into(dest, Builtin::BoxTryNew(h), vec![x]);
+                    return;
+                }
+                _ => return,
+            },
+            _ => return,
+        };
+        let h = self.cx.heap(&h);
+        let boxed = self.ty_of(e);
+        let out = self.temp(boxed.clone());
+        let r = self.temp(Ty::reference(true, boxed));
+        self.assign(
+            Place::local(r),
+            Rvalue::Ref {
+                mutable: true,
+                place: Place::local(out),
+            },
+        );
+        let ok = self.temp(Ty::Bool);
+        self.builtin_into(
+            Place::local(ok),
+            Builtin::BoxNew(h),
+            vec![x, Operand::Copy(Place::local(r))],
+        );
+        self.assert(Operand::Copy(Place::local(ok)), RuntimeFault::Memory);
+        let boxed = self.use_place(Place::local(out));
+        self.assign(dest, Rvalue::Use(boxed));
     }
 
     pub(super) fn call_into(&mut self, dest: Place, e: &Expr) {
@@ -543,7 +610,7 @@ impl Fb<'_, '_> {
             return;
         }
         let mut t = self.src(receiver);
-        while let SrcTy::Ref { inner, .. } | SrcTy::Owned(inner) = t {
+        while let SrcTy::Ref { inner, .. } | SrcTy::Owned(inner) | SrcTy::Box(inner, _) = t {
             t = *inner;
         }
         // An array or slice's length.
@@ -710,6 +777,7 @@ impl Fb<'_, '_> {
             Some(Res::Prelude(p)) if p.name == "List" => {
                 self.builtin_into(dest, Builtin::ListNew, Vec::new())
             }
+            Some(Res::Prelude(p)) if p.name == "Box" => self.box_new(dest, e, args),
             Some(Res::Prelude(p)) if p.name == "Text" => {
                 self.builtin_into(dest, Builtin::TextNew, Vec::new())
             }

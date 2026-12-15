@@ -201,6 +201,18 @@ impl Validator<'_> {
                 let name = v.name.split(" for ").next().unwrap_or_default().to_string();
                 Ty::reference(*mutable, Ty::Dyn(name))
             }
+            Rvalue::DynBox { value, vtable } => {
+                let Ty::Box(_, h) = self.operand(value)? else {
+                    self.problem("a `dyn` box made from a value that isn't a box");
+                    return None;
+                };
+                let Some(v) = self.m.vtables.get(vtable.0 as usize) else {
+                    self.problem(format_args!("vtable {} doesn't exist", vtable.0));
+                    return None;
+                };
+                let name = v.name.split(" for ").next().unwrap_or_default().to_string();
+                Ty::Box(Box::new(Ty::Dyn(name)), h)
+            }
             Rvalue::Subslice {
                 mutable,
                 place,
@@ -734,6 +746,16 @@ impl Validator<'_> {
                 vec![W::Ref(false, Box::new(W::Ring)), W::Int],
                 W::Ref(false, t(elem())),
             ),
+            Builtin::BoxNew(h) => {
+                let x = args.first().cloned().unwrap_or(Ty::Never);
+                let boxed = Ty::Box(Box::new(x.clone()), *h);
+                ("Box.new", vec![W::T(x), W::Ref(true, t(boxed))], W::T(Ty::Bool))
+            }
+            Builtin::BoxTryNew(h) => {
+                let x = args.first().cloned().unwrap_or(Ty::Never);
+                let boxed = Ty::Box(Box::new(x.clone()), *h);
+                ("Box.new", vec![W::T(x.clone())], W::Result(t(boxed), t(x)))
+            }
             Builtin::ListNew => ("List.new", vec![], W::List),
             Builtin::TextNew => ("Text.new", vec![], W::Text),
             // The text, then a reference per placeholder, as for `Log`.

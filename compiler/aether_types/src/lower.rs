@@ -458,6 +458,7 @@ fn shape(name: &str) -> Option<Shape> {
         "Ring" => s(1, 1, &[], "Ring<T, N>"),
         "Pool" => s(1, 1, &[], "Pool<T, N>"),
         "List" => s(1, 0, &[], "List<T, in main>"),
+        "Box" => s(1, 0, &[], "Box<T, in main>"),
         "Text" => s(0, 0, &[], "Text<in main>"),
         "HashMap" => s(2, 0, &[], "HashMap<K, V, in main>"),
         "Heap" => s(
@@ -767,12 +768,18 @@ impl Lower<'_> {
                         file,
                         ty.span,
                         "E0201",
-                        format!("`dyn {}` can only be used behind a reference", name.name),
+                        format!(
+                            "`dyn {}` can only be used behind a reference or in a `Box`",
+                            name.name
+                        ),
                         "its size isn't known",
                     );
                     self.help(
                         i,
-                        format!("borrow it: `&dyn {}`, or `&var dyn {}`", name.name, name.name),
+                        format!(
+                            "borrow it as `&dyn {0}`, or keep it in a heap as `Box<dyn {0}, in main>`",
+                            name.name
+                        ),
                     );
                 }
                 Ty::Error
@@ -1115,7 +1122,7 @@ impl Lower<'_> {
             _ => None,
         });
         let heap = match (heap, name) {
-            (Some(h), "List" | "Text" | "HashMap") => {
+            (Some(h), "List" | "Text" | "HashMap" | "Box") => {
                 if !self.heaps.contains_key(&h.name) {
                     let i = self.error(
                         file,
@@ -1133,10 +1140,10 @@ impl Lower<'_> {
                 }
                 Some(h.name.clone())
             }
-            (None, "List" | "Text" | "HashMap") if self.defaults.contains_key(&file) => {
+            (None, "List" | "Text" | "HashMap" | "Box") if self.defaults.contains_key(&file) => {
                 self.defaults.get(&file).cloned()
             }
-            (None, "List" | "Text" | "HashMap") => {
+            (None, "List" | "Text" | "HashMap" | "Box") => {
                 let i = self.error(
                     file,
                     span,
@@ -1189,6 +1196,11 @@ impl Lower<'_> {
         for (i, a) in positional.iter().enumerate() {
             if i < shape.types {
                 match a {
+                    // `Box<dyn Shape, in main>` (SPEC F.13).
+                    GenericArg::Type(t) if name == "Box" && matches!(t.kind, TypeKind::Dyn(_)) => {
+                        let TypeKind::Dyn(n) = &t.kind else { unreachable!() };
+                        types.push(self.dyn_of(file, n).map_or(Ty::Error, Ty::Dyn));
+                    }
                     GenericArg::Type(t) => types.push(self.ty(file, t)),
                     GenericArg::Const(e) => {
                         self.error(
@@ -1273,6 +1285,7 @@ impl Lower<'_> {
             "Pool" => Ty::Pool(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "List" => Ty::List(next_ty(), heap.unwrap_or_default()),
             "Text" => Ty::Text(heap.unwrap_or_default()),
+            "Box" => Ty::Box(next_ty(), heap.unwrap_or_default()),
             "HashMap" => {
                 let k = next_ty();
                 Ty::Map(k, next_ty(), heap.unwrap_or_default())

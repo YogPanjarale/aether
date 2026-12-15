@@ -1047,7 +1047,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0212` | A type argument that doesn't implement a trait its parameter is bounded by (Appendix F.6) |
 | `E0304` | A derive on a type with a field that doesn't support it |
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
-| `E0306` | Cannot move out of a borrow, an array element, or a task's `owns` or `state` |
+| `E0306` | Cannot move out of a borrow, a box, an array element, or a task's `owns` or `state` |
 | `E0406` | `priority`, `deadline` or `@wcet` in a profile without real-time tasks (`wasm-browser`, from M2) |
 | `E0505` | Static memory exceeds the budget |
 | `E0604` | `rx.take()` outside a task released by that channel |
@@ -2246,7 +2246,35 @@ let one: &dyn Shape = &square
 - **What it is:** `&dyn Shape` is the value's address and a vtable's: a constant table, one per type and trait, of the methods that can be called through `dyn`. A call loads the method from the table and passes the address as `self`. It isn't `Debug`, `Eq` or `Hash`. `&dyn` copies like any shared reference.
 - **Stack:** a call through `dyn` is counted as a call to any vtable method with the same signature, so measured stacks stay an upper bound.
 - **Not yet:**
-  - keeping trait objects in arrays, structs or collections. Arrays of borrows aren't allowed yet (`E0190`), and the guide's owned forms, `Box<dyn Trait, in heap>` and `Slot<dyn Sensor, 64>`, aren't built;
+  - arrays and structs of borrowed trait objects: arrays of borrows aren't allowed yet (`E0190`). A collection of them is a list of boxes (F.13);
   - `dyn A + B`;
   - super-traits.
+
+### F.13 Boxes and owned trait objects
+
+From sitting 122. `Box<T, in h>` is one value in heap `h`, and `Box<dyn Trait, in h>` is a value of any type that implements the trait. Heaps are allowed in `native` and `wasm_browser` programs (E.2, E.9), so boxes are too.
+
+```aether
+fn make(big: Bool) -> Box<dyn Shape, in main> uses alloc(main) {
+    if big { Box.new(Rect { w: 10, h: 10 }) } else { Box.new(Square { side: 2 }) }
+}
+
+var all: List<Box<dyn Shape, in main>, in main> = List.new()
+all.push(Box.new(Square { side: 3 }))      // `Box<Square>` becomes `Box<dyn Shape>`
+all.push(make(true))
+for s in &all { total += s.area() }
+```
+
+- **The type:** `in h` names one of the program's heaps, as for `List` (E.4): without it, `Box<T>` is `E0202` (unless the file has `@default_alloc`), and an unknown heap is `E0111`. The first argument can be `dyn Trait`. `dyn Trait` on its own is still `E0201`, whose help now names both forms.
+- **`Box.new(x)`** moves `x` into the heap. The heap comes from the context, as `List.new()`'s does: a binding's type, a parameter, a field, a list's element or a return type (`E0201` when nothing gives it). `Box` has no other functions (`E0204`).
+  - **Effects:** it has `alloc(h)` (E.3), so a public function that makes a box declares it, and a task with a written `deadline` can't make one (`E0405`, E.8).
+  - **A full heap:** with `exhausted = raise`, `x` is dropped and `Box.new` raises `MemoryFault.Exhausted`. With `exhausted = error`, its type is `Result<Box<T, in h>, OutOfMemory<T>>`, with `x` back in the `Err`.
+- **Using one:** field access and method calls reach the value inside automatically, as for `Owned<T>` (section 7.3), and `*b` reads it. Moving a non-`Copy` value out with `*b` is `E0306` ("cannot move `*b` out of `Box<...>`"). Methods taking `&var self` need a `var` binding or a `&var` borrow of the box, as for any value (section 9.2).
+- **Owned trait objects:** a `Box<T, in h>` becomes a `Box<dyn Trait, in h>` where one is wanted, if `T` implements the trait, in the same heap, by the rules for `&dyn` (F.12, `E0201` otherwise). That covers arguments, list and map elements, bindings with a type, fields, assignments and returns. Calls through it are the calls F.12 allows.
+- **Values:** a box owns its value, so it moves, is never `Copy`, and drops its value and frees its memory when it's dropped, including when a raise ends an activation and when `restart` resets a task's state. A box is `Debug` if its value is; a `dyn` one isn't, and printing it is `E0201`, with a note on why. A box can't cross to JavaScript (`E1201`), and a box can't hold a borrow (`E0190`, as for lists).
+- **What it is:** `Box<T, in h>` is the value's address (8 bytes in `aether report memory`). `Box<dyn Trait, in h>` is the address and the vtable's (16 bytes). Every vtable now starts with the type's drop function, size and alignment, which dropping a `dyn` box uses to drop the value and give its memory back.
+- **Not yet:**
+  - the guide's `Slot<dyn Sensor, 64>`, a trait object in fixed-size storage for boards, where heaps aren't allowed;
+  - `Box<[T], in h>` and `Box<Str, in h>`;
+  - moving a value out of a box with `*b` when it isn't `Copy`, which would end the box.
 

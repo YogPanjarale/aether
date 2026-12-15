@@ -148,7 +148,9 @@ impl<'ctx> Codegen<'ctx, '_> {
                 })?;
                 self.text(b, "]")?;
             }
-            Ty::Ref { inner, .. } | Ty::Owned(inner) if !matches!(**inner, Ty::Slice(_)) => {
+            Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _)
+                if !matches!(**inner, Ty::Slice(_) | Ty::Dyn(_)) =>
+            {
                 let target = b.build_load(self.ptr(), p, "")?.into_pointer_value();
                 self.debug_at(b, target, inner)?;
             }

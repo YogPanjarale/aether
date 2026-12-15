@@ -484,6 +484,7 @@ impl Cx<'_> {
             Ty::List(e, h) => Ty::List(r(&e), h),
             Ty::Map(k, v, h) => Ty::Map(r(&k), r(&v), h),
             Ty::Owned(e) => Ty::Owned(r(&e)),
+            Ty::Box(e, h) => Ty::Box(r(&e), h),
             Ty::Vec(e, n) => Ty::Vec(r(&e), self.resolve_const(&n)),
             Ty::Ring(e, n) => Ty::Ring(r(&e), self.resolve_const(&n)),
             Ty::Pool(e, n) => Ty::Pool(r(&e), self.resolve_const(&n)),
@@ -554,6 +555,7 @@ impl Cx<'_> {
             | (Ty::OutOfMemory(x), Ty::OutOfMemory(y))
             | (Ty::Iter(x), Ty::Iter(y))
             | (Ty::Owned(x), Ty::Owned(y)) => self.unify(x, y),
+            (Ty::Box(x, h), Ty::Box(y, g)) => h == g && self.unify(x, y),
             (
                 Ty::Ref {
                     mutable: m1,
@@ -1227,6 +1229,14 @@ impl Cx<'_> {
                 }
             }
             (Ty::Range { base, .. }, Ty::Int(i)) if base == i => {}
+            // `Box<Square, in h>` where `Box<dyn Shape, in h>` is wanted
+            // (SPEC F.13).
+            (Ty::Box(a, h), Ty::Box(b, g)) if h == g && matches!(self.shallow(b), Ty::Dyn(_)) => {
+                let Ty::Dyn(tr) = self.shallow(b) else {
+                    unreachable!()
+                };
+                self.coerce_dyn(e, &f, &x, a, tr);
+            }
             // A function, or a closure that captures nothing, is a closure
             // (SPEC F.9).
             (
@@ -1252,26 +1262,7 @@ impl Cx<'_> {
             ) if *m1 || !*m2 => {
                 // `&Square` where `&dyn Shape` is wanted (SPEC F.12).
                 if let Ty::Dyn(tr) = self.shallow(b) {
-                    let a = self.shallow(a);
-                    if a == Ty::Dyn(tr) || a.is_error() {
-                        return;
-                    }
-                    if self.implements(&a, Bound::Trait(tr)) {
-                        return;
-                    }
-                    self.mismatch(e, &f, &x);
-                    let (shown, trait_) = (self.show(&a), self.res.def(tr).name.clone());
-                    let help = match a {
-                        Ty::Adt(id, _) if self.res.def(id).module == self.module => {
-                            format!("implement it: `impl {trait_} for {shown} {{ ... }}`")
-                        }
-                        Ty::Param { name, .. } => add_bound(&name, &trait_),
-                        _ => format!("only a type that implements `{trait_}` can be a `dyn {trait_}`"),
-                    };
-                    if let Some(last) = self.diags.len().checked_sub(1) {
-                        self.add(last, |d| d.help(help));
-                    }
-                    return;
+                    return self.coerce_dyn(e, &f, &x, a, tr);
                 }
                 if self.unify(a, b) {
                     return;
@@ -1288,6 +1279,27 @@ impl Cx<'_> {
                     self.mismatch(e, &f, &x);
                 }
             }
+        }
+    }
+
+    /// A value of type `a` made into a `dyn tr`, behind a reference or in a
+    /// box: `a` must implement the trait.
+    fn coerce_dyn(&mut self, e: &Expr, f: &Ty, x: &Ty, a: &Ty, tr: DefId) {
+        let a = self.shallow(a);
+        if a == Ty::Dyn(tr) || a.is_error() || self.implements(&a, Bound::Trait(tr)) {
+            return;
+        }
+        self.mismatch(e, f, x);
+        let (shown, trait_) = (self.show(&a), self.res.def(tr).name.clone());
+        let help = match a {
+            Ty::Adt(id, _) if self.res.def(id).module == self.module => {
+                format!("implement it: `impl {trait_} for {shown} {{ ... }}`")
+            }
+            Ty::Param { name, .. } => add_bound(&name, &trait_),
+            _ => format!("only a type that implements `{trait_}` can be a `dyn {trait_}`"),
+        };
+        if let Some(last) = self.diags.len().checked_sub(1) {
+            self.add(last, |d| d.help(help));
         }
     }
 
@@ -1920,7 +1932,7 @@ impl Cx<'_> {
         }
         let bt = self.expr(base, None);
         let mut t = self.shallow(&bt);
-        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) = t {
+        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) = t {
             t = self.shallow(&x);
         }
         let fields: Vec<(String, Ty, bool)> = match &t {
@@ -2659,7 +2671,7 @@ impl Cx<'_> {
     fn index(&mut self, base: &Expr, index: &Expr) -> Ty {
         let bt = self.expr(base, None);
         let mut t = self.shallow(&bt);
-        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) = t {
+        while let Ty::Ref { inner: x, .. } | Ty::Owned(x) | Ty::Box(x, _) = t {
             t = self.shallow(&x);
         }
         let is_list = matches!(t, Ty::List(..));
@@ -2763,7 +2775,9 @@ impl Cx<'_> {
             (UnOp::Not, _) => bad(self, "needs a `Bool`"),
             (UnOp::BitNot, Ty::Int(_) | Ty::Var(_, VarKind::Int)) => s,
             (UnOp::BitNot, _) => bad(self, "needs an integer"),
-            (UnOp::Deref, Ty::Ref { inner, .. } | Ty::Owned(inner)) => inner.as_ref().clone(),
+            (UnOp::Deref, Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _)) => {
+                inner.as_ref().clone()
+            }
             (UnOp::Deref, _) => bad(self, "needs a borrow"),
         }
     }
@@ -2819,6 +2833,16 @@ impl Cx<'_> {
             &format!("`{shown}` is not `{n}`"),
         );
         match t {
+            // `&dyn Shape`, `Box<dyn Shape, in h>` (SPEC F.12, F.13).
+            Ty::Ref { ref inner, .. } | Ty::Box(ref inner, _) if matches!(**inner, Ty::Dyn(_)) => {
+                let Ty::Dyn(tr_) = **inner else { unreachable!() };
+                let name = self.res.def(tr_).name.clone();
+                self.add(i, |d| {
+                    d.note(format!(
+                        "a `dyn {name}` could hold any type that implements `{name}`, so it supports only `{name}`'s methods"
+                    ))
+                });
+            }
             Ty::Adt(id, _) if tr == Trait::Default => {
                 let name = self.res.def(id).name.clone();
                 self.add(i, |d| {
@@ -2844,6 +2868,7 @@ impl Cx<'_> {
             | Ty::Vec(..)
             | Ty::Ring(..)
             | Ty::Owned(_)
+            | Ty::Box(..)
             | Ty::Ref { .. } => match self.unbounded(&t, tr) {
                 Some(p) => self.add(i, |d| d.help(add_bound(&p, n))),
                 None => self.add(i, |d| d.note(format!("every part of `{shown}` must be `{n}`"))),
@@ -2868,7 +2893,8 @@ impl Cx<'_> {
             | Ty::OutOfMemory(t)
             | Ty::Vec(t, _)
             | Ty::Ring(t, _)
-            | Ty::Owned(t) => self.unbounded(t, tr),
+            | Ty::Owned(t)
+            | Ty::Box(t, _) => self.unbounded(t, tr),
             _ => None,
         }
     }

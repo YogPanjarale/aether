@@ -630,6 +630,7 @@ fn generic_functions_build_for_the_board_and_the_browser() {
     assert!(out.contains("info main: closure 44 44"), "{out}");
     assert!(out.contains("info main: odd 9"), "{out}");
     assert!(out.contains("info main: dyn 7"), "{out}");
+    assert!(out.contains("info main: boxed 13"), "{out}");
 }
 
 /// Every program in `examples/shrike/` builds for the board.

@@ -49,6 +49,7 @@ pub fn ty(m: &Module, t: &Ty) -> String {
         Ty::Vec(x, n) => format!("Vec<{}, {n}>", ty(m, x)),
         Ty::Ring(x, n) => format!("Ring<{}, {n}>", ty(m, x)),
         Ty::Owned(x) => format!("Owned<{}>", ty(m, x)),
+        Ty::Box(x, h) => format!("Box<{}, in {}>", ty(m, x), heap_name(m, *h)),
         Ty::List(x, h) => format!("List<{}, in {}>", ty(m, x), heap_name(m, *h)),
         Ty::Text(h) => format!("Text<in {}>", heap_name(m, *h)),
         Ty::Map(k, v, h) => format!("HashMap<{}, {}, in {}>", ty(m, k), ty(m, v), heap_name(m, *h)),
@@ -357,6 +358,11 @@ fn rvalue(m: &Module, f: &Function, r: &Rvalue) -> String {
         Rvalue::Closure { func, env: Some(e) } => format!("closure {}({})", m.function(*func).name, op(e)),
         Rvalue::Closure { func, env: None } => format!("fn {}", m.function(*func).name),
         Rvalue::Ref { mutable, place: p } => format!("{}{}", mutability(*mutable), place(m, f, p)),
+        Rvalue::DynBox { value, vtable } => format!(
+            "{} as dyn [{}]",
+            operand(m, f, value),
+            m.vtables[vtable.0 as usize].name
+        ),
         Rvalue::DynRef {
             mutable,
             place: p,
@@ -566,6 +572,8 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::RingPushOverwrite => "ring_push_overwrite".into(),
         Builtin::RingLen => "ring_len".into(),
         Builtin::RingAt => "ring_at".into(),
+        Builtin::BoxNew(h) => format!("box_new[{}]", heap_name(m, *h)),
+        Builtin::BoxTryNew(h) => format!("box_try_new[{}]", heap_name(m, *h)),
         Builtin::ListNew => "list_new".into(),
         Builtin::ListPush => "list_push".into(),
         Builtin::ListTryPush => "list_try_push".into(),

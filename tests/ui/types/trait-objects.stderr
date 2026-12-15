@@ -31,7 +31,7 @@ error[E0201]: `{s:?}` needs `&dyn Shape` to be `Debug`
 34 | fn shows(s: &dyn Shape) { log.info("{s:?}") }
    |                                      ^ `&dyn Shape` is not `Debug`
    |
-note: every part of `&dyn Shape` must be `Debug`
+note: a `dyn Shape` could hold any type that implements `Shape`, so it supports only `Shape`'s methods
 
 error[E0201]: expected `&dyn Shape`, found `&Other`
   --> tests/ui/types/trait-objects.ae:40:29

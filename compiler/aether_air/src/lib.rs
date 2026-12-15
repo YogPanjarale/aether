@@ -93,6 +93,8 @@ pub struct VtableId(pub u32);
 pub struct Vtable {
     /// `main.Shape for main.Square`.
     pub name: String,
+    /// The type it's for, which a `Box<dyn Trait>` drops and frees.
+    pub ty: Ty,
     pub methods: Vec<FnId>,
 }
 
@@ -197,7 +199,7 @@ impl Module {
                 return None;
             }
             t = match (proj, t) {
-                (Proj::Deref, Ty::Ref { inner, .. } | Ty::Owned(inner)) => *inner,
+                (Proj::Deref, Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _)) => *inner,
                 (Proj::Index(_), Ty::Array(x, _) | Ty::Slice(x)) => *x,
                 (Proj::Variant(v), t) => {
                     if *v >= self.variant_count(&t)? {
@@ -275,6 +277,10 @@ pub enum Ty {
     Ring(Box<Ty>, u64),
     /// A pool slot; dereferences to the `T` inside.
     Owned(Box<Ty>),
+    /// `Box<T, in h>`: the address of one `T` in heap `h`; dereferences to
+    /// it. `Box<dyn Trait, in h>` is the address and the value's vtable
+    /// (SPEC F.13).
+    Box(Box<Ty>, HeapId),
     /// `List<T, in h>`: a buffer in heap `h`, its length and its capacity.
     List(Box<Ty>, HeapId),
     /// `Text<in h>`: UTF-8 bytes in heap `h`, laid out like a list of `u8`.
@@ -637,6 +643,12 @@ pub enum Rvalue {
         place: Place,
         vtable: VtableId,
     },
+    /// A `Box<T, in h>` as a `Box<dyn Trait, in h>`, with the vtable of
+    /// `T` (SPEC F.13).
+    DynBox {
+        value: Operand,
+        vtable: VtableId,
+    },
     /// `&place[lo..hi]`, after its bounds are checked.
     Subslice {
         mutable: bool,
@@ -824,6 +836,13 @@ pub enum Builtin {
     RingLen,
     /// `(&r, i) -> &T`, oldest first, with `i < len`.
     RingAt,
+    /// `(x, &var out) -> Bool`: `Box.new(x)` in heap `h`, written to `out`;
+    /// false if the heap is at its limit, in which case `x` has been
+    /// dropped. For `exhausted = raise` (SPEC F.13).
+    BoxNew(HeapId),
+    /// `(x) -> Result<Box<T, in h>, T>`: `x` back if the heap is at its
+    /// limit. For `exhausted = error`.
+    BoxTryNew(HeapId),
     /// `List.new()`: empty, with no buffer yet.
     ListNew,
     /// `(&var l, x) -> Bool`: false if the heap couldn't grow the list, in

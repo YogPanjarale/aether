@@ -1,0 +1,7 @@
+error[E0401]: public function `make` performs effects not declared in its signature
+  --> tests/ui/native/box-effects.ae:15:8
+   |
+15 | pub fn make() -> Box<dyn Shape, in main> {
+   |        ^^^^ inferred: `uses alloc(main)`
+   |
+help: add the effects to the signature: `pub fn make() -> Box<dyn Shape, in main> uses alloc(main)`

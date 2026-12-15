@@ -1,0 +1,30 @@
+[420 ns] info shapes: reading 22 true 44
+[1.93 us] info shapes: square 16
+[2.21 us] info shapes: shape 10
+[2.9 us] info shapes: path 15
+[3.18 us] info shapes: shape 100
+[3.28 us] info shapes: total 141
+[3.75 us] info shapes: moved 4, then 25
+[4.5 us] warn gives_back: small is full at 2
+[4.56 us] info gives_back: kept 2
+[4.8 us] fault raises: MemoryFault.Exhausted, restarting
+[10 ms] info shapes: reading 22 true 44
+[10.002 ms] info shapes: square 16
+[10.002 ms] info shapes: shape 10
+[10.003 ms] info shapes: path 15
+[10.003 ms] info shapes: shape 100
+[10.003 ms] info shapes: total 141
+[10.004 ms] info shapes: moved 4, then 25
+[10.005 ms] warn gives_back: small is full at 2
+[10.005 ms] info gives_back: kept 2
+[10.005 ms] fault raises: MemoryFault.Exhausted, restarting
+[20 ms] info shapes: reading 22 true 44
+[20.002 ms] info shapes: square 16
+[20.002 ms] info shapes: shape 10
+[20.003 ms] info shapes: path 15
+[20.003 ms] info shapes: shape 100
+[20.003 ms] info shapes: total 141
+[20.004 ms] info shapes: moved 4, then 25
+[20.005 ms] warn gives_back: small is full at 2
+[20.005 ms] info gives_back: kept 2
+[20.005 ms] fault raises: MemoryFault.Exhausted, restarting

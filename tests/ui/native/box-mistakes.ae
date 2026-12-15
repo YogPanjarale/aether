@@ -1,0 +1,27 @@
+//@ check-fail
+// Boxes (SPEC F.13): `Box.new` needs its heap from the context, has no
+// other functions, and a `dyn` box takes only a type that implements the
+// trait. A `dyn` box can't be printed.
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Square { side: Int32 }
+struct Other { x: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side }
+}
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        let a = Box.new(1)
+        let b: Box<UInt8, in main> = Box.with_capacity(1)
+        let c: Box<dyn Shape, in main> = Box.new(Other { x: 1 })
+        let s: Box<dyn Shape, in main> = Box.new(Square { side: 3 })
+        log.info("{s:?}")
+    }
+}

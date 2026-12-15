@@ -1,0 +1,31 @@
+error[E0201]: the heap of `Box.new(...)` isn't known here
+  --> tests/ui/native/box-mistakes.ae:21:17
+   |
+21 |         let a = Box.new(1)
+   |                 ^^^^^^^^^^ the type isn't known
+   |
+help: write the type on the binding, as in `let b: Box<Reading, in main> = Box.new(r)`
+
+error[E0204]: `Box` has no function `with_capacity`
+  --> tests/ui/native/box-mistakes.ae:22:42
+   |
+22 |         let b: Box<UInt8, in main> = Box.with_capacity(1)
+   |                                          ^^^^^^^^^^^^^ unknown function
+   |
+note: its only associated function is `Box.new(value)`
+
+error[E0201]: expected `Box<dyn Shape, in main>`, found `Box<Other, in main>`
+  --> tests/ui/native/box-mistakes.ae:23:42
+   |
+23 |         let c: Box<dyn Shape, in main> = Box.new(Other { x: 1 })
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^ this is `Box<Other, in main>`
+   |
+help: implement it: `impl Shape for Other { ... }`
+
+error[E0201]: `{s:?}` needs `Box<dyn Shape, in main>` to be `Debug`
+  --> tests/ui/native/box-mistakes.ae:25:20
+   |
+25 |         log.info("{s:?}")
+   |                    ^ `Box<dyn Shape, in main>` is not `Debug`
+   |
+note: a `dyn Shape` could hold any type that implements `Shape`, so it supports only `Shape`'s methods

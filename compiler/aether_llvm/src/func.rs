@@ -330,14 +330,14 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                         p.len = Some(self.b.build_extract_value(v, 1, "")?.into_int_value());
                         p.ty = *inner;
                     }
-                    Ty::Ref { inner, .. } if matches!(*inner, Ty::Dyn(_)) => {
+                    Ty::Ref { inner, .. } | Ty::Box(inner, _) if matches!(*inner, Ty::Dyn(_)) => {
                         let st = self.cg.closure_ty();
                         let v = self.b.build_load(st, p.ptr, "")?.into_struct_value();
                         p.ptr = self.b.build_extract_value(v, 0, "")?.into_pointer_value();
                         p.vtable = Some(self.b.build_extract_value(v, 1, "")?.into_pointer_value());
                         p.ty = *inner;
                     }
-                    Ty::Ref { inner, .. } | Ty::Owned(inner) => {
+                    Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _) => {
                         p.ptr = self.b.build_load(self.cg.ptr(), p.ptr, "")?.into_pointer_value();
                         p.ty = *inner;
                     }
@@ -490,6 +490,11 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let p1 = self.b.build_struct_gep(st, dest.ptr, 1, "")?;
                 self.b.build_store(p1, env)?;
                 Ok(())
+            }
+            Rvalue::DynBox { value, vtable } => {
+                let p = self.scalar(value)?.into_pointer_value();
+                let v = self.cg.vtables[vtable.0 as usize].as_pointer_value();
+                self.store_dyn(dest.ptr, p, v)
             }
             Rvalue::DynRef { place, vtable, .. } => {
                 let p = self.place(place)?;
@@ -719,7 +724,10 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
             .b
             .build_load(self.cg.ptr(), p1, "vtable")?
             .into_pointer_value();
-        let slot = self.cg.size_ty().const_int(u64::from(n), false);
+        let slot = self
+            .cg
+            .size_ty()
+            .const_int(crate::boxed::VTABLE_HEADER + u64::from(n), false);
         let at = unsafe { self.b.build_in_bounds_gep(self.cg.ptr(), table, &[slot], "")? };
         let code = self
             .b

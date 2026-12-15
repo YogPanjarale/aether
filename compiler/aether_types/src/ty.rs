@@ -251,6 +251,8 @@ pub enum Ty {
         exhausted: Exhausted,
     },
     Owned(Box<Ty>),
+    /// `Box<T, in h>`: one value in heap `h`, or a `dyn Trait` (SPEC F.13).
+    Box(Box<Ty>, String),
     /// `ch.tx` (`rx: false`) or `ch.rx` of a channel; `channel` is the
     /// `Channel` type (SPEC 7.2).
     Endpoint {
@@ -360,6 +362,7 @@ impl Ty {
                 format!("Heap<limit = {limit}, exhausted = {}>", exhausted.name())
             }
             Ty::Owned(t) => format!("Owned<{}>", show(t)),
+            Ty::Box(t, h) => format!("Box<{}, in {h}>", show(t)),
             Ty::Endpoint { rx, channel } => format!("{}.{}", show(channel), if *rx { "rx" } else { "tx" }),
             Ty::Drain(t) => format!("Drain<{}>", show(t)),
             Ty::Iter(t) => format!("Iter<{}>", show(t)),
@@ -433,6 +436,7 @@ impl Ty {
             Ty::List(t, h) => Ty::List(s(t), h.clone()),
             Ty::Map(k, v, h) => Ty::Map(s(k), s(v), h.clone()),
             Ty::Owned(t) => Ty::Owned(s(t)),
+            Ty::Box(t, h) => Ty::Box(s(t), h.clone()),
             Ty::Endpoint { rx, channel } => Ty::Endpoint {
                 rx: *rx,
                 channel: s(channel),
@@ -467,6 +471,7 @@ impl Ty {
             | Ty::Pool(t, _)
             | Ty::List(t, _)
             | Ty::Owned(t)
+            | Ty::Box(t, _)
             | Ty::Endpoint { channel: t, .. }
             | Ty::Drain(t)
             | Ty::Iter(t) => t.has_params(),

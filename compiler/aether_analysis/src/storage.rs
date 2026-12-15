@@ -21,6 +21,7 @@ fn held(t: &Ty, inside: Option<&'static str>) -> Option<&'static str> {
         Ty::Result(a, b) => held(a, Some("a `Result`")).or_else(|| held(b, Some("a `Result`"))),
         Ty::Full(t) | Ty::OutOfMemory(t) => held(t, Some("a `Result`")),
         Ty::List(t, _) => held(t, Some("a collection")),
+        Ty::Box(t, _) => held(t, Some("a `Box`")),
         Ty::Map(k, v, _) => held(k, Some("a collection")).or_else(|| held(v, Some("a collection"))),
         Ty::Vec(t, _) | Ty::Ring(t, _) => held(t, Some("a collection")),
         Ty::Channel { elem, .. } => held(elem, Some("a channel")),
@@ -44,7 +45,8 @@ fn closure(t: &Ty) -> bool {
         | Ty::Ring(t, _)
         | Ty::Channel { elem: t, .. }
         | Ty::Pool(t, _)
-        | Ty::Owned(t) => closure(t),
+        | Ty::Owned(t)
+        | Ty::Box(t, _) => closure(t),
         Ty::Result(a, b) | Ty::Map(a, b, _) => closure(a) || closure(b),
         _ => false,
     }
@@ -79,7 +81,8 @@ fn holds_fn(types: &Types, t: &Ty, depth: u32) -> bool {
         | Ty::List(t, _)
         | Ty::Channel { elem: t, .. }
         | Ty::Pool(t, _)
-        | Ty::Owned(t) => inner(t),
+        | Ty::Owned(t)
+        | Ty::Box(t, _) => inner(t),
         Ty::Result(a, b) | Ty::Map(a, b, _) => inner(a) || inner(b),
         Ty::Adt(d, args) => match types.items.get(d) {
             Some(ItemSig::Struct(fs)) => fs.iter().any(|f| inner(&f.ty.subst(args))),

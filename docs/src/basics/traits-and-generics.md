@@ -126,6 +126,15 @@ describe(&rect)
 
 Only methods that take `&self` or `&var self`, and don't mention `Self` or type parameters elsewhere, can be called this way.
 
-:::planned TODO: owned trait objects
-Trait objects can be borrowed today, on every profile. Keeping them in arrays or collections needs an owned form, which isn't built yet. On embedded targets, values stored in fixed-size slots (`Slot<dyn Sensor, 64>`) are designed. On `native` and `wasm-browser`, `Box<dyn Trait, in heap>` is designed too; see [Allocators](../performance/allocators.md#trait-objects).
+To keep different types in one collection, own them in a heap: `Box<dyn Shape, in main>` holds any type that implements `Shape`, and a `Box<Square, in main>` becomes one where one is wanted. Heaps exist on `native` and `wasm-browser`; see [Allocators](../performance/allocators.md#trait-objects).
+
+```aether
+var all: List<Box<dyn Shape, in main>, in main> = List.new()
+all.push(Box.new(Square { side: 3 }))
+all.push(Box.new(Rect { w: 2, h: 5 }))
+for s in &all { total += s.area() }
+```
+
+:::planned TODO: slotted trait objects
+Boards have no heap. For them, trait objects stored in fixed-size slots (`Slot<dyn Sensor, 64>`) are designed but not built; today a collection there is an enum, as above.
 :::

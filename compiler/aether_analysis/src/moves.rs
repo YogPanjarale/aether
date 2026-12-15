@@ -274,7 +274,7 @@ impl<'a> Mv<'a> {
                 if self.res.get(self.file, name.span).is_some() {
                     return None;
                 }
-                if matches!(self.ty(base), Some(Ty::Ref { .. } | Ty::Owned(_))) {
+                if matches!(self.ty(base), Some(Ty::Ref { .. } | Ty::Owned(_) | Ty::Box(..))) {
                     return None;
                 }
                 let mut p = self.place(base)?;
@@ -301,7 +301,13 @@ impl<'a> Mv<'a> {
     /// borrow, `Owned<T>`, or an array or list element.
     fn behind(&self, e: &Expr) -> Option<String> {
         match &strip(e).kind {
-            ExprKind::Unary { op: UnOp::Deref, .. } => Some("a borrow".into()),
+            ExprKind::Unary {
+                op: UnOp::Deref,
+                expr,
+            } => match self.ty(expr) {
+                Some(t @ (Ty::Owned(_) | Ty::Box(..))) => Some(format!("`{}`", self.show(&t))),
+                _ => Some("a borrow".into()),
+            },
             ExprKind::Index { base, .. } => {
                 let mut t = self.ty(base);
                 while let Some(Ty::Ref { inner, .. }) = t {
@@ -315,7 +321,7 @@ impl<'a> Mv<'a> {
             ExprKind::Field { base, name } if self.res.get(self.file, name.span).is_none() => {
                 match self.ty(base) {
                     Some(t @ Ty::Ref { .. }) => Some(format!("a borrow (`{}`)", self.show(&t))),
-                    Some(t @ Ty::Owned(_)) => Some(format!("`{}`", self.show(&t))),
+                    Some(t @ (Ty::Owned(_) | Ty::Box(..))) => Some(format!("`{}`", self.show(&t))),
                     _ => self.behind(base),
                 }
             }

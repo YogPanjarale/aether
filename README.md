@@ -7,7 +7,7 @@ Aether is a systems programming language for machines that can't afford surprise
 - **Embedded:** programs run on a simulated satellite board (`aether sim`, with simulated timing, a ground link and scripted sensor inputs) and on the Shrike-Lite (RP2040) board (`aether flash`).
 - **Browser:** programs build for web pages, as WebAssembly with a JavaScript loader.
 - **Linux:** programs build as native executables.
-- **Language features:** generics, constant parameters, traits with default methods, bounds, `Default`, associated types, borrowed trait objects (`&dyn Trait`), closures and function types, iterator chains (`map`, `filter`, `sum`, ...), and scoped threads (`thread.scope` and `spawn`, on native programs).
+- **Language features:** generics, constant parameters, traits with default methods, bounds, `Default`, associated types, trait objects (`&dyn Trait`, and `Box<dyn Trait, in heap>` on native programs and web pages), closures and function types, iterator chains (`map`, `filter`, `sum`, ...), and scoped threads (`thread.scope` and `spawn`, on native programs).
 
 `SPEC.md` says exactly what the compiler accepts, rejects and prints. The guide (`docs/`) describes the whole language as designed, which is more than that.
 
@@ -15,7 +15,7 @@ Aether is a systems programming language for machines that can't afford surprise
 
 Designed in the guide but not built yet; they come in later updates (see "Deferred until after M3" in `PLAN.md`):
 
-- **Owned trait objects** (`Box<dyn Trait, in heap>`, `Slot<dyn Sensor, 64>`), for keeping different types in one collection. Borrowed ones (`&dyn Trait`) work, and enums cover collections today.
+- **Slotted trait objects** (`Slot<dyn Sensor, 64>`), for keeping different types in one collection on boards, which have no heap. `Box<dyn Trait, in heap>` covers native programs and web pages, and enums cover boards today.
 - **Generic traits** (`trait Convert<T>`).
 
 ## Try it

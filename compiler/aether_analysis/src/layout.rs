@@ -114,6 +114,9 @@ impl<'a> Layouts<'a> {
                 Layout::new(round_up(e.size.checked_mul(self.constant(n)?)? + 8, align), align)
             }
             Ty::Owned(_) => Layout::new(8, 8),
+            // A `dyn` box is the address and the vtable's (SPEC F.13).
+            Ty::Box(x, _) if matches!(**x, Ty::Dyn(_)) => Layout::new(16, 8),
+            Ty::Box(..) => Layout::new(8, 8),
             // The function's address and its environment's (SPEC F.9).
             Ty::Fn { .. } => Layout::new(16, 8),
             // A pointer to the buffer, the length and the capacity.

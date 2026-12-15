@@ -62,18 +62,16 @@ Collections never allocate behind your back. Clones are explicit (`orders.clone_
 
 ### Trait objects
 
-:::planned TODO: not in the compiler yet
-Borrowed trait objects (`&dyn Trait`) are built, on every profile; `Box<dyn Trait, in heap>` isn't yet. Today, a collection of different types is an enum, which covers a closed set of them.
-:::
-
-Heaps make dynamic dispatch practical. `Box<dyn Trait, in A>` holds any type that implements a trait:
+Heaps make dynamic dispatch practical. `Box<dyn Trait, in A>` holds any type that implements a trait. `Box.new(x)` takes its heap from where the box goes, as `List.new()` does, and has the effect `alloc(A)`:
 
 ```aether
-var systems: List<Box<dyn GameSystem, in main>> = List.new()
-systems.push(Box.new_in(main, PhysicsSystem.new()))
-systems.push(Box.new_in(main, AudioMixer.new()))
-for s in systems.iter_var() { s.update(&var world, dt) }
+var systems: List<Box<dyn GameSystem, in main>, in main> = List.new()
+systems.push(Box.new(PhysicsSystem.new()))
+systems.push(Box.new(AudioMixer.new()))
+for i in 0..systems.len() { systems[i].update(&var world, dt) }
 ```
+
+Dropping the box drops the value, whatever its type, and gives its memory back to the heap.
 
 A `dyn` call has the effects its trait declares, so dynamic dispatch hides the implementation but never what it may do. On embedded profiles, where there is no heap, [slotted trait objects](../basics/traits-and-generics.md#no-trait-objects-by-default) store the value in a fixed-size slot instead.
 

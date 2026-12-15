@@ -299,6 +299,11 @@ fn crossing(
             format!("`{shown}` can't cross to JavaScript: it holds a pool slot that Aether must give back"),
             None,
         )),
+        Ty::Box(..) => Some((
+            "E1201",
+            format!("`{shown}` can't cross to JavaScript: it holds heap memory that Aether must free"),
+            None,
+        )),
         Ty::Ref { inner, .. } => match &**inner {
             Ty::Slice(e) if matches!(**e, Ty::Int(i) if i != IntTy::Size) || matches!(**e, Ty::Float(_)) => {
                 if ret {

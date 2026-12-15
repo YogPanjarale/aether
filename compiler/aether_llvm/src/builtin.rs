@@ -289,6 +289,10 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     },
                 )?;
             }
+            Builtin::BoxNew(h) | Builtin::BoxTryNew(h) => {
+                let t = d.ty.clone();
+                self.box_new(args, *h, d.ptr, &t, matches!(b, Builtin::BoxTryNew(_)))?;
+            }
             Builtin::ListNew => {
                 let Ty::List(elem, _) = &d.ty else {
                     unreachable!("`List.new` makes a list")

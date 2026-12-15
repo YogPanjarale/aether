@@ -1,0 +1,121 @@
+//@ run-pass
+//@ run-for: 30ms
+// Boxes (SPEC F.13): one value in a heap, and `Box<dyn Shape, in h>`
+// holding different types in one list. Each activation allocates and frees
+// again: `main` is small, so anything not freed would fill it by the second.
+// `small` gives the value back when it's full; `tiny` raises.
+
+trait Shape {
+    fn area(&self) -> Int32
+    fn name(&self) -> Str { "shape" }
+    fn grow(&var self, by: Int32)
+}
+
+struct Square { side: Int32 }
+struct Rect { w: Int32; h: Int32 }
+
+// A shape that owns a list: dropping its box frees the list's buffer too.
+struct Path { points: List<Int32, in main> }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+    fn name(&self) -> Str { "square" }
+    fn grow(&var self, by: Int32) { self.side += by }
+}
+
+impl Shape for Rect {
+    fn area(&self) -> Int32 { self.w * self.h }
+    fn grow(&var self, by: Int32) { self.w += by }
+}
+
+impl Shape for Path {
+    fn area(&self) -> Int32 {
+        var n: Int32 = 0
+        for p in &self.points { n += *p }
+        n
+    }
+    fn name(&self) -> Str { "path" }
+    fn grow(&var self, by: Int32) { self.points.push(by) }
+}
+
+@derive(Copy)
+struct Reading { temp: Int32; ok: Bool }
+
+extend Reading {
+    fn twice(&self) -> Int32 { self.temp * 2 }
+}
+
+fn make(big: Bool) -> Box<dyn Shape, in main> uses alloc(main) {
+    if big {
+        Box.new(Rect { w: 10, h: 10 })
+    } else {
+        Box.new(Square { side: 2 })
+    }
+}
+
+fn area_of(s: Box<dyn Shape, in main>) -> Int32 { s.area() }
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 256 B, exhausted = raise>
+    heap small: Heap<limit = 16 B, exhausted = error>
+    heap tiny: Heap<limit = 8 B, exhausted = raise>
+
+    task shapes every 10 ms priority 3 {
+        // One value: fields, methods and `*` reach it.
+        var r: Box<Reading, in main> = Box.new(Reading { temp: 21, ok: true })
+        r.temp += 1
+        let copy = *r
+        let t = r.twice()
+        log.info("reading {copy.temp} {copy.ok} {t}")
+
+        // Different types in one list.
+        var points: List<Int32, in main> = List.new()
+        points.push(4)
+        points.push(5)
+        var all: List<Box<dyn Shape, in main>, in main> = List.new()
+        all.push(Box.new(Square { side: 3 }))
+        all.push(Box.new(Rect { w: 2, h: 5 }))
+        all.push(Box.new(Path { points: points }))
+        all.push(make(true))
+        all[0].grow(1)
+        all[2].grow(6)
+        var total: Int32 = 0
+        for s in &all {
+            let (a, n) = (s.area(), s.name())
+            log.info("{n} {a}")
+            total += a
+        }
+        log.info("total {total}")
+
+        // A box moves into a call, which drops it.
+        let one = make(false)
+        let a = area_of(one)
+        let b: Box<dyn Shape, in main> = Box.new(Square { side: 5 })
+        let c = b.area()
+        log.info("moved {a}, then {c}")
+    }
+
+    task gives_back every 10 ms priority 2 {
+        var kept: List<Box<UInt64, in small>, in main> = List.new()
+        for i in 0..4 {
+            let r: Result<Box<UInt64, in small>, OutOfMemory<UInt64>> = Box.new(i)
+            match r {
+                Ok(b) => kept.push(b),
+                Err(OutOfMemory(v)) => {
+                    log.warn("small is full at {v}")
+                    break
+                },
+            }
+        }
+        let n = kept.len()
+        log.info("kept {n}")
+    }
+
+    task raises every 10 ms priority 1 on fault restart {
+        let a: Box<UInt64, in tiny> = Box.new(1)
+        let b: Box<UInt64, in tiny> = Box.new(2)
+        let (x, y) = (*a, *b)
+        log.info("never {x} {y}")
+    }
+}

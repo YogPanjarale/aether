@@ -1,0 +1,94 @@
+struct box.Square { side: i32 }
+
+system box.Store {
+    task t: every 10 ms, deadline 10 ms, priority auto (rank 1), no wcet
+        owns (), state ()
+        setup box.Store.t.setup, init box.Store.t.init, body box.Store.t.body
+}
+
+fn box.Square.area(_1: &Square) -> i32 {
+    let _0: i32
+    let _1: &Square      // self: &Square
+    let _2: (i32, bool)
+
+  bb0:
+    _2 = checked mul(copy (*_1).0, copy (*_1).0)
+    assert(not copy _2.1, ArithmeticFault) -> bb1
+
+  bb1:
+    _0 = copy _2.0
+    return
+}
+
+task setup box.Store.t.setup() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task init box.Store.t.init() -> () {
+    let _0: ()
+
+  bb0:
+    _0 = ()
+    return
+}
+
+task body box.Store.t.body(_1: &var (), _2: &var ()) -> () {
+    let _0: ()
+    let _1: &var ()                         // owns: &var ()
+    let _2: &var ()                         // state: &var ()
+    let _3: Box<dyn box.Shape, in main>     // s: Box<dyn Shape, in main>
+    let _4: bool                            // drop flag of _3
+    let _5: Square
+    let _6: Box<Square, in main>
+    let _7: bool                            // drop flag of _6
+    let _8: &var Box<Square, in main>
+    let _9: bool
+    let _10: i32                            // a: Int32
+    let _11: &dyn box.Shape
+    let _12: Result<Box<u8, in small>, u8>  // r: Result<Box<UInt8, in small>, OutOfMemory<UInt8>>
+    let _13: bool                           // drop flag of _12
+
+  bb0:
+    _4 = false
+    _7 = false
+    _13 = false
+    _4 = false
+    _5 = Square { side: 2_i32 }
+    _7 = false
+    _8 = &var _6
+    _9 = call box_new[main](move _5, copy _8) -> bb1
+
+  bb1:
+    assert(copy _9, MemoryFault.Exhausted) -> [success: bb2, unwind: bb5]
+
+  bb2:
+    _7 = false
+    _3 = move _6 as dyn [box.Shape for box.Square]
+    _4 = true
+    drop(_6) if _7
+    _11 = &(*_3)
+    _10 = call dyn[0](copy _11) -> [return: bb3, unwind: bb6]
+
+  bb3:
+    _13 = false
+    _12 = call box_try_new[small](1_u8) -> bb4
+
+  bb4:
+    _13 = true
+    drop(_12) if _13
+    drop(_3) if _4
+    return
+
+  bb5 (cleanup):
+    drop(_6) if _7
+    drop(_3) if _4
+    resume
+
+  bb6 (cleanup):
+    drop(_3) if _4
+    resume
+}

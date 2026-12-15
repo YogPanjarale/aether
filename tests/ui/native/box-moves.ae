@@ -1,0 +1,27 @@
+//@ check-fail
+// A box owns its value, so it moves (SPEC F.13), a value that isn't `Copy`
+// can't be moved out of one, and a box can't hold a borrow.
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Square { side: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side }
+}
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms {
+        let d: Box<Square, in main> = Box.new(Square { side: 2 })
+        let e = *d
+        let s: Box<dyn Shape, in main> = Box.new(Square { side: 3 })
+        let moved = s
+        let n = s.area()
+        let x: Int32 = 3
+        let b: Box<&Int32, in main> = Box.new(&x)
+    }
+}

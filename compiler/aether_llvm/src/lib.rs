@@ -89,6 +89,7 @@
 //! `aether_program` points to them and to the fault names, and `main`
 //! passes it to `aether_rt_main`. [`link`] makes the executable.
 
+mod boxed;
 mod builtin;
 mod debug;
 mod dwarf;
@@ -550,7 +551,7 @@ pub fn codegen_for<'ctx>(
     }
     cg.frame_types().map_err(|e| backend::Error::new(e.0))?;
     cg.declare_functions();
-    cg.declare_vtables();
+    cg.declare_vtables().map_err(|e| backend::Error::new(e.0))?;
     cg.declare_systems().map_err(|e| backend::Error::new(e.0))?;
     for (i, f) in air.functions.iter().enumerate() {
         let done = match f.kind {
@@ -623,13 +624,18 @@ pub(crate) struct Codegen<'ctx, 'm> {
 
 impl<'ctx> Codegen<'ctx, '_> {
     /// Each vtable, as a constant array of function addresses.
-    fn declare_vtables(&mut self) {
-        for (i, v) in self.air.vtables.iter().enumerate() {
-            let ptrs: Vec<_> = v
-                .methods
-                .iter()
-                .map(|f| self.fns[f.0 as usize].as_global_value().as_pointer_value())
-                .collect();
+    /// Each vtable: the header `Box<dyn Trait>` drops with (`boxed.rs`),
+    /// then the methods in the trait's order.
+    fn declare_vtables(&mut self) -> R<()> {
+        for i in 0..self.air.vtables.len() {
+            let v = &self.air.vtables[i];
+            let (t, methods) = (v.ty.clone(), v.methods.clone());
+            let mut ptrs = self.vtable_header(&t)?.to_vec();
+            ptrs.extend(
+                methods
+                    .iter()
+                    .map(|f| self.fns[f.0 as usize].as_global_value().as_pointer_value()),
+            );
             let init = self.ptr().const_array(&ptrs);
             let g = self
                 .module
@@ -639,6 +645,7 @@ impl<'ctx> Codegen<'ctx, '_> {
             g.set_linkage(Linkage::Private);
             self.vtables.push(g);
         }
+        Ok(())
     }
 
     fn declare_functions(&mut self) {

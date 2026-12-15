@@ -49,7 +49,7 @@ impl<'ctx> Codegen<'ctx, '_> {
     pub fn is_scalar(&self, t: &Ty) -> bool {
         match t {
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Owned(_) | Ty::Peripheral(_) => true,
-            Ty::Ref { inner, .. } => !matches!(**inner, Ty::Slice(_) | Ty::Dyn(_)),
+            Ty::Ref { inner, .. } | Ty::Box(inner, _) => !matches!(**inner, Ty::Slice(_) | Ty::Dyn(_)),
             _ => false,
         }
     }
@@ -103,6 +103,10 @@ impl<'ctx> Codegen<'ctx, '_> {
                 )
                 .into(),
             Ty::Owned(_) => self.ptr().into(),
+            // A `dyn` box is the value's address and its vtable's (SPEC
+            // F.13).
+            Ty::Box(x, _) if matches!(**x, Ty::Dyn(_)) => self.closure_ty().into(),
+            Ty::Box(..) => self.ptr().into(),
             Ty::List(..) | Ty::Text(_) => self.list_ty().into(),
             Ty::Map(..) => self.map_ty().into(),
             Ty::Peripheral(_) => ctx.i64_type().into(),

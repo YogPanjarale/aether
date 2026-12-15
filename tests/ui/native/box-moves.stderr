@@ -1,0 +1,26 @@
+error[E0306]: cannot move `*d` out of `Box<Square, in main>`
+  --> tests/ui/native/box-moves.ae:20:17
+   |
+20 |         let e = *d
+   |                 ^^ moves a `Square`, which is not `Copy`
+   |
+help: borrow it with `&` instead, or add `@derive(Copy)` to `Square`
+
+error[E0301]: use of moved value `s`
+  --> tests/ui/native/box-moves.ae:23:17
+   |
+22 |         let moved = s
+   |                     - value moved here
+23 |         let n = s.area()
+   |                 ^ value used after move
+   |
+note: `Box<dyn Shape, in main>` is not `Copy`, so it moves
+
+error[E0190]: a `Box` can't hold a borrow in M1
+  --> tests/ui/native/box-moves.ae:25:13
+   |
+25 |         let b: Box<&Int32, in main> = Box.new(&x)
+   |             ^ `b` has type `Box<&Int32, in main>`
+   |
+note: returning borrows, and keeping them in structs, enums, tuples and collections, come after M1
+help: keep each borrow in its own binding

@@ -18,7 +18,7 @@ Aether's ownership and borrowing will feel familiar. The main differences:
 | RTIC tasks and resources | `system`, `task`, `shared` | In the language, with schedule analysis |
 | `svd2rust` register crates | `device` declarations | Access modes checked by the compiler |
 | `uom` crate | Built-in quantities and literals | |
-| `dyn Trait` | `&dyn Trait`; enums for collections; boxed and slotted trait objects are planned | No hidden dynamic dispatch |
+| `dyn Trait` | `&dyn Trait`, or `Box<dyn Trait, in heap>` for collections; enums on boards, where slotted trait objects are planned | No hidden dynamic dispatch |
 | `Path::to::Item` | `path.to.Item` | |
 | `#[attr]` | `@attr` | |
 

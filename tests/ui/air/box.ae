@@ -1,0 +1,27 @@
+//@ check-pass
+//@ debug: air
+// Boxes (SPEC F.13): `Box.new` on an `exhausted = raise` heap asserts with
+// `MemoryFault.Exhausted`, and on an `exhausted = error` heap gives the
+// value back. A `Box<Square>` becomes a `Box<dyn Shape>` with `Square`'s
+// vtable, and a call through it uses the vtable's slot.
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Square { side: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+}
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    heap small: Heap<limit = 64 B, exhausted = error>
+    task t every 10 ms {
+        let s: Box<dyn Shape, in main> = Box.new(Square { side: 2 })
+        let a = s.area()
+        let r: Result<Box<UInt8, in small>, OutOfMemory<UInt8>> = Box.new(1)
+    }
+}

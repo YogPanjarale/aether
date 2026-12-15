@@ -171,6 +171,7 @@ fn source_name(m: &Module, t: &Ty) -> String {
         Ty::Vec(x, n) => format!("Vec<{}, capacity = {n}>", source_name(m, x)),
         Ty::Ring(x, n) => format!("Ring<{}, capacity = {n}>", source_name(m, x)),
         Ty::Owned(x) => format!("Owned<{}>", source_name(m, x)),
+        Ty::Box(x, h) => format!("Box<{}, in {}>", source_name(m, x), heap(h)),
         Ty::List(x, h) => format!("List<{}, in {}>", source_name(m, x), heap(h)),
         Ty::Text(h) => format!("Text<in {}>", heap(h)),
         Ty::Map(k, v, h) => format!(
@@ -368,14 +369,14 @@ impl<'ctx> Codegen<'ctx, '_> {
                 self.composite(d, &name, &st, members)
             }
             // The value's address and its vtable's (SPEC F.12).
-            Ty::Ref { inner, .. } if matches!(**inner, Ty::Dyn(_)) => {
+            Ty::Ref { inner, .. } | Ty::Box(inner, _) if matches!(**inner, Ty::Dyn(_)) => {
                 let names = ["data".to_string(), "vtable".to_string()];
                 let byte = Ty::reference(false, Ty::Int(aether_air::IntTy::U8));
                 let tys = [byte.clone(), byte];
                 let members = self.members(d, ll.into_struct_type(), &names, &tys);
                 self.composite(d, &name, &ll, members)
             }
-            Ty::Ref { inner, .. } | Ty::Owned(inner) => {
+            Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _) => {
                 let to = self.di_type(inner);
                 self.pointer(d, &name, to)
             }

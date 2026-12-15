@@ -162,7 +162,7 @@ impl Uses<'_> {
             Rvalue::Use(o) | Rvalue::Unary(_, o) | Rvalue::Cast(o, _) | Rvalue::FloatToInt(_, o, _) => {
                 self.operand(o)
             }
-            Rvalue::Repeat(o, _) => self.operand(o),
+            Rvalue::Repeat(o, _) | Rvalue::DynBox { value: o, .. } => self.operand(o),
             Rvalue::Closure { env, .. } => {
                 if let Some(o) = env {
                     self.operand(o);

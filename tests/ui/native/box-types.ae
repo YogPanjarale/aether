@@ -1,0 +1,19 @@
+//@ check-fail
+// A box needs a declared heap (SPEC F.13), and a `dyn` value is behind a
+// reference or in a box.
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Square { side: Int32 }
+
+@profile(native)
+system Store {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task t every 10 ms deadline 5 ms {
+        let a: Box<UInt8> = Box.new(1)
+        let b: Box<UInt8, in nope> = Box.new(1)
+        let d: dyn Shape = Square { side: 1 }
+    }
+}

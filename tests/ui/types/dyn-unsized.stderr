@@ -1,7 +1,7 @@
-error[E0201]: `dyn Shape` can only be used behind a reference
+error[E0201]: `dyn Shape` can only be used behind a reference or in a `Box`
  --> tests/ui/types/dyn-unsized.ae:8:13
   |
 8 | fn owned(s: dyn Shape) {}
   |             ^^^^^^^^^ its size isn't known
   |
-help: borrow it: `&dyn Shape`, or `&var dyn Shape`
+help: borrow it as `&dyn Shape`, or keep it in a heap as `Box<dyn Shape, in main>`

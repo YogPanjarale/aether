@@ -1385,6 +1385,7 @@ impl Subst<'_> {
             | Ty::Full(e)
             | Ty::OutOfMemory(e)
             | Ty::Owned(e)
+            | Ty::Box(e, _)
             | Ty::List(e, _)
             | Ty::Ref { inner: e, .. } => self.ty(e),
             Ty::Result(a, b) | Ty::Map(a, b, _) => {

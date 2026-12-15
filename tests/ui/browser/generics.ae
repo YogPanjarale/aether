@@ -2,7 +2,8 @@
 // Generic functions in a web page (SPEC F.1), async ones included, a
 // generic struct (SPEC F.2), a trait (SPEC F.5), a bound (SPEC F.6),
 // built-in bounds (SPEC F.7), an associated type (SPEC F.8), and a
-// closure and a function value (SPEC F.9), and a trait object (SPEC F.12).
+// closure and a function value (SPEC F.9), a trait object (SPEC F.12), and
+// boxed ones in a list (SPEC F.13).
 // `generic_functions_build_for_the_board_and_the_browser` runs it in Node.
 
 async fn after<T>(x: T, wait: Duration) -> T {
@@ -65,6 +66,7 @@ fn pair<A, B>(a: A, b: B) -> (B, A) {
 
 @profile(wasm_browser)
 system Page {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
     async task main {
         let base = Base { n: 41 }
         let n = after(larger(following(&base), 7), 10 ms).await
@@ -81,5 +83,11 @@ system Page {
         log.info("odd {odd}")
         let through = following_any(&Base { n: 6 })
         log.info("dyn {through}")
+        var counts: List<Box<dyn Count, in main>, in main> = List.new()
+        counts.push(Box.new(Base { n: 1 }))
+        counts.push(Box.new(Base { n: 10 }))
+        var boxed: Int32 = 0
+        for c in &counts { boxed += c.next() }
+        log.info("boxed {boxed}")
     }
 }
