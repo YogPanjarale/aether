@@ -78,6 +78,22 @@ pub struct Module {
     /// The source files, by [`Loc::file`]: their names as the compiler
     /// was given them, for debug information.
     pub files: Vec<String>,
+    /// A table of methods for each type made into a trait object, by
+    /// [`VtableId`] (SPEC F.12).
+    pub vtables: Vec<Vtable>,
+}
+
+/// An index into [`Module::vtables`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct VtableId(pub u32);
+
+/// The methods of `ty`'s implementation of a trait, in the trait's order:
+/// what a call through `&dyn Trait` looks up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Vtable {
+    /// `main.Shape for main.Square`.
+    pub name: String,
+    pub methods: Vec<FnId>,
 }
 
 /// Where in the source an AIR statement, terminator or function comes
@@ -244,6 +260,9 @@ pub enum Ty {
     Array(Box<Ty>, u64),
     /// Only behind a reference.
     Slice(Box<Ty>),
+    /// `dyn Shape`, by the trait's name: only behind a reference, which is
+    /// the value's address and its [`Vtable`]'s (SPEC F.12).
+    Dyn(String),
     Ref {
         mutable: bool,
         inner: Box<Ty>,
@@ -270,6 +289,13 @@ pub enum Ty {
     /// The state of a running call of an async function: its frame (see
     /// [`Frame`]). Only a local of an async function has this type.
     Frame(FnId),
+    /// A function value or closure (SPEC F.9): the address of a function
+    /// whose first parameter is the environment, and the environment's
+    /// address (null when it captures nothing).
+    Fn {
+        params: Vec<Ty>,
+        ret: Box<Ty>,
+    },
     Never,
 }
 
@@ -323,6 +349,9 @@ pub enum AdtKind {
 pub struct Field {
     pub name: String,
     pub ty: Ty,
+    /// The field's quantity, for `{x:?}`: AIR represents quantities as
+    /// floats.
+    pub unit: Option<aether_syntax::units::QuantityKind>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -601,6 +630,13 @@ pub enum Rvalue {
         mutable: bool,
         place: Place,
     },
+    /// `&place` as `&dyn Trait`, with the vtable of the place's type
+    /// (SPEC F.12).
+    DynRef {
+        mutable: bool,
+        place: Place,
+        vtable: VtableId,
+    },
     /// `&place[lo..hi]`, after its bounds are checked.
     Subslice {
         mutable: bool,
@@ -628,6 +664,13 @@ pub enum Rvalue {
     Variant(Place),
     /// An array or slice's length, as `usize`.
     Len(Place),
+    /// A function value: `func` with the environment `env`, a reference
+    /// to its captures, or none (SPEC F.9). `func`'s first parameter is
+    /// the environment.
+    Closure {
+        func: FnId,
+        env: Option<Operand>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -732,6 +775,13 @@ pub enum Callee {
     /// `(&var frame) -> T?`, `Some(result)` once it has returned. It can
     /// raise.
     Poll(FnId),
+    /// Calls a function value (a [`Ty::Fn`]), passing its environment
+    /// before the arguments. It can raise.
+    Value(Operand),
+    /// Calls method `n` of a trait object's vtable (SPEC F.12). The first
+    /// argument is the `&dyn` or `&var dyn` reference, whose value's
+    /// address is passed as `self`. It can raise.
+    Dyn(u32),
 }
 
 /// The built-in operations. Arguments that are receivers come first, as
@@ -859,6 +909,13 @@ pub enum Builtin {
     /// threads where there are some. The body takes the environment and
     /// the index, and returns `()`. It can raise, so it has an unwind edge.
     Par(FnId),
+    /// `thread.scope(f)` (SPEC F.11): `(f) -> ()`, where `f` is the
+    /// scope's closure, a `fn(usize)` taking the scope's handle. The
+    /// runtime calls it, then runs the threads it spawned. It can raise.
+    ThreadScope,
+    /// `s.spawn(f)`: `(scope, f) -> ()`. Queues `f`, a `fn()` whose code is
+    /// function `.0`, with a copy of its environment.
+    Spawn(FnId),
     /// `(&packet, &var [u8]) -> Result<usize, EncodeError>`.
     Encode(AdtId),
     /// `P.decode(bytes) -> Result<P, DecodeError>` for packet `P`.

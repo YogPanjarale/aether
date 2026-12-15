@@ -1,0 +1,11 @@
+error[E0111]: `Square` is a struct, not a trait
+ --> tests/ui/resolve/dyn.ae:6:22
+  |
+6 | fn not_trait(s: &dyn Square) {}
+  |                      ^^^^^^ not a trait
+
+error[E0111]: cannot find trait `Shap` in this module
+ --> tests/ui/resolve/dyn.ae:8:20
+  |
+8 | fn unknown(s: &dyn Shap) {}
+  |                    ^^^^ not found

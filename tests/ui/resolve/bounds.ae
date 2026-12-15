@@ -11,7 +11,7 @@ trait Shape {
 struct Pair<A: Shape> { a: A }
 enum E<T: Shape> { A(T) }
 fn f<T: Shapes>(x: T) {}
-fn g<T: Default>(x: T) {}
+fn g<T: Clone>(x: T) {}
 fn h<T>(x: T) where U: Shape {}
 fn k<T: Pair>(x: T) {}
 

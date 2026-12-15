@@ -1,0 +1,39 @@
+//@ check-fail
+// `Default` (SPEC F.7): what doesn't have it, an enum deriving it, a
+// field without it, and `impl Default` blocks that don't match the
+// trait.
+
+struct Plain { x: Int32 }
+
+@derive(Default)
+enum Mode { Idle; Run }
+
+@derive(Default)
+struct Holder { p: Plain }
+
+struct A { x: Int32 }
+impl Default for A {
+    fn default(x: Int32) -> A { A { x } }
+}
+
+struct B { x: Int32 }
+impl Default for B {
+    fn default() -> B uses hw { B { x: 1 } }
+    fn other() -> Int32 { 2 }
+}
+
+struct C { x: Int32 }
+impl Default for C {
+}
+
+fn fresh<T>() -> T { T.default() }
+
+fn fresh_ok<T: Default>() -> T { T.default() }
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let p = Plain.default()
+        let q: Plain = fresh_ok()
+    }
+}

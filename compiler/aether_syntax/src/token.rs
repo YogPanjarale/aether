@@ -92,6 +92,8 @@ pub enum TokenKind {
     Percent,
     Amp,
     Pipe,
+    /// `||`: an empty closure's parameters, or a mistaken `or`.
+    OrOr,
     Caret,
     Tilde,
     Shl,
@@ -156,6 +158,7 @@ impl TokenKind {
             TokenKind::Percent => "%",
             TokenKind::Amp => "&",
             TokenKind::Pipe => "|",
+            TokenKind::OrOr => "||",
             TokenKind::Caret => "^",
             TokenKind::Tilde => "~",
             TokenKind::Shl => "<<",

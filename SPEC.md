@@ -693,7 +693,7 @@ Taking the same peripheral path twice, or a path and its parent (`board.pins` af
   - `{x}` on a type that isn't printable is `E0201`. The help suggests `{x:?}` if the type is `Debug`, or deriving `Debug` for a struct or enum.
   - Printable without `:?` are integers (range types included), floats, `Bool`, `Char`, `Str` and quantities. Anything else is `E0201`, with help to use `:?`.
   - **Quantities** print in their base unit with up to 3 decimals, trailing zeros trimmed, and a space before the symbol: `3.95 V`, `21.48 °C`, `100 ms`. Durations use the largest of `ns`, `us`, `ms`, `s` that gives a value of at least 1. A zero duration prints as `0`.
-  - **`{x:?}`** prints like Rust's `{:?}`: `Point { x: 5, y: -2 }`, `Rect(2, 5)`, `Some(8)`, `Err(TooBig)`, `(1, "two")`, `[1, 2, 3]`, `"obc"`, `Ok(())`. Floats inside print as with `{x}` (`2`, not `2.0`). Quantities inside data types print as plain numbers in their base unit, without the symbol, and `Instant` as nanoseconds.
+  - **`{x:?}`** prints like Rust's `{:?}`: `Point { x: 5, y: -2 }`, `Rect(2, 5)`, `Some(8)`, `Err(TooBig)`, `(1, "two")`, `[1, 2, 3]`, `"obc"`, `Ok(())`. Floats inside print as with `{x}` (`2`, not `2.0`). A quantity prints with its unit, as with `{x}`, on its own and as a struct's or packet's field (`Reading { temp: 21.5 °C, after: 1.5 s }`, from sitting 121). Inside a tuple, array, `Option` or enum payload it still prints as a plain number in its base unit, and `Instant` prints as nanoseconds.
 - `clock.now() -> Instant`.
 - `fault_log.count() -> UInt16` returns the number of faults recorded since start, saturating.
 
@@ -996,7 +996,7 @@ Memory report · system Mem · profile realtime
 | --- | --- | --- |
 | Index out of bounds | `E0801` unless provable | Runtime check raising `ContractFault` (section 5.5) |
 | Contracts (`requires`, `ensures`, `invariant`, `assume`) | Proven, checked or assumed | Not in M1 |
-| Closures, iterators, user generics, traits, `impl` | Yes | Not in M1. Use `for` loops. Generics and traits came after M3 (Appendix F) |
+| Closures, iterators, user generics, traits, `impl` | Yes | Not in M1. Use `for` loops. Generics, traits, closures and iterators came after M3 (Appendix F) |
 | `async` tasks, `await` | Yes | Not in M1. The demo's `downlink` is a low-priority periodic task |
 | `shared`, modes, `supervise` | Yes | Not in M1 (buffer goal). Per-task `on fault restart` or `ignore` only |
 | Register access, `E0701` | Yes | `device` is parsed and validated; SimSat peripherals are built-in types |
@@ -1037,7 +1037,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0190` | Not supported yet. Names the feature and the milestone that adds it |
 | `E0201` | Mismatched types |
 | `E0202` | Wrong arguments or struct fields: count, unknown name, duplicate name, or a missing one |
-| `E0204` | No such field, variant, method or associated function; or a method called through its type, or an associated function called on a value |
+| `E0204` | No such field, variant, method or associated function; or a method called through its type, or an associated function called on a value; or a method that can't be called through `dyn` (Appendix F.12) |
 | `E0205` | Invalid `as` conversion |
 | `E0206` | Unused value |
 | `E0208` | `.await` outside an async function or task, or `uses await` on a function that isn't async (M2, Appendix D.4) |
@@ -1055,12 +1055,12 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0703` | Malformed device declaration |
 | `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
 | `E1202` | `extern "js"` or `@export(js)` in a program whose system isn't for a web page (M2, Appendix D.5) |
-| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs`, or `par`, in a program whose system isn't native (M3, Appendix E.12, E.16) |
-| `E1501` | A `par` body uses a value that isn't `Share`, or moves a value from outside into its threads (M3, Appendix E.16) |
-| `E1502` | A value mutated from several threads of a `par` at once (M3, Appendix E.16) |
+| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs`, or `par` or `thread.scope`, in a program whose system isn't native (M3, Appendix E.12, E.16, F.11) |
+| `E1501` | A `par` body or spawned thread uses a value that isn't `Share`, or moves a value from outside into its threads; a spawned thread copying a value that isn't `Copy` (M3, Appendix E.16, F.11) |
+| `E1502` | A value mutated from several threads of a `par` or a `thread.scope` at once, or a spawned thread changing its copy (M3, Appendix E.16, F.11) |
 | `E1505` | A `Pending` write where a `Durable` one is needed (M3, Appendix E.15) |
 | `E1506` | `return`, `break`, `continue` or `?` leaving a `par` body, or a `let` at the top of `par { }` (M3, Appendix E.16) |
-| `E1507` | A `par` body that waits, blocks, allocates or uses hardware (M3, Appendix E.16) |
+| `E1507` | A `par` body or spawned thread that waits, blocks, allocates or uses hardware (M3, Appendix E.16, F.11) |
 
 ## 15. Open questions
 
@@ -1764,7 +1764,6 @@ The guide's `Send` and `Share` traits aren't written in this version: the rules 
 
 - **The tests** are `tests/ui/native/par*.ae`, plus a build test that runs `compiler/aether/tests/par.ae` on the simulator and three times on Linux.
 - **Not yet:**
-  - the guide's `thread.scope` and `spawn`, which need closures;
   - `par_iter` and `par_fold`;
   - `ThreadPool` in a system;
   - multi-core executors for async tasks;
@@ -1962,6 +1961,7 @@ pub trait Shape {
     fn area(&self) -> Int32
     fn grown(self, by: Int32) -> Self
     fn read(&var self) -> Int32 uses io
+    fn twice(&self) -> Int32 { self.area() * 2 }    // a default body
 }
 
 impl Shape for Square {
@@ -1973,11 +1973,15 @@ impl Shape for Square {
 impl Shape for Pair<A, B> { ... }               // the type's parameters, as in `extend`
 ```
 
-- **A trait** declares method signatures, without bodies, which end at the end of the line. A method can take any `self` or none (an associated function), have its own type and constant parameters, and say `uses`. `Self` is the implementing type. A trait can have no methods (`trait Marker {}`).
+- **A trait** declares method signatures, which end at the end of the line. A method can take any `self` or none (an associated function), have its own type and constant parameters, and say `uses`. `Self` is the implementing type. A trait can have no methods (`trait Marker {}`).
+- **A default body** (from sitting 119) follows a signature, as `twice` does above. An implementation that leaves the method out gets it.
+  - **Checking:** the body is checked once, as a generic function with `Self: Shape`. It can call the trait's methods on `self` and `Self.f()`, including other defaults, and nothing else of the type (`self.side` is `E0204`, with a help).
+  - **Effects:** a call through a bound has the effects the trait declares, so a default body must keep to its signature's `uses` even in a private trait (`E0401`, "default method `twice` performs effects not declared in its signature").
+  - **Code:** the body is built for each type that uses it, like a generic function's instance. Calls in it go to the type's own methods, so a default that calls an overridden method gets the override.
 - **`impl Trait for Type`** gives the methods:
   - It goes in the type's module, like `extend` (`E0190` otherwise, and for built-in types).
   - It must have each of the trait's methods, with the trait's signature (`Self` and the type written out are the same), and no others. Anything else is `E0211`, with the trait's declaration labelled when it's in the same file:
-    - a missing method (the help gives its signature);
+    - a missing method without a default (the help gives its signature);
     - an extra one (the help says to move it to `extend`);
     - a different `self`, parameter count or type, return type, `async`, or parameters.
   - **Effects:** an implementation may use fewer effects than the trait's `uses`, never more (`E0211`). Each `raise(F)` fault type must be the trait's too. Durations in `block(...)` aren't compared yet.
@@ -1990,10 +1994,7 @@ impl Shape for Pair<A, B> { ... }               // the type's parameters, as in 
   - A trait where a type goes (`x: Shape`) is `E0111`, and as a value it's `E0201`.
   - A trait is imported like any item: `import shapes.{Shape}`.
 - **Calls** go straight to the implementation, as for `extend` methods (`s.area()`, `Square.make()`); there's no dispatch at run time. Calling through the trait (`Shape.area(...)`) is `E0204` for now; a generic function with a bound (F.6) does that job.
-- **Not yet:**
-  - generic traits (`trait S<T>`), `E0190`;
-  - default method bodies, `E0190`;
-  - `dyn Trait`.
+- **Not yet:** generic traits (`trait S<T>`), `E0190`. Trait objects are F.12.
 
 ### F.6 Bounds
 
@@ -2057,15 +2058,21 @@ fn count<T: Eq>(xs: &[T], v: &T) -> Int32 { ... if x == v { n += 1 } ... }
   | `Hash` | `HashMap` keys, with `Eq` (E.6) | The `Hash` types of E.6 |
   | `Ord` | `<`, `<=`, `>`, `>=` | Numbers, quantities, `Char`, `Instant` and range types |
   | `Numeric` | `+`, `-`, `*`, `/`, `%` between two `T`s, giving a `T`; and everything `Copy`, `Eq`, `Ord` and `Debug` give | Integers and floats |
+  | `Default` | `T.default()` (from sitting 120) | Numbers and quantities (zero), `Bool` (`false`), `Char` (`'\0'`), `Option` (`None`), tuples and arrays of `Default` types, and structs that derive it or `impl Default` |
 
 - **Bounds** are written like any other (F.6): `<T: Ord + Copy>`, `where T: Numeric`, mixed with the program's traits. A generic type that derives a trait has it when its type arguments do, so `Tagged<T>` with `@derive(Debug)` prints for `T: Debug`.
 - **Inside the body,** what a bound doesn't give is `E0201` (`` `>` needs `T` to be `Ord` ``) with a help to add it. A second use of a value that isn't `Copy` is `E0301`, also with that help.
   - **Literals** aren't `T`s: `x + 1` is `E0201`. Pass the value in (`zero: T`).
   - **Negation** isn't part of `Numeric`, since unsigned integers are `Numeric` (`E0201`).
   - **Arithmetic** is checked per instance, as anywhere: overflow in `sum<UInt8>` is an `ArithmeticFault`.
-- **At a call,** each type argument must have the trait: `E0212`, with help to add the `@derive` (`Copy`, `Eq`, `Debug`, `Hash`), the bound (a caller's type parameter), or saying which types have it (`Ord`, `Numeric`).
-- **Not traits you implement:** `impl Eq for Point` is `E0190`, with help to derive it. `Ord` and `Numeric` can't be given to the program's types yet. `Default`, `Clone`, `Encode`, `Decode`, `Drop`, `Send` and `Share` as bounds are `E0190`.
-- **Not yet:** quantities as `Numeric` (`Meters * Meters` isn't `Meters`), `T.default()`, and converting into `T` with `as`.
+- **At a call,** each type argument must have the trait: `E0212`, with help to add the `@derive` (`Copy`, `Eq`, `Debug`, `Hash`, `Default`), the bound (a caller's type parameter), or saying which types have it (`Ord`, `Numeric`).
+- **`Default`:**
+  - **Deriving:** `@derive(Default)` on a struct gives each field its default. Every field must have one (`E0304`). An enum can't derive it, since no variant is the obvious default (`E0304`, with a help to write the `impl`).
+  - **`impl Default for Limits { fn default() -> Limits { ... } }`** gives a type its own. It's the one built-in trait implemented with `impl`. The block has just that method, with that signature (`E0211` otherwise, as in F.5). It has no effects, because `T.default()` in generic code can't declare them (`E0211`).
+  - **Calls:** `T.default()`, `Int32.default()` and `Config.default()` make a value. Without the trait, a call is `E0201`, with a help to derive it, write the `impl` or add the bound.
+  - **Code:** in generic code, each instance builds its type's value. For a derived struct that means each field's default in turn, and for an `impl` a call of it.
+- **Not traits you implement:** `impl Eq for Point` is `E0190`, with help to derive it. `Ord` and `Numeric` can't be given to the program's types yet. `Clone`, `Encode`, `Decode`, `Drop`, `Send` and `Share` as bounds are `E0190`.
+- **Not yet:** quantities as `Numeric` (`Meters * Meters` isn't `Meters`), and converting into `T` with `as`. `Vec`, `Ring`, `Text` and enums with a `@default` variant don't have `Default`.
 
 ### F.8 Associated types
 
@@ -2101,3 +2108,145 @@ fn log_all<S>(sensors: &var [S]) where S: Sensor, S.Output: Debug {
   - Each call decides it from its type argument's `impl`: `first(&var counter)` returns an `Int32`. A type argument whose associated type lacks a `where` bound is `E0212` ("`P` doesn't implement `Ord`, which `S.Item` of `largest` needs").
 - **Code:** each instance is built for both types, shown as `first<Counter, Int32>` in `aether debug air`. Nothing is decided at run time.
 - **Not yet:** generic traits, and `T.Output.Inner`.
+
+### F.9 Function types and closures
+
+From sitting 115.
+
+```aether
+fn twice(f: &fn(Int32) -> Int32, x: Int32) -> Int32 { f(f(x)) }
+
+struct Handler { on_value: fn(Int32) -> Int32 }
+
+let k = 10
+let y = twice(|x| x + k, 1)                        // 21
+let h = Handler { on_value: |x| 0 - x }            // captures nothing: a `fn`
+let z = (h.on_value)(5)                            // -5
+```
+
+- **Types:** `fn(A, B) -> R` is a function value. Without `->`, it returns `()`. `&fn(A) -> R` is a closure, which may borrow the variables it uses. `&var fn` is `E0190`.
+- **Function values:** a function named without a call (`apply(double, 3)`) is a `fn` value. Using a generic function, an async function or a method as a value is `E0190`, with a help to wrap it in a closure.
+- **Closures:** `|a, b| body`, `|x: Int32| body`, `|| body` and `|x| -> T { ... }`.
+  - A parameter's type comes from its annotation, or from the function type the context expects. If neither gives one, it's `E0201` ("the type of the closure's parameter `x` isn't known"), with a help.
+  - The number of parameters must match the expected type's (`E0202`).
+  - The body is an expression, a block, or an assignment (`|r| r.count += 1`). In it, `return` leaves the closure, `raise` raises from the call, and `break`, `continue` and `.await` can't reach outside it.
+- **Captures:** a closure that uses variables from around it (locals, parameters, `self`, a task's `owns` and `state`) borrows them. Its type is `&fn(...)`, and it follows the rules for borrows (9.2). It can be passed to a call or kept in a local. Returning it, or keeping it in a struct, enum, tuple or collection, is `E0190`, with a help to use `fn(...)`.
+  - A closure that uses nothing from around it is a `fn`, and can be kept anywhere.
+  - A `fn` goes where a `&fn` of the same type is expected, but not the other way round. That mismatch is `E0201`, with a note naming the variables the closure uses.
+- **Calls:** `f(x)` calls a local of function type. A field is called as `(h.on_value)(x)`; `h.on_value(x)` is a method call. Arguments go by position, and a wrong count is `E0202`.
+- **Generic functions** take closures like any other argument: `fn map_all<T>(xs: &var [T], f: &fn(T) -> T)`. A closure argument is checked after the call's other arguments, so they decide its parameters' types.
+- **Built-in traits:** `fn` values are `Copy`, and so are closures, like any `&` borrow. They aren't `Eq`, `Hash` or `Debug`.
+- **Code and layout:** a function value is two addresses, the code's and its environment's (16 bytes on the host). A closure's body is a function of its own (`main.Sys.t.body.closure1` in `aether debug air`), which takes the environment first: a tuple of borrows of what it captures, built on the stack where the closure is written. A closure never allocates. A function named as a value goes through a small function of the same shape (`main.double.fn`). Calls go through the address.
+- **Borrows (from sitting 116):** writing a closure borrows each variable it uses, as a whole: exclusively (`&var`) if its body assigns to it, borrows it with `&var` or calls a `&var self` method on it, otherwise shared. The borrow lasts as a borrow written in the closure's place would (9.2): for the call when the closure is an argument, until the end of the block when it's bound with `let`.
+  - A conflicting use while the closure is live is `E0302`, with a secondary label "this closure borrows `n`; the borrow lasts until the end of the block".
+  - Moving a captured variable inside the body is `E0306` ("cannot move `b` out of a closure"): the closure may be called more than once.
+  - A captured variable that has been moved is `E0301` where the body uses it.
+  - A closure returning a borrow is `E0190`.
+- **Effects (from sitting 116):** what a closure's body does counts in the function that writes it, since a capturing closure can't outlive it. The same goes for a function named as a value, where it's named. Hardware use, faults and loops without a bound count as written. Blocking with a bound has no bound there, since the closure may be called any number of times: in a real-time task that's `E0402`, with a note saying so. A call through a value adds nothing more. Recursion through a function value is `E0503`.
+- **Where function values can be kept:** channels, pools, and a task's `state` and `owns` can't hold function values (`E0190`), since effects are counted in the task body that makes a value.
+- **Stack (10.1, from sitting 116):** a call through a value may reach any function of its type that's used as a value without capturing (a named function, or a closure that captures nothing). It may also reach any capturing closure of its type written by a function on the call path being measured, unless that closure is already running. A capturing closure runs only while the function that wrote it does, and can't reach itself. A cycle through function values is reported when the program is built.
+
+### F.10 Iterators
+
+From sitting 117.
+
+```aether
+let big = xs.iter().filter(|x| x > 3).count()
+let hottest = readings.iter().map(|r| r.temp).max()           // Option<Celsius>
+let threes = (0..20).filter(|i| i % 3 == 0).skip(1).take(3).sum()
+for (i, r) in readings.iter().enumerate() { ... }
+let hot: Vec<Reading, 8> = readings.iter().filter(|r| r.temp > 60.0 degC).collect_bounded()?
+```
+
+- **Sources:**
+  - `xs.iter()` on an array, slice, `Vec`, `Ring`, `List` or `HashMap`, or a borrow of one (a map gives `(key, value)` pairs, in the order they were inserted).
+  - A range with both ends, in parentheses: `(lo..hi)`, `(lo..=hi)`.
+- **Elements:** an iterator gives copies of elements that are `Copy`, and shared borrows of others: `rs.iter()` over `Reading`s that aren't `Copy` gives `&Reading`. A predicate (`filter`, `take_while`, `any`, `all`, `find`, `position`) gets the element in the same way: itself if it's `Copy`, otherwise a borrow of it.
+- **Adapters**, each giving an iterator:
+  - `map(f)`: `f`'s result for each element;
+  - `filter(p)`: the elements `p` keeps;
+  - `take_while(p)`: elements until `p` first says no;
+  - `take(n)`: at most `n` elements (`n` is `Size`). Once `n` are through, no more are looked at, and with `take(0)` none are;
+  - `skip(n)`: all but the first `n`;
+  - `enumerate()`: `(index, element)` pairs, the index a `Size` counting every element that reaches it.
+- **Consumers**, each using the iterator up:
+  - `count()`, a `Size`;
+  - `sum()`, of integers, floats or quantities (or a type parameter with `Numeric`). Anything else is `E0201`, with a help to `map` to a number first. Integer sums are checked, as `+` is (`ArithmeticFault`);
+  - `min()` and `max()`, an `Option`: elements need `Ord` (`E0201` otherwise). `max` keeps the last of equal elements, `min` the first;
+  - `any(p)` and `all(p)`, which stop at the first element that decides;
+  - `find(p)`, the first element `p` accepts (an `Option`), and `position(p)`, its index;
+  - `fold(init, f)`, where `f` takes the running value and an element;
+  - `for_each(f)`;
+  - `collect_bounded()`, a `Result<Vec<T, N>, Full<T>>`: `Err(Full(x))` with the first element that didn't fit. `N` comes from where the result goes. If nothing decides it, that's `E0201`.
+  - Any other method on an iterator is `E0204`, with a note listing these.
+- **`for`** goes over any iterator, with `break` and `continue` as usual. `par for` doesn't (`E0201`).
+- **An iterator is used where it's made.** It exists only within a chain that ends in a consumer or a `for` loop. Binding one with `let`, passing it, returning it or storing it is `E0190`, with a help.
+- **Borrows:** `xs.iter()` borrows `xs` (shared), and each closure in a chain borrows what it uses (F.9). These borrows last until the iterator is used up: to the end of the consumer's call, or of the `for` loop, since the chain runs as one loop. Changing `xs` in a closure of a chain over it is `E0302`. So is using in one closure a variable that another closure in the chain changes. The secondary label says the borrow "lasts until the iterator is used up".
+- **Effects and stack:** a closure in a chain counts like any closure (F.9). A chain's loop is bounded by the source: a collection's capacity, or the range's length.
+- **Code:** a chain becomes one loop over its source, with no iterator values in between. The closures are made once before the loop and called through their values for each element; each element costs a `tick`, like a `for` loop's step. In release builds, LLVM usually turns these calls into direct calls and inlines them.
+- **Not yet:**
+  - `collect()` without `_bounded`;
+  - `zip`, `chain`, `rev`, `flat_map`, `skip_while`, `last`, `mean`;
+  - iterating mutably (`iter_var`);
+  - user types implementing an iterator trait.
+
+### F.11 Scoped threads
+
+From sitting 118.
+
+```aether
+var low: Int64 = 0
+var high: Int64 = 0
+thread.scope(|s| {
+    s.spawn(|| { low = stride_sum(0, 2, n) })
+    s.spawn(|| { high = stride_sum(1, 2, n) })
+    for k in 0..4 {
+        s.spawn(|| { log.info("thread {k}") })            // each thread has its own `k`
+    }
+})
+let total = low + high                                    // both threads have finished
+```
+
+- **Forms:** `thread.scope(|s| { ... })` runs its closure, and `s.spawn(|| { ... })` in it starts a thread. `thread.scope` returns `()` once every thread has finished, so the threads may borrow what's declared outside the scope. Both take a closure written in the call (`E0202` otherwise, with a help). Like `par`, it's for native programs (`E1203`).
+- **What a thread borrows and copies:**
+  - A spawned closure borrows what it uses from outside `thread.scope`.
+  - It copies what it uses from inside the scope's closure, such as a loop's variable or a `let` there: each thread gets its own copy, made when it's spawned. A copied value must be `Copy` (`E1501`, with a help to declare it before `thread.scope`). Changing a copy in the thread is `E1502`, "a spawned thread can't change `n`, which it copies".
+  - A thread can't use `s` to spawn more (`E1501`).
+- **Races,** checked as for `par { }` (E.16), with the scope's closure and each spawned closure as threads. A place declared outside the scope that one changes while another uses it is `E1502`, with the other use as the secondary label. A thread spawned in a loop or from another closure runs many times, so changing anything from outside the scope in it is `E1502`, with the secondary label "this spawns a thread more than once" at `spawn`. Changing different fields of one struct from different threads is fine, as in `par`.
+- **What a thread may do:** what a `par` body may (E.16). It can't use what isn't `Share` (`E1501`, "`c` can't be used from a spawned thread"), and can't wait, block, allocate or use hardware (`E1507`, "a spawned thread can't allocate"). It may log and raise. Leaving early is up to the closure: `return` leaves it.
+- **How it runs:** the scope's closure runs on the caller's thread. Each `spawn` queues the closure with a copy of its environment (the borrows and copies above). When the scope's closure returns, the queued threads run as a `par` runs its indices (E.16): shared out among threads, one per core at most, the caller's included. `thread.scope` returns when they have finished. When each thread starts isn't defined. They can't wait for each other, since they can't use channels or block, so a program can't tell.
+- **Faults:** if the scope's closure raises, its fault is raised where `thread.scope` is, and the threads it spawned don't run. Otherwise every thread runs. Then the fault of the first spawned thread that raised one is raised where `thread.scope` is.
+- **Analyses:** a spawned closure's effects count where it's written, like any closure (F.9). A thread's stack, like a `par` body's, isn't counted in the task's: the runtime calls it.
+- **Code:** `thread.scope` calls `aether_rt_scope` with the scope's closure, and `spawn` calls `aether_rt_spawn` with the closure and the size of its environment. The runtime keeps the copies on its heap until the scope ends. Web pages and the board have neither.
+- **Not yet:**
+  - a thread returning a value (Rust's `join`);
+  - spawning from a thread;
+  - threads that start before the scope's closure ends;
+  - `ThreadPool` in a system;
+  - the guide's `iter_var().zip(...)`, for giving each thread one element of an array to change. `par for x in &var xs` does that.
+
+### F.12 Trait objects
+
+From sitting 121.
+
+```aether
+fn describe(s: &dyn Shape) -> Int32 { s.twice() }       // one function for every shape
+fn bump(s: &var dyn Shape) { s.grow(1) }
+
+describe(&square)                                         // `&Square` becomes `&dyn Shape`
+bump(&var rect)
+let one: &dyn Shape = &square
+```
+
+- **The type:** `dyn Shape` is a value of any type that implements the trait. It goes only behind a reference, `&dyn Shape` or `&var dyn Shape`, since its size isn't known (`E0201`, with a help to borrow it). `dyn` names a trait (`E0111` otherwise).
+- **Making one:** `&T` becomes `&dyn Shape` where one is wanted, if `T` implements `Shape`. That covers arguments, bindings with a type, assignments and returns. A type parameter with the bound works too. Otherwise it's `E0201`, with a help to write the `impl` or add the bound. `&var T` becomes either; `&T` doesn't become `&var dyn`.
+- **Calls:** `s.area()` calls the implementation of whatever type is behind the reference, which may be the trait's default body (F.5).
+  - **What can be called:** methods that take `&self` or `&var self`, aren't async, and have no type parameters, `Self` or associated types in the rest of the signature (no `fn bigger(&self, other: &Self)`). Calling another through `dyn` is `E0204`, with a note on why. Such methods can still be called on the type itself or through a bound.
+  - **Effects:** a call has the effects the trait declares, as through a bound (F.6).
+- **What it is:** `&dyn Shape` is the value's address and a vtable's: a constant table, one per type and trait, of the methods that can be called through `dyn`. A call loads the method from the table and passes the address as `self`. It isn't `Debug`, `Eq` or `Hash`. `&dyn` copies like any shared reference.
+- **Stack:** a call through `dyn` is counted as a call to any vtable method with the same signature, so measured stacks stay an upper bound.
+- **Not yet:**
+  - keeping trait objects in arrays, structs or collections. Arrays of borrows aren't allowed yet (`E0190`), and the guide's owned forms, `Box<dyn Trait, in heap>` and `Slot<dyn Sensor, 64>`, aren't built;
+  - `dyn A + B`;
+  - super-traits.
+

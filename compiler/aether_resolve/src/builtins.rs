@@ -75,7 +75,7 @@ const QUANTITIES: &[QuantityKind] = &[
 
 const VALUES: &[&str] = &["Some", "None", "Ok", "Err", "Full", "OutOfMemory"];
 
-const SERVICES: &[&str] = &["log", "clock", "fault_log"];
+const SERVICES: &[&str] = &["log", "clock", "fault_log", "thread"];
 
 /// `sleep`; `js_event(key)`, which waits for JavaScript to signal `key`;
 /// and `io_event(key)`, which waits for the runtime to signal that the

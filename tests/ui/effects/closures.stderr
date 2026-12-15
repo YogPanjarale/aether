@@ -1,0 +1,36 @@
+error[E0401]: public function `sum_reads` performs effects not declared in its signature
+  --> tests/ui/effects/closures.ae:26:8
+   |
+26 | pub fn sum_reads(adc: &var Adc) -> UInt16 {
+   |        ^^^^^^^^^ inferred: `uses hw, block, raise(CalcFault)`
+   |
+help: add the effects to the signature: `pub fn sum_reads(adc: &var Adc) -> UInt16 uses hw, block, raise(CalcFault)`
+
+error[E0402]: real-time task `reads` calls a function that may block
+  --> tests/ui/effects/closures.ae:41:30
+   |
+41 |         each(0, |i| { last = adc.read(0).or_raise(CalcFault.Negative) })
+   |                              ^^^^^^^^^^^ a closure that blocks (up to 50 us each call) uses `block`
+   |
+note: a closure may be called any number of times, so its blocking has no bound
+note: blocking inside a real-time task can make it miss its deadline (10 ms)
+help: block outside it, where the number of times is known
+
+error[E0901]: fault `CalcFault.Negative` raised by `raises` has no handler
+  --> tests/ui/effects/closures.ae:44:10
+   |
+44 |     task raises every 10 ms {
+   |          ^^^^^^ may raise CalcFault.Negative (tests/ui/effects/closures.ae:18)
+   |
+note: `raises` has no `on fault` clause, and M1 has no `supervise`
+help: add `on fault restart` or `on fault ignore` to the task header
+
+error[E0504]: unbounded loop in real-time task `spins`
+  --> tests/ui/effects/closures.ae:49:21
+   |
+49 |         each(0, |i| spin(i))
+   |                     ^^^^^^^ `spin` has a loop with no bound
+   |
+note: the loop is the `loop` at tests/ui/effects/closures.ae:23, reached through `spin`
+note: real-time task bodies must finish before their deadline (10 ms)
+help: give the loop a bound: `while cond bound N { ... }`

@@ -112,6 +112,9 @@ pub enum Trait {
     /// `+`, `-`, `*`, `/`, `%` and negation, each giving the same type:
     /// integers and floats. Not derivable.
     Numeric,
+    /// `T.default()` (SPEC F.7): zero, `false`, `None`, and structs that
+    /// derive it or `impl Default`.
+    Default,
 }
 
 impl Trait {
@@ -123,6 +126,7 @@ impl Trait {
             Trait::Hash => "Hash",
             Trait::Ord => "Ord",
             Trait::Numeric => "Numeric",
+            Trait::Default => "Default",
         }
     }
 
@@ -149,6 +153,7 @@ impl Trait {
             "Eq" => Trait::Eq,
             "Debug" => Trait::Debug,
             "Hash" => Trait::Hash,
+            "Default" => Trait::Default,
             _ => return None,
         })
     }
@@ -479,9 +484,11 @@ impl Attrs<'_> {
                     id.span,
                     "E0190",
                     format!("deriving `{}` is not supported yet", id.name),
-                    "not in M1",
+                    "not derivable",
                 );
-                self.add(i, |d| d.note("M1 can derive `Copy`, `Eq`, `Debug` and `Hash`"));
+                self.add(i, |d| {
+                    d.note("types can derive `Copy`, `Eq`, `Debug`, `Hash` and `Default`")
+                });
             } else if seen.contains(&id.name) {
                 self.error(
                     id.span,
@@ -687,6 +694,33 @@ pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &T
                 _ => false,
             };
         }
+        // Zero, `false`, `'\0'`, `None`, and what's made of them.
+        Trait::Default => {
+            return match t {
+                Ty::Int(_)
+                | Ty::Float(_)
+                | Ty::Bool
+                | Ty::Char
+                | Ty::Quantity(_)
+                | Ty::Option(_)
+                | Ty::Never
+                | Ty::Var(..)
+                | Ty::Error
+                | Ty::Value(_) => true,
+                Ty::Tuple(ts) => all(ts),
+                Ty::Array(x, _) => supports(x, tr),
+                Ty::Adt(id, args) => {
+                    res.default_impls.contains_key(id)
+                        || (types
+                            .derives
+                            .get(id)
+                            .is_some_and(|d| d.iter().any(|(x, _)| *x == tr))
+                            && all(args))
+                }
+                Ty::Param { index, .. } => bounded(params, *index, tr),
+                _ => false,
+            };
+        }
         _ => {}
     }
     match t {
@@ -724,10 +758,20 @@ pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &T
         // The SimSat error enums derive all three (Appendix B); peripherals
         // and the board derive nothing.
         Ty::Builtin(id) => matches!(res.def(*id).name.as_str(), "AdcError" | "UartError"),
-        Ty::Channel { .. } | Ty::Pool(..) | Ty::Heap { .. } | Ty::Endpoint { .. } | Ty::Drain(_) => false,
+        Ty::Channel { .. }
+        | Ty::Pool(..)
+        | Ty::Heap { .. }
+        | Ty::Endpoint { .. }
+        | Ty::Drain(_)
+        | Ty::Iter(_)
+        | Ty::Scope
+        | Ty::Dyn(_) => false,
         // A list owns its buffer, so it moves; printing one comes later.
         Ty::Text(_) => matches!(tr, Trait::Eq | Trait::Hash),
         Ty::List(..) | Ty::Map(..) => false,
+        // A function is a code address: it copies, but two functions
+        // can't be compared or printed.
+        Ty::Fn { .. } => tr == Trait::Copy,
         // A type parameter promises what its bounds say: without them its
         // values move, and can't be compared or printed.
         Ty::Param { index, .. } => bounded(params, *index, tr),
@@ -774,7 +818,22 @@ pub fn check_derives(program: &Program, res: &Resolution, types: &Types) -> Vec<
         // Type parameters are checked where the type is used, with its
         // arguments; here they support everything, as `Ty::Error` does.
         let anything = vec![Ty::Error; crate::lower::type_params(program, res, *id).len()];
+        let is_enum = matches!(file.ast.items[path.index].kind, ItemKind::Enum { .. });
         for (tr, at) in list {
+            // No variant is the obvious default.
+            if *tr == Trait::Default && is_enum {
+                let diag = Diagnostic::error(format!("the enum `{}` can't derive `Default`", def.name))
+                    .with_code("E0304");
+                let diag = file
+                    .source
+                    .primary(diag, *at, "an enum has no default variant")
+                    .help(format!(
+                        "implement it, choosing the variant: `impl Default for {} {{ fn default() -> {} {{ ... }} }}`",
+                        def.name, def.name
+                    ));
+                diags.push(diag);
+                continue;
+            }
             for (what, span, ty) in &fields {
                 if supports(types, res, &ty.subst(&anything), *tr) {
                     continue;

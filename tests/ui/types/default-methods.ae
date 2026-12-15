@@ -1,0 +1,18 @@
+//@ check-fail
+// Default method bodies (SPEC F.5): a body is checked with `Self` as the
+// implementing type, so it can only call the trait's methods; its type
+// must match the signature; and an implementation still needs the
+// methods without a default.
+
+trait Shape {
+    fn area(&self) -> Int32
+    fn side(&self) -> Int32 { self.side }
+    fn bad(&self) -> Int32 { true }
+    fn fine(&self) -> Int32 { self.area() + 1 }
+}
+
+struct Square { side: Int32 }
+
+impl Shape for Square {
+    fn fine(&self) -> Int32 { 2 }
+}

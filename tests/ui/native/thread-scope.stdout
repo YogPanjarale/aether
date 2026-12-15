@@ -1,0 +1,12 @@
+[390 ns] info t: a = 4, b = 9
+[840 ns] info t: pair 13 17
+[1.66 us] info t: evens 6
+[1.7 us] info t: round 1 done
+[10 ms] info t: a = 4, b = 9
+[10.001 ms] info t: pair 13 17
+[10.002 ms] info t: evens 6
+[10.002 ms] fault t: Job.Bad, restarting
+[20 ms] info t: a = 4, b = 9
+[20.001 ms] info t: pair 13 17
+[20.002 ms] info t: evens 6
+[20.002 ms] info t: round 1 done

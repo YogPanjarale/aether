@@ -63,8 +63,8 @@ Call them with a dot: `frame.len()`, `frame.clear()`. The compiler borrows the r
 
 ## Closures
 
-:::planned TODO: not in the compiler yet
-Closures and function types are designed here but not built yet. They come in a later update, followed by iterator adapters (`filter`, `map`, `count`). Until then, write a named function or a loop.
+:::planned TODO: register `modify`
+Closures, function types and iterator chains are in the compiler (`SPEC.md` F.9 and F.10). The register block's `modify` below isn't yet.
 :::
 
 Closures are anonymous functions written with `|params| body`. They are used mostly with iterators and register updates:
@@ -75,6 +75,19 @@ adc.CR2.modify(|r| r.adon = true)
 ```
 
 A closure never allocates. It captures variables by borrowing them, and it cannot outlive what it borrows. Closures that need to be stored, for example in a struct field, must capture nothing and coerce to a plain function type `fn(Int) -> Int`.
+
+A function that takes any closure, capturing or not, takes `&fn(...)`:
+
+```aether
+fn each(xs: &[Reading], f: &fn(&Reading)) {
+    for r in xs { f(r) }
+}
+
+var hot = 0
+each(&readings, |r| { if r.temp > 60.0 degC { hot += 1 } })
+```
+
+The closure borrows `hot` exclusively while it's live, so `hot` can't be used elsewhere until the call ends.
 
 ## Recursion
 

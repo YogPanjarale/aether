@@ -1,0 +1,73 @@
+error[E0304]: the enum `Mode` can't derive `Default`
+ --> tests/ui/types/default.ae:8:9
+  |
+8 | @derive(Default)
+  |         ^^^^^^^ an enum has no default variant
+  |
+help: implement it, choosing the variant: `impl Default for Mode { fn default() -> Mode { ... } }`
+
+error[E0304]: `Holder` derives `Default`, but its field `p` is `Plain`
+  --> tests/ui/types/default.ae:12:20
+   |
+11 | @derive(Default)
+   |         ------- `Default` derived here
+12 | struct Holder { p: Plain }
+   |                    ^^^^^ `Plain` is not `Default`
+   |
+help: add `Default` to the `@derive` of `Plain`
+
+error[E0211]: `default` doesn't have the signature `Default` declares
+  --> tests/ui/types/default.ae:16:8
+   |
+16 |     fn default(x: Int32) -> A { A { x } }
+   |        ^^^^^^^ a different signature
+   |
+help: write `fn default() -> A { ... }`
+
+error[E0211]: `default` can't have effects
+  --> tests/ui/types/default.ae:21:28
+   |
+21 |     fn default() -> B uses hw { B { x: 1 } }
+   |                            ^^ an effect
+   |
+help: `T.default()` is called in generic code that can't declare them
+
+error[E0211]: `other` is not a method of `Default`
+  --> tests/ui/types/default.ae:22:8
+   |
+22 |     fn other() -> Int32 { 2 }
+   |        ^^^^^ not in `Default`
+   |
+help: move it to `extend B { ... }`
+
+error[E0211]: `C` doesn't implement all of `Default`: the method `default`
+  --> tests/ui/types/default.ae:26:6
+   |
+26 | impl Default for C {
+   |      ^^^^^^^ missing `default`
+   |
+help: add `fn default() -> C { ... }`
+
+error[E0201]: `default` needs `T` to be `Default`
+  --> tests/ui/types/default.ae:29:24
+   |
+29 | fn fresh<T>() -> T { T.default() }
+   |                        ^^^^^^^ `T` is not `Default`
+   |
+help: add the bound to `T`: `T: Default`
+
+error[E0201]: `default` needs `Plain` to be `Default`
+  --> tests/ui/types/default.ae:36:23
+   |
+36 |         let p = Plain.default()
+   |                       ^^^^^^^ `Plain` is not `Default`
+   |
+help: add `@derive(Default)` to `Plain`, or write `impl Default for Plain { fn default() -> Plain { ... } }`
+
+error[E0212]: `Plain` doesn't implement `Default`, which `T` of `fresh_ok` needs
+  --> tests/ui/types/default.ae:37:24
+   |
+37 |         let q: Plain = fresh_ok()
+   |                        ^^^^^^^^^^ `T` is `Plain` here
+   |
+help: add `@derive(Default)` to `Plain`

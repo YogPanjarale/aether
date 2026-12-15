@@ -1,0 +1,67 @@
+//@ check-fail
+// Closures borrow what they use (SPEC F.9): assigning to or moving a
+// variable while a closure that uses it is live, two closures that change
+// the same variable, a read while one that changes it is live, a move
+// inside a closure, a use after a move, and a closure returning a
+// borrow. `fine` shows the borrows ending with the call and the block.
+
+struct Big { v: [Int32; 4] }
+
+fn take(b: Big) -> Int32 { b.v[0] }
+
+fn run(f: &fn(Int32) -> Int32) -> Int32 { f(1) }
+
+fn assign_while_borrowed() {
+    var n = 1
+    let f = |x: Int32| x + n
+    n = 5
+    let y = f(2)
+}
+
+fn move_while_borrowed() {
+    let b = Big { v: [1, 2, 3, 4] }
+    let f = |i: Size| b.v[i]
+    let c = take(b)
+    let y = f(0)
+}
+
+fn move_inside() {
+    let b = Big { v: [1, 2, 3, 4] }
+    let f = |x: Int32| take(b) + x
+}
+
+fn two_writers() {
+    var total = 0
+    let add = |x: Int32| { total += x }
+    let sub = |x: Int32| { total -= x }
+    add(1)
+    sub(1)
+}
+
+fn read_while_written() {
+    var total = 0
+    let add = |x: Int32| { total += x }
+    let t = total
+    add(1)
+}
+
+fn fine() {
+    var total = 0
+    let r = run(|x| x + total)
+    total += r
+    {
+        let add = |x: Int32| { total += x }
+        add(2)
+    }
+    total += 1
+}
+
+fn use_after_move() {
+    let b = Big { v: [1, 2, 3, 4] }
+    let c = take(b)
+    let f = |i: Size| b.v[i]
+}
+
+fn returns_borrow(xs: &[Int32]) {
+    let first = || &xs[0]
+}

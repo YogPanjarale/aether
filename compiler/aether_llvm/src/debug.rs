@@ -11,7 +11,9 @@ use inkwell::builder::Builder;
 use inkwell::module::Linkage;
 use inkwell::values::{FunctionValue, PointerValue};
 
-use crate::builtin::log_plain;
+use aether_syntax::units::QuantityKind;
+
+use crate::builtin::{base_unit, log_plain};
 use crate::glue::Glue;
 use crate::{Codegen, R};
 
@@ -42,6 +44,24 @@ impl<'ctx> Codegen<'ctx, '_> {
     fn debug_at(&mut self, b: &Builder<'ctx>, p: PointerValue<'ctx>, t: &Ty) -> R<()> {
         let f = self.debug_fn(t)?;
         b.build_call(f, &[p.into()], "")?;
+        Ok(())
+    }
+
+    /// Prints the quantity at `p` with its unit, as `{x}` does.
+    fn quantity_at(&mut self, b: &Builder<'ctx>, p: PointerValue<'ctx>, k: QuantityKind) -> R<()> {
+        if k == QuantityKind::Duration {
+            let v = b.build_load(self.ctx.i64_type(), p, "")?;
+            let f = self.runtime("aether_rt_log_duration");
+            b.build_call(f, &[v.into()], "")?;
+            return Ok(());
+        }
+        let v = b.build_load(self.ctx.f32_type(), p, "")?.into_float_value();
+        let v = b.build_float_ext(v, self.ctx.f64_type(), "")?;
+        let unit = base_unit(k);
+        let g = self.string(unit);
+        let len = self.size_ty().const_int(unit.len() as u64, false);
+        let f = self.runtime("aether_rt_log_quantity");
+        b.build_call(f, &[v.into(), g.as_pointer_value().into(), len.into()], "")?;
         Ok(())
     }
 
@@ -135,9 +155,9 @@ impl<'ctx> Codegen<'ctx, '_> {
             Ty::Peripheral(name) => self.text(b, name)?,
             Ty::Adt(id) if !matches!(self.air.adt(*id).kind, AdtKind::Enum { .. }) => {
                 let name = short(&self.air.adt(*id).name).to_string();
-                let names: Vec<String> = match &self.air.adt(*id).kind {
-                    AdtKind::Struct(fs) => fs.iter().map(|f| f.name.clone()).collect(),
-                    AdtKind::Packet { fields, .. } => fields.iter().map(|f| f.name.clone()).collect(),
+                let (names, units): (Vec<String>, Vec<Option<QuantityKind>>) = match &self.air.adt(*id).kind {
+                    AdtKind::Struct(fs) => fs.iter().map(|f| (f.name.clone(), f.unit)).unzip(),
+                    AdtKind::Packet { fields, .. } => fields.iter().map(|f| (f.name.clone(), f.unit)).unzip(),
                     AdtKind::Enum { .. } => unreachable!(),
                 };
                 let types = self.air.fields(t, None);
@@ -151,7 +171,10 @@ impl<'ctx> Codegen<'ctx, '_> {
                         }
                         self.text(b, &format!("{n}: "))?;
                         let fp = b.build_struct_gep(st, p, i as u32, "")?;
-                        self.debug_at(b, fp, x)?;
+                        match units[i] {
+                            Some(k) => self.quantity_at(b, fp, k)?,
+                            None => self.debug_at(b, fp, x)?,
+                        }
                     }
                     self.text(b, " }")?;
                 }

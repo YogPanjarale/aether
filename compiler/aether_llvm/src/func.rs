@@ -21,6 +21,8 @@ pub(crate) struct PlaceRef<'ctx> {
     pub ptr: PointerValue<'ctx>,
     pub ty: Ty,
     pub len: Option<IntValue<'ctx>>,
+    /// The vtable of a `dyn` place (SPEC F.12).
+    pub vtable: Option<PointerValue<'ctx>>,
 }
 
 pub(crate) struct Fx<'a, 'ctx, 'm> {
@@ -315,6 +317,7 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
             ptr: self.locals[place.local.0 as usize],
             ty: self.f.local(place.local).ty.clone(),
             len: None,
+            vtable: None,
         };
         let mut variant: Option<(Ty, u32)> = None;
         for proj in &place.proj {
@@ -325,6 +328,13 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                         let v = self.b.build_load(fat, p.ptr, "")?.into_struct_value();
                         p.ptr = self.b.build_extract_value(v, 0, "")?.into_pointer_value();
                         p.len = Some(self.b.build_extract_value(v, 1, "")?.into_int_value());
+                        p.ty = *inner;
+                    }
+                    Ty::Ref { inner, .. } if matches!(*inner, Ty::Dyn(_)) => {
+                        let st = self.cg.closure_ty();
+                        let v = self.b.build_load(st, p.ptr, "")?.into_struct_value();
+                        p.ptr = self.b.build_extract_value(v, 0, "")?.into_pointer_value();
+                        p.vtable = Some(self.b.build_extract_value(v, 1, "")?.into_pointer_value());
                         p.ty = *inner;
                     }
                     Ty::Ref { inner, .. } | Ty::Owned(inner) => {
@@ -468,10 +478,29 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
     fn rvalue(&mut self, dest: &PlaceRef<'ctx>, rv: &Rvalue) -> R<()> {
         match rv {
             Rvalue::Use(o) => self.write(dest.ptr, o),
+            Rvalue::Closure { func, env } => {
+                let st = self.cg.closure_ty();
+                let code = self.cg.fns[func.0 as usize].as_global_value().as_pointer_value();
+                let env = match env {
+                    Some(o) => self.scalar(o)?.into_pointer_value(),
+                    None => self.cg.ptr().const_null(),
+                };
+                let p0 = self.b.build_struct_gep(st, dest.ptr, 0, "")?;
+                self.b.build_store(p0, code)?;
+                let p1 = self.b.build_struct_gep(st, dest.ptr, 1, "")?;
+                self.b.build_store(p1, env)?;
+                Ok(())
+            }
+            Rvalue::DynRef { place, vtable, .. } => {
+                let p = self.place(place)?;
+                let v = self.cg.vtables[vtable.0 as usize].as_pointer_value();
+                self.store_dyn(dest.ptr, p.ptr, v)
+            }
             Rvalue::Ref { place, .. } => {
                 let p = self.place(place)?;
                 match &p.ty {
                     Ty::Slice(_) => self.store_fat(dest.ptr, p.ptr, p.len.unwrap()),
+                    Ty::Dyn(_) => self.store_dyn(dest.ptr, p.ptr, p.vtable.unwrap()),
                     _ => {
                         self.b.build_store(dest.ptr, p.ptr)?;
                         Ok(())
@@ -575,6 +604,157 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.store(dest.ptr, len.into(), &dest.ty)
             }
         }
+    }
+
+    /// A call of a function value: its environment goes before the
+    /// arguments, after the result's address (see `declare_functions`).
+    fn call_value(
+        &mut self,
+        f: &Operand,
+        args: &[Operand],
+        dest: &Place,
+        next: Option<aether_air::BlockId>,
+        unwind: Unwind,
+    ) -> R<()> {
+        let Ty::Fn { params, ret } = self.operand_ty(f) else {
+            return Err(CgError(
+                "internal error: a call of a value that isn't a function".into(),
+            ));
+        };
+        let st = self.cg.closure_ty();
+        let fp = self.operand_ptr(f)?;
+        let p0 = self.b.build_struct_gep(st, fp, 0, "")?;
+        let code = self.b.build_load(self.cg.ptr(), p0, "code")?.into_pointer_value();
+        let p1 = self.b.build_struct_gep(st, fp, 1, "")?;
+        let env = self.b.build_load(self.cg.ptr(), p1, "env")?;
+        let mut tys: Vec<inkwell::types::BasicMetadataTypeEnum> = Vec::new();
+        let mut values: Vec<BasicMetadataValueEnum> = Vec::new();
+        if !self.cg.is_zst(&ret) {
+            tys.push(self.cg.ptr().into());
+            values.push(self.place(dest)?.ptr.into());
+        }
+        tys.push(self.cg.ptr().into());
+        values.push(env.into());
+        for (a, t) in args.iter().zip(&params) {
+            if self.cg.is_scalar(t) {
+                tys.push(self.cg.value_ty(t).into());
+                values.push(self.scalar(a)?.into());
+            } else {
+                tys.push(self.cg.ptr().into());
+                let tmp = self.alloca(t, "arg")?;
+                self.write(tmp, a)?;
+                values.push(tmp.into());
+            }
+        }
+        let fn_ty = self.cg.ctx.bool_type().fn_type(&tys, false);
+        let raised = basic(
+            self.b
+                .build_indirect_call(fn_ty, code, &values, "")?
+                .try_as_basic_value(),
+        )
+        .into_int_value();
+        let ok = match next {
+            Some(bb) => self.blocks[bb.0 as usize],
+            None => self.unreachable_block()?,
+        };
+        let fail = self.unwind_to(unwind);
+        self.b.build_conditional_branch(raised, fail, ok)?;
+        Ok(())
+    }
+
+    /// `&dyn Trait`: the value's address and its vtable's (SPEC F.12).
+    fn store_dyn(
+        &self,
+        dest: PointerValue<'ctx>,
+        ptr: PointerValue<'ctx>,
+        vtable: PointerValue<'ctx>,
+    ) -> R<()> {
+        let st = self.cg.closure_ty();
+        let p0 = self.b.build_struct_gep(st, dest, 0, "")?;
+        self.b.build_store(p0, ptr)?;
+        let p1 = self.b.build_struct_gep(st, dest, 1, "")?;
+        self.b.build_store(p1, vtable)?;
+        Ok(())
+    }
+
+    /// A call through a trait object: method `n` of its vtable, with the
+    /// value's address as `self` (SPEC F.12). Every implementation of the
+    /// method has the same LLVM type, so any vtable of the trait gives it.
+    fn call_dyn(
+        &mut self,
+        n: u32,
+        args: &[Operand],
+        dest: &Place,
+        next: Option<aether_air::BlockId>,
+        unwind: Unwind,
+    ) -> R<()> {
+        let Some(Ty::Ref { inner, .. }) = args.first().map(|a| self.operand_ty(a)) else {
+            return Err(CgError("internal error: a `dyn` call without a receiver".into()));
+        };
+        let Ty::Dyn(trait_) = *inner else {
+            return Err(CgError(
+                "internal error: a `dyn` call on a value that isn't `dyn`".into(),
+            ));
+        };
+        let prefix = format!("{trait_} for ");
+        let Some(rep) = self
+            .cg
+            .air
+            .vtables
+            .iter()
+            .find(|v| v.name.starts_with(&prefix))
+            .and_then(|v| v.methods.get(n as usize))
+            .copied()
+        else {
+            // No value was ever made into this trait object.
+            self.b.build_unreachable()?;
+            return Ok(());
+        };
+        let st = self.cg.closure_ty();
+        let fp = self.operand_ptr(&args[0])?;
+        let p0 = self.b.build_struct_gep(st, fp, 0, "")?;
+        let data = self.b.build_load(self.cg.ptr(), p0, "data")?;
+        let p1 = self.b.build_struct_gep(st, fp, 1, "")?;
+        let table = self
+            .b
+            .build_load(self.cg.ptr(), p1, "vtable")?
+            .into_pointer_value();
+        let slot = self.cg.size_ty().const_int(u64::from(n), false);
+        let at = unsafe { self.b.build_in_bounds_gep(self.cg.ptr(), table, &[slot], "")? };
+        let code = self
+            .b
+            .build_load(self.cg.ptr(), at, "method")?
+            .into_pointer_value();
+        let g = self.cg.air.function(rep);
+        let fn_ty = self.cg.fns[rep.0 as usize].get_type();
+        let mut values: Vec<BasicMetadataValueEnum> = Vec::new();
+        if !self.cg.is_zst(g.ret()) {
+            values.push(self.place(dest)?.ptr.into());
+        }
+        values.push(data.into());
+        for (i, a) in args.iter().enumerate().skip(1) {
+            let t = &g.locals[i + 1].ty;
+            if self.cg.is_scalar(t) {
+                values.push(self.scalar(a)?.into());
+            } else {
+                let tmp = self.alloca(t, "arg")?;
+                self.write(tmp, a)?;
+                values.push(tmp.into());
+            }
+        }
+        let raised = basic(
+            self.b
+                .build_indirect_call(fn_ty, code, &values, "")?
+                .try_as_basic_value(),
+        )
+        .into_int_value();
+        let ok = match next {
+            Some(bb) => self.blocks[bb.0 as usize],
+            None => self.unreachable_block()?,
+        };
+        let fail = self.unwind_to(unwind);
+        self.b.build_conditional_branch(raised, fail, ok)?;
+        Ok(())
     }
 
     fn store_fat(&self, dest: PointerValue<'ctx>, ptr: PointerValue<'ctx>, len: IntValue<'ctx>) -> R<()> {
@@ -993,6 +1173,12 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     let next = self.blocks[next.expect("a poll returns").0 as usize];
                     let fail = self.unwind_to(*unwind);
                     return self.poll(*id, args, dest, next, fail);
+                }
+                if let Callee::Value(f) = callee {
+                    return self.call_value(f, args, dest, *next, *unwind);
+                }
+                if let Callee::Dyn(n) = callee {
+                    return self.call_dyn(*n, args, dest, *next, *unwind);
                 }
                 let Callee::Fn(id) = callee else {
                     let Callee::Builtin(b) = callee else {

@@ -6,18 +6,10 @@ error[E0190]: explicit type arguments are not supported yet
   |
 help: M1 infers type arguments; for comparisons, write `a < b and b > c`
 
-error[E0190]: closures are not supported yet
- --> tests/ui/parse/outside-m1.ae:8:17
-  |
-8 |     status.with(|s| s.dropped += 1)
-  |                 ^ a closure starts here
-  |
-help: closures arrive after M1; use a `for` loop or a named function
-
 error[E0101]: a task must be inside a `system`
-  --> tests/ui/parse/outside-m1.ae:11:1
-   |
-11 | task blink every 500 ms { }
-   | ^^^^ task outside a system
-   |
+ --> tests/ui/parse/outside-m1.ae:7:1
+  |
+7 | task blink every 500 ms { }
+  | ^^^^ task outside a system
+  |
 help: declare tasks in a system: `system Name { task ... }`

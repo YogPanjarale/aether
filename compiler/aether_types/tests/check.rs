@@ -208,7 +208,7 @@ fn calls() {
     );
     assert_eq!(
         first(&format!("{f}fn g() -> UInt8 {{ let h = add\n h }}")),
-        "E0201: `add` is a function, not a value @ 2:27"
+        "E0201: expected `UInt8`, found `fn(UInt8, UInt8) -> UInt8` @ 3:2"
     );
 }
 
@@ -733,7 +733,7 @@ fn collections() {
     assert_eq!(
         errors("fn f(r: &var Ring<UInt8, 4>) { r.push(1) }"),
         [
-            "E0204: `Ring<UInt8, 4>` has no method `push` @ 1:34 (unknown method) note: its methods are `push_overwrite` and `len`"
+            "E0204: `Ring<UInt8, 4>` has no method `push` @ 1:34 (unknown method) note: its methods are `push_overwrite`, `len` and `iter`"
         ]
     );
     assert_eq!(
@@ -1065,7 +1065,7 @@ fn attributes() {
     assert_eq!(
         errors("@derive(Copy, Ord)\nstruct S { pub x: UInt8 }"),
         [
-            "E0190: deriving `Ord` is not supported yet @ 1:15 (not in M1) note: M1 can derive `Copy`, `Eq`, `Debug` and `Hash`"
+            "E0190: deriving `Ord` is not supported yet @ 1:15 (not derivable) note: types can derive `Copy`, `Eq`, `Debug`, `Hash` and `Default`"
         ]
     );
     // An attribute mistake doesn't hide the type errors after it.

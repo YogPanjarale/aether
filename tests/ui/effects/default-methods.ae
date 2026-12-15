@@ -1,0 +1,9 @@
+//@ check-fail
+// A default body keeps to the effects its signature declares, even in a
+// private trait: a call through a bound counts the trait's (SPEC F.5).
+
+trait Sensor {
+    fn read(&var self) -> Int32 uses hw
+    fn twice(&var self) -> Int32 { self.read() * 2 }
+    fn declared(&var self) -> Int32 uses hw { self.read() * 2 }
+}

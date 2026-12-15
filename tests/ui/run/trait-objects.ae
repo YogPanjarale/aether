@@ -1,0 +1,58 @@
+//@ run-pass
+// Trait objects (SPEC F.12): `&dyn Shape` and `&var dyn Shape` parameters
+// and a binding, holding a `Square` that takes the trait's default `twice`
+// and a `Rect` that overrides it; a method that changes the value behind
+// `&var dyn`; and a generic struct's implementation.
+
+trait Shape {
+    fn area(&self) -> Int32
+    fn twice(&self) -> Int32 { self.area() * 2 }
+    fn grow(&var self, by: Int32)
+}
+
+struct Square { side: Int32 }
+struct Rect { w: Int32; h: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+    fn grow(&var self, by: Int32) { self.side += by }
+}
+
+impl Shape for Rect {
+    fn area(&self) -> Int32 { self.w * self.h }
+    fn twice(&self) -> Int32 { 1000 }
+    fn grow(&var self, by: Int32) { self.w += by }
+}
+
+struct Boxed<T> { inner: T; extra: Int32 }
+
+impl Shape for Boxed<T> {
+    fn area(&self) -> Int32 { self.extra }
+    fn grow(&var self, by: Int32) { self.extra += by }
+}
+
+fn total(a: &dyn Shape, b: &dyn Shape) -> Int32 { a.area() + b.area() }
+
+fn bump(s: &var dyn Shape) { s.grow(1) }
+
+fn describe(s: &dyn Shape) -> Int32 { s.twice() }
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        var sq = Square { side: 3 }
+        var r = Rect { w: 2, h: 5 }
+        let a = describe(&sq)
+        let b = describe(&r)
+        bump(&var sq)
+        bump(&var r)
+        let c = total(&sq, &r)
+        let one: &dyn Shape = &sq
+        let d = one.area()
+        log.info("{a} {b} {c} {d}")
+        var bx = Boxed { inner: true, extra: 5 }
+        bump(&var bx)
+        let e = describe(&bx)
+        log.info("boxed {e}")
+    }
+}

@@ -164,9 +164,10 @@ impl Fb<'_, '_> {
     pub(super) fn is_value(&self, e: &Expr) -> bool {
         match &strip(e).kind {
             ExprKind::Name(id) => match self.cx.res.get(self.file, id.span) {
+                // `T` in `T.default()` is a type.
                 Some(Res::Local(l)) => !matches!(
                     self.cx.res.local(l).kind,
-                    ResLocalKind::Channel | ResLocalKind::Pool
+                    ResLocalKind::Channel | ResLocalKind::Pool | ResLocalKind::TypeParam { .. }
                 ),
                 Some(Res::SelfValue) => true,
                 Some(Res::Def(d)) => self.cx.res.def(d).kind == DefKind::Const,
@@ -469,6 +470,10 @@ impl Fb<'_, '_> {
                 {
                     let ty = self.ty_of(e);
                     self.const_array(dest, v, &ty);
+                } else if let Some(Res::Def(d)) = self.cx.res.get(self.file, id.span)
+                    && self.cx.res.def(d).kind == DefKind::Fn
+                {
+                    self.fn_value_into(dest, d);
                 } else if let Some(p) = self.try_place(e) {
                     let v = self.use_place(p);
                     self.assign(dest, Rvalue::Use(v));
@@ -628,6 +633,7 @@ impl Fb<'_, '_> {
             } => self.for_loop(pat, iter, body),
             ExprKind::For { pat, iter, body, .. } => self.par_for(pat, iter, body),
             ExprKind::Par(b) => self.par_block(b),
+            ExprKind::Closure(c) => self.closure_into(dest, e, c),
             ExprKind::While { cond, bound, body } => self.while_into(dest, cond, bound.as_deref(), body),
             ExprKind::Loop(body) => self.loop_into(dest, body),
             ExprKind::Break(v) => {
@@ -779,7 +785,14 @@ impl Fb<'_, '_> {
         Rvalue::Use(Operand::Copy(Place::local(t).field(0)))
     }
 
-    fn compare(&mut self, op: ast::BinOp, l: Operand, lt: &SrcTy, r: Operand, rt: &SrcTy) -> Rvalue {
+    pub(super) fn compare(
+        &mut self,
+        op: ast::BinOp,
+        l: Operand,
+        lt: &SrcTy,
+        r: Operand,
+        rt: &SrcTy,
+    ) -> Rvalue {
         let (la, ra) = (self.cx.ty(lt), self.cx.ty(rt));
         let r = if la == ra { r } else { self.convert(r, &ra, &la) };
         Rvalue::Binary(binop(op), l, r)

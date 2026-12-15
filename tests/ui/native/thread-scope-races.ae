@@ -1,0 +1,64 @@
+//@ check-fail
+// Races between scoped threads (SPEC F.11): two threads changing one
+// variable, one changing what another reads, the scope's closure using
+// what a thread changes, a thread spawned in a loop changing a shared
+// variable, a thread changing its copy, and a thread that allocates. Then
+// what's fine.
+
+fn work(i: Int32) -> Int32 { i * i }
+
+@profile(native)
+system S {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+    task t every 10 ms {
+        var a = 0
+        var b = 0
+        var total = 0
+        // Fine: each thread changes its own variable.
+        thread.scope(|s| {
+            s.spawn(|| { a = work(2) })
+            s.spawn(|| { b = work(3) })
+        })
+        // Two threads change `a`.
+        thread.scope(|s| {
+            s.spawn(|| { a = 1 })
+            s.spawn(|| { a = 2 })
+        })
+        // One changes `b` while another reads it.
+        thread.scope(|s| {
+            s.spawn(|| { b = 1 })
+            s.spawn(|| { total = b })
+        })
+        // The scope's closure reads what a thread changes.
+        thread.scope(|s| {
+            s.spawn(|| { a = 5 })
+            total = a
+        })
+        // A thread spawned in a loop changes `total`.
+        thread.scope(|s| {
+            for i in 0..4 {
+                s.spawn(|| { total += work(i) })
+            }
+        })
+        // A thread changes its copy of `n`.
+        thread.scope(|s| {
+            var n = 0
+            s.spawn(|| { n = 3 })
+        })
+        // A thread allocates.
+        thread.scope(|s| {
+            s.spawn(|| {
+                var xs: List<Int64, in main> = List.new()
+                let _ = xs.push(1)
+            })
+        })
+        // Fine: threads spawned in a loop read shared values.
+        var outs = [0, 0, 0, 0]
+        thread.scope(|s| {
+            for i in 0..4 {
+                s.spawn(|| { let w = work(i) + a })
+            }
+        })
+        log.info("{a} {b} {total}")
+    }
+}

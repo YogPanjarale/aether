@@ -751,16 +751,11 @@ impl<'a> Parser<'a> {
             p.parse_sig()
         });
         let body_span = self.peek_span();
-        let body = if self.at(&T::LBrace) {
-            let body = self.parse_block();
-            self.error(
-                "E0190",
-                "default method bodies are not supported yet",
-                body_span,
-                "a body",
-                Some("write the body in each `impl`"),
-            );
-            body
+        // A body is the default, for implementations that leave the
+        // method out (SPEC F.5).
+        let has_body = self.at(&T::LBrace);
+        let body = if has_body {
+            self.parse_block()
         } else {
             Block {
                 stmts: Vec::new(),
@@ -779,6 +774,7 @@ impl<'a> Parser<'a> {
             effects,
             where_: Vec::new(),
             body,
+            has_body,
         })
     }
 
@@ -910,6 +906,7 @@ impl<'a> Parser<'a> {
                     ret,
                     effects,
                     where_: Vec::new(),
+                    has_body: false,
                     body: Block {
                         stmts: Vec::new(),
                         span: Span::new(span.hi as usize, span.hi as usize),
@@ -1103,6 +1100,7 @@ impl<'a> Parser<'a> {
             effects,
             where_,
             body,
+            has_body: true,
         })
     }
 

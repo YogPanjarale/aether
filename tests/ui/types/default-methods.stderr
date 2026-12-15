@@ -1,0 +1,24 @@
+error[E0204]: `Self` has no field `side`
+ --> tests/ui/types/default-methods.ae:9:36
+  |
+9 |     fn side(&self) -> Int32 { self.side }
+  |                                    ^^^^ no such field
+  |
+help: a default body can only call the trait's methods: declare one, such as `fn side(&self) -> ...`, and call `self.side()`
+
+error[E0201]: expected `Int32`, found `Bool`
+  --> tests/ui/types/default-methods.ae:10:30
+   |
+10 |     fn bad(&self) -> Int32 { true }
+   |                              ^^^^ this is `Bool`
+
+error[E0211]: `Square` doesn't implement all of `Shape`: the method `area`
+  --> tests/ui/types/default-methods.ae:16:6
+   |
+ 8 |     fn area(&self) -> Int32
+   |        ---- declared here
+...
+16 | impl Shape for Square {
+   |      ^^^^^ missing `area`
+   |
+help: add `fn area(&self) -> Int32 { ... }`

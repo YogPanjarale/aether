@@ -25,10 +25,12 @@ use crate::ops::{self, Side, base_symbol};
 use crate::ty::{Const, FloatTy, IntTy, Ty, VarKind};
 
 mod asyncs;
+mod iter;
 mod js;
 mod method;
 mod pat;
 mod system;
+mod threads;
 
 type Key = (FileId, u32, u32);
 
@@ -87,17 +89,20 @@ pub fn check(program: &Program, res: &Resolution, types: &mut Types) -> Vec<Diag
         let owner = match def.kind {
             DefKind::Fn => None,
             DefKind::Method { owner } => Some(owner),
+            // A default body (SPEC F.5).
+            DefKind::TraitMethod { trait_ } => Some(trait_),
             _ => continue,
         };
         let Some(path) = def.item else { continue };
         let item = &program.file(path.file).ast.items[path.index];
         let item = match (&item.kind, path.member) {
-            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            (ItemKind::Extend { items, .. } | ItemKind::Trait { items, .. }, Some(m)) => &items[m],
             _ => item,
         };
         let ItemKind::Fn(decl) = &item.kind else { continue };
-        // Implemented in JavaScript or the runtime: there is no body to check.
-        if decl.extern_js || decl.extern_rt {
+        // Implemented in JavaScript or the runtime, or a trait's method
+        // without a default: there is no body to check.
+        if decl.extern_js || decl.extern_rt || !decl.has_body {
             continue;
         }
         let Some(ItemSig::Fn(sig)) = types.items.get(&id) else {
@@ -172,6 +177,8 @@ struct Var {
     /// For a type parameter's variable at a call: the parameter's name
     /// and the function's, for that report.
     param: Option<(&'static str, String, String, String)>,
+    /// For a closure parameter without a type: its name.
+    closure_param: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -210,6 +217,12 @@ struct Cx<'a> {
     /// How many `par` bodies the expression being checked is in: `return`
     /// and `?` can't leave one (`E1506`).
     par_depth: u32,
+    /// Set just before checking a method's receiver or a `for` loop's
+    /// iterator: the one place an iterator can be (SPEC F.10).
+    iter_here: bool,
+    /// The closures of the `thread.scope` calls being checked, innermost
+    /// last (SPEC F.11).
+    thread_scopes: Vec<Span>,
     /// The divisor's text while checking `(a + b)` in `(a + b) / d`.
     halving: Option<String>,
     /// The type of `board` in a system's `board =` item and `owns` clauses.
@@ -298,6 +311,8 @@ impl<'a> Cx<'a> {
             self_ty: None,
             loops: Vec::new(),
             par_depth: 0,
+            iter_here: false,
+            thread_scopes: Vec::new(),
             halving: None,
             board: None,
             take_allowed: false,
@@ -357,6 +372,7 @@ impl Cx<'_> {
             bound: None,
             span: None,
             param: None,
+            closure_param: None,
         });
         Ty::Var(id, kind)
     }
@@ -461,12 +477,20 @@ impl Cx<'_> {
                 inner: r(&inner),
             },
             Ty::Option(e) => Ty::Option(r(&e)),
+            Ty::Iter(e) => Ty::Iter(r(&e)),
             Ty::Result(a, b) => Ty::Result(r(&a), r(&b)),
             Ty::Full(e) => Ty::Full(r(&e)),
             Ty::OutOfMemory(e) => Ty::OutOfMemory(r(&e)),
             Ty::List(e, h) => Ty::List(r(&e), h),
             Ty::Map(k, v, h) => Ty::Map(r(&k), r(&v), h),
             Ty::Owned(e) => Ty::Owned(r(&e)),
+            Ty::Vec(e, n) => Ty::Vec(r(&e), self.resolve_const(&n)),
+            Ty::Ring(e, n) => Ty::Ring(r(&e), self.resolve_const(&n)),
+            Ty::Pool(e, n) => Ty::Pool(r(&e), self.resolve_const(&n)),
+            Ty::Fn { params, ret } => Ty::Fn {
+                params: params.iter().map(|t| self.resolve(t)).collect(),
+                ret: r(&ret),
+            },
             t => t,
         }
     }
@@ -502,6 +526,10 @@ impl Cx<'_> {
                     self.vars[*x as usize].parent = *y;
                     self.vars[*y as usize].kind = kind;
                     self.vars[*y as usize].span = span;
+                    if self.vars[*y as usize].closure_param.is_none() {
+                        let p = self.vars[*x as usize].closure_param.take();
+                        self.vars[*y as usize].closure_param = p;
+                    }
                 }
                 true
             }
@@ -524,6 +552,7 @@ impl Cx<'_> {
             | (Ty::Option(x), Ty::Option(y))
             | (Ty::Full(x), Ty::Full(y))
             | (Ty::OutOfMemory(x), Ty::OutOfMemory(y))
+            | (Ty::Iter(x), Ty::Iter(y))
             | (Ty::Owned(x), Ty::Owned(y)) => self.unify(x, y),
             (
                 Ty::Ref {
@@ -536,6 +565,9 @@ impl Cx<'_> {
                 },
             ) => m1 == m2 && self.unify(x, y),
             (Ty::Result(a1, b1), Ty::Result(a2, b2)) => self.unify(a1, a2) && self.unify(b1, b2),
+            (Ty::Fn { params: p1, ret: r1 }, Ty::Fn { params: p2, ret: r2 }) => {
+                p1.len() == p2.len() && p1.iter().zip(p2).all(|(x, y)| self.unify(x, y)) && self.unify(r1, r2)
+            }
             _ => a == b,
         }
     }
@@ -585,6 +617,22 @@ impl Cx<'_> {
                                 &format!("nothing decides `{t}`"),
                             );
                             self.add(i, |d| d.help(help));
+                        } else if let (Some(span), Some(name)) = (
+                            self.vars[r as usize].span,
+                            self.vars[r as usize].closure_param.take(),
+                        ) {
+                            self.vars[r as usize].span = None;
+                            let i = self.error(
+                                span,
+                                "E0201",
+                                format!("the type of the closure's parameter `{name}` isn't known"),
+                                "nothing decides its type",
+                            );
+                            self.add(i, |d| {
+                                d.help(format!(
+                                    "write its type, as in `|{name}: Int32| ...`, or pass the closure where a function type is expected"
+                                ))
+                            });
                         } else if let Some(span) = self.vars[r as usize].span.take() {
                             let i = self.error(
                                 span,
@@ -691,6 +739,8 @@ impl Cx<'_> {
                 .bounds
                 .get(*index as usize)
                 .is_some_and(|b| b.contains(&Bound::Trait(trait_))),
+            // A trait object implements its trait (SPEC F.12).
+            Ty::Dyn(t) => *t == trait_,
             Ty::Error => true,
             _ => false,
         }
@@ -791,7 +841,15 @@ impl Cx<'_> {
                         name: sig.generics[i].clone(),
                     })
                     .collect();
-                let t = Ty::Adt(o, args);
+                // In a trait's default body, the implementing type.
+                let t = if self.res.def(o).kind == DefKind::Trait {
+                    Ty::Param {
+                        index: 0,
+                        name: "Self".into(),
+                    }
+                } else {
+                    Ty::Adt(o, args)
+                };
                 match p {
                     SelfParam::Value => t,
                     SelfParam::Ref | SelfParam::RefVar => Ty::Ref {
@@ -1169,6 +1227,19 @@ impl Cx<'_> {
                 }
             }
             (Ty::Range { base, .. }, Ty::Int(i)) if base == i => {}
+            // A function, or a closure that captures nothing, is a closure
+            // (SPEC F.9).
+            (
+                Ty::Fn { .. },
+                Ty::Ref {
+                    mutable: false,
+                    inner,
+                },
+            ) if matches!(self.shallow(inner), Ty::Fn { .. }) => {
+                if !self.unify(&f, inner) {
+                    self.mismatch(e, &f, &x);
+                }
+            }
             (
                 Ty::Ref {
                     mutable: m1,
@@ -1179,6 +1250,29 @@ impl Cx<'_> {
                     inner: b,
                 },
             ) if *m1 || !*m2 => {
+                // `&Square` where `&dyn Shape` is wanted (SPEC F.12).
+                if let Ty::Dyn(tr) = self.shallow(b) {
+                    let a = self.shallow(a);
+                    if a == Ty::Dyn(tr) || a.is_error() {
+                        return;
+                    }
+                    if self.implements(&a, Bound::Trait(tr)) {
+                        return;
+                    }
+                    self.mismatch(e, &f, &x);
+                    let (shown, trait_) = (self.show(&a), self.res.def(tr).name.clone());
+                    let help = match a {
+                        Ty::Adt(id, _) if self.res.def(id).module == self.module => {
+                            format!("implement it: `impl {trait_} for {shown} {{ ... }}`")
+                        }
+                        Ty::Param { name, .. } => add_bound(&name, &trait_),
+                        _ => format!("only a type that implements `{trait_}` can be a `dyn {trait_}`"),
+                    };
+                    if let Some(last) = self.diags.len().checked_sub(1) {
+                        self.add(last, |d| d.help(help));
+                    }
+                    return;
+                }
                 if self.unify(a, b) {
                     return;
                 }
@@ -1235,6 +1329,37 @@ impl Cx<'_> {
         if let (Ty::Quantity(k), ExprKind::Number(_)) = (expected, &strip(e).kind) {
             let example = format!("{} {}", self.text(strip(e).span), base_symbol(*k));
             self.add(i, |d| d.help(format!("write the unit, as in `{example}`")));
+        }
+        // A closure that borrows variables where a `fn` is wanted.
+        if let (Ty::Ref { inner, .. }, Ty::Fn { .. }) = (self.shallow(found), self.shallow(expected))
+            && matches!(self.shallow(&inner), Ty::Fn { .. })
+            && let ExprKind::Closure(c) = &strip(e).kind
+        {
+            let names: Vec<String> = crate::closure_captures(self.res, self.file, strip(e).span, &c.body)
+                .iter()
+                .map(|c| match c {
+                    crate::Capture::Local(l) => self.res.local(*l).name.clone(),
+                    crate::Capture::SelfValue => "self".into(),
+                })
+                .collect();
+            let l = list(&names);
+            let them = if names.len() == 1 { "it" } else { "them" };
+            self.add(i, |d| {
+                d.note(format!("the closure uses {l} from around it, so it borrows {them}"))
+                    .help("`fn(...)` is for functions and closures that use nothing from around them; a parameter that takes any closure is `&fn(...)`")
+            });
+        }
+        // A function where its result was wanted.
+        let f = match self.shallow(found) {
+            Ty::Ref { inner, .. } => self.shallow(&inner),
+            t => t,
+        };
+        if let Ty::Fn { ret, .. } = f
+            && !matches!(self.shallow(expected), Ty::Fn { .. } | Ty::Ref { .. })
+            && self.unify(&ret, expected)
+        {
+            let name = self.text(strip(e).span);
+            self.add(i, |d| d.help(format!("call it: `{name}(...)`")));
         }
     }
 
@@ -1362,7 +1487,37 @@ impl Cx<'_> {
     }
 
     fn expr_with(&mut self, e: &Expr, expected: Option<&Ty>, used: bool) -> Ty {
-        let t = self.expr_kind(e, expected, used);
+        let iter_here = std::mem::take(&mut self.iter_here);
+        let t = match &e.kind {
+            // `(0..n).map(...)`: a range is an iterator.
+            ExprKind::Range { .. } if iter_here => match self.for_iter(e) {
+                Ty::Error => Ty::Error,
+                t => Ty::Iter(Box::new(t)),
+            },
+            ExprKind::Paren(_) => {
+                self.iter_here = iter_here;
+                let t = self.expr_kind(e, expected, used);
+                self.iter_here = false;
+                t
+            }
+            _ => self.expr_kind(e, expected, used),
+        };
+        let t = if !iter_here && matches!(self.shallow(&t), Ty::Iter(_)) {
+            let shown = self.show(&t);
+            let i = self.error(
+                e.span,
+                "E0190",
+                "an iterator can't be kept or passed on yet".into(),
+                &format!("this is `{shown}`"),
+            );
+            self.add(i, |d| {
+                d.note("an iterator is used where it's made")
+                    .help("end the chain with a method that uses it up, such as `.count()`, `.sum()` or `.collect_bounded()`, or loop over it with `for`")
+            });
+            Ty::Error
+        } else {
+            t
+        };
         // A call's arguments may have decided a type argument whose
         // associated types the result uses.
         if matches!(e.kind, ExprKind::Call { .. } | ExprKind::MethodCall { .. })
@@ -1384,6 +1539,7 @@ impl Cx<'_> {
             ExprKind::Char(_) => Ty::Char,
             ExprKind::Bool(_) => Ty::Bool,
             ExprKind::Paren(x) => self.expr_with(x, expected, used),
+            ExprKind::Closure(c) => self.closure(e.span, c, expected),
             ExprKind::Name(id) => self.name(id, expected),
             ExprKind::SelfValue => self.self_ty.clone().unwrap_or(Ty::Error),
             ExprKind::Field { base, name } => self.field(e.span, base, name, expected),
@@ -1395,7 +1551,7 @@ impl Cx<'_> {
                 self.error(
                     e.span,
                     "E0201",
-                    "a range can only be used in `for`, in a slice `a[lo..hi]`, or in a pattern".into(),
+                    "a range can only be used in `for`, as an iterator `(lo..hi).map(...)`, in a slice `a[lo..hi]`, or in a pattern".into(),
                     "not allowed here",
                 );
                 Ty::Error
@@ -1514,7 +1670,7 @@ impl Cx<'_> {
                 let elem = self.for_iter(iter);
                 if *par {
                     self.par_iter(iter);
-                    self.par_profile(e.span);
+                    self.par_profile(e.span, "par");
                 }
                 let p = self.pat(pat, &elem, None);
                 self.irrefutable(pat, p, &elem, "for");
@@ -1533,7 +1689,7 @@ impl Cx<'_> {
                 Ty::unit()
             }
             ExprKind::Par(body) => {
-                self.par_profile(e.span);
+                self.par_profile(e.span, "par");
                 for s in &body.stmts {
                     if let StmtKind::Let { pat, .. } = &s.kind {
                         let i = self.error(
@@ -1697,17 +1853,7 @@ impl Cx<'_> {
                     (None, Some(ItemSig::Const(Some(t)))) => t.clone(),
                     _ => Ty::Error,
                 },
-                DefKind::Fn => {
-                    let i = self.error(
-                        id.span,
-                        "E0201",
-                        format!("`{}` is a function, not a value", id.name),
-                        "not called",
-                    );
-                    let name = id.name.clone();
-                    self.add(i, |d| d.help(format!("call it: `{name}(...)`")));
-                    Ty::Error
-                }
+                DefKind::Fn => self.fn_value(id.span, &id.name, d),
                 DefKind::Trait => {
                     self.error(
                         id.span,
@@ -1819,12 +1965,22 @@ impl Cx<'_> {
             Ty::Error => return Ty::Error,
             _ => {
                 let shown = self.show(&t);
-                self.error(
+                let i = self.error(
                     name.span,
                     "E0204",
                     format!("`{shown}` has no field `{}`", name.name),
                     "no such field",
                 );
+                // In a trait's default body, only the trait's methods are
+                // known.
+                if matches!(&t, Ty::Param { name: p, .. } if p == "Self") {
+                    let f = name.name.clone();
+                    self.add(i, |d| {
+                        d.help(format!(
+                            "a default body can only call the trait's methods: declare one, such as `fn {f}(&self) -> ...`, and call `self.{f}()`"
+                        ))
+                    });
+                }
                 return Ty::Error;
             }
         };
@@ -1964,6 +2120,10 @@ impl Cx<'_> {
     }
 
     fn call(&mut self, span: Span, callee: &Expr, args: &[Arg], expected: Option<&Ty>) -> Ty {
+        // `(self.on_tick)(x)` calls a field's function, not a method.
+        if matches!(callee.kind, ExprKind::Paren(_)) && !matches!(self.target(callee), Some(Res::Def(_))) {
+            return self.call_value(span, callee, args);
+        }
         match &strip(callee).kind {
             // `SensorFault.Implausible(t)`.
             ExprKind::Field { base, name } if self.res.get(self.file, name.span).is_none() => {
@@ -2035,6 +2195,17 @@ impl Cx<'_> {
                 }
                 Ty::Error
             }
+            Some(Res::Local(l))
+                if matches!(
+                    self.locals
+                        .get(&l)
+                        .or_else(|| self.types.locals.get(&l))
+                        .map(|t| self.shallow(t)),
+                    Some(Ty::Fn { .. } | Ty::Ref { .. })
+                ) =>
+            {
+                self.call_value(span, callee, args)
+            }
             Some(Res::Local(l)) => {
                 let name = self.res.local(l).name.clone();
                 self.error(
@@ -2051,7 +2222,10 @@ impl Cx<'_> {
             // Variants (`Some(x)`, `Fault.X(y)`) and associated functions
             // come in later sittings.
             _ => {
-                self.expr(callee, None);
+                let t = self.expr(callee, None);
+                if let Ty::Fn { .. } | Ty::Ref { .. } = self.shallow(&t) {
+                    return self.call_with(span, callee, t, args);
+                }
                 for a in args {
                     self.expr(&a.value, None);
                 }
@@ -2124,14 +2298,20 @@ impl Cx<'_> {
             }
         }
         let mut missing = Vec::new();
-        for (p, slot) in slots.iter().enumerate() {
-            let want = &params[p].1;
-            match slot {
-                Some(v) => {
-                    let t = self.expr(v, Some(want));
-                    self.coerce(v, &t, want);
+        // Closures go last, so the other arguments can decide their
+        // parameters' types first (`apply(|x| x + 1, 5)`).
+        for closures in [false, true] {
+            for (p, slot) in slots.iter().enumerate() {
+                let want = &params[p].1;
+                match slot {
+                    Some(v) if matches!(strip(v).kind, ExprKind::Closure(_)) == closures => {
+                        let t = self.expr(v, Some(want));
+                        self.coerce(v, &t, want);
+                    }
+                    Some(_) => {}
+                    None if !closures => missing.push(params[p].0.clone()),
+                    None => {}
                 }
-                None => missing.push(params[p].0.clone()),
             }
         }
         if !missing.is_empty() {
@@ -2143,6 +2323,229 @@ impl Cx<'_> {
                 format!("missing argument{s} {l} in the call to `{fname}`"),
                 &format!("needs {l}"),
             );
+        }
+    }
+
+    /// A function named as a value: `apply(double, 3)` (SPEC F.9).
+    fn fn_value(&mut self, span: Span, name: &str, d: DefId) -> Ty {
+        let Some(ItemSig::Fn(sig)) = self.types.items.get(&d) else {
+            return Ty::Error;
+        };
+        let why = if sig.is_async {
+            Some("an async function")
+        } else if !sig.generics.is_empty() {
+            Some("a generic function")
+        } else if sig.self_param.is_some() {
+            Some("a method")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            let i = self.error(
+                span,
+                "E0190",
+                format!("`{name}` is {why}, so it can't be used as a value"),
+                "used as a value",
+            );
+            let name = name.to_string();
+            self.add(i, |d| d.help(format!("call it in a closure: `|x| {name}(x)`")));
+            return Ty::Error;
+        }
+        Ty::Fn {
+            params: sig.params.iter().map(|(_, t)| t.clone()).collect(),
+            ret: Box::new(sig.ret.clone()),
+        }
+    }
+
+    /// A call of a function value or a closure: `f(x)` with `f: &fn(T) -> U`.
+    fn call_value(&mut self, span: Span, callee: &Expr, args: &[Arg]) -> Ty {
+        let t = self.expr(callee, None);
+        self.call_with(span, callee, t, args)
+    }
+
+    /// A call of `callee`, of type `t`.
+    fn call_with(&mut self, span: Span, callee: &Expr, t: Ty, args: &[Arg]) -> Ty {
+        let f = match self.shallow(&t) {
+            Ty::Ref {
+                mutable: false,
+                inner,
+            } => self.shallow(&inner),
+            t => t,
+        };
+        let Ty::Fn { params, ret } = f else {
+            if !t.is_error() {
+                let shown = self.show(&t);
+                self.error(
+                    callee.span,
+                    "E0201",
+                    format!("`{}` is not a function", self.text(callee.span)),
+                    &format!("this is a `{shown}`"),
+                );
+            }
+            for a in args {
+                self.expr(&a.value, None);
+            }
+            return Ty::Error;
+        };
+        if let Some(a) = args.iter().find_map(|a| a.name.as_ref()) {
+            self.error(
+                a.span,
+                "E0202",
+                "a function value takes its arguments by position".into(),
+                "named argument",
+            );
+        }
+        let name = self.text(callee.span);
+        if params.len() != args.len() {
+            let n = params.len();
+            let shown = self.show(&t);
+            self.error(
+                span,
+                "E0202",
+                format!(
+                    "`{name}` takes {n} argument{}, but {} {} given",
+                    if n == 1 { "" } else { "s" },
+                    args.len(),
+                    if args.len() == 1 { "was" } else { "were" }
+                ),
+                &format!("`{name}` is `{shown}`"),
+            );
+            for a in args {
+                self.expr(&a.value, None);
+            }
+            return *ret;
+        }
+        let params: Vec<(String, Ty)> = params
+            .into_iter()
+            .enumerate()
+            .map(|(i, t)| (format!("{}", i + 1), t))
+            .collect();
+        self.arguments(span, &name, &params, args);
+        *ret
+    }
+
+    /// `|a, b| body` (SPEC F.9). Parameters take their types from their
+    /// annotations or from the expected function type; the body is checked
+    /// like a function's. A closure that uses a variable from around it
+    /// borrows it, and has type `&fn(...)`; one that doesn't is a `fn`.
+    fn closure(&mut self, span: Span, c: &Closure, expected: Option<&Ty>) -> Ty {
+        let want = match expected.map(|t| self.shallow(t)) {
+            Some(Ty::Fn { params, ret }) => Some((params, *ret)),
+            Some(Ty::Ref {
+                mutable: false,
+                inner,
+            }) => match self.shallow(&inner) {
+                Ty::Fn { params, ret } => Some((params, *ret)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let arity = matches!(&want, Some((ps, _)) if ps.len() != c.params.len());
+        if let Some((ps, _)) = &want
+            && ps.len() != c.params.len()
+        {
+            let shown = self.show(expected.unwrap_or(&Ty::Error));
+            let n = ps.len();
+            self.error(
+                span,
+                "E0202",
+                format!(
+                    "this closure takes {} parameter{}, but `{shown}` takes {n}",
+                    c.params.len(),
+                    if c.params.len() == 1 { "" } else { "s" }
+                ),
+                &format!("expected {n}"),
+            );
+        }
+        let mut params = Vec::new();
+        for (i, p) in c.params.iter().enumerate() {
+            let written =
+                p.ty.as_ref()
+                    .and_then(|t| self.types.written.get(&key(self.file, t.span)).cloned());
+            let from = want.as_ref().and_then(|(ps, _)| ps.get(i).cloned());
+            let t = match (written, from) {
+                (Some(w), Some(f)) => {
+                    if !self.unify(&w, &f) {
+                        let (ws, fs) = (self.show(&w), self.show(&f));
+                        self.error(
+                            p.ty.as_ref().map_or(p.name.span, |t| t.span),
+                            "E0201",
+                            format!("this parameter is `{ws}`, but the function type wants `{fs}`"),
+                            &format!("expected `{fs}`"),
+                        );
+                    }
+                    w
+                }
+                (Some(w), None) => w,
+                (None, Some(f)) => f,
+                (None, None) if want.is_some() => Ty::Error,
+                (None, None) => {
+                    let t = self.new_any(p.name.span);
+                    if let Ty::Var(v, _) = t {
+                        self.vars[v as usize].closure_param = Some(p.name.name.clone());
+                    }
+                    t
+                }
+            };
+            if let Some(Res::Local(l)) = self.res.get(self.file, p.name.span) {
+                self.locals.insert(l, t.clone());
+            }
+            params.push(t);
+        }
+        let written_ret = c
+            .ret
+            .as_ref()
+            .and_then(|t| self.types.written.get(&key(self.file, t.span)).cloned());
+        let ret = match (written_ret, want.map(|(_, r)| r)) {
+            (Some(w), Some(r)) => {
+                self.unify(&w, &r);
+                w
+            }
+            (Some(w), None) => w,
+            (None, Some(r)) => r,
+            (None, None) => self.new_any(c.body.span),
+        };
+        // The body is a function of its own: `return` leaves it, and it
+        // can't `break` out of a loop around it or `.await`.
+        let old_ret = std::mem::replace(&mut self.ret, ret.clone());
+        let old_loops = std::mem::take(&mut self.loops);
+        let old_async = std::mem::replace(&mut self.in_async, false);
+        let old_par = std::mem::replace(&mut self.par_depth, 0);
+        if self.shallow(&ret) == Ty::unit() {
+            self.expr_with(&c.body, None, false);
+        } else {
+            let t = self.expr(&c.body, Some(&ret));
+            let body = match &c.body.kind {
+                ExprKind::Block(b) => tail(b),
+                _ => Some(&c.body),
+            };
+            match body {
+                Some(e) => self.coerce(e, &t, &ret),
+                None => {
+                    if !matches!(self.shallow(&t), Ty::Never | Ty::Error) && !self.unify(&t, &ret) {
+                        self.mismatch(&c.body, &t, &ret);
+                    }
+                }
+            }
+        }
+        self.ret = old_ret;
+        self.loops = old_loops;
+        self.in_async = old_async;
+        self.par_depth = old_par;
+        if arity {
+            return Ty::Error;
+        }
+        let f = Ty::Fn {
+            params,
+            ret: Box::new(ret),
+        };
+        if crate::closure_captures(self.res, self.file, span, &c.body).is_empty() {
+            f
+        } else {
+            Ty::Ref {
+                mutable: false,
+                inner: Box::new(f),
+            }
         }
     }
 
@@ -2416,6 +2819,14 @@ impl Cx<'_> {
             &format!("`{shown}` is not `{n}`"),
         );
         match t {
+            Ty::Adt(id, _) if tr == Trait::Default => {
+                let name = self.res.def(id).name.clone();
+                self.add(i, |d| {
+                    d.help(format!(
+                        "add `@derive(Default)` to `{name}`, or write `impl Default for {name} {{ fn default() -> {name} {{ ... }} }}`"
+                    ))
+                });
+            }
             Ty::Adt(id, _) => {
                 let name = self.res.def(id).name.clone();
                 self.add(i, |d| d.help(format!("add `@derive({n})` to `{name}`")));
@@ -2783,20 +3194,21 @@ impl Cx<'_> {
         }
     }
 
-    /// `E1203`: `par` outside a native program (SPEC E.16).
-    fn par_profile(&mut self, span: Span) {
+    /// `E1203`: `par` or `thread.scope` (`what`) outside a native program
+    /// (SPEC E.16, F.11).
+    fn par_profile(&mut self, span: Span, what: &str) {
         let Some(p) = crate::attrs::program_profile(self.program) else {
             return;
         };
         if p == crate::attrs::Profile::Native {
             return;
         }
-        let span = Span::new(span.lo as usize, (span.lo + 3) as usize);
+        let span = Span::new(span.lo as usize, span.lo as usize + what.len());
         let i = self.error(
             span,
             "E1203",
             format!(
-                "`par` is for native programs, but the program's profile is `{}`",
+                "`{what}` is for native programs, but the program's profile is `{}`",
                 p.name()
             ),
             "threads need an operating system",
@@ -2807,19 +3219,22 @@ impl Cx<'_> {
     /// `E1501`: a `par` body that uses a value declared outside it that
     /// several threads can't use at once (one that isn't `Share`).
     fn par_shares(&mut self, body: &Block, start: u32) {
-        struct Names(Vec<Ident>);
-        impl aether_syntax::visit::Visitor for Names {
-            fn visit_expr(&mut self, e: &Expr) {
-                if let ExprKind::Name(id) = &e.kind {
-                    self.0.push(id.clone());
-                }
-                aether_syntax::visit::walk_expr(self, e);
-            }
-        }
         let mut names = Names(Vec::new());
         aether_syntax::visit::Visitor::visit_block(&mut names, body);
+        self.shared_names(names.0, start, "the threads of `par`", "`par`");
+    }
+
+    /// `E1501` for a spawned thread's closure (SPEC F.11): `who` names the
+    /// threads, and `start` is where what they copy is declared from.
+    fn par_shares_in(&mut self, body: &Expr, start: u32, who: &str) {
+        let mut names = Names(Vec::new());
+        aether_syntax::visit::Visitor::visit_expr(&mut names, body);
+        self.shared_names(names.0, start, who, "`thread.scope`");
+    }
+
+    fn shared_names(&mut self, names: Vec<Ident>, start: u32, who: &str, around: &str) {
         let mut said: Vec<LocalId> = Vec::new();
-        for id in names.0 {
+        for id in names {
             let Some(Res::Local(l)) = self.res.get(self.file, id.span) else {
                 continue;
             };
@@ -2845,12 +3260,13 @@ impl Cx<'_> {
             let i = self.error(
                 id.span,
                 "E1501",
-                format!("`{}` can't be used from the threads of `par`", id.name),
+                format!("`{}` can't be used from {who}", id.name),
                 &format!("{what}, which isn't `Share`"),
             );
+            let help = format!("use it before or after {around}");
             self.add(i, |d| {
                 d.note("`Share` values can be used from several threads at once: numbers, arrays, structs and borrows of them")
-                    .help("use it before or after `par`")
+                    .help(help)
             });
         }
     }
@@ -2862,6 +3278,7 @@ impl Cx<'_> {
             Ty::Pool(..) => Some("a pool"),
             Ty::Heap { .. } => Some("a heap"),
             Ty::Builtin(_) => Some("a peripheral"),
+            Ty::Scope => Some("a thread scope"),
             Ty::Ref { inner, .. } | Ty::Option(inner) => self.not_share(&inner),
             Ty::Tuple(ts) => ts.iter().find_map(|t| self.not_share(t)),
             _ => None,
@@ -2935,9 +3352,10 @@ impl Cx<'_> {
             }
             return t;
         }
+        self.iter_here = true;
         let t = self.expr(iter, None);
         match self.shallow(&t) {
-            Ty::Array(e, _) | Ty::Drain(e) => *e,
+            Ty::Array(e, _) | Ty::Drain(e) | Ty::Iter(e) => *e,
             Ty::Ref { mutable, inner } => match self.shallow(&inner) {
                 Ty::Array(e, _) | Ty::Slice(e) | Ty::Vec(e, _) | Ty::Ring(e, _) | Ty::List(e, _) => {
                     Ty::Ref { mutable, inner: e }
@@ -2987,7 +3405,10 @@ fn else_tail(e: &Expr) -> Option<&Expr> {
 
 /// Whether `@derive` can give a type `tr`.
 fn derivable(tr: Trait) -> bool {
-    matches!(tr, Trait::Copy | Trait::Eq | Trait::Debug | Trait::Hash)
+    matches!(
+        tr,
+        Trait::Copy | Trait::Eq | Trait::Debug | Trait::Hash | Trait::Default
+    )
 }
 
 /// The help for a type parameter missing a bound: `T: Ord` after it, or
@@ -2997,5 +3418,17 @@ pub(crate) fn add_bound(param: &str, trait_: &str) -> String {
         format!("add `where {param}: {trait_}` after the signature")
     } else {
         format!("add the bound to `{param}`: `{param}: {trait_}`")
+    }
+}
+
+/// Collects the names an expression or block uses.
+struct Names(Vec<Ident>);
+
+impl aether_syntax::visit::Visitor for Names {
+    fn visit_expr(&mut self, e: &Expr) {
+        if let ExprKind::Name(id) = &e.kind {
+            self.0.push(id.clone());
+        }
+        aether_syntax::visit::walk_expr(self, e);
     }
 }

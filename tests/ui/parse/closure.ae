@@ -1,4 +1,18 @@
-//@ check-fail
+//@ check-pass
 //@ debug: parse-stmts
+// Closures and function types (SPEC F.9): parameters with and without
+// types, `||`, a block body with a return type, an assignment as the
+// body, and closures across lines inside a call.
 
 let hot = readings.filter(|r| r.temp > 50.0 degC)
+let add = |a: Int32, b: Int32| a + b
+let tick = || count
+let sq = |x| -> Int32 { x * x }
+adc.CR2.modify(|r| r.adon = true)
+let f: fn(Int32, Bool) -> Int32 = pick
+let g: &fn(Int32) = log_it
+let h: fn() = noop
+apply(
+    |x| x + 1,
+    5,
+)

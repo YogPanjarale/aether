@@ -41,23 +41,34 @@ let counts = lines.par_iter()
 
 ## Scoped threads
 
-:::planned TODO: not in the compiler yet
-`thread.scope` and `spawn` take closures, so they come after closures in a later update. `par for` and `par { }` work today; see [Parallel iteration](#parallel-iteration).
-:::
-
 `thread.scope` runs threads that may borrow from the enclosing stack frame, because the scope does not end until they have all finished:
 
 ```aether
-fn checksum_shards(shards: &[Shard]) -> List<UInt64> uses alloc(main) {
-    var sums = List.filled_in(main, shards.len(), 0)
+fn checksums(a: &Shard, b: &Shard) -> (UInt64, UInt64) {
+    var (x, y) = (0, 0)
     thread.scope(|s| {
-        for (shard, out) in shards.iter().zip(sums.iter_var()) {
-            s.spawn(|| *out = shard.checksum())       // each thread borrows one shard and one slot
-        }
+        s.spawn(|| { x = a.checksum() })        // each thread borrows one shard and one result
+        s.spawn(|| { y = b.checksum() })
     })
-    sums
+    (x, y)
 }
 ```
+
+A thread borrows what's declared outside the scope, and gets its own copy of what's declared inside it, such as a loop's variable:
+
+```aether
+thread.scope(|s| {
+    for k in 0..4 {
+        s.spawn(|| { log.info("thread {k}") })
+    }
+})
+```
+
+The compiler checks the threads as it checks `par`: two threads can't both change `x`, and a thread spawned in a loop can't change anything shared.
+
+:::planned TODO: not in the compiler yet
+Giving each thread one element of a list to change, with `shards.iter().zip(sums.iter_var())`, isn't built yet; `par for x in &var xs` does that today. Neither are a thread returning a value or spawning from a thread. `SPEC.md` F.11 has what's built.
+:::
 
 ## Parallel iteration
 

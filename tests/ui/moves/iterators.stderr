@@ -1,0 +1,28 @@
+error[E0302]: cannot borrow `v` exclusively while it is borrowed
+  --> tests/ui/moves/iterators.ae:10:44
+   |
+10 |         let a = v.iter().map(|x| { let _ = v.push(x); x }).count()
+   |                 -------- shared borrow starts here, lasts until the iterator is used up
+   |                                            ^ exclusive borrow needed here
+   |
+note: an iterator chain runs as one loop: each closure in it is called for each element while the others are live
+help: work out what you need with the iterator first, then change `v` after it
+
+error[E0302]: cannot borrow `n` while it is borrowed exclusively
+  --> tests/ui/moves/iterators.ae:12:67
+   |
+12 |         let b = v.iter().filter(|x| { n += 1; true }).map(|x| x + n).count()
+   |                                 -------------------- this closure borrows `n` exclusively; the borrow lasts until the iterator is used up
+   |                                                                   ^ shared borrow needed here
+   |
+note: an iterator chain runs as one loop: each closure in it is called for each element while the others are live
+help: work out what you need with the iterator first, then change `n` after it
+
+error[E0302]: cannot assign to `xs[0]` while it is borrowed
+  --> tests/ui/moves/iterators.ae:14:30
+   |
+14 |         for x in xs.iter() { xs[0] = x }
+   |                  --------- shared borrow starts here, lasts for the whole loop
+   |                              ^^^^^ assigned here
+   |
+help: collect what to change during the loop, then change `xs[0]` after it

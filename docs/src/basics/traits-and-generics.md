@@ -29,7 +29,20 @@ impl Sensor for Thermistor {
 }
 ```
 
-An implementation may use **fewer** effects than its trait declares, but never more. A trait's `uses` clause is an upper bound that every caller can rely on.
+A trait can give a method a **default body**, which an implementation gets when it leaves the method out. The body can call the trait's other methods, and when a type overrides one, the default calls the override:
+
+```aether
+trait Shape {
+    fn area(&self) -> Int32
+    fn twice(&self) -> Int32 { self.area() * 2 }
+}
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }   // `twice` comes from the trait
+}
+```
+
+An implementation may use **fewer** effects than its trait declares, but never more. A trait's `uses` clause is an upper bound that every caller can rely on, and a default body keeps to it too.
 
 ## Generics
 
@@ -76,6 +89,21 @@ fn log_all<S>(sensors: &var [S]) uses hw, io
 | `Encode`, `Decode` | Can be written to and read from bytes; usually derived by `packet` |
 | `Drop` | Runs code when a value goes out of scope |
 
+A struct gets `Default` by deriving it, which gives each field its own default (zero, `false`, `None`), or with an `impl` that picks the values:
+
+```aether
+@derive(Default)
+struct Gains { p: Float32; i: Float32; enabled: Bool }
+
+struct Limits { lo: Int32; hi: Int32 }
+
+impl Default for Limits {
+    fn default() -> Limits { Limits { lo: -5, hi: 5 } }
+}
+
+fn reset<T: Default>(x: &var T) { *x = T.default() }
+```
+
 ## No trait objects by default
 
 Aether has no hidden dynamic dispatch. When you do need to choose an implementation at runtime, use an enum, which keeps the set of possibilities closed and the stack size known:
@@ -87,6 +115,17 @@ enum AnySensor {
 }
 ```
 
-:::planned TODO: trait objects
-`dyn Trait` isn't in the compiler yet, on any profile. On embedded targets, values stored in fixed-size slots (`Slot<dyn Sensor, 64>`) are designed. On `native` and `wasm-browser`, `Box<dyn Trait, in heap>` is designed too; see [Allocators](../performance/allocators.md#trait-objects).
+When one function should take any implementation without being compiled once per type, borrow it as a **trait object**. The call goes through a table of the type's methods, and has the effects the trait declares:
+
+```aether
+fn describe(s: &dyn Shape) -> Int32 { s.twice() }
+
+describe(&square)
+describe(&rect)
+```
+
+Only methods that take `&self` or `&var self`, and don't mention `Self` or type parameters elsewhere, can be called this way.
+
+:::planned TODO: owned trait objects
+Trait objects can be borrowed today, on every profile. Keeping them in arrays or collections needs an owned form, which isn't built yet. On embedded targets, values stored in fixed-size slots (`Slot<dyn Sensor, 64>`) are designed. On `native` and `wasm-browser`, `Box<dyn Trait, in heap>` is designed too; see [Allocators](../performance/allocators.md#trait-objects).
 :::

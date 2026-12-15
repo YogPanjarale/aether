@@ -222,6 +222,10 @@ pub struct Resolution {
     pub methods: HashMap<DefId, Vec<DefId>>,
     /// Each `impl Trait for Type` block.
     pub impls: Vec<Impl>,
+    /// `impl Default for Type`, the one built-in trait a type implements
+    /// with `impl` (SPEC F.7): its methods are the type's, like `extend`'s.
+    /// Keyed by the type.
+    pub default_impls: HashMap<DefId, (FileId, usize)>,
     /// Each trait's associated types (`type Output`), by name.
     pub trait_types: HashMap<DefId, Vec<String>>,
     /// Each `impl`'s `type Output = Celsius`, keyed by trait and type: type
@@ -262,6 +266,14 @@ impl Resolution {
         self.names
             .iter()
             .map(|(&(f, lo, hi), &r)| (f, Span::new(lo as usize, hi as usize), r))
+    }
+
+    /// Every resolved name inside `span` in `file`, in source order.
+    pub fn names_in(&self, file: FileId, span: Span) -> impl Iterator<Item = (Span, Res)> + '_ {
+        self.names
+            .range((file, span.lo, 0)..=(file, span.hi, u32::MAX))
+            .filter(move |(k, _)| k.2 <= span.hi)
+            .map(|(&(_, lo, hi), &r)| (Span::new(lo as usize, hi as usize), r))
     }
 
     fn record(&mut self, file: FileId, span: Span, res: Res) {
@@ -556,11 +568,33 @@ impl Ctx<'_> {
                 self.extend_owner.insert((file_id, index), owner);
                 let Some(owner) = owner else { continue };
                 self.res.record(file_id, ty.span, Res::Def(owner));
+                // `impl Default for T`: the language's trait, unless the
+                // module declares its own.
+                let default = trait_.as_ref().is_some_and(|t| {
+                    t.name == "Default" && !self.res.scopes[file.module.0 as usize].contains_key("Default")
+                });
+                if default {
+                    if self.res.default_impls.contains_key(&owner) {
+                        let t = trait_.as_ref().expect("an `impl`");
+                        self.error(
+                            file_id,
+                            t.span,
+                            "E0113",
+                            format!("`Default` is implemented for `{}` more than once", ty.name),
+                            "implemented again",
+                        );
+                        continue;
+                    }
+                    self.res.default_impls.insert(owner, (file_id, index));
+                }
                 let implements = trait_
                     .as_ref()
+                    .filter(|_| !default)
                     .and_then(|t| self.impl_trait(file_id, file.module, t));
-                // An `impl`'s methods are as visible as the trait.
-                let trait_pub = implements.is_some_and(|t| self.res.def(t).is_pub);
+                // An `impl`'s methods are as visible as the trait, and
+                // `Default`'s as the type.
+                let trait_pub = implements.is_some_and(|t| self.res.def(t).is_pub)
+                    || (default && self.res.def(owner).is_pub);
                 if let (Some(t), Some(trait_)) = (trait_, implements) {
                     if let Some(prev) = self
                         .res
@@ -854,10 +888,10 @@ impl Ctx<'_> {
 
 /// The language's own traits that can be bounds (SPEC F.7). The type
 /// checker gives them their meaning.
-const BOUND_TRAITS: &[&str] = &["Copy", "Eq", "Ord", "Debug", "Hash", "Numeric"];
+const BOUND_TRAITS: &[&str] = &["Copy", "Eq", "Ord", "Debug", "Hash", "Numeric", "Default"];
 
 /// The language's own traits that can't be bounds yet.
-const LATER_TRAITS: &[&str] = &["Clone", "Default", "Encode", "Decode", "Drop", "Send", "Share"];
+const LATER_TRAITS: &[&str] = &["Clone", "Encode", "Decode", "Drop", "Send", "Share"];
 
 /// Where `board` may be used (SPEC 7.1).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -991,7 +1025,8 @@ impl<'c, 'p> Walker<'c, 'p> {
             );
             self.add_help(
                 i,
-                "the built-in bounds are `Copy`, `Eq`, `Ord`, `Debug`, `Hash` and `Numeric`".into(),
+                "the built-in bounds are `Copy`, `Eq`, `Ord`, `Debug`, `Hash`, `Numeric` and `Default`"
+                    .into(),
             );
             return;
         }
@@ -1834,6 +1869,14 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.expr(len);
             }
             TypeKind::Slice(t) | TypeKind::Ref { inner: t, .. } | TypeKind::Option(t) => self.ty(t),
+            TypeKind::Dyn(name) => {
+                self.cx.trait_name(self.file, self.module, name);
+            }
+            TypeKind::Fn { params, ret } => {
+                for t in params.iter().chain(ret.as_deref()) {
+                    self.ty(t);
+                }
+            }
             TypeKind::Tuple(ts) => {
                 for t in ts {
                     self.ty(t);
@@ -2039,6 +2082,21 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.expr(count);
             }
             ExprKind::Block(b) | ExprKind::Loop(b) | ExprKind::Par(b) => self.block(b),
+            ExprKind::Closure(c) => {
+                self.push();
+                for p in &c.params {
+                    if let Some(t) = &p.ty {
+                        self.ty(t);
+                    }
+                }
+                if let Some(t) = &c.ret {
+                    self.ty(t);
+                }
+                let params: Vec<_> = c.params.iter().map(|p| (&p.name, LocalKind::Param)).collect();
+                self.declare_distinct(&params, "the parameter");
+                self.expr(&c.body);
+                self.pop();
+            }
             ExprKind::If { cond, then, else_ } => {
                 self.push();
                 self.cond(cond);

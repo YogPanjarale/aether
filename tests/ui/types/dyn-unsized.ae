@@ -1,0 +1,8 @@
+//@ check-fail
+// `dyn Shape` goes behind a reference (SPEC F.12): its size isn't known.
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+fn owned(s: dyn Shape) {}

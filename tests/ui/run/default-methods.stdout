@@ -1,0 +1,4 @@
+[370 ns] info t: twice 18 1000 14
+[710 ns] info t: four 36 2000
+[1.82 us] info t: total 20 2000
+[2.39 us] info t: bigger false, sides 4, perimeter-ish 36 14

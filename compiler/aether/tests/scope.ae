@@ -1,0 +1,36 @@
+// `thread.scope` (SPEC F.11) on threads: four spawned threads each sum
+// every fourth number below 2,000,000 into a variable of their own, and
+// four more, spawned in a loop, each log a line with their own copy of
+// `k`. `thread_scope_runs_on_threads_on_the_simulator_and_linux` in
+// `build.rs` runs it on both and sorts the lines from the threads.
+
+fn stride_sum(start: Int64, step: Int64, below: Int64) -> Int64 {
+    var s: Int64 = 0
+    var i = start
+    while i < below bound 500000 {
+        s += i
+        i += step
+    }
+    s
+}
+
+@profile(native)
+system Scope {
+    async task t {
+        var s0: Int64 = 0
+        var s1: Int64 = 0
+        var s2: Int64 = 0
+        var s3: Int64 = 0
+        thread.scope(|s| {
+            s.spawn(|| { s0 = stride_sum(0, 4, 2000000) })
+            s.spawn(|| { s1 = stride_sum(1, 4, 2000000) })
+            s.spawn(|| { s2 = stride_sum(2, 4, 2000000) })
+            s.spawn(|| { s3 = stride_sum(3, 4, 2000000) })
+            for k in 0..4 {
+                s.spawn(|| { log.info("thread {k}") })
+            }
+        })
+        let total = s0 + s1 + s2 + s3
+        log.info("total {total}, first {s0}")
+    }
+}

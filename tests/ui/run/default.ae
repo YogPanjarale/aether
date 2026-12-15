@@ -1,0 +1,41 @@
+//@ run-pass
+// `Default` (SPEC F.7): a struct deriving it from numbers, a flag, an
+// array, an option, a tuple, and a struct with its own `impl Default`;
+// `T.default()` in generic code reaching a derive, an `impl` and a
+// number; and `Int32.default()`.
+
+@derive(Default, Debug, Copy)
+struct Gains { p: Float32; i: Float32; on: Bool; n: Int32 }
+
+@derive(Debug, Copy)
+struct Limits { lo: Int32; hi: Int32 }
+
+impl Default for Limits {
+    fn default() -> Limits { Limits { lo: -5, hi: 5 } }
+}
+
+@derive(Default, Debug, Copy)
+struct Config { gains: Gains; limits: Limits; tries: [UInt8; 3]; last: Option<Int32>; pair: (Int32, Bool) }
+
+fn fresh<T: Default>() -> T { T.default() }
+
+fn fill<T: Default + Copy, const N: Size>(xs: &var [T; N]) {
+    for x in xs { *x = T.default() }
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let c = Config.default()
+        log.info("{c:?}")
+        let l: Limits = fresh()
+        let n: Int32 = fresh()
+        let g = Gains.default()
+        let z = Int32.default()
+        log.info("{l:?} {n} {g:?} {z}")
+        var xs = [Limits { lo: 1, hi: 2 }; 2]
+        fill(&var xs)
+        let first = xs[0]
+        log.info("{first:?}")
+    }
+}

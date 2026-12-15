@@ -23,6 +23,33 @@ pub fn lex(file: &SourceFile) -> (Vec<Token>, Vec<Diagnostic>) {
     (lexer.tokens, lexer.errors)
 }
 
+impl Lexer<'_> {
+    /// Whether the last token can end an operand: `a || b` is a mistaken
+    /// `or`, where `f(|| x)` is a closure.
+    fn after_operand(&self) -> bool {
+        use TokenKind as T;
+        matches!(
+            self.tokens
+                .iter()
+                .rev()
+                .find(|t| !matches!(t.kind, T::DocComment(_))),
+            Some(Token {
+                kind: T::Ident(_)
+                    | T::Number(_)
+                    | T::Quantity(..)
+                    | T::Str(_)
+                    | T::Char(_)
+                    | T::RParen
+                    | T::RBracket
+                    | T::RBrace
+                    | T::Question
+                    | T::Keyword(Keyword::True | Keyword::False | Keyword::SelfValue),
+                ..
+            })
+        )
+    }
+}
+
 struct Lexer<'a> {
     file: &'a SourceFile,
     src: &'a [u8],
@@ -578,6 +605,9 @@ impl Lexer<'_> {
             (b'*', Some(b'=')) => (T::StarEq, 2),
             (b'/', Some(b'=')) => (T::SlashEq, 2),
             (b'-', Some(b'>')) => (T::Arrow, 2),
+            // After an operand, a mistaken `or`; otherwise an empty
+            // closure's `||` (SPEC F.9).
+            (b'|', Some(b'|')) if !self.after_operand() => (T::OrOr, 2),
             (b'&', Some(b'&')) | (b'|', Some(b'|')) => {
                 self.pos += 2;
                 let (op, word) = if c == b'&' { ("&&", "and") } else { ("||", "or") };

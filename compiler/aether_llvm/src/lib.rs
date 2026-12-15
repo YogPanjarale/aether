@@ -168,6 +168,8 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_recv", "bpp"),
     ("aether_rt_wait_until", "bl"),
     ("aether_rt_par", "blpp"),
+    ("aether_rt_scope", "bpp"),
+    ("aether_rt_spawn", "vlppl"),
     ("aether_rt_js_raised", "vb"),
     ("aether_rt_wait_signal", "bi"),
     ("aether_rt_take", "vpp"),
@@ -224,7 +226,7 @@ impl Backend for LlvmBackend {
             backend::Error::new(format!("cannot create `{}`: {e}", request.out_dir.display()))
         })?;
         let object = request.out_dir.join(format!("{}.o", request.name));
-        let deepest = stack::measure(&context, &module, || {
+        let deepest = stack::measure(&context, &module, &stack::scoped(request.module), || {
             machine
                 .write_to_file(&module, FileType::Object, &object)
                 .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", object.display())))
@@ -435,7 +437,7 @@ pub fn stack_sizes(
     let target = Target::for_module(air);
     let machine = machine(target, opt)?;
     let module = optimised(&context, air, &machine, "main", opt, target)?;
-    let deepest = stack::measure(&context, &module, || {
+    let deepest = stack::measure(&context, &module, &stack::scoped(air), || {
         machine
             .write_to_memory_buffer(&module, FileType::Object)
             .map(drop)
@@ -478,13 +480,16 @@ pub fn machine(target: Target, opt: OptLevel) -> Result<TargetMachine, backend::
         .ok_or_else(|| backend::Error::new(format!("LLVM has no target machine for `{}`", target.name())))
 }
 
-/// Whether any function runs a `par` (SPEC E.16).
+/// Whether any function runs a `par` or a `thread.scope` (SPEC E.16,
+/// F.11).
 fn uses_par(air: &Module) -> bool {
     air.functions.iter().flat_map(|f| &f.blocks).any(|b| {
         matches!(
             b.term,
             aether_air::Terminator::Call {
-                callee: aether_air::Callee::Builtin(aether_air::Builtin::Par(_)),
+                callee: aether_air::Callee::Builtin(
+                    aether_air::Builtin::Par(_) | aether_air::Builtin::ThreadScope
+                ),
                 ..
             }
         )
@@ -532,6 +537,7 @@ pub fn codegen_for<'ctx>(
         decoders: HashMap::new(),
         debugs: HashMap::new(),
         frames: HashMap::new(),
+        vtables: Vec::new(),
         threads: uses_par(air),
         counts_cycles: target != Target::Host,
         dwarf: None,
@@ -544,6 +550,7 @@ pub fn codegen_for<'ctx>(
     }
     cg.frame_types().map_err(|e| backend::Error::new(e.0))?;
     cg.declare_functions();
+    cg.declare_vtables();
     cg.declare_systems().map_err(|e| backend::Error::new(e.0))?;
     for (i, f) in air.functions.iter().enumerate() {
         let done = match f.kind {
@@ -602,6 +609,8 @@ pub(crate) struct Codegen<'ctx, 'm> {
     pub debugs: HashMap<Ty, FunctionValue<'ctx>>,
     /// The frame of each async function: `{ i32 state, the frame's locals }`.
     pub frames: HashMap<FnId, StructType<'ctx>>,
+    /// Each vtable: a constant array of its methods' addresses (SPEC F.12).
+    pub vtables: Vec<GlobalValue<'ctx>>,
     /// The program uses `par`, so threads may add to the cycle count at
     /// once (see `func.rs`).
     pub threads: bool,
@@ -613,6 +622,25 @@ pub(crate) struct Codegen<'ctx, 'm> {
 }
 
 impl<'ctx> Codegen<'ctx, '_> {
+    /// Each vtable, as a constant array of function addresses.
+    fn declare_vtables(&mut self) {
+        for (i, v) in self.air.vtables.iter().enumerate() {
+            let ptrs: Vec<_> = v
+                .methods
+                .iter()
+                .map(|f| self.fns[f.0 as usize].as_global_value().as_pointer_value())
+                .collect();
+            let init = self.ptr().const_array(&ptrs);
+            let g = self
+                .module
+                .add_global(init.get_type(), None, &format!("aether.vtable.{i}"));
+            g.set_initializer(&init);
+            g.set_constant(true);
+            g.set_linkage(Linkage::Private);
+            self.vtables.push(g);
+        }
+    }
+
     fn declare_functions(&mut self) {
         let zeroext = self
             .ctx

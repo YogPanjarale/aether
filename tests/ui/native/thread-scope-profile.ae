@@ -1,0 +1,12 @@
+//@ check-fail
+// `thread.scope` is for native programs (SPEC F.11), like `par`.
+
+@profile(realtime)
+system S {
+    task t every 10 ms {
+        var a = 0
+        thread.scope(|s| {
+            s.spawn(|| { a = 1 })
+        })
+    }
+}

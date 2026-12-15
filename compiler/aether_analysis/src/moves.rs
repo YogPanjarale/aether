@@ -97,8 +97,30 @@ struct Mv<'a> {
     conflicts: Vec<(Span, Span)>,
     /// Each `par` body around the code, innermost last (SPEC E.16).
     pars: Vec<Par>,
+    /// Each closure around the code, innermost last.
+    closures: Vec<ClosureCx>,
     /// The function's type parameters' bounds: `T: Copy` values are copied.
     bounds: &'a [Vec<Bound>],
+}
+
+/// Whether a type holds a borrow (or a closure, which may hold some).
+fn holds_ref(t: &Ty) -> bool {
+    match t {
+        Ty::Ref { .. } => true,
+        Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().any(holds_ref),
+        Ty::Array(t, _) | Ty::Option(t) | Ty::Full(t) | Ty::OutOfMemory(t) => holds_ref(t),
+        Ty::Result(a, b) => holds_ref(a) || holds_ref(b),
+        _ => false,
+    }
+}
+
+/// A closure body being checked (SPEC F.9).
+struct ClosureCx {
+    /// Its parameters and the locals declared in it.
+    declared: HashSet<LocalId>,
+    /// What it does with places declared outside it: the place, whether it
+    /// changes it, and where.
+    uses: Vec<(Place, bool, Span)>,
 }
 
 /// A `par` body being checked.
@@ -113,6 +135,12 @@ struct Par {
     /// What it does with places declared outside it: the place, whether
     /// it changes it, where, and in which statement.
     uses: Vec<(Place, bool, Span, usize)>,
+    /// For `thread.scope` (SPEC F.11): where each thread was spawned, and
+    /// whether it's spawned more than once (in a loop or a closure). The
+    /// scope's closure is thread 0. `None` for `par`.
+    spawns: Option<Vec<(Span, bool)>>,
+    /// How many closures were open where the scope started.
+    depth: usize,
 }
 
 pub(crate) fn function<'a>(
@@ -163,6 +191,7 @@ impl<'a> Mv<'a> {
             borrows: Vec::new(),
             conflicts: Vec::new(),
             pars: Vec::new(),
+            closures: Vec::new(),
             bounds: &[],
         }
     }
@@ -396,6 +425,25 @@ impl<'a> Mv<'a> {
                 Root::Local(l) => self.pars.last().is_some_and(|inner| !inner.declared.contains(&l)),
                 Root::SelfValue => !self.pars.is_empty(),
             };
+            let captured = match p.root {
+                Root::Local(l) => self.closures.last().is_some_and(|c| !c.declared.contains(&l)),
+                Root::SelfValue => !self.closures.is_empty(),
+            };
+            if captured {
+                let name = self.place_name(&p);
+                if let Some(i) = self.error(
+                    e.span,
+                    "E0306",
+                    format!("cannot move `{name}` out of a closure"),
+                    &format!("moves a `{}` declared outside the closure", self.show(&t)),
+                ) {
+                    self.add(i, |d| {
+                        d.note("a closure borrows what it uses from around it, and may be called more than once")
+                            .help("borrow it with `&` instead, or move it before the closure and pass it in as a parameter")
+                    });
+                }
+                return;
+            }
             if outer {
                 let name = self.place_name(&p);
                 if let Some(i) = self.error(
@@ -542,9 +590,33 @@ impl<'a> Mv<'a> {
                 self.release(mark);
             }
             ExprKind::Await(x) => self.walk(x),
+            ExprKind::MethodCall { receiver, name, args }
+                if name.name == "scope"
+                    && matches!(
+                        self.res.get(self.file, strip(receiver).span),
+                        Some(Res::Prelude(p)) if p.name == "thread"
+                    ) =>
+            {
+                self.thread_scope(e, args);
+            }
+            ExprKind::MethodCall { receiver, name, args }
+                if name.name == "spawn" && matches!(self.ty(receiver), Some(Ty::Scope)) =>
+            {
+                self.read(receiver);
+                self.spawn(name, args);
+            }
             ExprKind::MethodCall { receiver, name, args } => {
                 let key = (self.file, e.span.lo, e.span.hi);
-                if self.types.consumes.contains(&key) {
+                // An iterator chain (SPEC F.10): what `xs.iter()` and each
+                // adapter borrow lasts until the method that uses the
+                // iterator up, since the whole chain runs as one loop.
+                let iter = |t: Option<Ty>| matches!(t, Some(Ty::Iter(_)));
+                let stage = iter(self.ty(e));
+                let on_iter = iter(self.ty(receiver));
+                let chain = self.mark();
+                if stage && !on_iter {
+                    self.borrow(e, false, receiver);
+                } else if self.types.consumes.contains(&key) {
                     self.value(receiver);
                 } else {
                     self.read(receiver);
@@ -583,7 +655,13 @@ impl<'a> Mv<'a> {
                 if self.types.mutates.contains(&key) {
                     self.access(receiver, Access::Exclusive);
                 }
-                self.release(mark);
+                if stage {
+                    self.lasting(chain, Lasts::Chain);
+                } else if on_iter {
+                    self.release(chain);
+                } else {
+                    self.release(mark);
+                }
             }
             ExprKind::Index { base, index } => {
                 self.within(base);
@@ -624,6 +702,7 @@ impl<'a> Mv<'a> {
             }
             ExprKind::ArrayRepeat { value, .. } => self.value(value),
             ExprKind::Block(b) => self.block(b),
+            ExprKind::Closure(c) => self.closure(e, c),
             ExprKind::Par(b) => {
                 self.enter_par(e.span, true);
                 for (k, s) in b.stmts.iter().enumerate() {
@@ -826,6 +905,9 @@ impl<'a> Mv<'a> {
         if let Some(inner) = self.pars.last_mut() {
             inner.declared.extend(locals.iter().copied());
         }
+        if let Some(inner) = self.closures.last_mut() {
+            inner.declared.extend(locals.iter().copied());
+        }
         if let Some(s) = &mut self.state {
             s.retain(|m| !matches!(m.place.root, Root::Local(l) if locals.contains(&l)));
         }
@@ -902,16 +984,95 @@ impl<'a> Mv<'a> {
             declared: HashSet::new(),
             stmt: 0,
             uses: Vec::new(),
+            spawns: None,
+            depth: self.closures.len(),
         });
+    }
+
+    /// `thread.scope(f)` (SPEC F.11): checked like `par { }`, with the
+    /// scope's closure and each spawned closure as threads.
+    fn thread_scope(&mut self, call: &Expr, args: &[Arg]) {
+        self.enter_par(call.span, true);
+        if let Some(p) = self.pars.last_mut() {
+            p.start = Span::new(
+                call.span.lo as usize,
+                (call.span.lo + 12).min(call.span.hi) as usize,
+            );
+            p.spawns = Some(vec![(call.span, false)]);
+        }
+        let mark = self.mark();
+        for a in args {
+            self.arg(&a.value);
+        }
+        self.lasting(mark, Lasts::Call);
+        self.release(mark);
+        self.leave_par();
+    }
+
+    /// `s.spawn(f)`: `f` runs on a thread of its own.
+    fn spawn(&mut self, name: &Ident, args: &[Arg]) {
+        let many = !self.loops.is_empty()
+            || self
+                .pars
+                .last()
+                .is_some_and(|p| self.closures.len() > p.depth + 1);
+        let before = match self.pars.last_mut() {
+            Some(Par {
+                spawns: Some(s),
+                stmt,
+                ..
+            }) => {
+                s.push((name.span, many));
+                let before = *stmt;
+                *stmt = s.len() - 1;
+                Some(before)
+            }
+            _ => None,
+        };
+        let mark = self.mark();
+        for a in args {
+            self.arg(&a.value);
+        }
+        self.lasting(mark, Lasts::Call);
+        self.release(mark);
+        if let (Some(b), Some(p)) = (before, self.pars.last_mut()) {
+            p.stmt = b;
+        }
     }
 
     /// Records a use of a place inside a `par` body, if it was declared
     /// outside it.
     pub(super) fn par_use(&mut self, p: &Place, kind: Access, span: Span) {
+        if let Some(c) = self.closures.last_mut()
+            && !matches!(p.root, Root::Local(l) if c.declared.contains(&l))
+        {
+            let writes = matches!(kind, Access::Exclusive | Access::Assign | Access::Move);
+            c.uses.push((p.clone(), writes, span));
+        }
         let Some(inner) = self.pars.last_mut() else { return };
         if let Root::Local(l) = p.root
             && inner.declared.contains(&l)
         {
+            // In a spawned thread, what's declared in the scope is a copy
+            // (SPEC F.11): changing it would change only the copy.
+            let copied = inner.spawns.is_some()
+                && inner.stmt != 0
+                && matches!(kind, Access::Exclusive | Access::Assign | Access::Move)
+                && !self.closures.last().is_some_and(|c| c.declared.contains(&l));
+            if copied {
+                let name = self.place_name(p);
+                if let Some(i) = self.error(
+                    span,
+                    "E1502",
+                    format!("a spawned thread can't change `{name}`, which it copies"),
+                    "changed here",
+                ) {
+                    self.add(i, |d| {
+                        d.note("what's declared inside `thread.scope` is copied into each thread that uses it")
+                            .help("declare it before `thread.scope` to share it, or change a variable of the thread's own")
+                    });
+                }
+            }
             return;
         }
         let writes = matches!(kind, Access::Exclusive | Access::Assign);
@@ -928,6 +1089,53 @@ impl<'a> Mv<'a> {
                 continue;
             }
             let name = self.place_name(p);
+            if let Some(spawns) = &par.spawns {
+                let many = spawns.get(*stmt).filter(|s| s.1).map(|s| s.0);
+                if let Some(at_spawn) = many
+                    && *writes
+                {
+                    reported.push(p.clone());
+                    if let Some(d) = self.error(
+                        *at,
+                        "E1502",
+                        format!("`{name}` is mutated from several threads at once"),
+                        &format!("needs `&var {name}`, which only one thread may hold"),
+                    ) {
+                        self.secondary(d, at_spawn, "this spawns a thread more than once");
+                        self.add(d, |d| {
+                            d.help("to change one element of an array per thread, use `par for x in &var xs`; otherwise give each thread its own variable, declared before `thread.scope`")
+                        });
+                    }
+                    continue;
+                }
+                let other = par.uses[..i]
+                    .iter()
+                    .find(|(q, w, _, s)| s != stmt && (q.within(p) || p.within(q)) && (*w || *writes));
+                let Some((_, other_writes, other_at, _)) = other else {
+                    continue;
+                };
+                reported.push(p.clone());
+                let label = if *writes { "changed here" } else { "used here" };
+                let other_label = if *other_writes {
+                    "changed here, by another thread"
+                } else {
+                    "used here, by another thread"
+                };
+                let other_at = *other_at;
+                if let Some(d) = self.error(
+                    *at,
+                    "E1502",
+                    format!("`{name}` is mutated from several threads at once"),
+                    label,
+                ) {
+                    self.secondary(d, other_at, other_label);
+                    self.add(d, |d| {
+                        d.note("each spawned closure runs on a thread of its own, at the same time as the rest of the scope's closure")
+                            .help("change it in one thread only, and use it after `thread.scope`")
+                    });
+                }
+                continue;
+            }
             if !par.block {
                 if !writes {
                     continue;
@@ -988,6 +1196,92 @@ impl<'a> Mv<'a> {
                 }
                 outer.uses.push((p, writes, at, outer.stmt));
             }
+        }
+    }
+
+    /// `|params| body` (SPEC F.9). The body is checked like a function's,
+    /// with what it uses from around it recorded; then the closure borrows
+    /// each of those variables, exclusively if the body changes it, for as
+    /// long as a borrow written in its place would last.
+    fn closure(&mut self, e: &Expr, c: &Closure) {
+        // Like a function, a closure can't return a borrow: what it
+        // borrows could be moved while the result lives on.
+        let ret = match self.ty(e) {
+            Some(Ty::Fn { ret, .. }) => Some(*ret),
+            Some(Ty::Ref { inner, .. }) => match *inner {
+                Ty::Fn { ret, .. } => Some(*ret),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(r) = ret
+            && holds_ref(&r)
+        {
+            let shown = self.show(&r);
+            if let Some(i) = self.error(
+                e.span,
+                "E0190",
+                "a closure can't return a borrow in M1".into(),
+                &format!("returns `{shown}`"),
+            ) {
+                self.add(i, |d| {
+                    d.help("return the value itself, or a copy of what you need")
+                });
+            }
+        }
+        let declared = c
+            .params
+            .iter()
+            .filter_map(|p| match self.res.get(self.file, p.name.span) {
+                Some(Res::Local(l)) => Some(l),
+                _ => None,
+            })
+            .collect();
+        self.closures.push(ClosureCx {
+            declared,
+            uses: Vec::new(),
+        });
+        // The body runs when the closure is called, not here: its moves and
+        // borrows are its own, and the borrows live around it are checked
+        // against the closure's own below.
+        let state = self.state.clone();
+        let borrows = std::mem::take(&mut self.borrows);
+        let loops = std::mem::take(&mut self.loops);
+        self.value(&c.body);
+        self.state = state;
+        self.borrows = borrows;
+        self.loops = loops;
+        let Some(cx) = self.closures.pop() else { return };
+        if let Some(outer) = self.closures.last_mut() {
+            for (p, w, at) in &cx.uses {
+                if !matches!(p.root, Root::Local(l) if outer.declared.contains(&l)) {
+                    outer.uses.push((p.clone(), *w, *at));
+                }
+            }
+        }
+        // Each variable is borrowed whole: the environment holds a borrow
+        // of it.
+        let mut whole: Vec<(Place, bool, Span)> = Vec::new();
+        for (p, writes, at) in cx.uses {
+            let root = Place {
+                root: p.root,
+                path: Vec::new(),
+            };
+            match whole.iter_mut().find(|(q, _, _)| *q == root) {
+                Some((_, w, used)) => {
+                    if writes && !*w {
+                        *w = true;
+                        *used = at;
+                    }
+                }
+                None => whole.push((root, writes, at)),
+            }
+        }
+        if self.state.is_none() {
+            return;
+        }
+        for (p, writes, used) in whole {
+            self.capture(p, writes, e.span, used);
         }
     }
 

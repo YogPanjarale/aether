@@ -1,6 +1,7 @@
 //! `par for` and `par { }` (SPEC E.16): compiled code passes the body as a
 //! function of an environment and an index, and [`aether_rt_par`] runs it
-//! once for each index.
+//! once for each index. `thread.scope` (SPEC F.11) queues the threads its
+//! closure spawns, then runs them the same way.
 //!
 //! In the simulator and on Linux the indices are shared out between scoped
 //! threads, one per core at most: the call returns when every thread has
@@ -153,6 +154,73 @@ pub unsafe extern "C" fn aether_rt_par(n: u64, body: Body, env: *mut u8) -> u8 {
     }
 }
 
+/// The closure of `thread.scope` (SPEC F.11): `(env, scope) -> raised`.
+#[cfg(any(feature = "sim", feature = "os"))]
+pub type ScopeBody = unsafe extern "C" fn(*mut u8, usize) -> bool;
+
+/// A spawned closure: `env -> raised`.
+#[cfg(any(feature = "sim", feature = "os"))]
+pub type Spawned = unsafe extern "C" fn(*mut u8) -> bool;
+
+/// The threads a scope's closure spawned, each with a copy of its
+/// environment.
+#[cfg(any(feature = "sim", feature = "os"))]
+struct Scope {
+    spawned: std::vec::Vec<(Spawned, std::vec::Vec<u128>)>,
+}
+
+/// Runs spawned thread `i` of the scope at `env`, for [`aether_rt_par`].
+#[cfg(any(feature = "sim", feature = "os"))]
+unsafe extern "C" fn spawned(env: *mut u8, i: u64) -> bool {
+    let scope = unsafe { &*(env as *const Scope) };
+    let (f, copy) = &scope.spawned[i as usize];
+    unsafe { f(copy.as_ptr() as *mut u8) }
+}
+
+/// `thread.scope(f)`: calls `f` with a handle to a new scope, then runs the
+/// threads it spawned, as [`aether_rt_par`] runs indices, and returns when
+/// they have all finished. Returns 1, with the fault recorded, if `f` raised
+/// (the threads it spawned don't run then) or any thread did (the one
+/// spawned first).
+///
+/// # Safety
+///
+/// Called by compiled code: `body` is the scope's closure and `env` its
+/// environment.
+#[cfg(any(feature = "sim", feature = "os"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_scope(body: ScopeBody, env: *mut u8) -> u8 {
+    let mut scope = Scope {
+        spawned: std::vec::Vec::new(),
+    };
+    if unsafe { body(env, &mut scope as *mut Scope as usize) } {
+        return 1;
+    }
+    let n = scope.spawned.len() as u64;
+    if n == 0 {
+        return 0;
+    }
+    unsafe { aether_rt_par(n, spawned, &mut scope as *mut Scope as *mut u8) }
+}
+
+/// `s.spawn(f)`: queues `f` in the scope, with a copy of the `size` bytes
+/// of its environment at `env` (null when it has none).
+///
+/// # Safety
+///
+/// Called by compiled code, from the scope's closure: `scope` is the handle
+/// it was given.
+#[cfg(any(feature = "sim", feature = "os"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_spawn(scope: usize, f: Spawned, env: *const u8, size: u64) {
+    let scope = unsafe { &mut *(scope as *mut Scope) };
+    let mut copy = std::vec![0u128; (size as usize).div_ceil(16).max(1)];
+    if !env.is_null() && size > 0 {
+        unsafe { core::ptr::copy_nonoverlapping(env, copy.as_mut_ptr() as *mut u8, size as usize) };
+    }
+    scope.spawned.push((f, copy));
+}
+
 #[cfg(all(test, feature = "sim"))]
 mod tests {
     use core::sync::atomic::{AtomicU64, Ordering};
@@ -179,6 +247,28 @@ mod tests {
         let raised = unsafe { aether_rt_par(1000, add, &sum as *const _ as *mut u8) };
         assert_eq!(raised, 0);
         assert_eq!(sum.load(Ordering::Relaxed), 999 * 1000 / 2);
+    }
+
+    unsafe extern "C" fn add_copy(env: *mut u8) -> bool {
+        let (sum, n) = unsafe { *(env as *const (*const AtomicU64, u64)) };
+        unsafe { &*sum }.fetch_add(n, Ordering::Relaxed);
+        false
+    }
+
+    unsafe extern "C" fn spawn_four(env: *mut u8, scope: usize) -> bool {
+        for n in 1..=4u64 {
+            let e = (env as *const AtomicU64, n);
+            unsafe { aether_rt_spawn(scope, add_copy, &e as *const _ as *const u8, 16) };
+        }
+        false
+    }
+
+    #[test]
+    fn a_scope_runs_what_it_spawned_with_copies() {
+        let sum = AtomicU64::new(0);
+        let raised = unsafe { aether_rt_scope(spawn_four, &sum as *const _ as *mut u8) };
+        assert_eq!(raised, 0);
+        assert_eq!(sum.load(Ordering::Relaxed), 10);
     }
 
     #[test]

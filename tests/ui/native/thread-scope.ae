@@ -1,0 +1,65 @@
+//@ run-pass
+//@ run-for: 25ms
+// Scoped threads (SPEC F.11): two threads each setting a variable of
+// their own; two setting different fields of one struct, with a copy of a
+// value declared inside the scope; an iterator chain in a thread; and on
+// the second round, threads spawned in a loop, each with its own `i`, of
+// which two raise: the fault of the one spawned first is raised where the
+// scope is. Logging happens after each scope, so the output doesn't
+// depend on how the threads interleave.
+
+@fault
+enum Job {
+    Bad(Int32)
+}
+
+struct Pair { left: Int32; right: Int32 }
+
+fn work(i: Int32) -> Int32 { i * i }
+
+fn check(i: Int32) uses raise(Job) {
+    if i == 2 or i == 3 {
+        raise Job.Bad(i)
+    }
+}
+
+@profile(native)
+system S {
+    task t every 10 ms
+        state round: UInt8 = 0
+        on fault restart
+    {
+        round += 1
+        var a = 0
+        var b = 0
+        thread.scope(|s| {
+            s.spawn(|| { a = work(2) })
+            s.spawn(|| { b = work(3) })
+        })
+        log.info("a = {a}, b = {b}")
+
+        let xs = [1, 2, 3, 4]
+        var p = Pair { left: 0, right: 0 }
+        thread.scope(|s| {
+            let extra = 10
+            s.spawn(|| { p.left = xs[0] + xs[1] + extra })
+            s.spawn(|| { p.right = xs[2] + xs[3] + extra })
+        })
+        log.info("pair {p.left} {p.right}")
+
+        var evens = 0
+        thread.scope(|s| {
+            s.spawn(|| { evens = xs.iter().filter(|x| x % 2 == 0).sum() })
+        })
+        log.info("evens {evens}")
+
+        if round == 2 {
+            thread.scope(|s| {
+                for i in 0..4 {
+                    s.spawn(|| check(i))
+                }
+            })
+        }
+        log.info("round {round} done")
+    }
+}

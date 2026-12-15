@@ -1,0 +1,25 @@
+//@ check-fail
+// Closures that borrow can't be returned or kept in a struct, and a
+// channel can't carry function values (SPEC F.9).
+
+fn ret_closure(n: Int32) -> &fn(Int32) -> Int32 {
+    |x| x + n
+}
+
+struct Keep { f: &fn(Int32) -> Int32 }
+
+fn double(x: Int32) -> Int32 { x * 2 }
+
+struct Job { run: fn(Int32) -> Int32 }
+
+@profile(realtime)
+system Sys {
+    channel jobs: Channel<Job, capacity = 4, overflow = reject>
+
+    task t every 1 s {
+        let y = double(2)
+        let _ = jobs.tx.send(Job { run: double })
+        log.info("{y}")
+    }
+}
+

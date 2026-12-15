@@ -627,6 +627,9 @@ fn generic_functions_build_for_the_board_and_the_browser() {
     let out = String::from_utf8_lossy(&node.stdout);
     assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
     assert!(out.contains("info main: answer 42 true"), "{out}");
+    assert!(out.contains("info main: closure 44 44"), "{out}");
+    assert!(out.contains("info main: odd 9"), "{out}");
+    assert!(out.contains("info main: dyn 7"), "{out}");
 }
 
 /// Every program in `examples/shrike/` builds for the board.
@@ -2019,6 +2022,53 @@ fn the_store_example_acknowledges_only_durable_readings() {
             "info store: acknowledged: 5 readings on disk",
         ]
     );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn thread_scope_runs_on_threads_on_the_simulator_and_linux() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/scope.ae");
+    let dir = std::env::temp_dir().join(format!("aether-scope-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // The threads' lines come in any order: sorted, they must all be there.
+    let messages = |text: &str| -> Vec<String> {
+        let mut m: Vec<String> = text
+            .lines()
+            .filter_map(|l| l.split_once("] ").map(|(_, m)| m.to_string()))
+            .filter(|m| !m.starts_with("finished"))
+            .collect();
+        m.sort();
+        m
+    };
+    let mut want: Vec<String> = (0..4).map(|k| format!("info t: thread {k}")).collect();
+    // The sum of 0..2,000,000, and of every fourth number from 0.
+    want.push("info t: total 1999999000000, first 499999000000".into());
+    want.sort();
+    let sim = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["sim", file, "--for", "1s"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(sim.status.success(), "{}", String::from_utf8_lossy(&sim.stderr));
+    assert_eq!(messages(&String::from_utf8_lossy(&sim.stdout)), want);
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["build", "--out-dir", "out", file])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    for _ in 0..3 {
+        let linux = Command::new(dir.join("out/scope"))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert_eq!(linux.status.code(), Some(0));
+        assert_eq!(messages(&String::from_utf8_lossy(&linux.stdout)), want);
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

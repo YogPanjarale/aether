@@ -1392,6 +1392,10 @@ impl Subst<'_> {
                 self.ty(b);
             }
             Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter_mut().for_each(|t| self.ty(t)),
+            Ty::Fn { params, ret } => {
+                params.iter_mut().for_each(|t| self.ty(t));
+                self.ty(ret);
+            }
             // `Buf<Bool, 2>`'s `2`.
             Ty::Value(c) => self.set(c),
             _ => {}

@@ -168,7 +168,39 @@ impl Validator<'_> {
     fn rvalue(&mut self, rv: &Rvalue) -> Option<Ty> {
         Some(match rv {
             Rvalue::Use(o) => self.operand(o)?,
+            Rvalue::Closure { func, env } => {
+                if let Some(e) = env
+                    && !matches!(self.operand(e)?, Ty::Ref { .. })
+                {
+                    self.problem("a closure's environment that isn't a reference");
+                }
+                let g = self.m.functions.get(func.0 as usize)?;
+                if g.params == 0 || !matches!(g.locals[1].ty, Ty::Ref { .. }) {
+                    let name = g.name.clone();
+                    self.problem(format_args!(
+                        "`{name}` is used as a closure, but takes no environment"
+                    ));
+                    return None;
+                }
+                Ty::Fn {
+                    params: (2..=g.params).map(|i| g.locals[i as usize].ty.clone()).collect(),
+                    ret: Box::new(g.ret().clone()),
+                }
+            }
             Rvalue::Ref { mutable, place } => Ty::reference(*mutable, self.place(place)?),
+            Rvalue::DynRef {
+                mutable,
+                place,
+                vtable,
+            } => {
+                self.place(place)?;
+                let Some(v) = self.m.vtables.get(vtable.0 as usize) else {
+                    self.problem(format_args!("vtable {} doesn't exist", vtable.0));
+                    return None;
+                };
+                let name = v.name.split(" for ").next().unwrap_or_default().to_string();
+                Ty::reference(*mutable, Ty::Dyn(name))
+            }
             Rvalue::Subslice {
                 mutable,
                 place,
@@ -405,6 +437,31 @@ impl Validator<'_> {
                 }
                 if let Callee::Start(id) | Callee::Poll(id) = callee {
                     self.coroutine_call(callee, *id, &ts, dest_ty.as_ref());
+                }
+                if let Callee::Value(o) = callee {
+                    match self.operand(o) {
+                        Some(Ty::Fn { params, ret }) => {
+                            if params.len() != ts.len() {
+                                self.problem(format_args!(
+                                    "a function value takes {} arguments, given {}",
+                                    params.len(),
+                                    ts.len()
+                                ));
+                            } else {
+                                for (p, a) in params.iter().zip(&ts) {
+                                    self.expect(p, a, "argument to a function value");
+                                }
+                            }
+                            if let Some(d) = &dest_ty {
+                                self.expect(d, &ret, "result of a function value");
+                            }
+                        }
+                        Some(t) => {
+                            let shown = self.show(&t);
+                            self.problem(format_args!("a call of `{shown}`, which isn't a function"));
+                        }
+                        None => {}
+                    }
                 }
                 if let Callee::Fn(id) = callee {
                     match self.m.functions.get(id.0 as usize) {
@@ -817,6 +874,31 @@ impl Validator<'_> {
                     _ => self.problem(format_args!("`par` with a body that isn't `(env, usize) -> ()`")),
                 }
                 ("par", vec![W::AnyRef, W::Int], W::T(unit()))
+            }
+            Builtin::ThreadScope => (
+                "thread_scope",
+                vec![W::T(Ty::Fn {
+                    params: vec![Ty::Int(IntTy::Size)],
+                    ret: Box::new(unit()),
+                })],
+                W::T(unit()),
+            ),
+            Builtin::Spawn(id) => {
+                match self.m.functions.get(id.0 as usize) {
+                    Some(g) if g.params == 1 && g.ret().is_unit() && g.frame.is_none() => {}
+                    _ => self.problem(format_args!("`spawn` of a closure that isn't `(env) -> ()`")),
+                }
+                (
+                    "spawn",
+                    vec![
+                        W::T(Ty::Int(IntTy::Size)),
+                        W::T(Ty::Fn {
+                            params: Vec::new(),
+                            ret: Box::new(unit()),
+                        }),
+                    ],
+                    W::T(unit()),
+                )
             }
             Builtin::Encode(id) => (
                 "encode",

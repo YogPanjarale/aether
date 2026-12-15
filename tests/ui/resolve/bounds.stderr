@@ -30,13 +30,13 @@ error[E0111]: cannot find trait `Shapes` in this module
    |
 help: a similar name exists: `Shape`
 
-error[E0190]: the built-in trait `Default` can't be a bound yet
+error[E0190]: the built-in trait `Clone` can't be a bound yet
   --> tests/ui/resolve/bounds.ae:14:9
    |
-14 | fn g<T: Default>(x: T) {}
-   |         ^^^^^^^ a built-in trait
+14 | fn g<T: Clone>(x: T) {}
+   |         ^^^^^ a built-in trait
    |
-help: the built-in bounds are `Copy`, `Eq`, `Ord`, `Debug`, `Hash` and `Numeric`
+help: the built-in bounds are `Copy`, `Eq`, `Ord`, `Debug`, `Hash`, `Numeric` and `Default`
 
 error[E0111]: `U` is not a type parameter of `h`
   --> tests/ui/resolve/bounds.ae:15:21

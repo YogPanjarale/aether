@@ -1,5 +1,6 @@
 //! `impl Trait for Type`: each block must give every method the trait
-//! declares, with the trait's signature, and no more effects (SPEC F.5).
+//! declares, except those with a default body, with the trait's signature,
+//! and no more effects (SPEC F.5).
 
 use std::collections::HashMap;
 
@@ -33,6 +34,20 @@ pub fn project(
     }
 }
 
+/// Whether a trait's method can be called through `&dyn Trait` (SPEC
+/// F.12): it takes `&self` or `&var self`, isn't async, and has no type
+/// parameters of its own and no `Self` (or associated type) elsewhere in
+/// its signature, since the type behind the reference isn't known.
+pub fn dispatchable(sig: &FnSig) -> bool {
+    matches!(
+        sig.self_param,
+        Some(aether_syntax::ast::SelfParam::Ref | aether_syntax::ast::SelfParam::RefVar)
+    ) && !sig.is_async
+        && sig.generics.len() == 1
+        && !sig.ret.has_params()
+        && sig.params.iter().all(|(_, t)| !t.has_params())
+}
+
 /// Checks every `impl` block against its trait. Runs after constant
 /// evaluation, so lengths in the signatures are values and compare exactly.
 pub fn check_impls(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
@@ -44,6 +59,11 @@ pub fn check_impls(program: &Program, res: &Resolution, types: &Types) -> Vec<Di
     };
     for imp in &res.impls {
         cx.impl_(imp);
+    }
+    let mut defaults: Vec<_> = res.default_impls.iter().collect();
+    defaults.sort_by_key(|(_, at)| **at);
+    for (&owner, &(file, index)) in defaults {
+        cx.default_impl(owner, file, index);
     }
     cx.diags
 }
@@ -111,6 +131,84 @@ impl<'a> Check<'a> {
             decl,
             sig,
         })
+    }
+
+    /// `impl Default for T` (SPEC F.7): just `fn default() -> Self`, with
+    /// no effects, since `T.default()` in generic code can't declare any.
+    fn default_impl(&mut self, owner: DefId, file: FileId, index: usize) {
+        let top = &self.program.file(file).ast.items[index];
+        let ItemKind::Extend {
+            ty,
+            items,
+            trait_: Some(trait_name),
+            ..
+        } = &top.kind
+        else {
+            return;
+        };
+        let name = &ty.name;
+        let want = format!("fn default() -> {name}");
+        let self_ty = Ty::Adt(owner, lower::self_args(self.program, file, top.span));
+        let mut found = false;
+        for m in items {
+            let ItemKind::Fn(decl) = &m.kind else {
+                let i = self.error(
+                    file,
+                    m.span,
+                    "`Default` has no associated types".into(),
+                    "not in `Default`",
+                );
+                self.help(i, format!("write just `{want} {{ ... }}`"));
+                continue;
+            };
+            if decl.name.name != "default" {
+                let i = self.error(
+                    file,
+                    decl.name.span,
+                    format!("`{}` is not a method of `Default`", decl.name.name),
+                    "not in `Default`",
+                );
+                self.help(i, format!("move it to `extend {name} {{ ... }}`"));
+                continue;
+            }
+            found = true;
+            let Some(id) = self.res.def_at(file, decl.name.span) else {
+                continue;
+            };
+            let Some(ItemSig::Fn(sig)) = self.types.items.get(&id) else {
+                continue;
+            };
+            let right = decl.self_param.is_none()
+                && decl.params.is_empty()
+                && decl.generics.is_empty()
+                && !decl.is_async
+                && (sig.ret == self_ty || sig.ret.is_error());
+            if !right {
+                let i = self.error(
+                    file,
+                    decl.name.span,
+                    "`default` doesn't have the signature `Default` declares".into(),
+                    "a different signature",
+                );
+                self.help(i, format!("write `{want} {{ ... }}`"));
+            } else if !decl.effects.is_empty() {
+                let at = decl.effects.first().map_or(decl.name.span, |e| e.name.span);
+                let i = self.error(file, at, "`default` can't have effects".into(), "an effect");
+                self.help(
+                    i,
+                    "`T.default()` is called in generic code that can't declare them".into(),
+                );
+            }
+        }
+        if !found {
+            let i = self.error(
+                file,
+                trait_name.span,
+                format!("`{name}` doesn't implement all of `Default`: the method `default`"),
+                "missing `default`",
+            );
+            self.help(i, format!("add `{want} {{ ... }}`"));
+        }
     }
 
     fn impl_(&mut self, imp: &Impl) {
@@ -209,6 +307,8 @@ impl<'a> Check<'a> {
             .iter()
             .copied()
             .filter(|&d| !given.contains(&self.res.def(d).name.as_str()))
+            // A method with a default body may be left out.
+            .filter(|&d| !self.method(d).is_some_and(|m| m.decl.has_body))
             .collect();
         if missing.is_empty() {
             return;

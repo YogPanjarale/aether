@@ -505,6 +505,11 @@ impl Fb<'_, '_> {
             self.drain_loop(pat, ch, iter, body);
             return;
         }
+        // An iterator chain (SPEC F.10).
+        if let aether_types::Ty::Iter(_) = self.src(iter) {
+            self.chain_for(pat, iter, body);
+            return;
+        }
         // Collections: elements by index.
         let src = self.src(iter);
         let (by_ref, coll) = match (&src, &iter.kind) {
@@ -527,6 +532,22 @@ impl Fb<'_, '_> {
                 (None, self.deref_all(p))
             }
         };
+        self.index_loop(coll, by_ref, |fb, elem, _, _| {
+            fb.bind_irrefutable(pat, elem);
+            let u = fb.unit();
+            fb.block_into(u, body);
+        });
+    }
+
+    /// A loop over the elements of the collection at `coll`, by index:
+    /// `f` gets each element (a borrow of it when `by_ref` says so), the
+    /// block that steps to the next, and the loop's exit.
+    pub(super) fn index_loop(
+        &mut self,
+        coll: Place,
+        by_ref: Option<bool>,
+        f: impl FnOnce(&mut Self, Place, BlockId, BlockId),
+    ) {
         let size = Ty::Int(IntTy::Size);
         let n = self.temp(size.clone());
         let ty = self.place_ty(&coll);
@@ -594,7 +615,10 @@ impl Fb<'_, '_> {
                         at.clone(),
                         vec![r, Operand::Copy(Place::local(i))],
                     );
-                    Place::local(e)
+                    match by_ref {
+                        Some(_) => Place::local(e),
+                        None => Place::local(e).deref(),
+                    }
                 }
                 None => {
                     let item = coll.project(Proj::Index(i));
@@ -608,9 +632,7 @@ impl Fb<'_, '_> {
                     }
                 }
             };
-            fb.bind_irrefutable(pat, elem);
-            let u = fb.unit();
-            fb.block_into(u, body);
+            f(fb, elem, step, exit);
         });
         self.goto(step);
         self.switch_to(step);
@@ -629,9 +651,26 @@ impl Fb<'_, '_> {
 
     fn range_loop(&mut self, pat: &Pat, lo: &Expr, hi: &Expr, inclusive: bool, body: &ast::Block) {
         let ty = self.ty_of(lo);
-        let Ty::Int(it) = ty else { return };
         let lo = self.operand(lo);
-        let hi_v = self.operand(hi);
+        let hi = self.operand(hi);
+        self.range_loop_with(ty, lo, hi, inclusive, |fb, i, _, _| {
+            fb.bind_irrefutable(pat, i);
+            let u = fb.unit();
+            fb.block_into(u, body);
+        });
+    }
+
+    /// A loop over `lo..hi` (or `lo..=hi`): `f` gets each value, the block
+    /// that steps to the next, and the loop's exit.
+    pub(super) fn range_loop_with(
+        &mut self,
+        ty: Ty,
+        lo: Operand,
+        hi_v: Operand,
+        inclusive: bool,
+        f: impl FnOnce(&mut Self, Place, BlockId, BlockId),
+    ) {
+        let Ty::Int(it) = ty else { return };
         let hi = self.temp(ty.clone());
         self.assign(Place::local(hi), Rvalue::Use(hi_v));
         let i = self.temp(ty.clone());
@@ -656,11 +695,7 @@ impl Fb<'_, '_> {
             else_: exit,
         });
         self.switch_to(go);
-        self.loop_body(step, exit, None, |fb| {
-            fb.bind_irrefutable(pat, Place::local(i));
-            let u = fb.unit();
-            fb.block_into(u, body);
-        });
+        self.loop_body(step, exit, None, |fb| f(fb, Place::local(i), step, exit));
         self.goto(step);
         self.switch_to(step);
         if inclusive {

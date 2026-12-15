@@ -1,0 +1,51 @@
+//@ check-fail
+// Effects through closures and functions used as values (SPEC F.9): what
+// a closure's body does counts where the closure is written, and blocking
+// in it has no bound there (`E0402`); faults (`E0901`) and loops without a
+// bound (`E0504`) carry over; a public function declares them (`E0401`).
+
+import boards.SimSat
+import boards.SimSat.{Adc}
+
+@fault
+enum CalcFault { Negative }
+
+fn each(n: Int32, f: &fn(Int32)) {
+    for i in 0..4 { f(i + n) }
+}
+
+fn check(x: Int32) uses raise(CalcFault) {
+    if x < 0 { raise CalcFault.Negative }
+}
+
+fn spin(x: Int32) {
+    var y = x
+    loop { y += 1; if y > 100 { break } }
+}
+
+pub fn sum_reads(adc: &var Adc) -> UInt16 {
+    var total: UInt16 = 0
+    each(1, |i| { total += adc.read(0).or_raise(CalcFault.Negative) / 4 })
+    total
+}
+
+@profile(realtime)
+system Sys {
+    board = SimSat.take()
+
+    task reads every 10 ms
+        owns adc = board.adc1
+        on fault ignore
+    {
+        var last: UInt16 = 0
+        each(0, |i| { last = adc.read(0).or_raise(CalcFault.Negative) })
+    }
+
+    task raises every 10 ms {
+        each(-5, check)
+    }
+
+    task spins every 10 ms {
+        each(0, |i| spin(i))
+    }
+}

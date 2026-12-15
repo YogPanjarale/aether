@@ -1,0 +1,13 @@
+[7.48 us] info t: big 4 doubled 62 small 4 all_pos true any_neg false folded 69
+[7.53 us] info t: lowest 1
+[7.58 us] info t: first_big 5
+[7.63 us] info t: where_nine 5
+[10.15 us] info t: threes 18 none 0 squares 30
+[11.28 us] info t: seen 21
+[12.52 us] info t: evens 12
+[13.48 us] info t: hot 2 ids 6
+[14.55 us] info t: hottest 3
+[15.27 us] info t: hot ids 2
+[17.19 us] info t: vec 5 part 10
+[18.3 us] info t: kept 5
+[18.72 us] info t: full at 4

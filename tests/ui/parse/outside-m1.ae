@@ -4,10 +4,6 @@
 
 comptime assert size_of<Reading>() == 16
 
-fn update() {
-    status.with(|s| s.dropped += 1)
-}
-
 task blink every 500 ms { }
 
 fn still_parsed() { }

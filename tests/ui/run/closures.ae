@@ -1,0 +1,99 @@
+//@ run-pass
+// Function types and closures (SPEC F.9): a named function as a `fn`
+// value; closures with and without captures, typed from the expected
+// function type or from their annotations; `&fn` parameters in generic
+// functions over slices; a closure returning a struct; `fn` values in a
+// struct field and an array; a method's closure using `self`; nested
+// closures updating a captured `var`; `return` and `raise` inside a
+// closure; and `||`.
+
+@derive(Copy, Debug)
+struct Point { x: Int32; y: Int32 }
+
+@fault
+enum CalcFault { Negative }
+
+struct Handler { on_value: fn(Int32) -> Int32; name: Str }
+
+fn map_all<T: Copy>(xs: &var [T], f: &fn(T) -> T) {
+    for i in 0..xs.len() {
+        xs[i] = f(xs[i])
+    }
+}
+
+fn find<T: Copy>(xs: &[T], pred: &fn(T) -> Bool) -> T? {
+    for x in xs {
+        if pred(*x) { return Some(*x) }
+    }
+    None
+}
+
+fn neg(x: Int32) -> Int32 { 0 - x }
+
+fn double(x: Int32) -> Int32 { x * 2 }
+
+fn apply(f: fn(Int32) -> Int32, x: Int32) -> Int32 { f(x) }
+
+fn twice(f: &fn(Int32) -> Int32, x: Int32) -> Int32 { f(f(x)) }
+
+struct Scaler { k: Int32 }
+
+extend Scaler {
+    fn scale_all(&self, xs: &var [Int32]) {
+        map_all(xs, |x| x * self.k)
+    }
+}
+
+fn checked(x: Int32) -> Int32 uses raise(CalcFault) {
+    let f = |v: Int32| -> Int32 {
+        if v < 0 { raise CalcFault.Negative }
+        return v + 100
+    }
+    f(x)
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s
+        on fault ignore
+    {
+        var ps = [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }]
+        let dx = 10
+        map_all(&var ps, |p| Point { x: p.x + dx, y: p.y })
+        log.info("{ps:?}")
+        let big = find(&ps, |p| p.x > 12)
+        log.info("{big:?}")
+        let h = Handler { on_value: neg, name: "neg" }
+        let r = (h.on_value)(5)
+        log.info("{r} {h.name}")
+        let fs = [neg, |x: Int32| x + 1]
+        let (f0, f1) = (fs[0](2), fs[1](2))
+        log.info("{f0} {f1}")
+        var xs = [1, 2, 3]
+        let s = Scaler { k: 3 }
+        s.scale_all(&var xs)
+        log.info("{xs:?}")
+        var count = 0
+        {
+            let outer = |n: Int32| {
+                let inner = |m: Int32| { count += m }
+                inner(n)
+                inner(n)
+            }
+            outer(5)
+        }
+        log.info("{count}")
+        let ok = checked(5)
+        log.info("{ok}")
+        let one = || 1
+        let a = apply(double, 5)
+        let b = twice(|x| x + one(), 5)
+        let n = 10
+        let c = twice(|x| x + n, 1)
+        let g = |x: Int32| x * x
+        let d = g(7)
+        log.info("{a} {b} {c} {d}")
+        let bad = checked(-1)
+        log.info("unreachable {bad}")
+    }
+}

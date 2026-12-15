@@ -1,5 +1,6 @@
 [210 ns] info show: ints -5 18446744073709551615, float 0.25, true é obc
 [280 ns] info show: quantities 3.95 V 21.5 °C 50 Hz 1.5 s 250 us 0
 [460 ns] debug show: debug Sample { ch: 3, ok: true, state_of: Nominal } Seen(Sample { ch: 3, ok: true, state_of: Nominal }, -1) None Some(7) (1, "two") [1, 2, 3] "obc"
-[470 ns] warn show: braces { and }
-[480 ns] error show: levels end here
+[500 ns] debug show: units in debug 21.5 °C Reading { temp: 21.5 °C, after: 1.5 s }
+[510 ns] warn show: braces { and }
+[520 ns] error show: levels end here

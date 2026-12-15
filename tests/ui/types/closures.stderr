@@ -1,0 +1,50 @@
+error[E0201]: expected `fn(Int32) -> Int32`, found `&fn(Int32) -> Int32`
+  --> tests/ui/types/closures.ae:10:18
+   |
+10 |     Handler { f: |x| x + n }
+   |                  ^^^^^^^^^ this is `&fn(Int32) -> Int32`
+   |
+note: the closure uses `n` from around it, so it borrows it
+help: `fn(...)` is for functions and closures that use nothing from around them; a parameter that takes any closure is `&fn(...)`
+
+error[E0202]: `f` takes 2 arguments, but 1 was given
+  --> tests/ui/types/closures.ae:17:13
+   |
+17 |     let r = f(1)
+   |             ^^^^ `f` is `fn(Int32, Int32) -> Int32`
+
+error[E0190]: `first` is a generic function, so it can't be used as a value
+  --> tests/ui/types/closures.ae:18:13
+   |
+18 |     let g = first
+   |             ^^^^^ used as a value
+   |
+help: call it in a closure: `|x| first(x)`
+
+error[E0201]: the type of the closure's parameter `x` isn't known
+  --> tests/ui/types/closures.ae:19:17
+   |
+19 |     let h = |x| x
+   |                 ^ nothing decides its type
+   |
+help: write its type, as in `|x: Int32| ...`, or pass the closure where a function type is expected
+
+error[E0202]: this closure takes 2 parameters, but `fn(Int32) -> Int32` takes 1
+  --> tests/ui/types/closures.ae:20:33
+   |
+20 |     let k: fn(Int32) -> Int32 = |a, b| a
+   |                                 ^^^^^^^^ expected 1
+
+error[E0201]: `five` is not a function
+  --> tests/ui/types/closures.ae:22:13
+   |
+22 |     let q = five(3)
+   |             ^^^^ this is a value
+
+error[E0201]: expected `Int32`, found `fn(Int32, Int32) -> Int32`
+  --> tests/ui/types/closures.ae:29:5
+   |
+29 |     f
+   |     ^ this is `fn(Int32, Int32) -> Int32`
+   |
+help: call it: `f(...)`

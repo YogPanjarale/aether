@@ -1,0 +1,7 @@
+error[E1203]: `thread.scope` is for native programs, but the program's profile is `realtime`
+ --> tests/ui/native/thread-scope-profile.ae:8:9
+  |
+8 |         thread.scope(|s| {
+  |         ^^^^^^^^^^^^ threads need an operating system
+  |
+help: use `@profile(native)` on the system

@@ -1,0 +1,70 @@
+error[E0302]: cannot assign to `n` while it is borrowed
+  --> tests/ui/moves/closures.ae:17:5
+   |
+16 |     let f = |x: Int32| x + n
+   |             ---------------- this closure borrows `n`; the borrow lasts until the end of the block
+17 |     n = 5
+   |     ^ assigned here
+   |
+note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
+
+error[E0302]: cannot move `b` while it is borrowed
+  --> tests/ui/moves/closures.ae:24:18
+   |
+23 |     let f = |i: Size| b.v[i]
+   |             ---------------- this closure borrows `b`; the borrow lasts until the end of the block
+24 |     let c = take(b)
+   |                  ^ value moved here
+   |
+note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
+
+error[E0306]: cannot move `b` out of a closure
+  --> tests/ui/moves/closures.ae:30:29
+   |
+30 |     let f = |x: Int32| take(b) + x
+   |                             ^ moves a `Big` declared outside the closure
+   |
+note: a closure borrows what it uses from around it, and may be called more than once
+help: borrow it with `&` instead, or move it before the closure and pass it in as a parameter
+
+error[E0302]: cannot borrow `total` exclusively while it is borrowed
+  --> tests/ui/moves/closures.ae:36:28
+   |
+35 |     let add = |x: Int32| { total += x }
+   |               ------------------------- this closure borrows `total` exclusively; the borrow lasts until the end of the block
+36 |     let sub = |x: Int32| { total -= x }
+   |                            ^^^^^ exclusive borrow needed here
+   |
+note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
+
+error[E0302]: cannot use `total` while it is borrowed exclusively
+  --> tests/ui/moves/closures.ae:44:13
+   |
+43 |     let add = |x: Int32| { total += x }
+   |               ------------------------- this closure borrows `total` exclusively; the borrow lasts until the end of the block
+44 |     let t = total
+   |             ^^^^^ used here
+   |
+note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
+
+error[E0301]: use of moved value `b`
+  --> tests/ui/moves/closures.ae:62:23
+   |
+61 |     let c = take(b)
+   |                  - value moved here
+62 |     let f = |i: Size| b.v[i]
+   |                       ^^^ value used after move
+   |
+help: `Big` is not `Copy`; add `@derive(Copy)` to its declaration
+
+error[E0190]: a closure can't return a borrow in M1
+  --> tests/ui/moves/closures.ae:66:17
+   |
+66 |     let first = || &xs[0]
+   |                 ^^^^^^^^^ returns `&Int32`
+   |
+help: return the value itself, or a copy of what you need

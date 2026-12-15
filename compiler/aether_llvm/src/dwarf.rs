@@ -154,10 +154,13 @@ fn source_name(m: &Module, t: &Ty) -> String {
         Ty::Bool => "Bool".into(),
         Ty::Char => "Char".into(),
         Ty::Str => "Str".into(),
+        Ty::Fn { params, ret } if ret.is_unit() => format!("fn({})", list(params)),
+        Ty::Fn { params, ret } => format!("fn({}) -> {}", list(params), source_name(m, ret)),
         Ty::Tuple(ts) if ts.len() == 1 => format!("({},)", source_name(m, &ts[0])),
         Ty::Tuple(ts) => format!("({})", list(ts)),
         Ty::Array(x, n) => format!("[{}; {n}]", source_name(m, x)),
         Ty::Slice(x) => format!("[{}]", source_name(m, x)),
+        Ty::Dyn(t) => format!("dyn {}", t.rsplit('.').next().unwrap_or(t)),
         Ty::Ref {
             mutable: false,
             inner,
@@ -363,6 +366,14 @@ impl<'ctx> Codegen<'ctx, '_> {
                     ),
                 ];
                 self.composite(d, &name, &st, members)
+            }
+            // The value's address and its vtable's (SPEC F.12).
+            Ty::Ref { inner, .. } if matches!(**inner, Ty::Dyn(_)) => {
+                let names = ["data".to_string(), "vtable".to_string()];
+                let byte = Ty::reference(false, Ty::Int(aether_air::IntTy::U8));
+                let tys = [byte.clone(), byte];
+                let members = self.members(d, ll.into_struct_type(), &names, &tys);
+                self.composite(d, &name, &ll, members)
             }
             Ty::Ref { inner, .. } | Ty::Owned(inner) => {
                 let to = self.di_type(inner);

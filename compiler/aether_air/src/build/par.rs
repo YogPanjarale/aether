@@ -30,6 +30,24 @@ pub(super) enum Captured {
 pub(super) struct ParEnv {
     env: Local,
     slots: HashMap<Captured, u32>,
+    /// The slots that hold a copy of the value rather than a borrow (a
+    /// spawned thread's copies, SPEC F.11).
+    copies: std::collections::HashSet<Captured>,
+}
+
+impl ParEnv {
+    pub(super) fn new(env: Local, slots: HashMap<Captured, u32>) -> ParEnv {
+        ParEnv {
+            env,
+            slots,
+            copies: Default::default(),
+        }
+    }
+
+    pub(super) fn with_copies(mut self, copies: std::collections::HashSet<Captured>) -> ParEnv {
+        self.copies = copies;
+        self
+    }
 }
 
 /// What the body of a `par for` binds its pattern to.
@@ -71,13 +89,14 @@ impl Fb<'_, '_> {
     pub(super) fn captured(&self, c: Captured) -> Option<Place> {
         let p = self.par.as_ref()?;
         let k = *p.slots.get(&c)?;
-        Some(Place::local(p.env).deref().field(k).deref())
+        let slot = Place::local(p.env).deref().field(k);
+        Some(if p.copies.contains(&c) { slot } else { slot.deref() })
     }
 
     /// The caller's place for a name the body uses, if it has one: locals
     /// declared in the body don't exist yet, and channels and pools aren't
     /// places.
-    fn capture_place(&mut self, c: Captured) -> Option<Place> {
+    pub(super) fn capture_place(&mut self, c: Captured) -> Option<Place> {
         match c {
             Captured::Local(l) => {
                 if let Some(v) = self.vars.get(&l) {
@@ -353,10 +372,7 @@ impl Fb<'_, '_> {
             },
         );
         fb.params = 2;
-        fb.par = Some(ParEnv {
-            env: env_param,
-            slots,
-        });
+        fb.par = Some(ParEnv::new(env_param, slots));
         build(&mut fb, env_param, i);
         let f = fb.finish();
         self.cx.module.functions[id.0 as usize] = f;

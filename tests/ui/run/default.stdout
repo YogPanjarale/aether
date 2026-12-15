@@ -1,0 +1,3 @@
+[200 ns] info t: Config { gains: Gains { p: 0, i: 0, on: false, n: 0 }, limits: Limits { lo: -5, hi: 5 }, tries: [0, 0, 0], last: None, pair: (0, false) }
+[420 ns] info t: Limits { lo: -5, hi: 5 } 0 Gains { p: 0, i: 0, on: false, n: 0 } 0
+[860 ns] info t: Limits { lo: -5, hi: 5 }

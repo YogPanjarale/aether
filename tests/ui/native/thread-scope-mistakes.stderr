@@ -1,0 +1,49 @@
+error[E1501]: `c` can't be used from a spawned thread
+  --> tests/ui/native/thread-scope-mistakes.ae:15:34
+   |
+15 |             s.spawn(|| { let _ = c.tx.try_send(1) })
+   |                                  ^ a channel, which isn't `Share`
+   |
+note: `Share` values can be used from several threads at once: numbers, arrays, structs and borrows of them
+help: use it before or after `thread.scope`
+
+error[E1501]: a spawned thread can't use `s`
+  --> tests/ui/native/thread-scope-mistakes.ae:16:26
+   |
+16 |             s.spawn(|| { s.spawn(|| {}) })
+   |                          ^ the scope, which stays with the code that made it
+   |
+help: spawn every thread from the scope's closure
+
+error[E1501]: `job` would be copied into the thread, but `Job` isn't `Copy`
+  --> tests/ui/native/thread-scope-mistakes.ae:18:34
+   |
+18 |             s.spawn(|| { let m = job.n })
+   |                                  ^^^ declared inside `thread.scope`
+   |
+note: a thread may outlive what's declared inside the scope, so it gets its own copy of it
+help: declare it before `thread.scope`, so the thread can borrow it
+
+error[E0202]: `spawn` takes a closure, written in the call
+  --> tests/ui/native/thread-scope-mistakes.ae:19:13
+   |
+19 |             s.spawn(work)
+   |             ^^^^^^^^^^^^^ needs a closure
+   |
+help: write `spawn(|| { ... })`
+
+error[E0201]: the type of the closure's parameter `s` isn't known
+  --> tests/ui/native/thread-scope-mistakes.ae:21:18
+   |
+21 |         let f = |s| {}
+   |                  ^ nothing decides its type
+   |
+help: write its type, as in `|s: Int32| ...`, or pass the closure where a function type is expected
+
+error[E0202]: `thread.scope` takes a closure, written in the call
+  --> tests/ui/native/thread-scope-mistakes.ae:22:9
+   |
+22 |         thread.scope(f)
+   |         ^^^^^^^^^^^^^^^ needs a closure
+   |
+help: write `thread.scope(|s| { s.spawn(|| ...) })`

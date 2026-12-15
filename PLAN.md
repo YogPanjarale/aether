@@ -95,6 +95,7 @@ Chosen by the owner after M3, one row at a time from "Deferred until after M3".
 | --- | --- |
 | 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). Done. A REPL is a later row of its own |
 | 9 | Language features, split in `sessions/106-generics.md`: generic functions (2 of 3 planned: 106–107), generic structs and enums (2: 108–109), constant parameters (1: 110), traits and bounds (4: 111–114). Done in 9 sittings, as planned. The owner trimmed the row after 109: function types and closures (3), iterator adapters (1), and `thread.scope` and `spawn` are under "Deferred until after M3" |
+| ~9 | The 0.0.x update, chosen by the owner after 0.0.1 went to review: the TODO list in `README.md`. Function types and closures (2: 115–116, including the analyses and the board), iterators (1: 117), `thread.scope` and `spawn` (1 of 2 planned: 118), default method bodies (119), `Default` (120), trait objects (2: borrowed in 121, owned next), and generic traits (1). Started in sitting 115 |
 
 ## Cuts if behind
 
@@ -113,8 +114,8 @@ AIR stays in every case: every target depends on it.
 - A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
 - A Cranelift backend for fast debug builds.
 - A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget. **Started in sitting 104** (see "After M3").
-- The rest of traits, left out of the language-features row (see `sessions/114-assoc-types.md`): `Default` and `T.default()`, generic traits (`trait S<T>`), default method bodies, trait objects, bounds on associated types in the trait (`type Output: Debug`), and quantities as `Numeric`. About 2–3 sittings together.
-- Function types and closures (about 3 sittings), then iterator adapters over slices (`map`, `filter`, `sum`; about 1), then `thread.scope` and `spawn`, which need closures. Taken out of the language-features row by the owner after sitting 109.
+- The rest of traits, left out of the language-features row (see `sessions/114-assoc-types.md`): `Default` and `T.default()` (done in 120), generic traits (`trait S<T>`), default method bodies (done in 119), trait objects, bounds on associated types in the trait (`type Output: Debug`), and quantities as `Numeric`. About 2–3 sittings together.
+- Function types and closures (about 3 sittings), then iterator adapters over slices (`map`, `filter`, `sum`; about 1), then `thread.scope` and `spawn`, which need closures. Taken out of the language-features row by the owner after sitting 109. **Closures done in 115–116, iterators in 117, and `thread.scope` and `spawn` in 118** (the 0.0.x row in "After M3").
 - User-written generics (**started in sitting 106**, see "After M3"), flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
 - Release packaging with LLVM and lld bundled: about 3–4 sittings.
 
@@ -375,3 +376,47 @@ AIR stays in every case: every target depends on it.
   - `S.Item` in generic functions and `extend` blocks, with bounds in `where S.Item: Ord`. Each is a hidden type parameter, which each call decides from its type argument's `impl`, so instances need nothing new in AIR or the backends.
 
   **The language-features row is done in its 9 sittings (106–114).** What's left of traits is listed under "Deferred until after M3". The next row is the owner's choice.
+- **Sitting 115 (0.0.x row, 1 of ~10):** function types and closures (SPEC F.9):
+  - `fn(A) -> R` and `&fn(A) -> R` types, functions named as values, and closures (`|x| x + k`, `|| 3`, `|x: Int32| -> Int32 { ... }`, `|r| r.n += 1`);
+  - calls of locals, fields (`(h.f)(x)`) and elements of function type;
+  - closures typed from the expected function type, including in generic calls, where closure arguments are checked last;
+  - a closure that captures is a `&fn`, so the borrow rules already keep it out of structs and return values.
+
+  Each closure's body is a function of its own, taking an environment of borrows like a `par` body. It runs in the JIT, linked, and in a web page. **On plan.** The analyses (moves and borrows of captures, effects, the real-time rules, the stack measure) and the board come next (116).
+- **Sitting 116 (0.0.x row, 2 of ~10):** the analyses for closures (SPEC F.9):
+  - **Borrows:** writing a closure borrows what it uses, exclusively if it changes it, for as long as a borrow in its place would last. Moving a capture inside the body is `E0306`, and a closure can't return a borrow.
+  - **Effects:** a closure's body, or a function named as a value, counts where it's written, with blocking unbounded there.
+  - **Storage:** channels, pools, `state` and `owns` can't hold function values.
+  - **Stack:** the measure follows calls through values: to functions used as values, and to capturing closures written on the call path.
+
+  Closures build for the board. The guide and `README.md` say closures are done. **On plan:** the closure work took 2 of its 3 sittings, so the third goes to iterator adapters (117).
+- **Sitting 117 (0.0.x row, 3 of ~10):** iterators (SPEC F.10):
+  - **Sources:** `xs.iter()` on collections, and ranges in parentheses.
+  - **Adapters:** `map`, `filter`, `take_while`, `take`, `skip` and `enumerate`.
+  - **Consumers:** `count`, `sum`, `min`, `max`, `any`, `all`, `find`, `position`, `fold`, `for_each` and `collect_bounded`, plus `for` over a chain.
+  - **How it's built:** the checker gives an internal `Iter<T>` type that can't be kept. A chain's borrows last until it's used up. AIR makes each chain one loop.
+  - **A fix found on the way:** the checker didn't resolve the capacities of `Vec`, `Ring` and `Pool` types that inference decided.
+
+  The board and browser programs use a chain. **On plan:** closures and iterators took 3 sittings, as planned (115–117).
+- **Sitting 118 (0.0.x row, 4 of ~10):** scoped threads (SPEC F.11). `thread.scope(|s| { s.spawn(|| ...) })` on native programs.
+  - **Captures:** a spawned closure borrows what's outside the scope and copies what's inside it, such as a loop's variable.
+  - **Checks:** races as for `par { }`, with the scope and each spawn as threads, and a spawn in a loop counting as many; `par`'s rules on what a thread may use and do.
+  - **Runtime:** `aether_rt_scope` and `aether_rt_spawn` queue the threads and run them on `par`'s pool.
+  - **Tests:** a build test runs a program on the simulator and three times on Linux.
+
+  **Ahead of plan:** planned as 2 sittings, done in 1. The analyses carried over from `par`, and the runtime reuses `aether_rt_par`. The row's count drops to about 9.
+- **Sitting 119 (0.0.x row, 5 of ~9):** default method bodies (SPEC F.5).
+  - **Checking:** a trait's method can have a body, checked once with `Self` bounded by the trait. Implementations may leave such methods out.
+  - **Code:** each type that uses a default gets its own instance, whose calls reach the type's overrides.
+  - **Effects:** a default body must keep to its declared effects, since calls through bounds count the trait's.
+- **Sitting 120 (0.0.x row, 6 of ~9):** `Default` (SPEC F.7).
+  - **The trait:** a built-in bound and derive. `impl Default for T` is the one built-in trait a type implements itself.
+  - **Calls:** `T.default()`, `Int32.default()` and `Config.default()`; each instance builds its type's value.
+  - **Not covered:** enums can't derive it, and `Vec`, `Ring` and `Text` don't have it.
+- **Sitting 121 (0.0.x row, 7 of ~9):** borrowed trait objects (SPEC F.12).
+  - **Types:** `&dyn Shape` and `&var dyn Shape` on every profile; `&T` becomes `&dyn Shape` where one is wanted.
+  - **Calls:** go through a vtable per type and trait, reaching defaults and overrides; methods a vtable can't hold are `E0204`.
+  - **Stack:** vtable methods count as indirect-call targets.
+  - **Also:** `{c:?}` on a quantity, and quantity fields in `{x:?}`, print with their unit.
+  - **Left:** owned trait objects (`Box`, `Slot`) for collections, since arrays of borrows aren't allowed yet.
+

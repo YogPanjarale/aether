@@ -1,0 +1,30 @@
+//@ check-fail
+// Mistakes with closures and function values (SPEC F.9): a closure that
+// borrows kept as a `fn`, a wrong number of arguments or parameters, a
+// generic function as a value, a parameter nothing gives a type, a call
+// of a value that isn't a function, and a missing call.
+
+struct Handler { f: fn(Int32) -> Int32 }
+
+fn make(n: Int32) -> Handler {
+    Handler { f: |x| x + n }
+}
+
+fn first<T>(x: T) -> T { x }
+
+fn bad_args() {
+    let f = |a: Int32, b: Int32| a + b
+    let r = f(1)
+    let g = first
+    let h = |x| x
+    let k: fn(Int32) -> Int32 = |a, b| a
+    let five = 5
+    let q = five(3)
+}
+
+fn add(a: Int32, b: Int32) -> Int32 { a + b }
+
+fn total() -> Int32 {
+    let f = add
+    f
+}

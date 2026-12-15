@@ -50,6 +50,11 @@ impl Cx<'_> {
     /// `types.Mode`, `SimSat.AdcError`, `Self`.
     pub(super) fn named_type(&self, res: Option<Res>) -> Option<Ty> {
         match res? {
+            // In a trait's default body, the implementing type.
+            Res::SelfType(d) if self.res.def(d).kind == DefKind::Trait => Some(Ty::Param {
+                index: 0,
+                name: "Self".into(),
+            }),
             Res::SelfType(d) => Some(Ty::Adt(d, Vec::new())),
             // `T` in `T.make()`.
             Res::Local(l) => match self.res.local(l).kind {

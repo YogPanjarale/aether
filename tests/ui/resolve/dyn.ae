@@ -1,0 +1,8 @@
+//@ check-fail
+// `dyn` names a trait (SPEC F.12): a struct, and a name that isn't there.
+
+struct Square { side: Int32 }
+
+fn not_trait(s: &dyn Square) {}
+
+fn unknown(s: &dyn Shap) {}

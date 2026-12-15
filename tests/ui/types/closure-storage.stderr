@@ -1,0 +1,26 @@
+error[E0190]: `ret_closure` can't return a borrow in M1
+ --> tests/ui/types/closure-storage.ae:5:29
+  |
+5 | fn ret_closure(n: Int32) -> &fn(Int32) -> Int32 {
+  |                             ^^^^^^^^^^^^^^^^^^^ `&fn(Int32) -> Int32` holds a borrow
+  |
+note: returning borrows, and keeping them in structs, enums, tuples and collections, come after M1
+help: a closure that borrows can only be passed to a call or kept in a local; use `fn(...)` for a function, or a closure that uses nothing from around it
+
+error[E0190]: a struct can't hold a borrow in M1
+ --> tests/ui/types/closure-storage.ae:9:18
+  |
+9 | struct Keep { f: &fn(Int32) -> Int32 }
+  |                  ^^^^^^^^^^^^^^^^^^^ `&fn(Int32) -> Int32` holds a borrow
+  |
+note: returning borrows, and keeping them in structs, enums, tuples and collections, come after M1
+help: a closure that borrows can only be passed to a call or kept in a local; use `fn(...)` for a function, or a closure that uses nothing from around it
+
+error[E0190]: a channel can't hold function values yet
+  --> tests/ui/types/closure-storage.ae:17:13
+   |
+17 |     channel jobs: Channel<Job, capacity = 4, overflow = reject>
+   |             ^^^^ `jobs` has type `Channel<Job, capacity = 4, overflow = reject>`, which holds a function value
+   |
+note: a function value's effects are counted in the task body that makes it
+help: keep data instead, and choose what to call in the task body, for example with a `match` on an enum

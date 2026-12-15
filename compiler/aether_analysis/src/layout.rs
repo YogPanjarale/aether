@@ -90,6 +90,8 @@ impl<'a> Layouts<'a> {
             Ty::Char => Layout::new(4, 4),
             Ty::Str => Layout::new(16, 8),
             Ty::Instant | Ty::Quantity(QuantityKind::Duration) => Layout::new(8, 8),
+            // A handle to the runtime's scope.
+            Ty::Scope => Layout::new(8, 8),
             Ty::Quantity(_) => Layout::new(4, 4),
             Ty::Tuple(ts) => record(ts.iter().map(of).collect::<Option<Vec<_>>>()?),
             Ty::Array(x, n) => {
@@ -97,10 +99,11 @@ impl<'a> Layouts<'a> {
                 Layout::new(e.size.checked_mul(self.constant(n)?)?, e.align)
             }
             Ty::Ref { inner, .. } => match **inner {
-                Ty::Slice(_) => Layout::new(16, 8),
+                // The value's address and its vtable's (SPEC F.12).
+                Ty::Slice(_) | Ty::Fn { .. } | Ty::Dyn(_) => Layout::new(16, 8),
                 _ => Layout::new(8, 8),
             },
-            Ty::Slice(_) => return None,
+            Ty::Slice(_) | Ty::Dyn(_) => return None,
             Ty::Option(x) => tagged(Layout::new(1, 1), [of(x)?]),
             Ty::Result(a, b) => tagged(Layout::new(1, 1), [of(a)?, of(b)?]),
             Ty::Full(x) | Ty::OutOfMemory(x) => of(x)?,
@@ -111,6 +114,8 @@ impl<'a> Layouts<'a> {
                 Layout::new(round_up(e.size.checked_mul(self.constant(n)?)? + 8, align), align)
             }
             Ty::Owned(_) => Layout::new(8, 8),
+            // The function's address and its environment's (SPEC F.9).
+            Ty::Fn { .. } => Layout::new(16, 8),
             // A pointer to the buffer, the length and the capacity.
             Ty::List(..) | Ty::Text(_) => Layout::new(24, 8),
             // The entries' pointer, length and capacity, then the index's
@@ -156,6 +161,7 @@ impl<'a> Layouts<'a> {
             | Ty::Heap { .. }
             | Ty::Endpoint { .. }
             | Ty::Drain(_)
+            | Ty::Iter(_)
             | Ty::Var(..)
             | Ty::Param { .. }
             | Ty::Value(_)

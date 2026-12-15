@@ -58,7 +58,12 @@ pub fn frame(f: &Function) -> Frame {
             Terminator::If { cond: o, .. } | Terminator::Switch { value: o, .. } => uses.operand(o),
             Terminator::Assert { cond, .. } => uses.operand(cond),
             Terminator::Raise { value, .. } => uses.operand(value),
-            Terminator::Call { args, dest, .. } => {
+            Terminator::Call {
+                callee, args, dest, ..
+            } => {
+                if let Callee::Value(o) = callee {
+                    uses.operand(o);
+                }
                 for a in args {
                     uses.operand(a);
                 }
@@ -158,9 +163,14 @@ impl Uses<'_> {
                 self.operand(o)
             }
             Rvalue::Repeat(o, _) => self.operand(o),
+            Rvalue::Closure { env, .. } => {
+                if let Some(o) = env {
+                    self.operand(o);
+                }
+            }
             // A borrowed local may be reached through the reference after a
             // suspension.
-            Rvalue::Ref { place, .. } => {
+            Rvalue::Ref { place, .. } | Rvalue::DynRef { place, .. } => {
                 self.place(place);
                 self.keep[place.local.0 as usize] = true;
             }

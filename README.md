@@ -7,7 +7,7 @@ Aether is a systems programming language for machines that can't afford surprise
 - **Embedded:** programs run on a simulated satellite board (`aether sim`, with simulated timing, a ground link and scripted sensor inputs) and on the Shrike-Lite (RP2040) board (`aether flash`).
 - **Browser:** programs build for web pages, as WebAssembly with a JavaScript loader.
 - **Linux:** programs build as native executables.
-- **Language features:** generics, constant parameters, traits, bounds and associated types.
+- **Language features:** generics, constant parameters, traits with default methods, bounds, `Default`, associated types, borrowed trait objects (`&dyn Trait`), closures and function types, iterator chains (`map`, `filter`, `sum`, ...), and scoped threads (`thread.scope` and `spawn`, on native programs).
 
 `SPEC.md` says exactly what the compiler accepts, rejects and prints. The guide (`docs/`) describes the whole language as designed, which is more than that.
 
@@ -15,10 +15,8 @@ Aether is a systems programming language for machines that can't afford surprise
 
 Designed in the guide but not built yet; they come in later updates (see "Deferred until after M3" in `PLAN.md`):
 
-- **Closures** and function types (`|x| x + 1`), then iterator adapters (`map`, `filter`, `sum`).
-- **`thread.scope` and `spawn`**, which take closures. `par for` and `par { }` work today.
-- **Trait objects** (`dyn Trait`). Generic functions with bounds and enums cover dynamic choices today.
-- **The rest of traits:** `Default` and `T.default()`, generic traits, default method bodies.
+- **Owned trait objects** (`Box<dyn Trait, in heap>`, `Slot<dyn Sensor, 64>`), for keeping different types in one collection. Borrowed ones (`&dyn Trait`) work, and enums cover collections today.
+- **Generic traits** (`trait Convert<T>`).
 
 ## Try it
 

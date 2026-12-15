@@ -163,6 +163,27 @@ impl Summary {
     }
 }
 
+/// What a closure's body, or a function used as a value, does, counted
+/// where it's written: it may be called any number of times, so bounded
+/// blocking has no bound there.
+fn any_times(mut s: Summary, at: Site, what: &str) -> Summary {
+    if let Blocking::Bounded(ns) = s.block {
+        s.block = Blocking::Unbounded(Box::new(Origin {
+            what: format!("{what} that blocks (up to {} each call)", ns_text(ns)),
+            at: s.block_at.unwrap_or(at),
+            note: Some(format!(
+                "{what} may be called any number of times, so its blocking has no bound"
+            )),
+            help: Some("block outside it, where the number of times is known".into()),
+            via: None,
+            path: Vec::new(),
+            endless_loop: false,
+            declared: false,
+        }));
+    }
+    s
+}
+
 fn ns_text(ns: i64) -> String {
     aether_types::consts::duration(ns as f64 / 1e9)
 }
@@ -243,8 +264,22 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
         let d = DefId(id as u32);
         if let Some((file, item, decl)) = fx.function(d) {
             fx.declaration(file, decl);
-            let s = fx.summary(d);
-            fx.undeclared(file, item, decl, &s);
+            // A call through a bound has the effects the trait declares, so
+            // a default body must keep to them (SPEC F.5). Its summary is
+            // the declared one, so the body is walked here.
+            let default = matches!(res.def(d).kind, DefKind::TraitMethod { .. });
+            let s = if default {
+                if !decl.has_body {
+                    continue;
+                }
+                fx.active.push(d);
+                let s = Body { fx: &mut fx, file }.block(&decl.body);
+                fx.active.pop();
+                s
+            } else {
+                fx.summary(d)
+            };
+            fx.undeclared(file, item, decl, &s, default);
         }
     }
     for (f, file) in program.files.iter().enumerate() {
@@ -664,8 +699,8 @@ impl<'a> Fx<'a> {
 
     /// `E0401`: a public function, or one with a `uses` clause, must
     /// declare what its body does.
-    fn undeclared(&mut self, file: FileId, item: &Item, decl: &FnDecl, s: &Summary) {
-        if !item.is_pub && decl.effects.is_empty() {
+    fn undeclared(&mut self, file: FileId, item: &Item, decl: &FnDecl, s: &Summary, default: bool) {
+        if !item.is_pub && decl.effects.is_empty() && !default {
             return;
         }
         let declared = self.declared(file, decl);
@@ -733,7 +768,9 @@ impl<'a> Fx<'a> {
             file,
             span: decl.name.span,
         };
-        let public = if item.is_pub {
+        let public = if default {
+            "default method"
+        } else if item.is_pub {
             "public function"
         } else {
             "function"
@@ -746,6 +783,11 @@ impl<'a> Fx<'a> {
         );
         if let Some(n) = bound_note {
             self.add(i, |d| d.note(n));
+        }
+        if default {
+            self.add(i, |d| {
+                d.note("a call through a bound has the effects the trait declares, so a default body keeps to them")
+            });
         }
         if decl.effects.is_empty() {
             let end = decl.body.span.lo;
@@ -1047,7 +1089,9 @@ impl Body<'_, '_> {
     /// `E1507`: a `par` body that uses hardware, blocks or allocates
     /// (SPEC E.16). Its threads run at once, and peripherals, channels and
     /// heaps serve one thread at a time.
-    fn par_effects(&mut self, s: &Summary) {
+    /// `E1507` for `who`, a `par` body or a spawned thread, which runs
+    /// beside other threads (`around` names what to do it outside of).
+    fn par_effects(&mut self, s: &Summary, who: &str, around: &str) {
         let found = [
             (s.hw, &s.hw_call, "use hardware", "`hw`"),
             (s.block_at, &s.block_call, "block", "`block`"),
@@ -1066,11 +1110,16 @@ impl Body<'_, '_> {
             };
             let i = self
                 .fx
-                .error(site, "E1507", format!("a `par` body can't {what}"), &label);
-            self.fx.add(i, |d| {
-                d.note("the threads of a `par` run at once; peripherals, channels and heaps serve one thread at a time")
-                    .help(format!("{what} before or after `par`, and pass the threads what they need"))
-            });
+                .error(site, "E1507", format!("{who} can't {what}"), &label);
+            let help = format!("{what} before or after {around}, and pass the threads what they need");
+            let threads = if around == "`par`" {
+                "the threads of a `par`"
+            } else {
+                "spawned threads"
+            };
+            let note =
+                format!("{threads} run at once; peripherals, channels and heaps serve one thread at a time");
+            self.fx.add(i, |d| d.note(note).help(help));
             return;
         }
     }
@@ -1264,15 +1313,27 @@ impl Body<'_, '_> {
             | ExprKind::Str(_)
             | ExprKind::Char(_)
             | ExprKind::Bool(_)
-            | ExprKind::Name(_)
             | ExprKind::SelfValue
             | ExprKind::Variant(_)
             | ExprKind::Continue
             | ExprKind::Error
             | ExprKind::Paren(_) => Summary::default(),
+            // A function named as a value (SPEC F.9): what it does counts
+            // here, as for a closure.
+            ExprKind::Name(id) => match self.fx.res.get(self.file, id.span) {
+                Some(Res::Def(d)) if self.fx.res.def(d).kind == DefKind::Fn => {
+                    let site = self.site(e.span);
+                    let s = self.fx.callee(d, site);
+                    any_times(s, site, "a function used as a value")
+                }
+                _ => Summary::default(),
+            },
             ExprKind::Field { base, .. } => self.expr(base),
             ExprKind::Call { callee, args } => {
-                let mut s = self.expr(callee);
+                let mut s = match &strip(callee).kind {
+                    ExprKind::Name(_) => Summary::default(),
+                    _ => self.expr(callee),
+                };
                 s.then(self.all(args.iter().map(|a| &a.value)));
                 if let ExprKind::Name(id) = &strip(callee).kind
                     && let Some(Res::Def(d)) = self.fx.res.get(self.file, id.span)
@@ -1285,6 +1346,21 @@ impl Body<'_, '_> {
             ExprKind::Await(x) => {
                 let mut s = self.expr(x);
                 s.awaits = true;
+                s
+            }
+            // A spawned thread (SPEC F.11) runs beside the others, like a
+            // `par` body.
+            ExprKind::MethodCall { receiver, name, args }
+                if name.name == "spawn" && matches!(self.ty(receiver), Some(Ty::Scope)) =>
+            {
+                let mut s = Summary::default();
+                for a in args {
+                    if let ExprKind::Closure(c) = &strip(&a.value).kind {
+                        let b = self.expr(&c.body);
+                        self.par_effects(&b, "a spawned thread", "`thread.scope`");
+                        s.then(any_times(b, self.site(a.value.span), "a spawned thread"));
+                    }
+                }
                 s
             }
             ExprKind::MethodCall { receiver, name, args } => {
@@ -1314,8 +1390,14 @@ impl Body<'_, '_> {
             ExprKind::Block(b) => self.block(b),
             ExprKind::Par(b) => {
                 let s = self.block(b);
-                self.par_effects(&s);
+                self.par_effects(&s, "a `par` body", "`par`");
                 s
+            }
+            // A closure can't outlive the call that writes it, so what its
+            // body does counts here (SPEC F.9).
+            ExprKind::Closure(c) => {
+                let s = self.expr(&c.body);
+                any_times(s, self.site(e.span), "a closure")
             }
             ExprKind::If { cond, then, else_ } => {
                 let mut s = self.cond(cond);
@@ -1349,7 +1431,7 @@ impl Body<'_, '_> {
                 let n = self.for_bound(iter);
                 let b = self.block(body);
                 if *par {
-                    self.par_effects(&b);
+                    self.par_effects(&b, "a `par` body", "`par`");
                 }
                 s.then(self.repeat(b, n, e.span, None));
                 s

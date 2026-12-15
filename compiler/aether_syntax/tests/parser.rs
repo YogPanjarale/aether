@@ -248,10 +248,6 @@ fn error_messages() {
         ),
         ("x = )", &["error[E0101]: expected an expression, found `)`"]),
         ("if a b", &["error[E0101]: expected `{`, found identifier `b`"]),
-        (
-            "list.map(|x| x)",
-            &["error[E0190]: closures are not supported yet"],
-        ),
         ("#emit(x)", &["error[E0190]: macros are not supported yet"]),
         (
             "match x { 1 2 }",
@@ -375,21 +371,36 @@ fn features_outside_m1_get_one_clear_error() {
             "let x = a < b < c < d",
             &["error[E0101]: comparison operators cannot be chained"],
         ),
-        (
-            "status.with(|s| s.dropped += 1)",
-            &["error[E0190]: closures are not supported yet"],
-        ),
-        (
-            "let hot = xs.filter(|r| { r.temp > t })",
-            &["error[E0190]: closures are not supported yet"],
-        ),
     ];
     for (src, want) in cases {
         assert_eq!(headlines(src), *want, "{src}");
     }
-    // After a closure, the rest of the line still parses.
-    let file = SourceFile::new("t.ae", "f(|x| x + 1, done)");
-    let (tokens, _) = lex(&file);
-    let (stmts, _) = parse_stmts(&file, &tokens);
-    assert_eq!(print::stmts(&stmts), "(call f <error> done)");
+}
+
+/// Closures and function types (SPEC F.9).
+#[test]
+fn closures() {
+    let cases: &[(&str, &str)] = &[
+        ("f(|x| x + 1, done)", "(call f (closure (x) (+ x 1)) done)"),
+        ("g(|| 3)", "(call g (closure () 3))"),
+        (
+            "let h = |a: Int32, b| a * b",
+            "(let h (closure (a: Int32 b) (* a b)))",
+        ),
+        (
+            "xs.each(|x| -> Int32 { x })",
+            "(method xs each (closure (x) -> Int32 {x}))",
+        ),
+        (
+            "status.with(|s| s.dropped += 1)",
+            "(method status with (closure (s) {(+= (. s dropped) 1)}))",
+        ),
+    ];
+    for (src, want) in cases {
+        let file = SourceFile::new("t.ae", *src);
+        let (tokens, _) = lex(&file);
+        let (stmts, diags) = parse_stmts(&file, &tokens);
+        assert!(diags.is_empty(), "{src}: {diags:?}");
+        assert_eq!(print::stmts(&stmts), *want, "{src}");
+    }
 }

@@ -76,6 +76,23 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         })
     }
 
+    /// The code and environment pointers of a function value.
+    fn closure_parts(
+        &mut self,
+        f: &Operand,
+    ) -> R<(
+        inkwell::values::PointerValue<'ctx>,
+        inkwell::values::PointerValue<'ctx>,
+    )> {
+        let st = self.cg.closure_ty();
+        let fp = self.operand_ptr(f)?;
+        let p0 = self.b.build_struct_gep(st, fp, 0, "")?;
+        let code = self.b.build_load(self.cg.ptr(), p0, "code")?.into_pointer_value();
+        let p1 = self.b.build_struct_gep(st, fp, 1, "")?;
+        let env = self.b.build_load(self.cg.ptr(), p1, "env")?.into_pointer_value();
+        Ok((code, env))
+    }
+
     fn rt_int(&self, name: &str, args: &[BasicMetadataValueEnum<'ctx>]) -> R<IntValue<'ctx>> {
         Ok(self.rt(name, args)?.expect("a result").into_int_value())
     }
@@ -480,6 +497,31 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     .b
                     .build_int_compare(IntPredicate::NE, r, r.get_type().const_zero(), "")?;
                 return Ok(Some(raised));
+            }
+            // SPEC F.11: the runtime calls the scope's closure, then runs
+            // the threads it spawned.
+            Builtin::ThreadScope => {
+                let (code, env) = self.closure_parts(&args[0])?;
+                let r = self.rt_int("aether_rt_scope", &[code.into(), env.into()])?;
+                let raised = self
+                    .b
+                    .build_int_compare(IntPredicate::NE, r, r.get_type().const_zero(), "")?;
+                return Ok(Some(raised));
+            }
+            // The runtime copies the environment, which the thread may
+            // outlive where it's written.
+            Builtin::Spawn(id) => {
+                let scope = self.scalar(&args[0])?;
+                let (code, env) = self.closure_parts(&args[1])?;
+                let size = match self.cg.air.functions[id.0 as usize].locals.get(1).map(|l| &l.ty) {
+                    Some(Ty::Ref { inner, .. }) => self.cg.size_of(inner),
+                    _ => 0,
+                };
+                let size = self.cg.ctx.i64_type().const_int(size, false);
+                self.rt(
+                    "aether_rt_spawn",
+                    &[scope.into(), code.into(), env.into(), size.into()],
+                )?;
             }
             Builtin::Tick => {
                 let r = self.rt_int(crate::RT_TICK, &[])?;

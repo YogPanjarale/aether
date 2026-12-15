@@ -217,7 +217,12 @@ impl Cx<'_> {
             let prefix = self.text(receiver.span);
             return self.associated(span, &t, &prefix, name, args);
         }
+        self.iter_here = true;
         let rt = self.expr(receiver, None);
+        self.iter_here = false;
+        if let Ty::Iter(e) = self.shallow(&rt) {
+            return self.iter_method(span, &e, name, args, expected);
+        }
         self.value_method(span, receiver, &rt, name, args)
     }
 
@@ -276,6 +281,7 @@ impl Cx<'_> {
         let known: &[&str] = match service {
             "log" => LOG_LEVELS,
             "clock" => &["now"],
+            "thread" => &["scope"],
             _ => &["count"],
         };
         if !known.contains(&name.name.as_str()) {
@@ -290,6 +296,9 @@ impl Cx<'_> {
             self.add(i, |d| d.note(format!("its functions are {l}")));
             self.skip_args(args);
             return Ty::Error;
+        }
+        if service == "thread" {
+            return self.thread_scope(span, args);
         }
         if service == "log" {
             match args {
@@ -447,6 +456,13 @@ impl Cx<'_> {
             self.arguments(span, &full, &params, args);
             return ret;
         }
+        // `T.default()`, `Int32.default()`, and a struct's derived one
+        // (SPEC F.7). An `impl Default` is a user method, above.
+        if name.name == "default" {
+            self.arguments(span, &full, &[], args);
+            self.require(name.span, t, crate::attrs::Trait::Default, "`default` needs");
+            return t.clone();
+        }
         let shown = self.show(t);
         let i = self.error(
             name.span,
@@ -536,13 +552,37 @@ impl Cx<'_> {
                 .copied()
                 .find(|&m| self.res.def(m).name == name);
         }
+        // `s.area()` on `&dyn Shape` (SPEC F.12).
+        if let Ty::Dyn(tr) = t {
+            return self
+                .res
+                .methods
+                .get(tr)?
+                .iter()
+                .copied()
+                .find(|&m| self.res.def(m).name == name);
+        }
         let Ty::Adt(owner, _) = t else { return None };
-        self.res
+        let own = self
+            .res
             .methods
-            .get(owner)?
-            .iter()
+            .get(owner)
+            .into_iter()
+            .flatten()
             .copied()
-            .find(|&m| self.res.def(m).name == name)
+            .find(|&m| self.res.def(m).name == name);
+        // A default body, from a trait the type implements without the
+        // method (SPEC F.5).
+        own.or_else(|| {
+            self.res
+                .impls
+                .iter()
+                .filter(|i| i.owner == *owner)
+                .filter_map(|i| self.res.methods.get(&i.trait_))
+                .flatten()
+                .copied()
+                .find(|&m| self.res.def(m).name == name)
+        })
     }
 
     fn user_functions(&self, t: &Ty, methods: bool) -> Vec<String> {
@@ -742,13 +782,14 @@ impl Cx<'_> {
     /// The names of a type's built-in methods, for "its methods are".
     fn builtin_names(&self, t: &Ty) -> Vec<&'static str> {
         match t {
-            Ty::Vec(..) => vec!["push", "len", "get"],
-            Ty::List(..) => vec!["push", "pop", "len", "get", "clear"],
+            Ty::Vec(..) => vec!["push", "len", "get", "iter"],
+            Ty::List(..) => vec!["push", "pop", "len", "get", "clear", "iter"],
             Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
-            Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear"],
-            Ty::Ring(..) => vec!["push_overwrite", "len"],
-            Ty::Array(..) | Ty::Slice(_) => vec!["len"],
+            Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear", "iter"],
+            Ty::Ring(..) => vec!["push_overwrite", "len", "iter"],
+            Ty::Array(..) | Ty::Slice(_) => vec!["len", "iter"],
             Ty::Quantity(_) => vec!["value_in"],
+            Ty::Scope => vec!["spawn"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
             Ty::Adt(id, _) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
             Ty::Result(..) | Ty::Option(_) => vec!["or_raise"],
@@ -802,6 +843,17 @@ impl Cx<'_> {
                 return v;
             }
             (Ty::Quantity(q), "value_in") => return self.value_in(span, *q, args),
+            (Ty::Scope, "spawn") => return self.spawn(span, args),
+            (Ty::Array(x, _) | Ty::Slice(x) | Ty::Vec(x, _) | Ty::Ring(x, _) | Ty::List(x, _), "iter") => {
+                let x = (**x).clone();
+                self.arguments(span, "iter", &[], args);
+                return Ty::Iter(Box::new(self.iter_elem(x)));
+            }
+            (Ty::Map(k, v, _), "iter") => {
+                let x = Ty::Tuple(vec![(**k).clone(), (**v).clone()]);
+                self.arguments(span, "iter", &[], args);
+                return Ty::Iter(Box::new(self.iter_elem(x)));
+            }
             (Ty::Float(_) | Ty::Var(_, VarKind::Float), "round" | "floor" | "ceil") => {
                 self.arguments(span, &name.name, &[], args);
                 return Ty::Int(IntTy::I32);
@@ -819,6 +871,24 @@ impl Cx<'_> {
                     return Ty::Error;
                 };
                 let sig = sig.clone();
+                // Through a trait object, only what a vtable can hold.
+                if let Ty::Dyn(tr) = t
+                    && !crate::traits::dispatchable(&sig)
+                {
+                    let trait_ = self.res.def(tr).name.clone();
+                    let i = self.error(
+                        name.span,
+                        "E0204",
+                        format!("`{}` can't be called on `dyn {trait_}`", name.name),
+                        "not through a trait object",
+                    );
+                    self.add(i, |d| {
+                        d.note("a method called through `dyn` takes `&self` or `&var self`, isn't async, and has no type parameters, `Self` or associated types in the rest of its signature")
+                            .help("call it on the type itself, or through a generic function with a bound")
+                    });
+                    self.skip_args(args);
+                    return Ty::Error;
+                }
                 self.calls.push((super::key(self.file, span), d));
                 self.async_call(span, d);
                 self.private(name, d);

@@ -598,6 +598,8 @@ impl<'a> Parser<'a> {
             T::Gt => (BinOp::Gt, 3),
             T::Ge => (BinOp::Ge, 3),
             T::Pipe => (BinOp::BitOr, 4),
+            // Reported in `parse_binary`.
+            T::OrOr => (BinOp::Or, 1),
             T::Caret => (BinOp::BitXor, 5),
             T::Amp => (BinOp::BitAnd, 6),
             T::Shl => (BinOp::Shl, 7),
@@ -617,7 +619,17 @@ impl<'a> Parser<'a> {
             if prec < min {
                 break;
             }
-            let op_span = self.bump().span;
+            let op_tok = self.bump();
+            let op_span = op_tok.span;
+            if op_tok.kind == T::OrOr {
+                self.error(
+                    "E0101",
+                    "`||` is not an operator",
+                    op_span,
+                    "",
+                    Some("Aether's boolean operators are words: use `or`"),
+                );
+            }
             // Any binary operator continues the line, including `>` and
             // `>>`, which `continues` leaves out for generics.
             self.after_continuation = true;
@@ -690,6 +702,7 @@ impl<'a> Parser<'a> {
             T::Keyword(K::Not) => Some(UnOp::Not),
             T::Tilde => Some(UnOp::BitNot),
             T::Star => Some(UnOp::Deref),
+            T::Pipe | T::OrOr => return self.parse_closure(),
             T::Amp => {
                 self.bump();
                 let mutable = self.eat_kw(K::Var);
@@ -719,6 +732,91 @@ impl<'a> Parser<'a> {
         }
         let primary = self.parse_primary();
         self.parse_postfix(primary)
+    }
+
+    /// `|a, b: Int32| body`, or `|x| -> T { ... }` (SPEC F.9). The body
+    /// takes in as much as it can, like Rust's.
+    fn parse_closure(&mut self) -> Expr {
+        let open = self.bump();
+        let start = open.span;
+        let mut params = Vec::new();
+        // `|| body` has no parameters.
+        let empty = open.kind == T::OrOr;
+        while !empty && !matches!(self.peek(), T::Pipe | T::Eof) {
+            let before = self.pos;
+            let Some(name) = self.ident("a parameter name") else {
+                self.ensure_progress(before);
+                break;
+            };
+            let ty = if self.eat(&T::Colon) {
+                Some(self.parse_type())
+            } else {
+                None
+            };
+            params.push(ClosureParam { name, ty });
+            if !self.eat(&T::Comma) && !self.at(&T::Pipe) {
+                self.error_expected("`,` or `|`");
+                break;
+            }
+        }
+        if !empty && !self.eat(&T::Pipe) {
+            self.error_expected("`|`");
+        }
+        let (ret, body) = if self.eat(&T::Arrow) {
+            let ret = self.parse_type();
+            let b = self.parse_block();
+            let span = b.span;
+            (
+                Some(ret),
+                Expr {
+                    kind: ExprKind::Block(b),
+                    span,
+                },
+            )
+        } else {
+            let body = self.with_no_struct(false, |p| p.parse_expr());
+            // `|r| r.adon = true`: an assignment, as a block of one
+            // statement.
+            let op = match self.peek() {
+                T::Eq => Some(AssignOp::Set),
+                T::PlusEq => Some(AssignOp::Add),
+                T::MinusEq => Some(AssignOp::Sub),
+                T::StarEq => Some(AssignOp::Mul),
+                T::SlashEq => Some(AssignOp::Div),
+                _ => None,
+            };
+            match op {
+                Some(op) => {
+                    self.bump();
+                    let value = self.with_no_struct(false, |p| p.parse_expr());
+                    let span = body.span.to(value.span);
+                    let stmt = Stmt {
+                        kind: StmtKind::Assign {
+                            target: body,
+                            op,
+                            value,
+                        },
+                        span,
+                    };
+                    (
+                        None,
+                        Expr {
+                            kind: ExprKind::Block(Block {
+                                stmts: vec![stmt],
+                                span,
+                            }),
+                            span,
+                        },
+                    )
+                }
+                None => (None, body),
+            }
+        };
+        let span = start.to(body.span);
+        Expr {
+            kind: ExprKind::Closure(Box::new(Closure { params, ret, body })),
+            span,
+        }
     }
 
     fn parse_postfix(&mut self, mut expr: Expr) -> Expr {
@@ -885,7 +983,8 @@ impl<'a> Parser<'a> {
         args
     }
 
-    /// `a..b`, `a..=b`, `..b`, `a..` or a plain expression (in `[]` and `for`).
+    /// `a..b`, `a..=b`, `..b`, `a..` or a plain expression (in `[]`, `for`
+    /// and `( )`).
     fn parse_range_or_expr(&mut self) -> Expr {
         let start = self.peek_span();
         let lo = if matches!(self.peek(), T::DotDot | T::DotDotEq) {
@@ -1047,20 +1146,6 @@ impl<'a> Parser<'a> {
                     span,
                 }
             }
-            T::Pipe => {
-                self.error(
-                    "E0190",
-                    "closures are not supported yet",
-                    start,
-                    "a closure starts here",
-                    Some("closures arrive after M1; use a `for` loop or a named function"),
-                );
-                self.skip_closure();
-                Expr {
-                    kind: ExprKind::Error,
-                    span: start.to(self.prev_span),
-                }
-            }
             T::Hash => {
                 self.error(
                     "E0190",
@@ -1084,31 +1169,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// After reporting a closure: skips `|params|` and its body, so the
-    /// rest of the line (usually a call's `)`) parses normally.
-    fn skip_closure(&mut self) {
-        self.bump();
-        while !matches!(self.tokens[self.pos].kind, T::Pipe | T::Newline | T::Eof) {
-            self.pos += 1;
-        }
-        if !self.eat(&T::Pipe) {
-            return;
-        }
-        if self.at(&T::LBrace) {
-            self.parse_block();
-        } else {
-            self.parse_expr();
-            // Closure bodies often assign: `|s| s.count += 1`.
-            if matches!(
-                self.peek(),
-                T::Eq | T::PlusEq | T::MinusEq | T::StarEq | T::SlashEq
-            ) {
-                self.bump();
-                self.parse_expr();
-            }
-        }
-    }
-
     fn parse_paren_or_tuple(&mut self) -> Expr {
         let start = self.peek_span();
         self.open(&T::LParen, false);
@@ -1117,7 +1177,8 @@ impl<'a> Parser<'a> {
             let mut trailing = false;
             while !matches!(p.peek(), T::RParen | T::Eof) {
                 let before = p.pos;
-                items.push(p.parse_expr());
+                // `(0..n).map(...)`: a range in parentheses is an iterator.
+                items.push(p.parse_range_or_expr());
                 trailing = p.eat(&T::Comma);
                 if !trailing && !p.at(&T::RParen) {
                     p.error_expected("`,` or `)`");
@@ -1486,6 +1547,20 @@ impl<'a> Parser<'a> {
     pub fn parse_type(&mut self) -> Type {
         let start = self.peek_span();
         let mut ty = match self.peek() {
+            // `dyn Shape` (SPEC F.12).
+            T::Keyword(K::Dyn) => {
+                self.bump();
+                match self.ident("a trait") {
+                    Some(name) => Type {
+                        span: start.to(name.span),
+                        kind: TypeKind::Dyn(name),
+                    },
+                    None => Type {
+                        span: start,
+                        kind: TypeKind::Error,
+                    },
+                }
+            }
             T::Amp => {
                 self.bump();
                 let mutable = self.eat_kw(K::Var);
@@ -1515,6 +1590,30 @@ impl<'a> Parser<'a> {
                     kind,
                     span: start.to(self.prev_span),
                 }
+            }
+            T::Keyword(K::Fn) => {
+                self.bump();
+                self.open(&T::LParen, false);
+                let mut params = Vec::new();
+                while !matches!(self.peek(), T::RParen | T::Eof) {
+                    let before = self.pos;
+                    params.push(self.parse_type());
+                    if !self.eat(&T::Comma) && !self.at(&T::RParen) {
+                        self.error_expected("`,` or `)`");
+                        self.ensure_progress(before);
+                        break;
+                    }
+                }
+                self.close(&T::RParen);
+                let ret = if self.eat(&T::Arrow) {
+                    Some(Box::new(self.parse_type()))
+                } else {
+                    None
+                };
+                return Type {
+                    kind: TypeKind::Fn { params, ret },
+                    span: start.to(self.prev_span),
+                };
             }
             T::LParen => {
                 self.open(&T::LParen, false);

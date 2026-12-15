@@ -1,7 +1,10 @@
 //@ check-pass
 // Generic functions in a program for the Shrike-Lite (SPEC F.1): the
-// instances are built like any function, and their stacks measured. And a
-// trait's method (SPEC F.5), called directly.
+// instances are built like any function, and their stacks measured. A
+// trait's method (SPEC F.5), called directly. A closure (SPEC F.9),
+// called through a function that takes one, whose stack is counted in the
+// task's. An iterator chain (SPEC F.10). And a trait object (SPEC F.12),
+// whose method is called through its vtable.
 // `generic_functions_build_for_the_board_and_the_browser` builds it.
 
 import boards.ShrikeLite
@@ -21,6 +24,10 @@ extend Blinker {
     }
 }
 
+fn times(n: UInt8, f: &fn(UInt8)) {
+    for i in 0..n { f(i) }
+}
+
 trait Tick {
     fn tick(&var self) -> Bool
 }
@@ -28,6 +35,8 @@ trait Tick {
 impl Tick for Blinker {
     fn tick(&var self) -> Bool { self.next(true, false) }
 }
+
+fn tick_any(t: &var dyn Tick) -> Bool { t.tick() }
 
 @profile(realtime)
 system Blink {
@@ -38,8 +47,11 @@ system Blink {
         state step: UInt8 = 0
     {
         var b = Blinker { step: step }
-        let on = b.tick()
+        var on = b.tick() or tick_any(&var b)
         step = b.step
+        times(2, |i| { if i == step { on = true } })
+        // An iterator chain (SPEC F.10), one loop on the board.
+        if (0..4).filter(|i| i % 2 == 0).any(|i| i == step) { on = true }
         if on {
             led.set_high()
         } else {

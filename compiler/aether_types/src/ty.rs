@@ -217,6 +217,9 @@ pub enum Ty {
     Tuple(Vec<Ty>),
     Array(Box<Ty>, Const),
     Slice(Box<Ty>),
+    /// `dyn Shape`: any type that implements the trait, only behind a
+    /// reference (SPEC F.12).
+    Dyn(DefId),
     Ref {
         mutable: bool,
         inner: Box<Ty>,
@@ -256,12 +259,26 @@ pub enum Ty {
     },
     /// What `ch.rx.drain()` gives: iterated with `for`, it yields `T`.
     Drain(Box<Ty>),
+    /// The `s` of `thread.scope(|s| ...)` (SPEC F.11): spawns threads
+    /// that end with the scope.
+    Scope,
+    /// An iterator yielding `T` (SPEC F.10): what `xs.iter()`, a range
+    /// and each adapter give. It exists only within a chain that ends in a
+    /// consumer or a `for` loop.
+    Iter(Box<Ty>),
     /// `UInt8 range 0..19`
     Range {
         base: IntTy,
         lo: Const,
         hi: Const,
         inclusive: bool,
+    },
+    /// `fn(A, B) -> R` (SPEC F.9): a function, or a closure that captures
+    /// nothing. Behind `&` (`&fn(A) -> R`), any closure, which may borrow
+    /// the variables it uses.
+    Fn {
+        params: Vec<Ty>,
+        ret: Box<Ty>,
     },
     /// A user struct, enum, packet, device or board, with its type
     /// arguments if it's generic (`Pair<Int32, Str>`), in the order of its
@@ -311,6 +328,8 @@ impl Ty {
             Ty::Char => "Char".into(),
             Ty::Str => "Str".into(),
             Ty::Instant => "Instant".into(),
+            Ty::Scope => "thread.Scope".into(),
+            Ty::Dyn(t) => format!("dyn {}", res.def(*t).name),
             Ty::Quantity(q) => q.name().into(),
             Ty::Tuple(ts) if ts.len() == 1 => format!("({},)", show(&ts[0])),
             Ty::Tuple(ts) => format!("({})", ts.iter().map(show).collect::<Vec<_>>().join(", ")),
@@ -343,6 +362,7 @@ impl Ty {
             Ty::Owned(t) => format!("Owned<{}>", show(t)),
             Ty::Endpoint { rx, channel } => format!("{}.{}", show(channel), if *rx { "rx" } else { "tx" }),
             Ty::Drain(t) => format!("Drain<{}>", show(t)),
+            Ty::Iter(t) => format!("Iter<{}>", show(t)),
             Ty::Range {
                 base,
                 lo,
@@ -360,6 +380,13 @@ impl Ty {
                 format!("{}<{}>", res.def(*id).name, shown.join(", "))
             }
             Ty::Adt(id, _) | Ty::Builtin(id) => res.def(*id).name.clone(),
+            Ty::Fn { params, ret } => {
+                let ps: Vec<String> = params.iter().map(show).collect();
+                match &**ret {
+                    Ty::Tuple(ts) if ts.is_empty() => format!("fn({})", ps.join(", ")),
+                    r => format!("fn({}) -> {}", ps.join(", "), show(r)),
+                }
+            }
             Ty::Std(e) => e.name().into(),
             Ty::Never => "!".into(),
             Ty::Var(_, VarKind::Int) => "{integer}".into(),
@@ -411,7 +438,12 @@ impl Ty {
                 channel: s(channel),
             },
             Ty::Drain(t) => Ty::Drain(s(t)),
+            Ty::Iter(t) => Ty::Iter(s(t)),
             Ty::Adt(id, ts) => Ty::Adt(*id, ts.iter().map(|t| t.subst(args)).collect()),
+            Ty::Fn { params, ret } => Ty::Fn {
+                params: params.iter().map(|t| t.subst(args)).collect(),
+                ret: s(ret),
+            },
             t => t.clone(),
         }
     }
@@ -421,6 +453,7 @@ impl Ty {
         match self {
             Ty::Param { .. } | Ty::Value(Const::Param { .. }) => true,
             Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().any(Ty::has_params),
+            Ty::Fn { params, ret } => params.iter().any(Ty::has_params) || ret.has_params(),
             Ty::Array(_, Const::Param { .. }) => true,
             Ty::Array(t, _)
             | Ty::Slice(t)
@@ -435,7 +468,8 @@ impl Ty {
             | Ty::List(t, _)
             | Ty::Owned(t)
             | Ty::Endpoint { channel: t, .. }
-            | Ty::Drain(t) => t.has_params(),
+            | Ty::Drain(t)
+            | Ty::Iter(t) => t.has_params(),
             Ty::Result(a, b) | Ty::Map(a, b, _) => a.has_params() || b.has_params(),
             _ => false,
         }

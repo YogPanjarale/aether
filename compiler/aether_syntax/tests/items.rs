@@ -158,6 +158,7 @@ fn traits_and_impls() {
     fn grow(&var self, by: Int32) uses io
 
     fn make() -> Self
+    fn twice(&self) -> Int32 { self.area() * 2 }
 }
 impl Shape for Pair<A, B> {
     fn area(&self) -> Int32 { 1 }
@@ -165,7 +166,7 @@ impl Shape for Pair<A, B> {
 trait Marker {}";
     assert_eq!(
         p(src),
-        "pub (trait Shape (fn area &self -> Int32 {}) (fn grow &var self (by Int32) uses io {}) (fn make -> Self {}))\n\
+        "pub (trait Shape (fn area &self -> Int32 {}) (fn grow &var self (by Int32) uses io {}) (fn make -> Self {}) (fn twice &self -> Int32 {(* (method self area) 2)}))\n\
          (impl Shape for Pair <A B> (fn area &self -> Int32 {1}))\n\
          (trait Marker)"
     );
@@ -220,10 +221,6 @@ fn error_messages() {
         (
             "impl<T> Shape for P<T> { }",
             &["error[E0101]: `impl` takes no parameters before the trait"],
-        ),
-        (
-            "trait S { fn f() { } }",
-            &["error[E0190]: default method bodies are not supported yet"],
         ),
         (
             "trait S { type Output: Debug }",

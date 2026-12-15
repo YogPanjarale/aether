@@ -1,0 +1,9 @@
+[600 ns] info t: [Point { x: 11, y: 2 }, Point { x: 13, y: 4 }]
+[910 ns] info t: Some(Point { x: 13, y: 4 })
+[1.03 us] info t: -5 neg
+[1.26 us] info t: -2 3
+[2.04 us] info t: [3, 6, 9]
+[2.27 us] info t: 10
+[2.39 us] info t: 105
+[3 us] info t: 10 7 21 49
+[3.1 us] fault t: CalcFault.Negative, ignored

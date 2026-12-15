@@ -155,6 +155,20 @@ pub fn expr(e: &Expr) -> String {
             block(body)
         ),
         ExprKind::Par(b) => format!("(par {})", block(b)),
+        ExprKind::Closure(c) => {
+            let ps: Vec<String> = c
+                .params
+                .iter()
+                .map(|p| match &p.ty {
+                    Some(t) => format!("{}: {}", p.name.name, type_(t)),
+                    None => p.name.name.clone(),
+                })
+                .collect();
+            match &c.ret {
+                Some(t) => format!("(closure ({}) -> {} {})", ps.join(" "), type_(t), expr(&c.body)),
+                None => format!("(closure ({}) {})", ps.join(" "), expr(&c.body)),
+            }
+        }
         ExprKind::While { cond: c, bound, body } => match bound {
             Some(n) => format!("(while {} bound {} {})", cond(c), expr(n), block(body)),
             None => format!("(while {} {})", cond(c), block(body)),
@@ -265,8 +279,16 @@ pub fn type_(t: &Type) -> String {
         }
         TypeKind::Array { elem, len } => format!("[{}; {}]", type_(elem), expr(len)),
         TypeKind::Slice(elem) => format!("[{}]", type_(elem)),
+        TypeKind::Dyn(name) => format!("dyn {}", name.name),
         TypeKind::Ref { mutable, inner } => {
             format!("{}{}", if *mutable { "&var " } else { "&" }, type_(inner))
+        }
+        TypeKind::Fn { params, ret } => {
+            let ps: Vec<String> = params.iter().map(type_).collect();
+            match ret {
+                Some(r) => format!("fn({}) -> {}", ps.join(", "), type_(r)),
+                None => format!("fn({})", ps.join(", ")),
+            }
         }
         TypeKind::Tuple(items) => format!("({})", items.iter().map(type_).collect::<Vec<_>>().join(", ")),
         TypeKind::Option(inner) => format!("{}?", type_(inner)),

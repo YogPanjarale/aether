@@ -49,7 +49,7 @@ impl<'ctx> Codegen<'ctx, '_> {
     pub fn is_scalar(&self, t: &Ty) -> bool {
         match t {
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Owned(_) | Ty::Peripheral(_) => true,
-            Ty::Ref { inner, .. } => !matches!(**inner, Ty::Slice(_)),
+            Ty::Ref { inner, .. } => !matches!(**inner, Ty::Slice(_) | Ty::Dyn(_)),
             _ => false,
         }
     }
@@ -78,6 +78,8 @@ impl<'ctx> Codegen<'ctx, '_> {
             Ty::Array(x, n) => self.llty(x).array_type(*n as u32).into(),
             Ty::Ref { inner, .. } => match **inner {
                 Ty::Slice(_) => self.fat().into(),
+                // The value's address and its vtable's (SPEC F.12).
+                Ty::Dyn(_) => self.closure_ty().into(),
                 _ => self.ptr().into(),
             },
             Ty::Option(_) | Ty::Result(..) => {
@@ -106,9 +108,17 @@ impl<'ctx> Codegen<'ctx, '_> {
             Ty::Peripheral(_) => ctx.i64_type().into(),
             Ty::Adt(id) => self.adts[id].into(),
             Ty::Frame(id) => self.frames[id].into(),
+            // The function's address and the environment's.
+            Ty::Fn { .. } => self.closure_ty().into(),
             Ty::Never => ctx.struct_type(&[], false).into(),
-            Ty::Slice(_) => unreachable!("a slice is only behind a reference"),
+            Ty::Slice(_) | Ty::Dyn(_) => unreachable!("a slice or `dyn` is only behind a reference"),
         }
+    }
+
+    /// `{ ptr, ptr }`: a function value (SPEC F.9).
+    pub fn closure_ty(&self) -> StructType<'ctx> {
+        self.ctx
+            .struct_type(&[self.ptr().into(), self.ptr().into()], false)
     }
 
     /// `{ ptr, i64 }`: `Str` and `&[T]`.

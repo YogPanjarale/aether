@@ -1,0 +1,106 @@
+//@ run-pass
+// Iterators (SPEC F.10): `iter()` over arrays, slices and `Vec`, and
+// ranges; the adapters `map`, `filter`, `take_while`, `take`, `skip` and
+// `enumerate`; the consumers `count`, `sum`, `min`, `max`, `any`, `all`,
+// `find`, `position`, `fold`, `for_each` and `collect_bounded`; `for`
+// over a chain with `break` and `continue`; elements that aren't `Copy`,
+// given as borrows; and a generic function using a chain.
+
+struct Reading { temp: Celsius; id: UInt8 }
+
+fn total<T: Numeric>(xs: &[T]) -> T {
+    xs.iter().sum()
+}
+
+fn hot_ids(rs: &[Reading]) -> Result<Vec<UInt8, 2>, Full<UInt8>> {
+    let ids: Vec<UInt8, 2> = rs.iter().filter(|r| r.temp > 60.0 degC).map(|r| r.id).collect_bounded()?
+    Ok(ids)
+}
+
+fn hottest(rs: &[Reading]) -> Option<UInt8> {
+    let top = rs.iter().map(|r| r.temp).max()?
+    match rs.iter().find(|r| r.temp == top) {
+        Some(r) => Some(r.id),
+        None => None,
+    }
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let xs = [3, 1, 4, 1, 5, 9, 2, 6]
+        let big = xs.iter().filter(|x| x > 3).count()
+        let doubled = xs.iter().map(|x| x * 2).sum()
+        let lowest = xs.iter().min()
+        let first_big = xs.iter().find(|x| x > 4)
+        let where_nine = xs.iter().position(|x| x == 9)
+        let small = xs.iter().take_while(|x| x < 5).count()
+        let all_pos = xs.iter().all(|x| x > 0)
+        let any_neg = xs.iter().any(|x| x < 0)
+        let folded = xs.iter().fold(100, |acc, x| acc - x)
+        log.info("big {big} doubled {doubled} small {small} all_pos {all_pos} any_neg {any_neg} folded {folded}")
+        match lowest { Some(v) => log.info("lowest {v}"), None => {} }
+        match first_big { Some(v) => log.info("first_big {v}"), None => {} }
+        match where_nine { Some(v) => log.info("where_nine {v}"), None => {} }
+
+        // Ranges, `skip`, `take` and `enumerate`.
+        let threes = (0..20).filter(|i| i % 3 == 0).skip(1).take(3).sum()
+        let none = (0..10).take(0).count()
+        let squares = (1..=4).map(|i| i * i).fold(0, |a, b| a + b)
+        log.info("threes {threes} none {none} squares {squares}")
+
+        // `for` over a chain, with `continue` and `break`.
+        var seen = 0
+        for (i, x) in xs.iter().enumerate() {
+            if x == 1 { continue }
+            if i == 6 { break }
+            seen += x
+        }
+        log.info("seen {seen}")
+
+        // `for_each` changing what it captures.
+        var count = 0
+        xs.iter().filter(|x| x % 2 == 0).for_each(|x| { count += x })
+        log.info("evens {count}")
+
+        // Readings aren't `Copy`: the iterator gives borrows.
+        let rs = [
+            Reading { temp: 21.5 degC, id: 1 },
+            Reading { temp: 64.0 degC, id: 2 },
+            Reading { temp: 70.5 degC, id: 3 },
+        ]
+        let hot = rs.iter().filter(|r| r.temp > 60.0 degC).count()
+        let ids = rs.iter().map(|r| r.id as Int32).sum()
+        log.info("hot {hot} ids {ids}")
+        match hottest(&rs) { Some(id) => log.info("hottest {id}"), None => {} }
+        match hot_ids(&rs) {
+            Ok(ids) => {
+                let n = ids.len()
+                log.info("hot ids {n}")
+            }
+            Err(_) => log.info("too many hot"),
+        }
+
+        // A `Vec` and a slice.
+        var v: Vec<Int32, 8> = Vec.new()
+        for x in xs.iter().filter(|x| x > 2) { let _ = v.push(x) }
+        let n = v.iter().count()
+        let part = total(&xs[2..5])
+        log.info("vec {n} part {part}")
+
+        // Collecting: into room enough, and into too little.
+        let kept: Result<Vec<Int32, 8>, Full<Int32>> = xs.iter().filter(|x| x > 2).collect_bounded()
+        match kept {
+            Ok(k) => {
+                let n = k.len()
+                log.info("kept {n}")
+            }
+            Err(_) => log.info("kept nothing"),
+        }
+        let few: Result<Vec<Int32, 2>, Full<Int32>> = xs.iter().collect_bounded()
+        match few {
+            Ok(_) => log.info("few fitted"),
+            Err(Full(x)) => log.info("full at {x}"),
+        }
+    }
+}

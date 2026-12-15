@@ -1,0 +1,47 @@
+error[E0190]: an iterator can't be kept or passed on yet
+ --> tests/ui/types/iterators.ae:9:14
+  |
+9 |     let it = xs.iter()
+  |              ^^^^^^^^^ this is `Iter<Int32>`
+  |
+note: an iterator is used where it's made
+help: end the chain with a method that uses it up, such as `.count()`, `.sum()` or `.collect_bounded()`, or loop over it with `for`
+
+error[E0201]: `sum` needs numbers or quantities, found `&Reading`
+  --> tests/ui/types/iterators.ae:17:27
+   |
+17 |         let s = rs.iter().sum()
+   |                           ^^^ these can't be added up
+   |
+note: the iterator gives borrows, since `Reading` isn't `Copy`
+help: pick a number out of each with `map`: `.map(|x| x.value).sum()`
+
+error[E0201]: `min` needs `&Reading` to be `Ord`
+  --> tests/ui/types/iterators.ae:18:27
+   |
+18 |         let m = rs.iter().min()
+   |                           ^^^ `&Reading` is not `Ord`
+   |
+note: every part of `&Reading` must be `Ord`
+
+error[E0204]: `Iter<&Reading>` has no method `len`
+  --> tests/ui/types/iterators.ae:19:27
+   |
+19 |         let l = rs.iter().len()
+   |                           ^^^ no such method
+   |
+note: an iterator's methods are `map`, `filter`, `take_while`, `take`, `skip`, `enumerate`, `count`, `sum`, `min`, `max`, `any`, `all`, `find`, `position`, `fold`, `for_each` and `collect_bounded`
+
+error[E0202]: this closure takes 2 parameters, but `&fn(&Reading) -> Bool` takes 1
+  --> tests/ui/types/iterators.ae:21:38
+   |
+21 |         let pairs = rs.iter().filter(|a, b| true).count()
+   |                                      ^^^^^^^^^^^ expected 1
+
+error[E0201]: the capacity `N` of `collect_bounded` isn't known here
+  --> tests/ui/types/iterators.ae:22:19
+   |
+22 |         let all = rs.iter().map(|r| r.id).collect_bounded()
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing decides `N`
+   |
+help: write the type on the binding: `Result<Vec<UInt8, 8>, Full<UInt8>>`

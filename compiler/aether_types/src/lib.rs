@@ -39,4 +39,62 @@ pub fn analyse(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
 }
 pub use consts::{Value, evaluate};
 pub use lower::{Bound, FnSig, ItemSig, Types, collect};
+/// A variable a closure uses from around it (SPEC F.9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Capture {
+    Local(aether_resolve::LocalId),
+    SelfValue,
+}
+
+/// The variables the closure at `span`, with body `body`, uses from around
+/// it, in order of first use: locals declared outside it (channels, pools
+/// and heaps aren't variables), and `self`.
+pub fn closure_captures(
+    res: &Resolution,
+    file: aether_resolve::FileId,
+    span: aether_syntax::Span,
+    body: &aether_syntax::ast::Expr,
+) -> Vec<Capture> {
+    use aether_resolve::{LocalKind, Res};
+    use aether_syntax::ast::{Expr, ExprKind};
+    use aether_syntax::visit::{self, Visitor};
+    struct SelfUse(bool);
+    impl Visitor for SelfUse {
+        fn visit_expr(&mut self, e: &Expr) {
+            if matches!(e.kind, ExprKind::SelfValue) {
+                self.0 = true;
+            }
+            visit::walk_expr(self, e);
+        }
+    }
+    let mut found = Vec::new();
+    for (at, r) in res.names_in(file, body.span) {
+        let c = match r {
+            Res::Local(l) => {
+                let local = res.local(l);
+                let inside = local.file == file && local.span.lo >= span.lo && local.span.hi <= span.hi;
+                let value = matches!(
+                    local.kind,
+                    LocalKind::Binding { .. } | LocalKind::Param | LocalKind::Owns | LocalKind::State
+                );
+                if inside || !value || at == local.span {
+                    continue;
+                }
+                Capture::Local(l)
+            }
+            Res::SelfValue => Capture::SelfValue,
+            _ => continue,
+        };
+        if !found.contains(&c) {
+            found.push(c);
+        }
+    }
+    let mut s = SelfUse(false);
+    s.visit_expr(body);
+    if s.0 && !found.contains(&Capture::SelfValue) {
+        found.push(Capture::SelfValue);
+    }
+    found
+}
+
 pub use ty::{Const, Exhausted, FloatTy, IntTy, Overflow, Ty, VarKind};

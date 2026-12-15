@@ -40,6 +40,9 @@ pub enum TypeKind {
     },
     /// `[T]`, only behind a borrow.
     Slice(Box<Type>),
+    /// `dyn Shape`: a value of any type that implements the trait, only
+    /// behind a borrow (SPEC F.12).
+    Dyn(Ident),
     /// `&T` or `&var T`.
     Ref {
         mutable: bool,
@@ -49,6 +52,12 @@ pub enum TypeKind {
     Tuple(Vec<Type>),
     /// `T?`
     Option(Box<Type>),
+    /// `fn(Int32, Bool) -> Int32`: a function, or with `&`, a closure
+    /// (SPEC F.9). Without `->`, it returns `()`.
+    Fn {
+        params: Vec<Type>,
+        ret: Option<Box<Type>>,
+    },
     /// `UInt8 range 0..19`
     Range {
         base: Box<Type>,
@@ -283,7 +292,22 @@ pub enum ExprKind {
     Continue,
     Return(Option<Box<Expr>>),
     Raise(Box<Expr>),
+    /// `|a, b: Int32| a + b`, or `|x| -> Int32 { ... }` (SPEC F.9).
+    Closure(Box<Closure>),
     Error,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Closure {
+    pub params: Vec<ClosureParam>,
+    pub ret: Option<Type>,
+    pub body: Expr,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClosureParam {
+    pub name: Ident,
+    pub ty: Option<Type>,
 }
 
 // ---- statements ------------------------------------------------------------
@@ -510,6 +534,9 @@ pub struct FnDecl {
     /// its `extend` block's.
     pub where_: Vec<WherePred>,
     pub body: Block,
+    /// Whether a body was written. Only a trait's methods (where it's the
+    /// default, SPEC F.5) and `extern` functions may leave it out.
+    pub has_body: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

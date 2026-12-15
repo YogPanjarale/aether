@@ -1,7 +1,8 @@
 //@ check-pass
 // Generic functions in a web page (SPEC F.1), async ones included, a
 // generic struct (SPEC F.2), a trait (SPEC F.5), a bound (SPEC F.6),
-// built-in bounds (SPEC F.7) and an associated type (SPEC F.8).
+// built-in bounds (SPEC F.7), an associated type (SPEC F.8), and a
+// closure and a function value (SPEC F.9), and a trait object (SPEC F.12).
 // `generic_functions_build_for_the_board_and_the_browser` runs it in Node.
 
 async fn after<T>(x: T, wait: Duration) -> T {
@@ -38,6 +39,8 @@ fn label_of<N: Named>(n: &N) -> N.Label {
     n.label()
 }
 
+fn following_any(c: &dyn Count) -> Int32 { c.next() }
+
 fn following<C: Count>(c: &C) -> Int32 {
     c.next()
 }
@@ -49,6 +52,12 @@ fn larger<T: Ord>(a: T, b: T) -> T {
 fn same<T: Eq>(a: &T, b: &T) -> Bool {
     a == b
 }
+
+fn twice(f: &fn(Int32) -> Int32, x: Int32) -> Int32 {
+    f(f(x))
+}
+
+fn halve(x: Int32) -> Int32 { x / 2 }
 
 fn pair<A, B>(a: A, b: B) -> (B, A) {
     (b, a)
@@ -64,5 +73,13 @@ system Page {
         let (label, value) = (l.label, l.value)
         let alike = same(&label, &"answer")
         log.info("{label} {value} {alike}")
+        let k = 1
+        let c = twice(|v| v + k, value)
+        let h = twice(halve, 176)
+        log.info("closure {c} {h}")
+        let odd = [1, 2, 3, 4, 5].iter().filter(|x| x % 2 == 1).sum()
+        log.info("odd {odd}")
+        let through = following_any(&Base { n: 6 })
+        log.info("dyn {through}")
     }
 }

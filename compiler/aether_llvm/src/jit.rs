@@ -34,7 +34,7 @@ pub fn run(
     let context = Context::create();
     let machine = machine(Target::SimSat, opt)?;
     let module = optimised(&context, air, &machine, "main", opt, Target::SimSat)?;
-    let deepest = stack::measure(&context, &module, || {
+    let deepest = stack::measure(&context, &module, &stack::scoped(air), || {
         machine
             .write_to_memory_buffer(&module, FileType::Object)
             .map(drop)

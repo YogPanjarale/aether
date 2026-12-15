@@ -1,0 +1,59 @@
+error[E1502]: `a` is mutated from several threads at once
+  --> tests/ui/native/thread-scope-races.ae:25:26
+   |
+24 |             s.spawn(|| { a = 1 })
+   |                          - changed here, by another thread
+25 |             s.spawn(|| { a = 2 })
+   |                          ^ changed here
+   |
+note: each spawned closure runs on a thread of its own, at the same time as the rest of the scope's closure
+help: change it in one thread only, and use it after `thread.scope`
+
+error[E1502]: `b` is mutated from several threads at once
+  --> tests/ui/native/thread-scope-races.ae:30:34
+   |
+29 |             s.spawn(|| { b = 1 })
+   |                          - changed here, by another thread
+30 |             s.spawn(|| { total = b })
+   |                                  ^ used here
+   |
+note: each spawned closure runs on a thread of its own, at the same time as the rest of the scope's closure
+help: change it in one thread only, and use it after `thread.scope`
+
+error[E1502]: `a` is mutated from several threads at once
+  --> tests/ui/native/thread-scope-races.ae:35:21
+   |
+34 |             s.spawn(|| { a = 5 })
+   |                          - changed here, by another thread
+35 |             total = a
+   |                     ^ used here
+   |
+note: each spawned closure runs on a thread of its own, at the same time as the rest of the scope's closure
+help: change it in one thread only, and use it after `thread.scope`
+
+error[E1502]: `total` is mutated from several threads at once
+  --> tests/ui/native/thread-scope-races.ae:40:30
+   |
+40 |                 s.spawn(|| { total += work(i) })
+   |                   ----- this spawns a thread more than once
+   |                              ^^^^^ needs `&var total`, which only one thread may hold
+   |
+help: to change one element of an array per thread, use `par for x in &var xs`; otherwise give each thread its own variable, declared before `thread.scope`
+
+error[E1502]: a spawned thread can't change `n`, which it copies
+  --> tests/ui/native/thread-scope-races.ae:46:26
+   |
+46 |             s.spawn(|| { n = 3 })
+   |                          ^ changed here
+   |
+note: what's declared inside `thread.scope` is copied into each thread that uses it
+help: declare it before `thread.scope` to share it, or change a variable of the thread's own
+
+error[E1507]: a spawned thread can't allocate
+  --> tests/ui/native/thread-scope-races.ae:52:25
+   |
+52 |                 let _ = xs.push(1)
+   |                         ^^^^^^^^^^ `alloc` here
+   |
+note: spawned threads run at once; peripherals, channels and heaps serve one thread at a time
+help: allocate before or after `thread.scope`, and pass the threads what they need

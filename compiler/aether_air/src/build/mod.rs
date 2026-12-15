@@ -11,7 +11,9 @@
 //! - `system.rs`: systems and tasks.
 
 mod call;
+mod closure;
 mod expr;
+mod iter;
 mod par;
 mod pat;
 mod system;
@@ -35,12 +37,14 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
         module: Module::default(),
         adts: HashMap::new(),
         adt_instances: HashMap::new(),
+        vtables: HashMap::new(),
         adt_depth: 0,
         std_adts: HashMap::new(),
         copy: HashMap::new(),
         fns: HashMap::new(),
         defs: HashMap::new(),
         instances: HashMap::new(),
+        fn_values: HashMap::new(),
         queue: Vec::new(),
         subst: Vec::new(),
         items: HashMap::new(),
@@ -105,8 +109,9 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
     while let Some((d, targs, id)) = cx.queue.pop() {
         let Some(path) = res.def(d).item else { continue };
         let item = &program.file(path.file).ast.items[path.index];
+        // A trait's default body is built for each type that uses it.
         let item = match (&item.kind, path.member) {
-            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            (ItemKind::Extend { items, .. } | ItemKind::Trait { items, .. }, Some(m)) => &items[m],
             _ => item,
         };
         let ItemKind::Fn(decl) = &item.kind else { continue };
@@ -143,6 +148,9 @@ pub(crate) struct Cx<'a> {
     std_adts: HashMap<&'static str, AdtId>,
     /// Which ADTs are `Copy`.
     copy: HashMap<AdtId, bool>,
+    /// The vtable of each type made into each trait object, by the type
+    /// and the trait's name (SPEC F.12).
+    vtables: HashMap<(Ty, String), VtableId>,
     fns: HashMap<DefId, FnId>,
     /// The other way: the definition each source function comes from,
     /// and the type arguments of a generic function's instance.
@@ -156,6 +164,8 @@ pub(crate) struct Cx<'a> {
     subst: Vec<aether_types::Ty>,
     /// Channels and pools, by their resolved name.
     items: HashMap<LocalId, SysItem>,
+    /// Functions named as values, and their `f.fn` (see `closure.rs`).
+    fn_values: HashMap<DefId, FnId>,
 }
 
 const PERIPHERALS: &[&str] = &["Adc", "Uart", "Pin", "OutputPin", "Gpio", "SimSat", "ShrikeLite"];
@@ -171,7 +181,9 @@ impl<'a> Cx<'a> {
         let def = self.res.def(d);
         let module = &self.program.module(def.module).name;
         match def.kind {
-            DefKind::Method { owner } => format!("{module}.{}.{}", self.res.def(owner).name, def.name),
+            DefKind::Method { owner } | DefKind::TraitMethod { trait_: owner } => {
+                format!("{module}.{}.{}", self.res.def(owner).name, def.name)
+            }
             _ => format!("{module}.{}", def.name),
         }
     }
@@ -279,6 +291,65 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The vtable of `t` as a `dyn` of the trait named `trait_name`: its
+    /// dispatchable methods in the trait's order, each the type's own or
+    /// the trait's default (SPEC F.12).
+    fn vtable(&mut self, t: &Ty, trait_name: &str) -> Option<VtableId> {
+        let key = (t.clone(), trait_name.to_string());
+        if let Some(&v) = self.vtables.get(&key) {
+            return Some(v);
+        }
+        let Ty::Adt(aid) = t else { return None };
+        let (owner, oargs) = self
+            .adts
+            .iter()
+            .find(|(_, a)| *a == aid)
+            .map(|(d, _)| (*d, Vec::new()))
+            .or_else(|| {
+                self.adt_instances
+                    .iter()
+                    .find(|(_, a)| *a == aid)
+                    .map(|((d, args), _)| (*d, args.clone()))
+            })?;
+        let trait_ = (0..self.res.defs.len())
+            .map(|i| DefId(i as u32))
+            .find(|&d| self.res.def(d).kind == DefKind::Trait && self.qualified(d) == trait_name)?;
+        let mut methods = Vec::new();
+        for m in self.dyn_methods(trait_) {
+            let name = &self.res.def(m).name;
+            let own = self
+                .res
+                .methods
+                .get(&owner)
+                .and_then(|ms| ms.iter().copied().find(|&x| self.res.def(x).name == *name));
+            let f = match own {
+                Some(x) => self.instance(x, oargs.clone()),
+                None => self.instance(m, vec![aether_types::Ty::Adt(owner, oargs.clone())]),
+            };
+            methods.push(f);
+        }
+        let shown = aether_types::Ty::Adt(owner, oargs).display(self.res);
+        let id = VtableId(self.module.vtables.len() as u32);
+        self.module.vtables.push(Vtable {
+            name: format!("{trait_name} for {}{shown}", self.module_prefix(owner)),
+            methods,
+        });
+        self.vtables.insert(key, id);
+        Some(id)
+    }
+
+    /// A trait's methods that a vtable holds, in order.
+    fn dyn_methods(&self, trait_: DefId) -> Vec<DefId> {
+        self.res
+            .methods
+            .get(&trait_)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|m| matches!(self.types.items.get(m), Some(ItemSig::Fn(sig)) if aether_types::traits::dispatchable(sig)))
+            .collect()
+    }
+
     /// The instance of the generic struct or enum `d` for `args`, declared
     /// the first time.
     fn adt_instance(&mut self, d: DefId, args: Vec<aether_types::Ty>) -> Option<AdtId> {
@@ -310,9 +381,16 @@ impl<'a> Cx<'a> {
             Some(ItemSig::Struct(fields)) => AdtKind::Struct(
                 fields
                     .iter()
-                    .map(|f| Field {
-                        name: f.name.clone(),
-                        ty: self.ty(&f.ty.subst(args)),
+                    .map(|f| {
+                        let ty = f.ty.subst(args);
+                        Field {
+                            name: f.name.clone(),
+                            unit: match &ty {
+                                aether_types::Ty::Quantity(k) => Some(*k),
+                                _ => None,
+                            },
+                            ty: self.ty(&ty),
+                        }
                     })
                     .collect(),
             ),
@@ -472,11 +550,20 @@ impl<'a> Cx<'a> {
             T::Char => Ty::Char,
             T::Str => Ty::Str,
             T::Instant | T::Quantity(QuantityKind::Duration) => Ty::Int(IntTy::I64),
+            // The runtime's handle to the scope (SPEC F.11).
+            T::Scope => Ty::Int(IntTy::Size),
             T::Quantity(_) => Ty::Float(FloatTy::F32),
             T::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.ty(t)).collect()),
             T::Array(x, n) => Ty::Array(Box::new(self.ty(x)), self.constant(n)),
             T::Slice(x) => Ty::Slice(Box::new(self.ty(x))),
+            T::Dyn(d) => Ty::Dyn(self.qualified(*d)),
+            // A closure is a function value (SPEC F.9).
+            T::Ref { inner, .. } if matches!(**inner, T::Fn { .. }) => self.ty(inner),
             T::Ref { mutable, inner } => Ty::reference(*mutable, self.ty(inner)),
+            T::Fn { params, ret } => Ty::Fn {
+                params: params.iter().map(|t| self.ty(t)).collect(),
+                ret: Box::new(self.ty(ret)),
+            },
             T::Option(x) => Ty::Option(Box::new(self.ty(x))),
             T::Result(a, b) => Ty::Result(Box::new(self.ty(a)), Box::new(self.ty(b))),
             T::Full(x) | T::OutOfMemory(x) => self.ty(x),
@@ -522,6 +609,7 @@ impl<'a> Cx<'a> {
             | T::Heap { .. }
             | T::Endpoint { .. }
             | T::Drain(_)
+            | T::Iter(_)
             | T::Var(..)
             | T::Value(_)
             | T::Error => Ty::unit(),
@@ -538,12 +626,13 @@ impl<'a> Cx<'a> {
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str | Ty::Never => true,
             // References copy in AIR: passing a `&var` binding reborrows it
             // (SPEC 9.2).
-            Ty::Ref { .. } => true,
+            Ty::Ref { .. } | Ty::Fn { .. } => true,
             Ty::Tuple(ts) => ts.iter().all(|t| self.is_copy(t)),
             Ty::Array(x, _) | Ty::Option(x) => self.is_copy(x),
             Ty::Result(a, b) => self.is_copy(a) && self.is_copy(b),
             Ty::Adt(id) => self.copy.get(id).copied().unwrap_or(false),
             Ty::Slice(_)
+            | Ty::Dyn(_)
             | Ty::Vec(..)
             | Ty::Ring(..)
             | Ty::Owned(_)
@@ -626,16 +715,22 @@ impl<'a> Cx<'a> {
         let mut fb = Fb::new(self, file, name, FnKind::Fn, ret);
         fb.declared_at(decl.name.span);
         fb.is_async = sig.is_async;
-        if let (Some(p), DefKind::Method { owner }) = (sig.self_param, res.def(d).kind) {
+        if let (Some(p), DefKind::Method { .. } | DefKind::TraitMethod { .. }) =
+            (sig.self_param, res.def(d).kind)
+        {
             // `Pair<A, B>` in `extend Pair<A, B>`, which `Cx::ty` replaces
-            // with the instance's arguments.
-            let args = (0..sig.outer)
+            // with the instance's arguments; `Self` in a trait's default
+            // body.
+            let args: Vec<_> = (0..sig.outer)
                 .map(|i| aether_types::Ty::Param {
                     index: i as u32,
                     name: sig.generics[i].clone(),
                 })
                 .collect();
-            let t = aether_types::Ty::Adt(owner, args);
+            let t = match res.def(d).kind {
+                DefKind::Method { owner } => aether_types::Ty::Adt(owner, args),
+                _ => args[0].clone(),
+            };
             let t = match p {
                 ast::SelfParam::Value => t,
                 ast::SelfParam::Ref | ast::SelfParam::RefVar => aether_types::Ty::Ref {
@@ -762,6 +857,11 @@ pub(crate) struct Fb<'c, 'a> {
     par: Option<par::ParEnv>,
     /// How many `par` bodies this function has, for their names.
     pars: u32,
+    /// How many closures, likewise.
+    closures: u32,
+    /// Inside the closure of a `thread.scope` (SPEC F.11): that closure's
+    /// span. A spawned closure copies what's declared in it.
+    thread_scope: Option<aether_syntax::Span>,
     /// Where the code being lowered comes from (see [`Fb::at`]), and where
     /// the function is declared.
     loc: Loc,
@@ -797,6 +897,8 @@ impl<'c, 'a> Fb<'c, 'a> {
             cleanups: HashMap::new(),
             par: None,
             pars: 0,
+            closures: 0,
+            thread_scope: None,
             loc: Loc::default(),
             decl: Loc::default(),
             lexical: Vec::new(),
@@ -1021,9 +1123,32 @@ impl<'c, 'a> Fb<'c, 'a> {
         }
     }
 
-    /// `&[T; N]` where `&[T]` is wanted becomes `&(*r)[0..N]` (SPEC 5.5).
-    fn unsize(&self, rv: Rvalue, want: &Ty) -> Rvalue {
+    /// `&[T; N]` where `&[T]` is wanted becomes `&(*r)[0..N]` (SPEC 5.5),
+    /// and `&T` where `&dyn Trait` is wanted takes `T`'s vtable (F.12).
+    fn unsize(&mut self, rv: Rvalue, want: &Ty) -> Rvalue {
         let Ty::Ref { inner, .. } = want else { return rv };
+        if let Ty::Dyn(trait_) = &**inner {
+            let (mutable, place) = match &rv {
+                Rvalue::Ref { mutable, place } => (*mutable, place.clone()),
+                Rvalue::Use(Operand::Copy(p) | Operand::Move(p)) => match self.place_ty(p) {
+                    Ty::Ref { mutable, .. } => (mutable, p.deref()),
+                    _ => return rv,
+                },
+                _ => return rv,
+            };
+            let t = self.place_ty(&place);
+            if matches!(t, Ty::Dyn(_)) {
+                return rv;
+            }
+            return match self.cx.vtable(&t, trait_) {
+                Some(vtable) => Rvalue::DynRef {
+                    mutable,
+                    place,
+                    vtable,
+                },
+                None => rv,
+            };
+        }
         if !matches!(**inner, Ty::Slice(_)) {
             return rv;
         }
@@ -1054,8 +1179,11 @@ impl<'c, 'a> Fb<'c, 'a> {
     fn coerce(&mut self, arg: Operand, want: &Ty) -> Operand {
         let needs = match &arg {
             Operand::Copy(p) | Operand::Move(p) => {
-                matches!(want, Ty::Ref { inner, .. } if matches!(**inner, Ty::Slice(_)))
-                    && matches!(self.place_ty(p), Ty::Ref { inner, .. } if matches!(*inner, Ty::Array(..)))
+                let have = self.place_ty(p);
+                (matches!(want, Ty::Ref { inner, .. } if matches!(**inner, Ty::Slice(_)))
+                    && matches!(&have, Ty::Ref { inner, .. } if matches!(**inner, Ty::Array(..))))
+                    || (matches!(want, Ty::Ref { inner, .. } if matches!(**inner, Ty::Dyn(_)))
+                        && matches!(&have, Ty::Ref { inner, .. } if !matches!(**inner, Ty::Dyn(_))))
             }
             Operand::Const(_) => false,
         };

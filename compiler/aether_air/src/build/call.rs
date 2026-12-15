@@ -33,6 +33,11 @@ impl Fb<'_, '_> {
             // The frame comes first.
             Callee::Start(f) => std::iter::once(None).chain(self.wanted(*f)).collect(),
             Callee::Poll(_) => Vec::new(),
+            Callee::Value(Operand::Copy(f) | Operand::Move(f)) => match self.place_ty(f) {
+                Ty::Fn { params, .. } => params.into_iter().map(Some).collect(),
+                _ => Vec::new(),
+            },
+            Callee::Value(_) | Callee::Dyn(_) => Vec::new(),
             Callee::Builtin(Builtin::UartWrite) => {
                 vec![
                     None,
@@ -70,9 +75,11 @@ impl Fb<'_, '_> {
         // Any user function can raise, if only `ArithmeticFault`; built-in
         // operations don't, apart from `tick` (`TimingFault`).
         let unwind = match callee {
-            Callee::Fn(_) | Callee::Poll(_) | Callee::Builtin(Builtin::Tick | Builtin::Par(_)) => {
-                self.unwind()
-            }
+            Callee::Fn(_)
+            | Callee::Poll(_)
+            | Callee::Value(_)
+            | Callee::Dyn(_)
+            | Callee::Builtin(Builtin::Tick | Builtin::Par(_) | Builtin::ThreadScope) => self.unwind(),
             Callee::Builtin(_) | Callee::Start(_) => Unwind::Continue,
         };
         let diverges = self.place_ty(&dest) == Ty::Never;
@@ -238,6 +245,27 @@ impl Fb<'_, '_> {
     }
 
     pub(super) fn call_into(&mut self, dest: Place, e: &Expr) {
+        // A call of a function value or closure (SPEC F.9).
+        if let ExprKind::Call { callee, args } = &e.kind
+            && !matches!(
+                self.cx.res.get(self.file, strip(callee).span),
+                Some(Res::Def(_) | Res::Prelude(_))
+            )
+            && let ExprKind::Name(_)
+            | ExprKind::Field { .. }
+            | ExprKind::Call { .. }
+            | ExprKind::MethodCall { .. }
+            | ExprKind::Index { .. } = &strip(callee).kind
+            && matches!(
+                self.src(callee),
+                aether_types::Ty::Fn { .. } | aether_types::Ty::Ref { .. }
+            )
+        {
+            let f = self.operand(callee);
+            let ops = args.iter().map(|a| self.operand(&a.value)).collect();
+            self.call(Callee::Value(f), ops, dest);
+            return;
+        }
         match &e.kind {
             ExprKind::Call { callee, args } => match &strip(callee).kind {
                 ExprKind::Name(id) => match self.cx.res.get(self.file, id.span) {
@@ -278,7 +306,13 @@ impl Fb<'_, '_> {
                 }
                 _ => {}
             },
-            ExprKind::MethodCall { receiver, name, args } => self.method_into(dest, e, receiver, name, args),
+            ExprKind::MethodCall { receiver, name, args } => {
+                if let aether_types::Ty::Iter(_) = self.src(receiver) {
+                    self.consume_into(dest, receiver, name, args);
+                } else {
+                    self.method_into(dest, e, receiver, name, args);
+                }
+            }
             _ => {}
         }
     }
@@ -308,6 +342,20 @@ impl Fb<'_, '_> {
             .get(&(self.file, span.lo, span.hi))
             .map(|ts| ts.iter().map(|t| t.subst(&self.cx.subst)).collect())
             .unwrap_or_default();
+        // Through a trait object: the method's slot in the vtable (SPEC
+        // F.12).
+        if let DefKind::TraitMethod { trait_ } = self.cx.res.def(d).kind
+            && let Some(aether_types::Ty::Dyn(_)) = targs.first()
+        {
+            let slot = self
+                .cx
+                .dyn_methods(trait_)
+                .iter()
+                .position(|&m| m == d)
+                .unwrap_or(0);
+            self.call(Callee::Dyn(slot as u32), all, dest);
+            return;
+        }
         let mut d = d;
         // Through a bound: `Self` is known in this instance, so the call
         // goes to its type's implementation, with the type's arguments
@@ -441,6 +489,25 @@ impl Fb<'_, '_> {
                 self.receiver(receiver, how)
             });
             self.user_call(dest, d, recv, args, e.span);
+            return;
+        }
+        // `s.spawn(f)` (SPEC F.11).
+        if m == "spawn"
+            && let aether_types::Ty::Scope = self.src(receiver)
+        {
+            let h = self.operand(receiver);
+            let Some(a) = args.first() else { return };
+            let ExprKind::Closure(c) = &strip(&a.value).kind else {
+                return;
+            };
+            let Some(scope) = self.thread_scope else { return };
+            let t = self.ty_of(&a.value);
+            let f = Place::local(self.temp(t));
+            let Some(id) = self.closure_as(f.clone(), strip(&a.value), c, super::closure::Role::Spawn(scope))
+            else {
+                return;
+            };
+            self.builtin_into(dest, Builtin::Spawn(id), vec![h, Operand::Copy(f)]);
             return;
         }
         let values = |fb: &mut Self| args.iter().map(|a| fb.operand(&a.value)).collect::<Vec<_>>();
@@ -624,6 +691,16 @@ impl Fb<'_, '_> {
                     }
                 }
                 "clock" => self.builtin_into(dest, Builtin::ClockNow, Vec::new()),
+                "thread" => {
+                    let Some(a) = args.first() else { return };
+                    let ExprKind::Closure(c) = &strip(&a.value).kind else {
+                        return;
+                    };
+                    let t = self.ty_of(&a.value);
+                    let f = Place::local(self.temp(t));
+                    self.closure_as(f.clone(), strip(&a.value), c, super::closure::Role::Scope);
+                    self.builtin_into(dest, Builtin::ThreadScope, vec![Operand::Copy(f)]);
+                }
                 _ => self.builtin_into(dest, Builtin::FaultLogCount, Vec::new()),
             },
             Some(Res::Prelude(p)) if p.name == "Vec" => self.builtin_into(dest, Builtin::VecNew, Vec::new()),
@@ -642,6 +719,11 @@ impl Fb<'_, '_> {
             _ => {
                 let ty = self.ty_of(e);
                 match m {
+                    // `T.default()` (SPEC F.7), for the instance's type.
+                    "default" => {
+                        let t = self.src(e).subst(&self.cx.subst);
+                        self.default_into(dest, &t);
+                    }
                     "from_counts" => {
                         let names = ["raw", "full_scale", "bits"].map(String::from);
                         let ops = self.arguments(&names, args);
@@ -682,6 +764,64 @@ impl Fb<'_, '_> {
                     }
                 }
             }
+        }
+    }
+
+    /// `T.default()` for a type that has it (SPEC F.7): zero, `false`,
+    /// `'\0'` and `None`; each part of a tuple or array; a struct's
+    /// `impl Default`, or each field's default where it derives it.
+    pub(super) fn default_into(&mut self, dest: Place, t: &SrcTy) {
+        let air = self.cx.ty(t);
+        let scalar = match &air {
+            Ty::Int(i) => Some(Const::Int(0, *i)),
+            Ty::Float(f) => Some(Const::Float(0.0, *f)),
+            Ty::Bool => Some(Const::Bool(false)),
+            Ty::Char => Some(Const::Char('\0')),
+            _ => None,
+        };
+        if let Some(c) = scalar {
+            self.assign(dest, Rvalue::Use(Operand::Const(c)));
+            return;
+        }
+        let part = |fb: &mut Self, t: &SrcTy| {
+            let ty = fb.cx.ty(t);
+            let l = fb.temp(ty);
+            fb.default_into(Place::local(l), t);
+            Operand::Move(Place::local(l))
+        };
+        match t {
+            SrcTy::Option(_) => self.assign(dest, Rvalue::Aggregate(Aggregate::Option(air, 0), Vec::new())),
+            SrcTy::Tuple(ts) => {
+                let ops = ts.iter().map(|t| part(self, t)).collect();
+                self.assign(dest, Rvalue::Aggregate(Aggregate::Tuple, ops));
+            }
+            SrcTy::Array(x, n) => {
+                let n = self.cx.constant(n);
+                let v = part(self, x);
+                self.assign(dest, Rvalue::Repeat(v, n));
+            }
+            SrcTy::Adt(owner, args) => {
+                let own = self.cx.res.default_impls.contains_key(owner).then(|| {
+                    self.cx
+                        .res
+                        .methods
+                        .get(owner)
+                        .and_then(|ms| ms.iter().copied().find(|&m| self.cx.res.def(m).name == "default"))
+                });
+                if let Some(Some(d)) = own {
+                    let f = self.cx.instance(d, args.clone());
+                    self.call(Callee::Fn(f), Vec::new(), dest);
+                    return;
+                }
+                let Ty::Adt(id) = air else { return };
+                let fields: Vec<SrcTy> = match self.cx.types.items.get(owner) {
+                    Some(aether_types::ItemSig::Struct(fs)) => fs.iter().map(|f| f.ty.subst(args)).collect(),
+                    _ => Vec::new(),
+                };
+                let ops = fields.iter().map(|t| part(self, t)).collect();
+                self.assign(dest, Rvalue::Aggregate(Aggregate::Struct(id), ops));
+            }
+            _ => {}
         }
     }
 
@@ -895,9 +1035,10 @@ impl Fb<'_, '_> {
                     while let SrcTy::Ref { inner, .. } = t {
                         t = *inner;
                     }
+                    // A quantity prints with its unit either way.
                     let format = match t {
-                        _ if debug => LogFormat::Debug,
                         SrcTy::Quantity(k) => LogFormat::Quantity(k),
+                        _ if debug => LogFormat::Debug,
                         _ => LogFormat::Plain,
                     };
                     let p = self.place(&e);

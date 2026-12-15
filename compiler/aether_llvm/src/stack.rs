@@ -12,6 +12,20 @@
 //! Calls into the runtime count as nothing: its frames are Rust's, and
 //! aren't measured here. The call graph has no cycles, since recursion is
 //! `E0503`; a cycle would be a bug and is reported as one.
+//!
+//! A call through a function value (SPEC F.9) may reach:
+//!
+//! - any function of its type that's used as a value without an
+//!   environment (`f.fn`, closures that capture nothing): those can be
+//!   kept anywhere;
+//! - any closure of its type that captures, written by a function on the
+//!   path of calls being measured, and not already running. A closure that
+//!   captures is a borrow, so it's called only while the function that
+//!   wrote it is running. It can't be re-entered while it runs: nothing it
+//!   can reach holds it (the borrow rules keep it from capturing the
+//!   variable it's bound to, and a closure's type can't name itself).
+//!
+//! A cycle can still come from functions kept as values; that's reported.
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_void};
@@ -21,10 +35,13 @@ use inkwell::context::{AsContextRef, Context};
 use inkwell::module::Module;
 use inkwell::values::AsValueRef;
 use llvm_sys::core::{
-    LLVMContextGetDiagnosticHandler, LLVMContextSetDiagnosticHandler, LLVMDisposeMessage, LLVMGetCalledValue,
-    LLVMGetDiagInfoDescription, LLVMGetValueName2, LLVMIsACallInst, LLVMIsAFunction,
+    LLVMContextGetDiagnosticHandler, LLVMContextSetDiagnosticHandler, LLVMDisposeMessage,
+    LLVMGetBasicBlockParent, LLVMGetCalledFunctionType, LLVMGetCalledValue, LLVMGetDiagInfoDescription,
+    LLVMGetFirstUse, LLVMGetInstructionParent, LLVMGetNextUse, LLVMGetUser, LLVMGetValueName2,
+    LLVMGlobalGetValueType, LLVMIsACallInst, LLVMIsAFunction, LLVMIsAInstruction,
 };
 use llvm_sys::prelude::LLVMDiagnosticInfoRef;
+use llvm_sys::prelude::{LLVMTypeRef, LLVMValueRef};
 
 use aether_air::backend;
 
@@ -38,6 +55,31 @@ extern "C" fn collect(info: LLVMDiagnosticInfoRef, out: *mut c_void) {
         out.push(unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned());
         unsafe { LLVMDisposeMessage(text) };
     }
+}
+
+/// The functions AIR makes values of (SPEC F.9) or puts in vtables (F.12),
+/// by name: whether each captures (has an environment). Other functions whose address is taken,
+/// such as task and `par` bodies, are called only by the runtime.
+pub(crate) fn scoped(air: &aether_air::Module) -> HashMap<String, bool> {
+    let mut out = HashMap::new();
+    for f in &air.functions {
+        for b in &f.blocks {
+            for s in &b.stmts {
+                if let aether_air::Stmt::Assign(_, aether_air::Rvalue::Closure { func, env }) = s {
+                    let name = air.function(*func).name.clone();
+                    let captures = env.is_some() || out.get(&name).copied().unwrap_or(false);
+                    out.insert(name, captures);
+                }
+            }
+        }
+    }
+    // A vtable's methods are reached through `dyn` calls (SPEC F.12).
+    for v in &air.vtables {
+        for f in &v.methods {
+            out.entry(air.function(*f).name.clone()).or_insert(false);
+        }
+    }
+    out
 }
 
 /// `stack frame size (N) exceeds limit (0) in function 'name'`.
@@ -54,6 +96,7 @@ fn parse(message: &str) -> Option<(String, u64)> {
 pub(crate) fn measure(
     context: &Context,
     module: &Module,
+    values: &HashMap<String, bool>,
     emit: impl FnOnce() -> Result<(), backend::Error>,
 ) -> Result<HashMap<String, u64>, backend::Error> {
     let limit = context.create_string_attribute("warn-stack-size", "0");
@@ -78,13 +121,62 @@ pub(crate) fn measure(
     result?;
     let frames: HashMap<String, u64> = messages.iter().filter_map(|m| parse(m)).collect();
 
+    // The functions whose address is taken, with their types, and where:
+    // what a call through a value may reach.
+    let name_of = |v: LLVMValueRef| {
+        let mut len = 0;
+        let name = unsafe { LLVMGetValueName2(v, &mut len) };
+        let name = unsafe { std::slice::from_raw_parts(name as *const u8, len) };
+        String::from_utf8_lossy(name).into_owned()
+    };
+    let mut g = Graph {
+        frames,
+        ..Graph::default()
+    };
+    for f in module.get_functions() {
+        if f.count_basic_blocks() == 0 {
+            continue;
+        }
+        let fv = f.as_value_ref();
+        let name = name_of(fv);
+        let Some(&captures) = values.get(&name) else {
+            continue;
+        };
+        let ty = unsafe { LLVMGlobalGetValueType(fv) };
+        g.types.insert(name.clone(), ty);
+        if !captures {
+            g.free.push((ty, name));
+            continue;
+        }
+        // Where a closure that captures is written: the function each
+        // instruction using its address is in.
+        let mut u = unsafe { LLVMGetFirstUse(fv) };
+        while !u.is_null() {
+            let user = unsafe { LLVMGetUser(u) };
+            let called = unsafe { !LLVMIsACallInst(user).is_null() && LLVMGetCalledValue(user) == fv };
+            let block = if unsafe { LLVMIsAInstruction(user).is_null() } {
+                std::ptr::null_mut()
+            } else {
+                unsafe { LLVMGetInstructionParent(user) }
+            };
+            if !called && !block.is_null() {
+                let maker = name_of(unsafe { LLVMGetBasicBlockParent(block) });
+                let made = g.made.entry(maker).or_default();
+                if !made.contains(&name) {
+                    made.push(name.clone());
+                }
+            }
+            u = unsafe { LLVMGetNextUse(u) };
+        }
+    }
+
     // The call graph, by name.
-    let mut calls: HashMap<String, Vec<String>> = HashMap::new();
     for f in module.get_functions() {
         if f.count_basic_blocks() == 0 {
             continue;
         }
         let mut callees = Vec::new();
+        let mut through = Vec::new();
         for bb in f.get_basic_blocks() {
             let mut i = bb.get_first_instruction();
             while let Some(instr) = i {
@@ -92,57 +184,127 @@ pub(crate) fn measure(
                 if unsafe { !LLVMIsACallInst(v).is_null() } {
                     let callee = unsafe { LLVMGetCalledValue(v) };
                     if !callee.is_null() && unsafe { !LLVMIsAFunction(callee).is_null() } {
-                        let mut len = 0;
-                        let name = unsafe { LLVMGetValueName2(callee, &mut len) };
-                        let name = unsafe { std::slice::from_raw_parts(name as *const u8, len) };
-                        callees.push(String::from_utf8_lossy(name).into_owned());
+                        callees.push(name_of(callee));
+                    } else if !callee.is_null() {
+                        let t = unsafe { LLVMGetCalledFunctionType(v) };
+                        if !through.contains(&t) {
+                            through.push(t);
+                        }
                     }
                 }
                 i = instr.get_next_instruction();
             }
         }
         let name = f.get_name().to_string_lossy().into_owned();
-        calls.insert(name, callees);
+        g.calls.insert(name.clone(), callees);
+        g.through.insert(name, through);
     }
 
     let mut deepest: HashMap<String, u64> = HashMap::new();
-    let names: Vec<String> = calls.keys().cloned().collect();
+    let names: Vec<String> = g.calls.keys().cloned().collect();
+    let mut memo = HashMap::new();
     for name in names {
-        depth(&name, &calls, &frames, &mut deepest, &mut Vec::new())?;
+        let d = g.depth(&name, &mut Vec::new(), &mut Vec::new(), &mut memo)?;
+        deepest.insert(name, d);
     }
     Ok(deepest)
 }
 
-fn depth(
-    name: &str,
-    calls: &HashMap<String, Vec<String>>,
-    frames: &HashMap<String, u64>,
-    deepest: &mut HashMap<String, u64>,
-    path: &mut Vec<String>,
-) -> Result<u64, backend::Error> {
-    if let Some(&d) = deepest.get(name) {
-        return Ok(d);
-    }
-    // Declared only: the runtime or an intrinsic.
-    let Some(callees) = calls.get(name) else {
-        return Ok(0);
-    };
-    if path.iter().any(|p| p == name) {
-        return Err(backend::Error::new(format!(
-            "internal error: a call cycle through `{name}` reached the backend"
-        )));
-    }
-    path.push(name.to_string());
-    let mut below = 0;
-    for c in callees {
-        if calls.contains_key(c) {
-            below = below.max(depth(c, calls, frames, deepest, path)?);
+/// The functions of a module that can be measured, and how they call
+/// each other.
+#[derive(Default)]
+struct Graph {
+    frames: HashMap<String, u64>,
+    /// Direct calls.
+    calls: HashMap<String, Vec<String>>,
+    /// The types of the calls through values each function makes.
+    through: HashMap<String, Vec<LLVMTypeRef>>,
+    /// The closures that capture each function writes.
+    made: HashMap<String, Vec<String>>,
+    /// Functions used as values without an environment, with their types.
+    free: Vec<(LLVMTypeRef, String)>,
+    types: HashMap<String, LLVMTypeRef>,
+}
+
+impl Graph {
+    /// The stack a call of `name` uses, with the closures in `live`
+    /// written by the functions on `path` and callable through values.
+    fn depth(
+        &self,
+        name: &str,
+        live: &mut Vec<String>,
+        path: &mut Vec<String>,
+        memo: &mut HashMap<(String, Vec<String>), u64>,
+    ) -> Result<u64, backend::Error> {
+        // Declared only: the runtime or an intrinsic.
+        let Some(callees) = self.calls.get(name) else {
+            return Ok(0);
+        };
+        let mut key_live: Vec<String> = live.iter().filter(|c| !path.contains(c)).cloned().collect();
+        key_live.sort();
+        let key = (name.to_string(), key_live);
+        if let Some(&d) = memo.get(&key) {
+            return Ok(d);
         }
+        if let Some(start) = path.iter().position(|p| p == name) {
+            // The front end rejects recursion (`E0503`), so only functions
+            // kept as values can close a cycle.
+            let mut cycle: Vec<String> = path[start..].iter().map(|p| format!("`{p}`")).collect();
+            cycle.push(format!("`{name}`"));
+            return Err(backend::Error::new(format!(
+                "the stack can't be measured: calls through function values may reach each other ({})\n\
+                 note: a call through a `fn` value may reach any function of its type that the program uses as a value\n\
+                 help: call the function directly instead of through a value, or pass a closure",
+                cycle.join(" -> ")
+            )));
+        }
+        path.push(name.to_string());
+        let before = live.len();
+        for c in self.made.get(name).into_iter().flatten() {
+            if !live.contains(c) {
+                live.push(c.clone());
+            }
+        }
+        let mut below = 0;
+        let mut result = Ok(());
+        for c in callees {
+            if self.calls.contains_key(c) {
+                match self.depth(c, live, path, memo) {
+                    Ok(d) => below = below.max(d),
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+            }
+        }
+        if result.is_ok() {
+            let mut targets: Vec<String> = Vec::new();
+            for t in self.through.get(name).into_iter().flatten() {
+                targets.extend(self.free.iter().filter(|(ft, _)| ft == t).map(|(_, n)| n.clone()));
+                targets.extend(
+                    live.iter()
+                        .filter(|c| self.types.get(*c) == Some(t) && !path.contains(c))
+                        .cloned(),
+                );
+            }
+            for c in targets {
+                match self.depth(&c, live, path, memo) {
+                    Ok(d) => below = below.max(d),
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+            }
+        }
+        live.truncate(before);
+        path.pop();
+        result?;
+        let d = CALL + self.frames.get(name).copied().unwrap_or(0) + below;
+        memo.insert(key, d);
+        Ok(d)
     }
-    path.pop();
-    let d = CALL + frames.get(name).copied().unwrap_or(0) + below;
-    deepest.insert(name.to_string(), d);
-    Ok(d)
 }
 
 #[cfg(test)]

@@ -109,16 +109,22 @@ pub fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnost
     }
     diags.extend(schedule::analyse(program, res, types).check(program));
     for (i, def) in res.defs.iter().enumerate() {
-        if !matches!(def.kind, DefKind::Fn | DefKind::Method { .. }) {
+        if !matches!(
+            def.kind,
+            DefKind::Fn | DefKind::Method { .. } | DefKind::TraitMethod { .. }
+        ) {
             continue;
         }
         let Some(path) = def.item else { continue };
         let item = &program.file(path.file).ast.items[path.index];
         let item = match (&item.kind, path.member) {
-            (ItemKind::Extend { items, .. }, Some(m)) => &items[m],
+            (ItemKind::Extend { items, .. } | ItemKind::Trait { items, .. }, Some(m)) => &items[m],
             _ => item,
         };
-        if let ItemKind::Fn(decl) = &item.kind {
+        // A trait's method is checked where it has a default body.
+        if let ItemKind::Fn(decl) = &item.kind
+            && decl.has_body
+        {
             let id = DefId(i as u32);
             let bounds = match types.items.get(&id) {
                 Some(aether_types::ItemSig::Fn(sig)) => sig.bounds.as_slice(),

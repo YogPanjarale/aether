@@ -1,0 +1,24 @@
+//@ check-fail
+// Mistakes with scoped threads (SPEC F.11): a channel used from a thread,
+// a thread spawning more, a value that isn't `Copy` copied into threads,
+// and closures not written in the call.
+
+struct Job { n: Int32 }
+
+fn work() {}
+
+@profile(native)
+system S {
+    channel c: Channel<Int32, capacity = 4, overflow = reject>
+    task t every 10 ms {
+        thread.scope(|s| {
+            s.spawn(|| { let _ = c.tx.try_send(1) })
+            s.spawn(|| { s.spawn(|| {}) })
+            let job = Job { n: 3 }
+            s.spawn(|| { let m = job.n })
+            s.spawn(work)
+        })
+        let f = |s| {}
+        thread.scope(f)
+    }
+}

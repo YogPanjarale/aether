@@ -38,6 +38,7 @@ pub fn ty(m: &Module, t: &Ty) -> String {
         Ty::Tuple(ts) => format!("({})", list(ts.iter().map(|t| ty(m, t)))),
         Ty::Array(x, n) => format!("[{}; {n}]", ty(m, x)),
         Ty::Slice(x) => format!("[{}]", ty(m, x)),
+        Ty::Dyn(t) => format!("dyn {t}"),
         Ty::Ref {
             mutable: false,
             inner,
@@ -54,6 +55,8 @@ pub fn ty(m: &Module, t: &Ty) -> String {
         Ty::Adt(id) => short(&m.adt(*id).name).into(),
         Ty::Peripheral(p) => (*p).into(),
         Ty::Frame(id) => format!("frame<{}>", m.function(*id).name),
+        Ty::Fn { params, ret } if ret.is_unit() => format!("fn({})", list(params.iter().map(|t| ty(m, t)))),
+        Ty::Fn { params, ret } => format!("fn({}) -> {}", list(params.iter().map(|t| ty(m, t))), ty(m, ret)),
         Ty::Never => "!".into(),
     }
 }
@@ -351,7 +354,19 @@ fn rvalue(m: &Module, f: &Function, r: &Rvalue) -> String {
     let mutability = |mutable: bool| if mutable { "&var " } else { "&" };
     match r {
         Rvalue::Use(o) => op(o),
+        Rvalue::Closure { func, env: Some(e) } => format!("closure {}({})", m.function(*func).name, op(e)),
+        Rvalue::Closure { func, env: None } => format!("fn {}", m.function(*func).name),
         Rvalue::Ref { mutable, place: p } => format!("{}{}", mutability(*mutable), place(m, f, p)),
+        Rvalue::DynRef {
+            mutable,
+            place: p,
+            vtable,
+        } => format!(
+            "{}{} as dyn [{}]",
+            mutability(*mutable),
+            place(m, f, p),
+            m.vtables[vtable.0 as usize].name
+        ),
         Rvalue::Subslice {
             mutable,
             place: p,
@@ -474,6 +489,8 @@ fn terminator(m: &Module, f: &Function, t: &Terminator) -> String {
                 Callee::Builtin(b) => builtin(m, b),
                 Callee::Start(id) => format!("start[{}]", m.function(*id).name),
                 Callee::Poll(id) => format!("poll[{}]", m.function(*id).name),
+                Callee::Value(o) => format!("({})", operand(m, f, o)),
+                Callee::Dyn(n) => format!("dyn[{n}]"),
             };
             format!(
                 "{} = call {name}({}){}",
@@ -584,6 +601,8 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::FaultLogCount => "fault_log_count".into(),
         Builtin::Tick => "tick".into(),
         Builtin::Par(id) => format!("par[{}]", m.function(*id).name),
+        Builtin::ThreadScope => "thread_scope".into(),
+        Builtin::Spawn(id) => format!("spawn[{}]", m.function(*id).name),
         Builtin::Encode(id) => format!("encode[{}]", short(&m.adt(*id).name)),
         Builtin::Decode(id) => format!("decode[{}]", short(&m.adt(*id).name)),
         Builtin::FromCounts => "from_counts".into(),

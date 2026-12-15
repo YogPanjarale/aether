@@ -1,0 +1,25 @@
+//@ check-fail
+// Iterators (SPEC F.10): one can't be kept or passed on, `sum` needs
+// numbers, `min` needs `Ord`, an iterator has only its own methods, and
+// `collect_bounded` needs to know its capacity.
+
+struct Reading { temp: Celsius; id: UInt8 }
+
+fn count_all(xs: &[Int32]) -> Size {
+    let it = xs.iter()
+    3
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let rs = [Reading { temp: 21.5 degC, id: 1 }]
+        let s = rs.iter().sum()
+        let m = rs.iter().min()
+        let l = rs.iter().len()
+        let ok = rs.iter().map(|r| r.temp).sum()
+        let pairs = rs.iter().filter(|a, b| true).count()
+        let all = rs.iter().map(|r| r.id).collect_bounded()
+        log.info("{ok}")
+    }
+}

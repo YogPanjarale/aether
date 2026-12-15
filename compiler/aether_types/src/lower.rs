@@ -606,6 +606,14 @@ impl Lower<'_> {
         self.diags[index] = d.help(text);
     }
 
+    /// The trait `dyn name` names; the resolver reported anything else.
+    fn dyn_of(&self, file: FileId, name: &ast::Ident) -> Option<DefId> {
+        match self.res.get(file, name.span) {
+            Some(Res::Def(t)) if self.res.def(t).kind == DefKind::Trait => Some(t),
+            _ => None,
+        }
+    }
+
     fn item(&mut self, file: FileId, id: DefId, item: &Item, types: &mut Types) -> Option<ItemSig> {
         Some(match &item.kind {
             ItemKind::Const { ty, .. } => ItemSig::Const(ty.as_ref().map(|t| self.ty(file, t))),
@@ -753,9 +761,49 @@ impl Lower<'_> {
                 Ty::Array(Box::new(self.ty(file, elem)), self.constant(file, len, SIZE))
             }
             TypeKind::Slice(t) => Ty::Slice(Box::new(self.ty(file, t))),
-            TypeKind::Ref { mutable, inner } => Ty::Ref {
-                mutable: *mutable,
-                inner: Box::new(self.ty(file, inner)),
+            TypeKind::Dyn(name) => {
+                if self.dyn_of(file, name).is_some() {
+                    let i = self.error(
+                        file,
+                        ty.span,
+                        "E0201",
+                        format!("`dyn {}` can only be used behind a reference", name.name),
+                        "its size isn't known",
+                    );
+                    self.help(
+                        i,
+                        format!("borrow it: `&dyn {}`, or `&var dyn {}`", name.name, name.name),
+                    );
+                }
+                Ty::Error
+            }
+            TypeKind::Ref { mutable, inner } => {
+                let inner = match &inner.kind {
+                    // `&dyn Shape` (SPEC F.12).
+                    TypeKind::Dyn(name) => self.dyn_of(file, name).map_or(Ty::Error, Ty::Dyn),
+                    _ => self.ty(file, inner),
+                };
+                if *mutable && matches!(inner, Ty::Fn { .. }) {
+                    self.error(
+                        file,
+                        ty.span,
+                        "E0190",
+                        "`&var fn` is not in the language".into(),
+                        "a closure is borrowed with `&`",
+                    );
+                    return Ty::Error;
+                }
+                Ty::Ref {
+                    mutable: *mutable,
+                    inner: Box::new(inner),
+                }
+            }
+            TypeKind::Fn { params, ret } => Ty::Fn {
+                params: params.iter().map(|t| self.ty(file, t)).collect(),
+                ret: Box::new(match ret {
+                    Some(r) => self.ty(file, r),
+                    None => Ty::unit(),
+                }),
             },
             TypeKind::Tuple(ts) => Ty::Tuple(ts.iter().map(|t| self.ty(file, t)).collect()),
             TypeKind::Option(t) => Ty::Option(Box::new(self.ty(file, t))),
@@ -985,6 +1033,13 @@ impl Lower<'_> {
             .iter()
             .map(|g| g.bounds.iter().filter_map(trait_of).collect())
             .collect();
+        // `Self` in a trait's method has the trait, so a default body can
+        // call the other methods (SPEC F.5).
+        if let DefKind::TraitMethod { trait_ } = self.res.def(id).kind
+            && let Some(slot) = out.first_mut()
+        {
+            slot.push(Bound::Trait(trait_));
+        }
         let hidden = self.res.assoc_params.get(&id).map_or(0, Vec::len);
         out.extend((0..hidden).map(|_| Vec::new()));
         for w in &decl.where_ {

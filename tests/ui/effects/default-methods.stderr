@@ -1,0 +1,8 @@
+error[E0401]: default method `twice` performs effects not declared in its signature
+ --> tests/ui/effects/default-methods.ae:7:8
+  |
+7 |     fn twice(&var self) -> Int32 { self.read() * 2 }
+  |        ^^^^^ inferred: `uses hw`
+  |
+note: a call through a bound has the effects the trait declares, so a default body keeps to them
+help: add the effects to the signature: `fn twice(&var self) -> Int32 uses hw`

@@ -52,12 +52,15 @@ fn mean<const N: Size>(xs: &Vec<Celsius, N>) -> Celsius? { ... }
 
 ## Iterating
 
-Iterators are lazy, never allocate and are fully inlined:
+Iterators are lazy and never allocate. A chain of them becomes one loop over the collection, and nothing is stored between the steps:
 
 ```aether
 let hottest = readings.iter().map(|r| r.temp).max()
 let critical = faults.iter().filter(|f| f.is_critical()).count()
+let threes = (0..20).filter(|i| i % 3 == 0).take(3).sum()
 ```
+
+An iterator gives copies of elements that are `Copy` and borrows of the others, and a closure like `|r| r.temp` reads a field the same way through either. The chain borrows the collection until it's used up, so a closure in it can't change the collection. An iterator is used where it's made: end the chain with a method such as `count`, `sum`, `max`, `any`, `find`, `fold` or `collect_bounded`, or loop over it with `for`. `SPEC.md` F.10 lists them all.
 
 Because the collection has a fixed capacity, every iterator over it has a known maximum length, which the resource analyzer uses to bound loops without a `bound` annotation.
 
@@ -69,4 +72,8 @@ Because the collection has a fixed capacity, every iterator over it has a known 
 let hot: Vec<Reading, 8> = readings.iter().filter(|r| r.temp > 60.0 degC).collect_bounded()?
 ```
 
-`collect_bounded` returns `Err(Full)` if more than eight readings match. If the source's capacity is no larger than the target's, the compiler knows it cannot fail and `collect` (without `_bounded`) is accepted.
+`collect_bounded` returns `Err(Full(x))`, with the first reading that didn't fit, if more than eight readings match. Here `Reading` is `Copy`; for elements that aren't, the iterator gives borrows, so `map` out the values to keep first.
+
+:::planned TODO: not in the compiler yet
+If the source's capacity is no larger than the target's, the compiler will know it can't fail and accept `collect` (without `_bounded`). Until then, use `collect_bounded`.
+:::

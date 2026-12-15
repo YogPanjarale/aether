@@ -3,7 +3,7 @@
 [20 ms] info listen: read 4 bytes
 [30 ms] info listen: read 4 bytes
 [40 ms] info listen: read 1 bytes
-[40.001 ms] info listen: command: Safe 3.3 -7
+[40.001 ms] info listen: command: Safe 3.3 V -7
 [50 ms] info listen: read: Disconnected
 [52 ms] ground uart2: sent Command seq=1 op_mode=Nominal limit=3.25 V count=1
 [60 ms] info listen: read: Disconnected
@@ -13,7 +13,7 @@
 [120 ms] info listen: read 4 bytes
 [130 ms] info listen: read 4 bytes
 [140 ms] info listen: read 1 bytes
-[140.001 ms] info listen: command: Nominal 0.001 2
+[140.001 ms] info listen: command: Nominal 0.001 V 2
 [150 ms] ground uart2: can't send Command: `Unknown` isn't a value for `op_mode`
 [150 ms] ground uart2: can't send Command: no value for `op_mode`
 [150 ms] ground uart2: can't send Command: `70` doesn't fit `limit`

@@ -29,6 +29,67 @@ fn held(t: &Ty, inside: Option<&'static str>) -> Option<&'static str> {
     }
 }
 
+/// Whether `t` holds a closure that borrows (`&fn(...)`, SPEC F.9).
+fn closure(t: &Ty) -> bool {
+    match t {
+        Ty::Ref { inner, .. } => matches!(**inner, Ty::Fn { .. }) || closure(inner),
+        Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().any(closure),
+        Ty::Array(t, _)
+        | Ty::Slice(t)
+        | Ty::Option(t)
+        | Ty::Full(t)
+        | Ty::OutOfMemory(t)
+        | Ty::List(t, _)
+        | Ty::Vec(t, _)
+        | Ty::Ring(t, _)
+        | Ty::Channel { elem: t, .. }
+        | Ty::Pool(t, _)
+        | Ty::Owned(t) => closure(t),
+        Ty::Result(a, b) | Ty::Map(a, b, _) => closure(a) || closure(b),
+        _ => false,
+    }
+}
+
+/// The help for a borrow kept where it can't be: for a closure, to keep a
+/// function value instead.
+fn help<'h>(t: &Ty, other: &'h str) -> &'h str {
+    if closure(t) {
+        "a closure that borrows can only be passed to a call or kept in a local; use `fn(...)` for a function, or a closure that uses nothing from around it"
+    } else {
+        other
+    }
+}
+
+/// Whether a value of type `t` holds a function value (SPEC F.9),
+/// looking into structs and enums.
+fn holds_fn(types: &Types, t: &Ty, depth: u32) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    let inner = |t: &Ty| holds_fn(types, t, depth + 1);
+    match t {
+        Ty::Fn { .. } => true,
+        Ty::Tuple(ts) => ts.iter().any(inner),
+        Ty::Array(t, _)
+        | Ty::Option(t)
+        | Ty::Full(t)
+        | Ty::OutOfMemory(t)
+        | Ty::Vec(t, _)
+        | Ty::Ring(t, _)
+        | Ty::List(t, _)
+        | Ty::Channel { elem: t, .. }
+        | Ty::Pool(t, _)
+        | Ty::Owned(t) => inner(t),
+        Ty::Result(a, b) | Ty::Map(a, b, _) => inner(a) || inner(b),
+        Ty::Adt(d, args) => match types.items.get(d) {
+            Some(ItemSig::Struct(fs)) => fs.iter().any(|f| inner(&f.ty.subst(args))),
+            Some(ItemSig::Enum(vs)) => vs.iter().any(|v| v.payload.iter().any(|p| inner(&p.subst(args)))),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 struct Storage<'a> {
     program: &'a Program,
     res: &'a Resolution,
@@ -53,7 +114,7 @@ impl Storage<'_> {
                 written.span,
                 format!("{in_} can't hold a borrow in M1"),
                 format!("`{shown}` holds a borrow"),
-                "store the value itself, or an index or key to find it",
+                help(t, "store the value itself, or an index or key to find it"),
             );
         }
     }
@@ -103,7 +164,10 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
                         w.span,
                         format!("`{}` can't return a borrow in M1", decl.name.name),
                         format!("`{shown}` holds a borrow"),
-                        "return the value itself, or take a `&var` parameter and write the result into it",
+                        help(
+                            &sig.ret,
+                            "return the value itself, or take a `&var` parameter and write the result into it",
+                        ),
                     );
                 }
             }
@@ -129,7 +193,35 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
                 local.span,
                 format!("{in_} can't hold a borrow in M1"),
                 format!("`{}` has type `{shown}`", local.name),
-                "keep each borrow in its own binding",
+                help(t, "keep each borrow in its own binding"),
+            );
+        } else if matches!(
+            local.kind,
+            LocalKind::Channel | LocalKind::Pool | LocalKind::State | LocalKind::Owns
+        ) && holds_fn(types, t, 0)
+        {
+            // A task's effects are counted where a function value is made:
+            // in its body. One passed to another task would run there, and
+            // one made for its `state` would run in a body that didn't make it.
+            let what = match local.kind {
+                LocalKind::Channel => "a channel",
+                LocalKind::Pool => "a pool",
+                LocalKind::State => "a task's `state`",
+                _ => "a task's `owns`",
+            };
+            let shown = t.display(res);
+            let d = Diagnostic::error(format!("{what} can't hold function values yet")).with_code("E0190");
+            let d = program.file(local.file).source.primary(
+                d,
+                local.span,
+                format!(
+                    "`{}` has type `{shown}`, which holds a function value",
+                    local.name
+                ),
+            );
+            st.diags.push(
+                d.note("a function value's effects are counted in the task body that makes it")
+                    .help("keep data instead, and choose what to call in the task body, for example with a `match` on an enum"),
             );
         }
     }

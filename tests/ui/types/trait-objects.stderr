@@ -1,0 +1,48 @@
+error[E0204]: `scaled` can't be called on `dyn Shape`
+  --> tests/ui/types/trait-objects.ae:27:15
+   |
+27 |     let a = s.scaled(2)
+   |               ^^^^^^ not through a trait object
+   |
+note: a method called through `dyn` takes `&self` or `&var self`, isn't async, and has no type parameters, `Self` or associated types in the rest of its signature
+help: call it on the type itself, or through a generic function with a bound
+
+error[E0204]: `consume` can't be called on `dyn Shape`
+  --> tests/ui/types/trait-objects.ae:28:15
+   |
+28 |     let b = s.consume()
+   |               ^^^^^^^ not through a trait object
+   |
+note: a method called through `dyn` takes `&self` or `&var self`, isn't async, and has no type parameters, `Self` or associated types in the rest of its signature
+help: call it on the type itself, or through a generic function with a bound
+
+error[E0204]: `bigger` can't be called on `dyn Shape`
+  --> tests/ui/types/trait-objects.ae:29:7
+   |
+29 |     s.bigger(t)
+   |       ^^^^^^ not through a trait object
+   |
+note: a method called through `dyn` takes `&self` or `&var self`, isn't async, and has no type parameters, `Self` or associated types in the rest of its signature
+help: call it on the type itself, or through a generic function with a bound
+
+error[E0201]: `{s:?}` needs `&dyn Shape` to be `Debug`
+  --> tests/ui/types/trait-objects.ae:34:38
+   |
+34 | fn shows(s: &dyn Shape) { log.info("{s:?}") }
+   |                                      ^ `&dyn Shape` is not `Debug`
+   |
+note: every part of `&dyn Shape` must be `Debug`
+
+error[E0201]: expected `&dyn Shape`, found `&Other`
+  --> tests/ui/types/trait-objects.ae:40:29
+   |
+40 |         let a: &dyn Shape = &o
+   |                             ^^ this is `&Other`
+   |
+help: implement it: `impl Shape for Other { ... }`
+
+error[E0201]: expected `&var dyn Shape`, found `&Square`
+  --> tests/ui/types/trait-objects.ae:42:15
+   |
+42 |         grows(&sq)
+   |               ^^^ this is `&Square`

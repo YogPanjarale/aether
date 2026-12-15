@@ -1,0 +1,44 @@
+//@ check-fail
+// Trait objects (SPEC F.12): a type that doesn't implement the trait, methods a vtable can't hold, `&dyn` where `&var dyn` is wanted, and
+// printing a trait object.
+
+trait Shape {
+    fn area(&self) -> Int32
+    fn bigger(&self, other: &Self) -> Bool
+    fn scaled<T>(&self, by: T) -> Int32
+    fn consume(self) -> Int32
+    fn make_one() -> Int32
+    fn grow(&var self)
+}
+
+struct Square { side: Int32 }
+struct Other { x: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side }
+    fn bigger(&self, other: &Square) -> Bool { true }
+    fn scaled<T>(&self, by: T) -> Int32 { 1 }
+    fn consume(self) -> Int32 { 1 }
+    fn make_one() -> Int32 { 1 }
+    fn grow(&var self) {}
+}
+
+fn calls(s: &dyn Shape, t: &dyn Shape) -> Bool {
+    let a = s.scaled(2)
+    let b = s.consume()
+    s.bigger(t)
+}
+
+fn grows(s: &var dyn Shape) { s.grow() }
+
+fn shows(s: &dyn Shape) { log.info("{s:?}") }
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let o = Other { x: 1 }
+        let a: &dyn Shape = &o
+        let sq = Square { side: 2 }
+        grows(&sq)
+    }
+}

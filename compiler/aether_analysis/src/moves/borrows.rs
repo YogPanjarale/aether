@@ -3,7 +3,8 @@
 //! The walker keeps a stack of live borrows. A borrow passed directly as an
 //! argument lasts for the call; one bound with `let` lasts until the end of
 //! that block; the borrow in a `for`, `match` or `if let` head lasts for the
-//! whole construct; any other lasts for its statement. Every read, borrow,
+//! whole construct; one in an iterator chain lasts until the chain is used
+//! up (SPEC F.10); any other lasts for its statement. Every read, borrow,
 //! move and assignment of a place is checked against the stack.
 
 use super::*;
@@ -17,6 +18,7 @@ pub(super) enum Lasts {
     Loop,
     Match,
     IfLet,
+    Chain,
 }
 
 impl Lasts {
@@ -28,6 +30,7 @@ impl Lasts {
             Lasts::Loop => "lasts for the whole loop",
             Lasts::Match => "lasts for the whole `match`",
             Lasts::IfLet => "lasts for the whole `if let`",
+            Lasts::Chain => "lasts until the iterator is used up",
         }
     }
 }
@@ -38,6 +41,8 @@ pub(super) struct Borrow {
     mutable: bool,
     at: Span,
     lasts: Lasts,
+    /// Taken by a closure that uses the place (SPEC F.9).
+    closure: bool,
 }
 
 /// What an expression does to the place it names.
@@ -93,6 +98,26 @@ impl Mv<'_> {
         }
     }
 
+    /// A closure's borrow of a variable it uses (SPEC F.9), from `at`, the
+    /// closure, live until the enclosing construct releases it. `used` is
+    /// where the body uses it.
+    pub(super) fn capture(&mut self, place: Place, mutable: bool, at: Span, used: Span) {
+        let kind = if mutable {
+            Access::Exclusive
+        } else {
+            Access::Shared
+        };
+        let name = self.place_name(&place);
+        self.conflict(&place, kind, used, name);
+        self.borrows.push(Borrow {
+            place,
+            mutable,
+            at,
+            lasts: Lasts::Statement,
+            closure: true,
+        });
+    }
+
     /// `&x` or `&var x`: checks the access, then makes the borrow live
     /// until the enclosing construct releases it.
     pub(super) fn borrow(&mut self, whole: &Expr, mutable: bool, inner: &Expr) {
@@ -114,6 +139,7 @@ impl Mv<'_> {
                 mutable,
                 at: whole.span,
                 lasts: Lasts::Statement,
+                closure: false,
             });
         }
     }
@@ -127,6 +153,14 @@ impl Mv<'_> {
         }
         let Some(p) = self.bplace(e) else { return };
         self.par_use(&p, kind, strip(e).span);
+        let name = self.text(strip(e).span);
+        self.conflict(&p, kind, strip(e).span, name);
+    }
+
+    /// Reports `kind` of access to `p` at `span` if it conflicts with a
+    /// live borrow.
+    pub(super) fn conflict(&mut self, p: &Place, kind: Access, span: Span, name: String) {
+        let p = p.clone();
         let reads = matches!(kind, Access::Read | Access::Shared);
         let Some(b) = self
             .borrows
@@ -136,7 +170,6 @@ impl Mv<'_> {
         else {
             return;
         };
-        let span = strip(e).span;
         // `r.f` and its base `r` are one access, reported once.
         if self
             .conflicts
@@ -146,7 +179,6 @@ impl Mv<'_> {
             return;
         }
         self.conflicts.push((b.at, span));
-        let name = self.text(span);
         let (message, label) = match (kind, b.mutable) {
             (Access::Read, _) => (
                 format!("cannot use `{name}` while it is borrowed exclusively"),
@@ -173,9 +205,19 @@ impl Mv<'_> {
             return;
         };
         let what = if b.mutable { "exclusive" } else { "shared" };
+        let text = if b.closure {
+            let place = self.place_name(&b.place);
+            let how = if b.mutable { " exclusively" } else { "" };
+            format!(
+                "this closure borrows `{place}`{how}; the borrow {}",
+                b.lasts.text()
+            )
+        } else {
+            format!("{what} borrow starts here, {}", b.lasts.text())
+        };
         let source = &self.program.file(self.file).source;
         let d = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
-        self.diags[i] = source.secondary(d, b.at, format!("{what} borrow starts here, {}", b.lasts.text()));
+        self.diags[i] = source.secondary(d, b.at, text);
         match b.lasts {
             Lasts::Loop => self.add(i, |d| {
                 d.help(format!(
@@ -189,6 +231,10 @@ impl Mv<'_> {
             Lasts::Call => self.add(i, |d| {
                 d.note("a borrow passed as an argument lasts for the whole call")
                     .help("copy the value first, or split this into two calls")
+            }),
+            Lasts::Chain => self.add(i, |d| {
+                d.note("an iterator chain runs as one loop: each closure in it is called for each element while the others are live")
+                    .help(format!("work out what you need with the iterator first, then change `{name}` after it"))
             }),
             Lasts::Match | Lasts::IfLet => self.add(i, |d| {
                 d.help(format!(
