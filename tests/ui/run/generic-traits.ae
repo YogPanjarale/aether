@@ -1,0 +1,65 @@
+//@ run-pass
+// Generic traits (SPEC F.14): `trait Convert<T>`, implemented with
+// different arguments for different types, a generic `impl` whose argument
+// is the type's own parameter, and a trait with two parameters. Calls on
+// the type, through a bound with its argument written (`C: Convert<Int64>`)
+// or inferred from the `impl` (`C: Convert<T>`), and a default body that
+// uses the trait's parameter.
+
+trait Convert<T> {
+    fn convert(&self) -> T
+    fn both(&self) -> (T, T) { (self.convert(), self.convert()) }
+}
+
+trait Mix<A, B> {
+    fn mix(&self, a: A) -> B
+}
+
+struct Raw { counts: Int32 }
+struct Flag { on: Bool }
+struct Pair<A, B> { a: A; b: B }
+
+impl Convert<Int64> for Raw {
+    fn convert(&self) -> Int64 { (self.counts as Int64) * 1000 }
+}
+
+impl Convert<Bool> for Flag {
+    fn convert(&self) -> Bool { not self.on }
+    fn both(&self) -> (Bool, Bool) { (self.on, not self.on) }
+}
+
+impl Convert<A> for Pair<A: Copy, B> {
+    fn convert(&self) -> A { self.a }
+}
+
+impl Mix<Int32, Int64> for Raw {
+    fn mix(&self, a: Int32) -> Int64 { (self.counts + a) as Int64 }
+}
+
+fn plus<C: Convert<Int64>>(c: &C, n: Int64) -> Int64 { c.convert() + n }
+
+fn first<T, C: Convert<T>>(c: &C) -> T { c.convert() }
+
+fn pair_of<T, C: Convert<T>>(c: &C) -> (T, T) { c.both() }
+
+fn mixed<M: Mix<Int32, Int64>>(m: &M) -> Int64 { m.mix(2) }
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let r = Raw { counts: 7 }
+        let f = Flag { on: true }
+        let p = Pair { a: 2.5, b: 'x' }
+        let a = r.convert()
+        let b = plus(&r, 5)
+        let c = first(&f)
+        let d = first(&p)
+        log.info("{a} {b} {c} {d}")
+        let (e, g) = pair_of(&r)
+        let (h, i) = pair_of(&f)
+        let (j, _) = p.both()
+        log.info("{e} {g} {h} {i} {j}")
+        let m = mixed(&r)
+        log.info("mix {m}")
+    }
+}

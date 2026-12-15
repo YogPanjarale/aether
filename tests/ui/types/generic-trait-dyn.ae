@@ -1,0 +1,8 @@
+//@ check-fail
+// Trait objects of generic traits aren't supported yet (SPEC F.14).
+
+trait Convert<T> {
+    fn convert(&self) -> T
+}
+
+fn show(c: &dyn Convert<Int32>) -> Int32 { c.convert() }

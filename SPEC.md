@@ -1994,7 +1994,7 @@ impl Shape for Pair<A, B> { ... }               // the type's parameters, as in 
   - A trait where a type goes (`x: Shape`) is `E0111`, and as a value it's `E0201`.
   - A trait is imported like any item: `import shapes.{Shape}`.
 - **Calls** go straight to the implementation, as for `extend` methods (`s.area()`, `Square.make()`); there's no dispatch at run time. Calling through the trait (`Shape.area(...)`) is `E0204` for now; a generic function with a bound (F.6) does that job.
-- **Not yet:** generic traits (`trait S<T>`), `E0190`. Trait objects are F.12.
+- **Not yet:** trait objects are F.12, and generic traits (`trait S<T>`) are F.14.
 
 ### F.6 Bounds
 
@@ -2107,7 +2107,7 @@ fn log_all<S>(sensors: &var [S]) where S: Sensor, S.Output: Debug {
   - It's a type parameter of its own: it promises what its bounds say (F.6, F.7), which `where T.Output: Debug` gives. Without one, `{v:?}` is `E0201` and a second use moves (`E0301`), each with a help naming the `where` bound to add.
   - Each call decides it from its type argument's `impl`: `first(&var counter)` returns an `Int32`. A type argument whose associated type lacks a `where` bound is `E0212` ("`P` doesn't implement `Ord`, which `S.Item` of `largest` needs").
 - **Code:** each instance is built for both types, shown as `first<Counter, Int32>` in `aether debug air`. Nothing is decided at run time.
-- **Not yet:** generic traits, and `T.Output.Inner`.
+- **Not yet:** `T.Output.Inner`. Generic traits are F.14.
 
 ### F.9 Function types and closures
 
@@ -2278,3 +2278,29 @@ for s in &all { total += s.area() }
   - `Box<[T], in h>` and `Box<Str, in h>`;
   - moving a value out of a box with `*b` when it isn't `Copy`, which would end the box.
 
+### F.14 Generic traits
+
+From sitting 123.
+
+```aether
+trait Convert<T> {
+    fn convert(&self) -> T
+    fn both(&self) -> (T, T) { (self.convert(), self.convert()) }   // a default can use `T`
+}
+
+impl Convert<Int64> for Raw { fn convert(&self) -> Int64 { ... } }
+impl Convert<A> for Pair<A: Copy, B> { fn convert(&self) -> A { self.a } }
+
+fn plus<C: Convert<Int64>>(c: &C, n: Int64) -> Int64 { c.convert() + n }
+fn first<T, C: Convert<T>>(c: &C) -> T { c.convert() }
+```
+
+- **The trait:** `trait Name<T, U>` takes type parameters, which its methods' signatures and default bodies use. Bounds on them and constant parameters are `E0190` for now.
+- **Naming one:** after `impl` and in a bound (`<C: Convert<Int64>>`, `where C: Convert<T>`), a generic trait is written with as many type arguments as it has parameters, and a trait without parameters with none (`E0202`, with a help showing the form). The built-in traits take none either (`E0202`). A bound's arguments can use the function's other type parameters, written before or after it.
+- **`impl Convert<Int64> for Raw`:** the methods are checked against the trait's signatures with the arguments in place of its parameters (`E0211`, as in F.5). The arguments can be the block's own type parameters.
+- **Bounds:** a type meets `Convert<Int64>` if its `impl` gives the same arguments; otherwise it's `E0212`, naming the trait with its arguments. When a bound's argument is another type parameter (`C: Convert<T>`), a call decides it from the type's `impl`: `first(&raw)` is an `Int64`.
+- **Calls:** on the type, through a bound and in a default body, a method's `T` is the `impl`'s or the bound's argument. Each call goes straight to the implementation, as for other traits.
+- **Not yet:**
+  - implementing a generic trait more than once for a type, with different arguments (`E0113`, with a note): methods are still found by name on the type;
+  - trait objects of generic traits (`&dyn Convert<Int64>`, `E0190`);
+  - bounds and constant parameters on a trait's parameters (`E0190`).

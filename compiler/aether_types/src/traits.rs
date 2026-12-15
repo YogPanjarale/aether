@@ -231,6 +231,14 @@ impl<'a> Check<'a> {
         }
         // `Self` inside the block: the type with the block's parameters.
         let self_ty = Ty::Adt(imp.owner, lower::self_args(self.program, imp.file, top.span));
+        // `Celsius` in `impl Convert<Celsius> for Reading` (SPEC F.14).
+        let n = lower::trait_params(self.program, self.res, imp.trait_).len();
+        let trait_args = self
+            .types
+            .impl_args
+            .get(&(imp.trait_, imp.owner))
+            .cloned()
+            .unwrap_or_else(|| vec![Ty::Error; n]);
         // The block's associated types against the trait's.
         let declared_types = self.res.trait_types.get(&imp.trait_).cloned().unwrap_or_default();
         let mut assoc: HashMap<String, Ty> = HashMap::new();
@@ -300,7 +308,7 @@ impl<'a> Check<'a> {
                 continue;
             };
             if let (Some(want), Some(have)) = (self.method(t), self.method(id)) {
-                self.compare(&trait_, &self_ty, &assoc, &want, &have);
+                self.compare(&trait_, &self_ty, &trait_args, &assoc, &want, &have);
             }
         }
         let missing: Vec<DefId> = declared
@@ -351,6 +359,7 @@ impl<'a> Check<'a> {
         &mut self,
         trait_: &str,
         self_ty: &Ty,
+        trait_args: &[Ty],
         assoc: &HashMap<String, Ty>,
         want: &Method<'a>,
         have: &Method<'a>,
@@ -376,6 +385,7 @@ impl<'a> Check<'a> {
             return;
         }
         let mut args = vec![self_ty.clone()];
+        args.extend(trait_args.iter().cloned());
         args.extend((0..own).map(|k| {
             let index = have.sig.outer + k;
             let name = have.sig.generics[index].clone();

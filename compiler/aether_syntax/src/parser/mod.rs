@@ -1551,10 +1551,23 @@ impl<'a> Parser<'a> {
             T::Keyword(K::Dyn) => {
                 self.bump();
                 match self.ident("a trait") {
-                    Some(name) => Type {
-                        span: start.to(name.span),
-                        kind: TypeKind::Dyn(name),
-                    },
+                    Some(name) => {
+                        if self.at(&T::Lt) {
+                            let at = self.peek_span();
+                            self.error(
+                                "E0190",
+                                "trait objects of generic traits are not supported yet",
+                                at,
+                                "type arguments",
+                                Some("pass a generic function with a bound instead, as in `fn f<C: Convert<Celsius>>(c: &C)`"),
+                            );
+                            self.trait_args();
+                        }
+                        Type {
+                            span: start.to(self.prev_span),
+                            kind: TypeKind::Dyn(name),
+                        }
+                    }
                     None => Type {
                         span: start,
                         kind: TypeKind::Error,
@@ -1708,6 +1721,35 @@ impl<'a> Parser<'a> {
             name: String::new(),
             span,
         })
+    }
+
+    /// A trait's type arguments, `<Celsius>` in `Convert<Celsius>` (SPEC
+    /// F.14): none if there's no `<`.
+    fn trait_args(&mut self) -> Vec<Type> {
+        if !self.at(&T::Lt) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for a in self.parse_generic_args() {
+            match a {
+                GenericArg::Type(t) => out.push(t),
+                GenericArg::Const(e) => self.error(
+                    "E0202",
+                    "a trait takes only type arguments",
+                    e.span,
+                    "not a type",
+                    None,
+                ),
+                GenericArg::Named { name, .. } | GenericArg::In(name) => self.error(
+                    "E0202",
+                    "a trait takes only type arguments",
+                    name.span,
+                    "not a type",
+                    None,
+                ),
+            }
+        }
+        out
     }
 
     fn parse_generic_args(&mut self) -> Vec<GenericArg> {

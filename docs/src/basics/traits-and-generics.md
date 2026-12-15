@@ -77,6 +77,27 @@ fn log_all<S>(sensors: &var [S]) uses hw, io
 }
 ```
 
+## Generic traits
+
+A trait can take type parameters of its own. Each `impl` names them, and a bound either names them too or leaves them to be decided by the type's `impl`:
+
+```aether
+trait Convert<T> {
+    fn convert(&self) -> T
+}
+
+impl Convert<Celsius> for Thermistor {
+    fn convert(&self) -> Celsius { ... }
+}
+
+fn average<C: Convert<Celsius>>(sensors: &[C]) -> Celsius { ... }
+fn first<T, C: Convert<T>>(c: &C) -> T { c.convert() }     // `T` comes from `C`'s `impl`
+```
+
+:::planned TODO: more than one `impl` per type
+For now a type implements a generic trait once, whatever its arguments, so `Reading` can't be both `Convert<Celsius>` and `Convert<Kelvin>`. Trait objects of generic traits (`&dyn Convert<Celsius>`) aren't built either.
+:::
+
 ## Standard traits
 
 | Trait | Meaning |

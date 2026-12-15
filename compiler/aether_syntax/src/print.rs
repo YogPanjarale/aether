@@ -479,7 +479,7 @@ pub fn item(it: &Item) -> String {
                 write!(s, " uses {}", effects.join(", ")).unwrap();
             }
             for w in &f.where_ {
-                let b: Vec<&str> = w.bounds.iter().map(|b| b.name.as_str()).collect();
+                let b: Vec<String> = w.bounds.iter().map(trait_ref).collect();
                 let assoc = w
                     .assoc
                     .as_ref()
@@ -495,9 +495,18 @@ pub fn item(it: &Item) -> String {
             generics,
             items,
             trait_,
+            trait_args,
         } => {
             let mut s = match trait_ {
-                Some(t) => format!("(impl {} for {}{}", t.name, ty.name, generics_(generics)),
+                Some(t) => format!(
+                    "(impl {} for {}{}",
+                    trait_ref(&TraitRef {
+                        name: t.clone(),
+                        args: trait_args.clone()
+                    }),
+                    ty.name,
+                    generics_(generics)
+                ),
                 None => format!("(extend {}{}", ty.name, generics_(generics)),
             };
             for i in items {
@@ -506,8 +515,12 @@ pub fn item(it: &Item) -> String {
             s + ")"
         }
         ItemKind::AssocType { name } => format!("(type {})", name.name),
-        ItemKind::Trait { name, items } => {
-            let mut s = format!("(trait {}", name.name);
+        ItemKind::Trait {
+            name,
+            generics,
+            items,
+        } => {
+            let mut s = format!("(trait {}{}", name.name, generics_(generics));
             for i in items {
                 write!(s, " {}", item(i)).unwrap();
             }
@@ -601,10 +614,19 @@ fn generics_(generics: &[GenericParam]) -> String {
             Some(t) => format!("(const {} {})", g.name.name, type_(t)),
             None if g.bounds.is_empty() => g.name.name.clone(),
             None => {
-                let b: Vec<&str> = g.bounds.iter().map(|b| b.name.as_str()).collect();
+                let b: Vec<String> = g.bounds.iter().map(trait_ref).collect();
                 format!("({}: {})", g.name.name, b.join(" + "))
             }
         })
         .collect();
     format!(" <{}>", names.join(" "))
+}
+
+/// `Shape`, or `Convert<Celsius>` as `(Convert Celsius)`.
+fn trait_ref(t: &TraitRef) -> String {
+    if t.args.is_empty() {
+        return t.name.name.clone();
+    }
+    let args: Vec<String> = t.args.iter().map(type_).collect();
+    format!("({} {})", t.name.name, args.join(" "))
 }

@@ -1,0 +1,24 @@
+error[E0190]: bounds on a trait's parameters are not supported yet
+ --> tests/ui/resolve/generic-traits.ae:5:18
+  |
+5 | trait Convert<T: Eq> {
+  |                  ^^ a bound
+  |
+help: put the bound on the functions that use the trait
+
+error[E0190]: constant parameters on a trait are not supported yet
+ --> tests/ui/resolve/generic-traits.ae:9:19
+  |
+9 | trait Sized<const N: Size> {
+  |                   ^ a constant parameter
+
+error[E0113]: `Into` is implemented for `Raw` more than once
+  --> tests/ui/resolve/generic-traits.ae:23:6
+   |
+19 | impl Into<Int32> for Raw {
+   |      ---- first implemented here
+...
+23 | impl Into<Bool> for Raw {
+   |      ^^^^ implemented again
+   |
+note: a type implements a generic trait once for now, whatever its arguments

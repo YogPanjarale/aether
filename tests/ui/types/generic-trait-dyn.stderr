@@ -1,0 +1,7 @@
+error[E0190]: trait objects of generic traits are not supported yet
+ --> tests/ui/types/generic-trait-dyn.ae:8:24
+  |
+8 | fn show(c: &dyn Convert<Int32>) -> Int32 { c.convert() }
+  |                        ^ type arguments
+  |
+help: pass a generic function with a bound instead, as in `fn f<C: Convert<Celsius>>(c: &C)`

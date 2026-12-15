@@ -1,0 +1,31 @@
+//@ check-fail
+// Generic traits (SPEC F.14): an `impl` is checked against the trait with
+// its arguments in place of the trait's parameters, and a bound holds only
+// for a type whose `impl` has the same arguments.
+
+trait Convert<T> {
+    fn convert(&self) -> T
+}
+
+struct Raw { counts: Int32 }
+struct Flag { on: Bool }
+
+impl Convert<Int64> for Raw {
+    fn convert(&self) -> Int32 { self.counts }
+}
+
+impl Convert<Bool> for Flag {
+    fn convert(&self) -> Bool { self.on }
+}
+
+fn plus<C: Convert<Int64>>(c: &C, n: Int64) -> Int64 { c.convert() + n }
+
+fn wrong<C: Convert<Bool>>(c: &C) -> Int64 { c.convert() }
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let f = Flag { on: true }
+        let n = plus(&f, 1)
+    }
+}

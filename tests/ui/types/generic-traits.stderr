@@ -1,0 +1,22 @@
+error[E0211]: `convert` returns `Int32` here, but `Int64` in `Convert`
+  --> tests/ui/types/generic-traits.ae:14:26
+   |
+ 7 |     fn convert(&self) -> T
+   |     ---------------------- the trait's declaration
+...
+14 |     fn convert(&self) -> Int32 { self.counts }
+   |                          ^^^^^ a different return type
+
+error[E0201]: expected `Int64`, found `Bool`
+  --> tests/ui/types/generic-traits.ae:23:46
+   |
+23 | fn wrong<C: Convert<Bool>>(c: &C) -> Int64 { c.convert() }
+   |                                              ^^^^^^^^^^^ this is `Bool`
+
+error[E0212]: `Flag` doesn't implement `Convert<Int64>`, which `C` of `plus` needs
+  --> tests/ui/types/generic-traits.ae:29:17
+   |
+29 |         let n = plus(&f, 1)
+   |                 ^^^^^^^^^^^ `C` is `Flag` here
+   |
+help: implement it: `impl Convert<Int64> for Flag { ... }`

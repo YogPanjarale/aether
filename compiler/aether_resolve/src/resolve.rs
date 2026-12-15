@@ -553,7 +553,7 @@ impl Ctx<'_> {
         for (f, file) in program.files.iter().enumerate() {
             let file_id = FileId(f as u32);
             for (index, item) in file.ast.items.iter().enumerate() {
-                if let ItemKind::Trait { name, items } = &item.kind {
+                if let ItemKind::Trait { name, items, .. } = &item.kind {
                     self.trait_methods(file_id, file.module, index, name, items);
                     continue;
                 }
@@ -616,6 +616,19 @@ impl Ctx<'_> {
                         );
                         if prev.file == file_id {
                             self.secondary(i, file_id, first, "first implemented here");
+                        }
+                        // `impl Into<Int32>` and `impl Into<Bool>` (SPEC
+                        // F.14).
+                        if let ItemKind::Trait { generics, .. } =
+                            &self.res.def(trait_).item.map_or(&ItemKind::Error, |p| {
+                                &program.file(p.file).ast.items[p.index].kind
+                            })
+                            && !generics.is_empty()
+                        {
+                            let d = std::mem::replace(&mut self.diags[i], Diagnostic::error(""));
+                            self.diags[i] = d.note(
+                                "a type implements a generic trait once for now, whatever its arguments",
+                            );
                         }
                         // Its methods would only repeat the error.
                         continue;
@@ -986,15 +999,7 @@ impl<'c, 'p> Walker<'c, 'p> {
     /// current scope. `offset` is the number of parameters before them:
     /// those of a method's `extend` block.
     fn type_params(&mut self, generics: &[GenericParam], offset: u32) {
-        for g in generics {
-            if let Some(t) = &g.ty {
-                self.ty(t);
-            }
-            for b in &g.bounds {
-                self.bound(b);
-            }
-        }
-        let generics: Vec<_> = generics
+        let params: Vec<_> = generics
             .iter()
             .enumerate()
             .map(|(i, g)| {
@@ -1007,11 +1012,25 @@ impl<'c, 'p> Walker<'c, 'p> {
                 (&g.name, kind)
             })
             .collect();
-        self.declare_distinct(&generics, "the parameter");
+        self.declare_distinct(&params, "the parameter");
+        // After the names: a bound can use another parameter, as in
+        // `<T, C: Convert<T>>` (SPEC F.14).
+        for g in generics {
+            if let Some(t) = &g.ty {
+                self.ty(t);
+            }
+            for b in &g.bounds {
+                self.bound(b);
+            }
+        }
     }
 
     /// A trait a type parameter is bounded by.
-    fn bound(&mut self, b: &Ident) {
+    fn bound(&mut self, b: &TraitRef) {
+        for t in &b.args {
+            self.ty(t);
+        }
+        let b = &b.name;
         let known = self.cx.res.scopes[self.module.0 as usize].contains_key(&b.name);
         if !known && BOUND_TRAITS.contains(&b.name.as_str()) {
             return;
@@ -1038,7 +1057,7 @@ impl<'c, 'p> Walker<'c, 'p> {
     fn no_bounds(&mut self, generics: &[GenericParam], what: &str, help: &str) {
         if let Some(b) = generics.iter().flat_map(|g| &g.bounds).next() {
             let i = self.error(
-                b.span,
+                b.name.span,
                 "E0190",
                 format!("bounds on {what} are not supported yet"),
                 "a bound",
@@ -1334,11 +1353,29 @@ impl<'c, 'p> Walker<'c, 'p> {
                 self.pop();
             }
             ItemKind::Fn(decl) => self.function(decl, None, &[]),
-            ItemKind::Trait { name, items } => {
+            ItemKind::Trait {
+                name,
+                generics,
+                items,
+            } => {
                 // `Self`, the implementing type, is the methods' hidden
-                // parameter 0; their own come after it.
+                // parameter 0, then the trait's own (`T` in `Convert<T>`,
+                // SPEC F.14), then each method's.
                 let trait_ = self.cx.res.def_at(self.file, name.span);
-                let self_param = [GenericParam {
+                self.no_bounds(
+                    generics,
+                    "a trait's parameters",
+                    "put the bound on the functions that use the trait",
+                );
+                if let Some(g) = generics.iter().find(|g| g.is_const()) {
+                    self.error(
+                        g.name.span,
+                        "E0190",
+                        "constant parameters on a trait are not supported yet".into(),
+                        "a constant parameter",
+                    );
+                }
+                let mut outer = vec![GenericParam {
                     name: Ident {
                         name: "Self".into(),
                         span: name.span,
@@ -1346,13 +1383,22 @@ impl<'c, 'p> Walker<'c, 'p> {
                     ty: None,
                     bounds: Vec::new(),
                 }];
+                outer.extend(generics.iter().cloned());
+                self.push();
+                self.type_params(generics, 1);
                 for m in items {
                     if let ItemKind::Fn(decl) = &m.kind {
-                        self.function(decl, trait_, &self_param);
+                        self.function(decl, trait_, &outer);
                     }
                 }
+                self.pop();
             }
-            ItemKind::Extend { items, generics, .. } => {
+            ItemKind::Extend {
+                items,
+                generics,
+                trait_args,
+                ..
+            } => {
                 let owner = self.cx.extend_owner.get(&(self.file, index)).copied().flatten();
                 self.impl_of = self
                     .cx
@@ -1365,6 +1411,10 @@ impl<'c, 'p> Walker<'c, 'p> {
                 // before each function's own.
                 self.push();
                 self.type_params(generics, 0);
+                // `Celsius` in `impl Convert<Celsius> for Reading`.
+                for t in trait_args {
+                    self.ty(t);
+                }
                 for m in items {
                     match &m.kind {
                         ItemKind::Fn(decl) => self.function(decl, owner, generics),
@@ -1502,10 +1552,10 @@ impl<'c, 'p> Walker<'c, 'p> {
 
     /// The traits a type parameter's bounds name, as the resolver recorded
     /// them.
-    fn bound_traits(&self, bounds: &[Ident]) -> Vec<DefId> {
+    fn bound_traits(&self, bounds: &[TraitRef]) -> Vec<DefId> {
         bounds
             .iter()
-            .filter_map(|b| match self.cx.res.get(self.file, b.span) {
+            .filter_map(|b| match self.cx.res.get(self.file, b.name.span) {
                 Some(Res::Def(t)) if self.cx.res.def(t).kind == DefKind::Trait => Some(t),
                 _ => None,
             })

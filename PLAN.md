@@ -95,7 +95,7 @@ Chosen by the owner after M3, one row at a time from "Deferred until after M3".
 | --- | --- |
 | 2 | A JIT for development: `aether sim --jit` (104), then the UI tests' runs and `report schedule`'s timing runs through it (105). Done. A REPL is a later row of its own |
 | 9 | Language features, split in `sessions/106-generics.md`: generic functions (2 of 3 planned: 106–107), generic structs and enums (2: 108–109), constant parameters (1: 110), traits and bounds (4: 111–114). Done in 9 sittings, as planned. The owner trimmed the row after 109: function types and closures (3), iterator adapters (1), and `thread.scope` and `spawn` are under "Deferred until after M3" |
-| ~9 | The 0.0.x update, chosen by the owner after 0.0.1 went to review: the TODO list in `README.md`. Function types and closures (2: 115–116, including the analyses and the board), iterators (1: 117), `thread.scope` and `spawn` (1 of 2 planned: 118), default method bodies (119), `Default` (120), trait objects (2: borrowed in 121, boxed in 122; `Slot` for boards left), and generic traits (1). Started in sitting 115 |
+| ~9 | The 0.0.x update, chosen by the owner after 0.0.1 went to review: the TODO list in `README.md`. Function types and closures (2: 115–116, including the analyses and the board), iterators (1: 117), `thread.scope` and `spawn` (1 of 2 planned: 118), default method bodies (119), `Default` (120), trait objects (2: borrowed in 121, boxed in 122; `Slot` for boards left), and generic traits (1: 123). Started in sitting 115; done in 123, apart from `Slot` and the second `thread.scope` sitting |
 
 ## Cuts if behind
 
@@ -114,7 +114,7 @@ AIR stays in every case: every target depends on it.
 - A real microcontroller board (Cortex-M through LLVM's ARM target): about 6–8 sittings. Do it first if real hardware matters for the competition.
 - A Cranelift backend for fast debug builds.
 - A JIT for development: `aether sim --jit`, running programs in LLVM's JIT (which the backend's tests already use) without writing and linking files, and later a REPL for learning the language. About 2–3 sittings, mostly for loading the runtime into the JIT. Only for development: programs keep being compiled ahead of time, since compiling while running would make timing unpredictable and doesn't fit a board or a page's download budget. **Started in sitting 104** (see "After M3").
-- The rest of traits, left out of the language-features row (see `sessions/114-assoc-types.md`): `Default` and `T.default()` (done in 120), generic traits (`trait S<T>`), default method bodies (done in 119), trait objects (borrowed in 121, boxed in 122; `Slot` left), bounds on associated types in the trait (`type Output: Debug`), and quantities as `Numeric`. About 2–3 sittings together.
+- The rest of traits, left out of the language-features row (see `sessions/114-assoc-types.md`): `Default` and `T.default()` (done in 120), generic traits (`trait S<T>`, done in 123), default method bodies (done in 119), trait objects (borrowed in 121, boxed in 122; `Slot` left), bounds on associated types in the trait (`type Output: Debug`), and quantities as `Numeric`. About 2–3 sittings together.
 - Function types and closures (about 3 sittings), then iterator adapters over slices (`map`, `filter`, `sum`; about 1), then `thread.scope` and `spawn`, which need closures. Taken out of the language-features row by the owner after sitting 109. **Closures done in 115–116, iterators in 117, and `thread.scope` and `spawn` in 118** (the 0.0.x row in "After M3").
 - User-written generics (**started in sitting 106**, see "After M3"), flow-sensitive borrows, MQTT, HTTP, macOS and Windows targets, the Redis-like store.
 - Release packaging with LLVM and lld bundled: about 3–4 sittings.
@@ -424,4 +424,8 @@ AIR stays in every case: every target depends on it.
   - **Values:** fields, methods and `*b` reach the value. A box moves, and dropping it drops the value and frees its memory, through the vtable for a `dyn` box: every vtable now starts with the type's drop, size and alignment.
   - **Tested:** a list of different shapes on the simulator, with a heap small enough that a leak would fault, and in a web page under Node.
   - **Left:** `Slot<dyn Sensor, 64>` for boards, which have no heap. That item stays on the TODO list; generic traits are next.
+- **Sitting 123 (0.0.x row, 9 of ~9):** generic traits (SPEC F.14).
+  - **Language:** `trait Convert<T>`, `impl Convert<Int64> for Raw` (or `impl Convert<A> for Pair<A, B>`), and bounds with arguments, `C: Convert<Int64>` or `C: Convert<T>` with `T` decided by `C`'s `impl`. Default bodies can use the trait's parameters.
+  - **Checks:** argument counts (`E0202`), `impl` signatures with the arguments in place (`E0211`), and bounds that need the same arguments (`E0212`).
+  - **Left:** one `impl` of a generic trait per type, trait objects of generic traits, and bounds on a trait's parameters. The 0.0.x row is done apart from `Slot`, which stays on the TODO list.
 

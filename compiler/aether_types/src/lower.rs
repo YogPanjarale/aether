@@ -54,23 +54,32 @@ pub struct FnSig {
     pub self_param: Option<SelfParam>,
     pub params: Vec<(String, Ty)>,
     pub ret: Ty,
+    /// For a trait's method, the trait: its `generics` start with `Self`
+    /// and the trait's own parameters (SPEC F.14).
+    pub trait_: Option<DefId>,
 }
 
-/// A trait a type parameter is bounded by: one of the program's, or one
-/// of the language's own (`T: Eq`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A trait a type parameter is bounded by: one of the program's, with
+/// its type arguments (`Convert<Celsius>`, SPEC F.14), or one of the
+/// language's own (`T: Eq`).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Bound {
-    Trait(DefId),
+    Trait(DefId, Vec<Ty>),
     Builtin(crate::attrs::Trait),
 }
 
 impl Bound {
     /// The program's trait, if it is one.
-    pub fn user(self) -> Option<DefId> {
+    pub fn user(&self) -> Option<DefId> {
         match self {
-            Bound::Trait(t) => Some(t),
+            Bound::Trait(t, _) => Some(*t),
             Bound::Builtin(_) => None,
         }
+    }
+
+    /// A bound by a trait without parameters.
+    pub fn plain(t: DefId) -> Bound {
+        Bound::Trait(t, Vec::new())
     }
 }
 
@@ -139,6 +148,10 @@ pub struct Types {
     pub derives: HashMap<DefId, crate::attrs::Derives>,
     /// Each heap's `exhausted` policy, by name (SPEC E.2).
     pub heaps: HashMap<String, Exhausted>,
+    /// Each `impl`'s trait arguments, keyed by trait and type: `Celsius`
+    /// in `impl Convert<Celsius> for Reading` (SPEC F.14). They can name
+    /// the block's type parameters.
+    pub impl_args: HashMap<(DefId, DefId), Vec<Ty>>,
 }
 
 /// The type and constant parameters of a struct, enum or function: none
@@ -152,15 +165,25 @@ pub fn generic_params(program: &Program, res: &Resolution, id: DefId) -> Vec<ast
     let self_param;
     let (item, outer) = match (&top.kind, path.member) {
         (ItemKind::Extend { items, generics, .. }, Some(m)) => (&items[m], generics.as_slice()),
-        (ItemKind::Trait { name, items }, Some(m)) => {
-            self_param = [ast::GenericParam {
+        (
+            ItemKind::Trait {
+                name,
+                generics,
+                items,
+            },
+            Some(m),
+        ) => {
+            // `Self`, then the trait's own parameters (SPEC F.14).
+            self_param = std::iter::once(ast::GenericParam {
                 name: ast::Ident {
                     name: "Self".into(),
                     span: name.span,
                 },
                 ty: None,
                 bounds: Vec::new(),
-            }];
+            })
+            .chain(generics.iter().cloned())
+            .collect::<Vec<_>>();
             (&items[m], &self_param[..])
         }
         _ => (top, &[][..]),
@@ -182,6 +205,17 @@ pub fn fn_generics(program: &Program, res: &Resolution, id: DefId) -> Vec<String
         out.push(format!("{base}.{}", a.name));
     }
     out
+}
+
+/// A trait's own type parameters by name: `T` in `trait Convert<T>`.
+pub fn trait_params(program: &Program, res: &Resolution, trait_: DefId) -> Vec<String> {
+    let Some(path) = res.def(trait_).item else {
+        return Vec::new();
+    };
+    match &program.file(path.file).ast.items[path.index].kind {
+        ItemKind::Trait { generics, .. } => generics.iter().map(|g| g.name.name.clone()).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// [`generic_params`] by name.
@@ -246,6 +280,20 @@ pub fn collect(program: &Program, res: &Resolution) -> (Types, Vec<Diagnostic>) 
         };
         if let Some(sig) = cx.item(path.file, id, item, &mut types) {
             types.items.insert(id, sig);
+        }
+    }
+    // `impl Convert<Celsius> for Reading`: the trait's arguments (SPEC
+    // F.14).
+    for imp in &res.impls {
+        let item = &program.file(imp.file).ast.items[imp.index];
+        if let ItemKind::Extend {
+            trait_: Some(name),
+            trait_args,
+            ..
+        } = &item.kind
+            && let Some(args) = cx.trait_args(imp.file, imp.trait_, name, trait_args)
+        {
+            types.impl_args.insert((imp.trait_, imp.owner), args);
         }
     }
     // Constant parameters' types: integers, as array lengths and other
@@ -660,6 +708,10 @@ impl Lower<'_> {
                     .map(|p| (p.name.name.clone(), self.ty(file, &p.ty)))
                     .collect(),
                 ret: decl.ret.as_ref().map_or_else(Ty::unit, |t| self.ty(file, t)),
+                trait_: match self.res.def(id).kind {
+                    DefKind::TraitMethod { trait_ } => Some(trait_),
+                    _ => None,
+                },
             }),
             ItemKind::Packet { fields, .. } => ItemSig::Packet(
                 fields
@@ -1028,24 +1080,27 @@ impl Lower<'_> {
 
     /// Each parameter's traits: those after its name, then those in the
     /// function's `where` clause.
-    fn bounds(&self, file: FileId, id: DefId, decl: &ast::FnDecl) -> Vec<Vec<Bound>> {
-        // The resolver records the program's traits; a name it left alone
-        // is one of the language's own.
-        let trait_of = |b: &ast::Ident| match self.res.get(file, b.span) {
-            Some(Res::Def(t)) if self.res.def(t).kind == DefKind::Trait => Some(Bound::Trait(t)),
-            None => crate::attrs::Trait::bound(&b.name).map(Bound::Builtin),
-            _ => None,
-        };
-        let mut out: Vec<Vec<Bound>> = generic_params(self.program, self.res, id)
+    fn bounds(&mut self, file: FileId, id: DefId, decl: &ast::FnDecl) -> Vec<Vec<Bound>> {
+        let params = generic_params(self.program, self.res, id);
+        let mut out: Vec<Vec<Bound>> = params
             .iter()
-            .map(|g| g.bounds.iter().filter_map(trait_of).collect())
+            .map(|g| g.bounds.iter().filter_map(|b| self.bound(file, b)).collect())
             .collect();
         // `Self` in a trait's method has the trait, so a default body can
-        // call the other methods (SPEC F.5).
+        // call the other methods (SPEC F.5), with the trait's own
+        // parameters as its arguments (F.14).
         if let DefKind::TraitMethod { trait_ } = self.res.def(id).kind
             && let Some(slot) = out.first_mut()
         {
-            slot.push(Bound::Trait(trait_));
+            let n = trait_params(self.program, self.res, trait_).len();
+            let args = params
+                .iter()
+                .enumerate()
+                .skip(1)
+                .take(n)
+                .map(|(i, g)| param_ty(i as u32, g))
+                .collect();
+            slot.push(Bound::Trait(trait_, args));
         }
         let hidden = self.res.assoc_params.get(&id).map_or(0, Vec::len);
         out.extend((0..hidden).map(|_| Vec::new()));
@@ -1054,20 +1109,82 @@ impl Lower<'_> {
             let at = w.assoc.as_ref().map_or(w.param.span, |a| a.span);
             if let Some(Res::Local(l)) = self.res.get(file, at)
                 && let aether_resolve::LocalKind::TypeParam { index } = self.res.local(l).kind
-                && let Some(slot) = out.get_mut(index as usize)
             {
-                slot.extend(w.bounds.iter().filter_map(trait_of));
+                let bounds: Vec<Bound> = w.bounds.iter().filter_map(|b| self.bound(file, b)).collect();
+                if let Some(slot) = out.get_mut(index as usize) {
+                    slot.extend(bounds);
+                }
             }
         }
         for b in &mut out {
             let mut seen = Vec::new();
             b.retain(|t| {
                 let new = !seen.contains(t);
-                seen.push(*t);
+                seen.push(t.clone());
                 new
             });
         }
         out
+    }
+
+    /// A written bound. The resolver records the program's traits; a name
+    /// it left alone is one of the language's own. A trait gets as many
+    /// type arguments as it has parameters (`E0202`).
+    fn bound(&mut self, file: FileId, b: &ast::TraitRef) -> Option<Bound> {
+        match self.res.get(file, b.name.span) {
+            Some(Res::Def(t)) if self.res.def(t).kind == DefKind::Trait => {
+                let args = self.trait_args(file, t, &b.name, &b.args)?;
+                Some(Bound::Trait(t, args))
+            }
+            None => {
+                let tr = crate::attrs::Trait::bound(&b.name.name)?;
+                if !b.args.is_empty() {
+                    self.error(
+                        file,
+                        b.name.span,
+                        "E0202",
+                        format!("`{}` takes no type arguments", b.name.name),
+                        "remove the `<...>`",
+                    );
+                    return None;
+                }
+                Some(Bound::Builtin(tr))
+            }
+            _ => None,
+        }
+    }
+
+    /// The type arguments a written trait gives: as many as the trait has
+    /// parameters (`E0202` otherwise).
+    pub fn trait_args(
+        &mut self,
+        file: FileId,
+        trait_: DefId,
+        name: &ast::Ident,
+        args: &[Type],
+    ) -> Option<Vec<Ty>> {
+        let params = trait_params(self.program, self.res, trait_);
+        if args.len() != params.len() {
+            let n = params.len();
+            let i = self.error(
+                file,
+                name.span,
+                "E0202",
+                format!(
+                    "`{}` takes {n} type argument{}, but {} {} given",
+                    name.name,
+                    if n == 1 { "" } else { "s" },
+                    args.len(),
+                    if args.len() == 1 { "was" } else { "were" }
+                ),
+                &format!("expected {n}"),
+            );
+            if n > 0 {
+                self.help(i, format!("write it as `{}<{}>`", name.name, params.join(", ")));
+            }
+            return None;
+        }
+        Some(args.iter().map(|t| self.ty(file, t)).collect())
     }
 
     /// `E0202`: a type where a struct or enum's constant parameter wants a

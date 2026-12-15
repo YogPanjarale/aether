@@ -195,6 +195,21 @@ fn associated_types() {
 }
 
 #[test]
+fn generic_traits() {
+    let src = "trait Convert<T> {\n    fn convert(&self) -> T\n}\n\
+               impl Convert<Int32> for Raw<A> { }\n\
+               fn f<T, C: Convert<T>>(c: &C) -> T where C: Mix<T, Int32> { c.convert() }\n\
+               fn g<C: Convert<List<UInt8, in main>>>(c: &C) { }";
+    assert_eq!(
+        p(src),
+        "(trait Convert <T> (fn convert &self -> T {}))\n\
+         (impl (Convert Int32) for Raw <A>)\n\
+         (fn f <T (C: (Convert T))> (c &C) -> T (where C (Mix T Int32)) {(method c convert)})\n\
+         (fn g <(C: (Convert List<UInt8, in main>))> (c &C) {})"
+    );
+}
+
+#[test]
 fn attribute_arguments_may_be_keywords() {
     assert_eq!(
         p("@budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)\nfn f() { }"),
@@ -231,8 +246,12 @@ fn error_messages() {
             &["error[E0190]: default associated types are not supported yet"],
         ),
         (
-            "trait S<T> { }",
-            &["error[E0190]: traits with type parameters are not supported yet"],
+            "fn f(c: &dyn Convert<Int32>) { }",
+            &["error[E0190]: trait objects of generic traits are not supported yet"],
+        ),
+        (
+            "fn f<C: Convert<3>>(c: &C) { }",
+            &["error[E0202]: a trait takes only type arguments"],
         ),
         (
             "trait S { const X = 1 }",

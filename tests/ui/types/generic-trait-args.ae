@@ -1,0 +1,25 @@
+//@ check-fail
+// A generic trait takes as many type arguments as it has parameters, in a
+// bound and after `impl` (SPEC F.14), and a built-in trait takes none.
+
+trait Convert<T> {
+    fn convert(&self) -> T
+}
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Raw { counts: Int32 }
+
+impl Convert for Raw {
+    fn convert(&self) -> Int32 { self.counts }
+}
+
+impl Shape<Int32> for Raw {
+    fn area(&self) -> Int32 { 1 }
+}
+
+fn plus<C: Convert>(c: &C) -> Int32 { 1 }
+
+fn same<T: Eq<Int32>>(a: T) -> Int32 { 1 }

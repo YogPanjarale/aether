@@ -591,6 +591,7 @@ impl<'a> Parser<'a> {
                 generics,
                 items,
                 trait_: None,
+                trait_args: Vec::new(),
             },
             None => ItemKind::Error,
         }
@@ -613,6 +614,7 @@ impl<'a> Parser<'a> {
                 p.parse_generics();
             }
             let trait_ = p.ident("a trait name");
+            let trait_args = p.trait_args();
             if !p.eat_kw(K::For) {
                 let span = p.peek_span();
                 p.error(
@@ -625,15 +627,16 @@ impl<'a> Parser<'a> {
                 return None;
             }
             let ty = p.ident("a type name");
-            Some((trait_, ty, p.parse_generics()))
+            Some((trait_, trait_args, ty, p.parse_generics()))
         });
         let items = self.methods("impl");
         match header {
-            Some((Some(trait_), Some(ty), generics)) => ItemKind::Extend {
+            Some((Some(trait_), trait_args, Some(ty), generics)) => ItemKind::Extend {
                 ty,
                 generics,
                 items,
                 trait_: Some(trait_),
+                trait_args,
             },
             _ => ItemKind::Error,
         }
@@ -642,21 +645,10 @@ impl<'a> Parser<'a> {
     /// `trait Shape { fn area(&self) -> Int32 ... }`: signatures without
     /// bodies.
     fn parse_trait(&mut self) -> ItemKind {
-        let name = self.header(|p| {
+        let (name, generics) = self.header(|p| {
             p.bump();
             let name = p.ident("a trait name");
-            if p.at(&T::Lt) {
-                let span = p.peek_span();
-                p.error(
-                    "E0190",
-                    "traits with type parameters are not supported yet",
-                    span,
-                    "parameters",
-                    None,
-                );
-                p.parse_generics();
-            }
-            name
+            (name, p.parse_generics())
         });
         let mut items = Vec::new();
         if self.open(&T::LBrace, true) {
@@ -739,7 +731,11 @@ impl<'a> Parser<'a> {
             self.pop_bracket();
         }
         match name {
-            Some(name) => ItemKind::Trait { name, items },
+            Some(name) => ItemKind::Trait {
+                name,
+                generics,
+                items,
+            },
             None => ItemKind::Error,
         }
     }
@@ -965,19 +961,22 @@ impl<'a> Parser<'a> {
                 Vec::new()
             };
             out.push(GenericParam { name, ty, bounds });
-            if !self.eat(&T::Comma) {
+            if self.pending_gt || !self.eat(&T::Comma) {
                 break;
             }
         }
-        self.expect(&T::Gt);
+        // `<C: Convert<Celsius>>` ends with `>>`, split in two.
+        self.expect_gt();
         out
     }
 
-    /// Traits after `T:`: `Shape + Named`.
-    fn bounds(&mut self) -> Option<Vec<Ident>> {
+    /// Traits after `T:`: `Shape + Named`, or `Convert<Celsius>`.
+    fn bounds(&mut self) -> Option<Vec<TraitRef>> {
         let mut out = Vec::new();
         loop {
-            out.push(self.ident("a trait name")?);
+            let name = self.ident("a trait name")?;
+            let args = self.trait_args();
+            out.push(TraitRef { name, args });
             if !self.eat(&T::Plus) {
                 return Some(out);
             }

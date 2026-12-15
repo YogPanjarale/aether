@@ -271,6 +271,9 @@ struct Projection {
     base: Ty,
     trait_: DefId,
     name: String,
+    /// Instead of an associated type, the trait's `k`th argument: `T` in
+    /// a bound `C: Convert<T>`, decided by `C`'s `impl` (SPEC F.14).
+    arg: Option<usize>,
     out: Ty,
 }
 
@@ -679,15 +682,19 @@ impl Cx<'_> {
             if t.is_error() {
                 continue;
             }
-            for &b in bounds {
-                if self.implements(&t, b) {
+            for b in bounds {
+                // `T: Convert<U>`: the bound's arguments in the call's terms.
+                let b = match b {
+                    Bound::Trait(d, args) => {
+                        Bound::Trait(*d, args.iter().map(|a| a.subst(&c.args)).collect())
+                    }
+                    b => b.clone(),
+                };
+                if self.implements(&t, b.clone()) {
                     continue;
                 }
                 let shown = self.show(&t);
-                let trait_ = match b {
-                    Bound::Trait(d) => self.res.def(d).name.clone(),
-                    Bound::Builtin(tr) => tr.name().to_string(),
-                };
+                let trait_ = self.show_bound(&b);
                 let i = self.error(
                     c.span,
                     "E0212",
@@ -701,15 +708,15 @@ impl Cx<'_> {
                         format!("`{param}` is `{shown}` here")
                     },
                 );
-                let help = match (&t, b) {
-                    (&Ty::Adt(id, _), Bound::Builtin(tr)) if derivable(tr) => {
+                let help = match (&t, &b) {
+                    (&Ty::Adt(id, _), &Bound::Builtin(tr)) if derivable(tr) => {
                         format!("add `@derive({trait_})` to `{}`", self.res.def(id).name)
                     }
-                    (_, Bound::Builtin(Trait::Ord)) => {
+                    (_, &Bound::Builtin(Trait::Ord)) => {
                         "`Ord` holds for numbers, quantities, characters and instants".into()
                     }
-                    (_, Bound::Builtin(Trait::Numeric)) => "`Numeric` holds for integers and floats".into(),
-                    (&Ty::Adt(id, _), Bound::Trait(_)) if self.res.def(id).module == self.module => {
+                    (_, &Bound::Builtin(Trait::Numeric)) => "`Numeric` holds for integers and floats".into(),
+                    (&Ty::Adt(id, _), Bound::Trait(..)) if self.res.def(id).module == self.module => {
                         format!(
                             "implement it: `impl {trait_} for {} {{ ... }}`",
                             self.res.def(id).name
@@ -727,24 +734,78 @@ impl Cx<'_> {
     /// on the type parameter it is. A built-in trait is a derive, or what
     /// the type is.
     fn implements(&self, t: &Ty, trait_: Bound) -> bool {
-        let trait_ = match trait_ {
+        let (trait_, args) = match trait_ {
             Bound::Builtin(tr) => return self.supports(t, tr),
-            Bound::Trait(d) => d,
+            Bound::Trait(d, args) => (d, args),
+        };
+        // A generic trait's arguments must be the same (SPEC F.14).
+        let same = |have: &[Ty]| {
+            have.len() == args.len()
+                && have
+                    .iter()
+                    .zip(&args)
+                    .all(|(h, a)| self.resolve(h) == self.resolve(a) || h.is_error() || a.is_error())
         };
         match t {
-            Ty::Adt(id, _) => self
-                .res
-                .impls
-                .iter()
-                .any(|i| i.trait_ == trait_ && i.owner == *id),
-            Ty::Param { index, .. } => self
-                .bounds
-                .get(*index as usize)
-                .is_some_and(|b| b.contains(&Bound::Trait(trait_))),
-            // A trait object implements its trait (SPEC F.12).
-            Ty::Dyn(t) => *t == trait_,
+            Ty::Adt(id, _)
+                if !self
+                    .res
+                    .impls
+                    .iter()
+                    .any(|i| i.trait_ == trait_ && i.owner == *id) =>
+            {
+                false
+            }
+            Ty::Adt(..) | Ty::Dyn(_) => self.trait_args_of(t, trait_).is_some_and(|have| same(&have)),
+            Ty::Param { index, .. } => self.bounds.get(*index as usize).is_some_and(|b| {
+                b.iter()
+                    .any(|b| matches!(b, Bound::Trait(d, have) if *d == trait_ && same(have)))
+            }),
             Ty::Error => true,
             _ => false,
+        }
+    }
+
+    /// The type arguments `t`'s implementation of `trait_` gives it: the
+    /// `impl`'s for a struct or enum, the bound's for a type parameter
+    /// (SPEC F.14). None if it doesn't implement the trait.
+    pub(super) fn trait_args_of(&self, t: &Ty, trait_: DefId) -> Option<Vec<Ty>> {
+        match t {
+            Ty::Adt(id, targs) => {
+                if !self
+                    .res
+                    .impls
+                    .iter()
+                    .any(|i| i.trait_ == trait_ && i.owner == *id)
+                {
+                    return None;
+                }
+                let n = crate::lower::trait_params(self.program, self.res, trait_).len();
+                Some(match self.types.impl_args.get(&(trait_, *id)) {
+                    Some(args) => args.iter().map(|a| a.subst(targs)).collect(),
+                    None => vec![Ty::Error; n],
+                })
+            }
+            Ty::Param { index, .. } => self.bounds.get(*index as usize)?.iter().find_map(|b| match b {
+                Bound::Trait(d, args) if *d == trait_ => Some(args.clone()),
+                _ => None,
+            }),
+            // A trait object implements its trait (SPEC F.12), which has no
+            // parameters.
+            Ty::Dyn(d) if *d == trait_ => Some(Vec::new()),
+            _ => None,
+        }
+    }
+
+    /// `Shape`, `Convert<Celsius>` or `Eq`.
+    fn show_bound(&self, b: &Bound) -> String {
+        match b {
+            Bound::Trait(d, args) if args.is_empty() => self.res.def(*d).name.clone(),
+            Bound::Trait(d, args) => {
+                let args: Vec<String> = args.iter().map(|a| self.show(a)).collect();
+                format!("{}<{}>", self.res.def(*d).name, args.join(", "))
+            }
+            Bound::Builtin(tr) => tr.name().to_string(),
         }
     }
 
@@ -788,10 +849,18 @@ impl Cx<'_> {
                 t
             })
             .collect();
-        // A trait's method, through a bound: `Self` is the receiver.
-        if sig.outer == 1 && sig.generics.first().is_some_and(|g| g == "Self") {
+        // A trait's method, through a bound or a default body: `Self` is
+        // the receiver, and a generic trait's parameters are what its
+        // `impl` or bound gives (SPEC F.14).
+        if let Some(trait_) = sig.trait_ {
             if let Some(t) = owner {
                 self.unify(&vars[0], t);
+                let base = self.shallow(t);
+                if let Some(args) = self.trait_args_of(&base, trait_) {
+                    for (v, a) in vars[1..].iter().zip(&args) {
+                        self.unify(v, a);
+                    }
+                }
             }
         } else if let Some(Ty::Adt(_, args)) = owner.map(|t| self.shallow(t))
             && args.len() == sig.outer
@@ -807,10 +876,28 @@ impl Cx<'_> {
                 base: vars[a.param as usize].clone(),
                 trait_: a.trait_,
                 name: a.name.clone(),
+                arg: None,
                 out: vars[start + k].clone(),
             });
         }
-        if !sig.assoc.is_empty() {
+        // `C: Convert<T>`: `T` is what `C`'s `impl` says, once `C` is known.
+        let mut generic = false;
+        for (i, bounds) in sig.bounds.iter().enumerate() {
+            for b in bounds {
+                let Bound::Trait(d, args) = b else { continue };
+                for (k, a) in args.iter().enumerate() {
+                    generic = true;
+                    self.projections.push(Projection {
+                        base: vars[i].clone(),
+                        trait_: *d,
+                        name: String::new(),
+                        arg: Some(k),
+                        out: a.subst(&vars),
+                    });
+                }
+            }
+        }
+        if !sig.assoc.is_empty() || generic {
             self.settle();
         }
         if sig.bounds.iter().any(|b| !b.is_empty()) {
@@ -1286,7 +1373,7 @@ impl Cx<'_> {
     /// box: `a` must implement the trait.
     fn coerce_dyn(&mut self, e: &Expr, f: &Ty, x: &Ty, a: &Ty, tr: DefId) {
         let a = self.shallow(a);
-        if a == Ty::Dyn(tr) || a.is_error() || self.implements(&a, Bound::Trait(tr)) {
+        if a == Ty::Dyn(tr) || a.is_error() || self.implements(&a, Bound::plain(tr)) {
             return;
         }
         self.mismatch(e, f, x);
@@ -2911,6 +2998,11 @@ impl Cx<'_> {
                     Ty::Var(..) => {
                         self.projections.push(p);
                         continue;
+                    }
+                    _ if p.arg.is_some() => {
+                        let k = p.arg.unwrap_or(0);
+                        self.trait_args_of(&base, p.trait_)
+                            .and_then(|a| a.get(k).cloned())
                     }
                     Ty::Adt(id, args) => {
                         crate::traits::project(self.res, self.types, *id, args, p.trait_, &p.name)

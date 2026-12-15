@@ -1,0 +1,25 @@
+//@ check-fail
+// A generic trait's parameters take no bounds or constants yet, and a type
+// implements a trait once, whatever its arguments (SPEC F.14).
+
+trait Convert<T: Eq> {
+    fn convert(&self) -> T
+}
+
+trait Sized<const N: Size> {
+    fn size(&self) -> Int32
+}
+
+trait Into<T> {
+    fn into(&self) -> T
+}
+
+struct Raw { counts: Int32 }
+
+impl Into<Int32> for Raw {
+    fn into(&self) -> Int32 { self.counts }
+}
+
+impl Into<Bool> for Raw {
+    fn into(&self) -> Bool { true }
+}

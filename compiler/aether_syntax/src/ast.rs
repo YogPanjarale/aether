@@ -455,7 +455,16 @@ pub struct Item {
 pub struct GenericParam {
     pub name: Ident,
     pub ty: Option<Type>,
-    pub bounds: Vec<Ident>,
+    pub bounds: Vec<TraitRef>,
+}
+
+/// A trait named as a bound, after `impl` or after `dyn`, with its type
+/// arguments: `Convert<Celsius>` (SPEC F.14). `args` is empty for a trait
+/// without parameters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TraitRef {
+    pub name: Ident,
+    pub args: Vec<Type>,
 }
 
 /// `T: Shape + Named` in a function's `where` clause, or `T.Output: Debug`
@@ -465,7 +474,7 @@ pub struct WherePred {
     pub param: Ident,
     /// `Output` in `T.Output: Debug`.
     pub assoc: Option<Ident>,
-    pub bounds: Vec<Ident>,
+    pub bounds: Vec<TraitRef>,
 }
 
 impl GenericParam {
@@ -589,11 +598,15 @@ pub enum ItemKind {
         generics: Vec<GenericParam>,
         items: Vec<Item>,
         trait_: Option<Ident>,
+        /// `Celsius` in `impl Convert<Celsius> for Reading`.
+        trait_args: Vec<Type>,
     },
     /// `trait Shape { fn area(&self) -> Int32 }`: method signatures, whose
     /// bodies are empty blocks.
+    /// `trait Convert<T> { ... }` has `generics` (SPEC F.14).
     Trait {
         name: Ident,
+        generics: Vec<GenericParam>,
         items: Vec<Item>,
     },
     /// `type Output` in a trait: a type each implementation names with

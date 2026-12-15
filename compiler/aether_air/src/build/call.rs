@@ -444,9 +444,14 @@ impl Fb<'_, '_> {
                 };
                 // The trait method's own type arguments, without its
                 // associated types, which the implementation names itself.
-                let own = fn_sig(d).map_or(targs.len() - 1, |s| s.generics.len() - s.outer - s.assoc.len());
+                // A generic trait's arguments come next; the
+                // implementation's signature names them itself (SPEC
+                // F.14).
+                let (own, trait_args) = fn_sig(d).map_or((targs.len() - 1, 0), |s| {
+                    (s.generics.len() - s.outer - s.assoc.len(), s.outer - 1)
+                });
                 let mut all = oargs;
-                all.extend(targs.drain(1..).take(own));
+                all.extend(targs.drain(1..).skip(trait_args).take(own));
                 // The implementation's own associated types, of its
                 // block's parameters.
                 if let Some(sig) = fn_sig(m) {

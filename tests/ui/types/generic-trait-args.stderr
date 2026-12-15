@@ -1,0 +1,27 @@
+error[E0202]: `Convert` takes 1 type argument, but 0 were given
+  --> tests/ui/types/generic-trait-args.ae:15:6
+   |
+15 | impl Convert for Raw {
+   |      ^^^^^^^ expected 1
+   |
+help: write it as `Convert<T>`
+
+error[E0202]: `Shape` takes 0 type arguments, but 1 was given
+  --> tests/ui/types/generic-trait-args.ae:19:6
+   |
+19 | impl Shape<Int32> for Raw {
+   |      ^^^^^ expected 0
+
+error[E0202]: `Convert` takes 1 type argument, but 0 were given
+  --> tests/ui/types/generic-trait-args.ae:23:12
+   |
+23 | fn plus<C: Convert>(c: &C) -> Int32 { 1 }
+   |            ^^^^^^^ expected 1
+   |
+help: write it as `Convert<T>`
+
+error[E0202]: `Eq` takes no type arguments
+  --> tests/ui/types/generic-trait-args.ae:25:12
+   |
+25 | fn same<T: Eq<Int32>>(a: T) -> Int32 { 1 }
+   |            ^^ remove the `<...>`
