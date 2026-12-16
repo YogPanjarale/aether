@@ -1004,9 +1004,11 @@ From sitting 128, for editors. `aether query hover <file.ae> <offset>` and `aeth
   - **A name of an item:** its declaration in an `aether` code block, without a function's body. A method or trait method also names its type or trait. Then the item's `///` lines, if any.
   - **A local:** `let`, `var`, `parameter` and the like, with its name and type.
   - **A built-in name or a module:** what it is.
-  - **A method call:** the method's.
+  - **A method call:** the method's. A built-in method (`len`, `push`, ...) shows its signature and the receiver's type (from sitting 129).
+  - **A field,** after `.` or in a struct literal: its declared type, its struct, and its own `///` lines.
+  - **A keyword,** or a word that is one only in its place (`every`, `deadline`, `priority`, ...): what it does, in a line.
   - **Other expressions:** the type of the innermost one at `offset`.
-- **`definition`** gives `{"file": path, "range": ...}` for the name where the item or local is declared. Standard modules (`net.tcp`, ...) are part of the compiler, not files, so their items give `null`.
+- **`definition`** gives `{"file": path, "range": ...}` for the name where the item, local or field is declared. Standard modules (`net.tcp`, ...) are part of the compiler, not files, so their items give `null`.
 
 ## 13. Differences from the guide in M1
 

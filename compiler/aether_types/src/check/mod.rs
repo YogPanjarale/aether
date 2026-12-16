@@ -28,6 +28,7 @@ mod asyncs;
 mod iter;
 mod js;
 mod method;
+pub use method::Builtins;
 mod pat;
 mod system;
 mod threads;

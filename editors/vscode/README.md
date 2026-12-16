@@ -36,7 +36,7 @@ When you open or save an `.ae` file, the extension runs `aether check --message-
 
 ## Hover and go to definition
 
-Hovering over a name shows its declaration, its `///` documentation, and for a local, its type. Hovering over another expression shows its type. **Go to Definition** (F12, or Ctrl-click) jumps to where a name is declared.
+Hovering over a name shows its declaration, its `///` documentation, and for a local, its type. Built-in methods (`len`, `push`, ...) show their signatures, fields their types, and keywords and built-in types a line on what they are. Hovering over another expression shows its type. **Go to Definition** (F12, or Ctrl-click) jumps to where a name is declared.
 
 - **How:** the extension runs `aether query hover` or `aether query definition` with the editor's text, saved or not (SPEC 12.5). It uses the same `aether.path`.
 - **Files with errors:** they still get answers, from whatever the compiler could make of them.

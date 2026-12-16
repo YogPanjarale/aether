@@ -102,3 +102,60 @@ fn queries_answer_in_files_with_errors() {
     let d = query("definition", &broken, "Reading { raw: x }", 0);
     assert!(d.contains(r#""start": [3, 8]"#), "{d}");
 }
+
+const MEMBERS: &str = "\
+struct Pair {
+    /// The left one.
+    a: Int32
+    b: Int32
+}
+struct Flat { x: Int32 }
+
+fn total(p: &Pair, xs: &var Vec<Int32, 4>) -> Int32 {
+    let f = Flat { x: p.a }
+    let _ = xs.push(f.x)
+    p.a + p.b
+}
+
+@profile(realtime)
+system S {
+    task t every 1 s priority 2 {
+        log.info(\"hi\")
+    }
+}
+";
+
+#[test]
+fn hover_covers_fields_builtin_methods_keywords_and_builtins() {
+    let h = query("hover", MEMBERS, "p.a +", 2);
+    assert!(h.contains("a: Int32"), "{h}");
+    assert!(h.contains("_field of `Pair`_"), "{h}");
+    assert!(h.contains("The left one."), "{h}");
+    // A field on its struct's line has no docs of its own.
+    let h = query("hover", MEMBERS, "f.x)", 2);
+    assert!(h.contains("x: Int32") && !h.contains("---"), "{h}");
+    let h = query("hover", MEMBERS, "Flat { x: p.a }", 7);
+    assert!(h.contains("_field of `Flat`_"), "{h}");
+
+    let h = query("hover", MEMBERS, "xs.push", 3);
+    assert!(
+        h.contains("fn push(&var self, x: Int32) -> Result<(), Full<Int32>>"),
+        "{h}"
+    );
+    assert!(h.contains("_on `Vec<Int32, 4>`_"), "{h}");
+
+    let h = query("hover", MEMBERS, "every 1 s", 1);
+    assert!(h.contains("A periodic task's period"), "{h}");
+    let h = query("hover", MEMBERS, "priority 2", 1);
+    assert!(h.contains("a higher number runs first"), "{h}");
+    let h = query("hover", MEMBERS, "Vec<Int32", 1);
+    assert!(h.contains("built-in Vec") && h.contains("fixed capacity"), "{h}");
+    let h = query("hover", MEMBERS, "log.info", 1);
+    assert!(h.contains("Log lines"), "{h}");
+}
+
+#[test]
+fn definition_finds_fields() {
+    let d = query("definition", MEMBERS, "p.b\n", 2);
+    assert!(d.contains(r#""range": {"start": [4, 5], "end": [4, 6]}"#), "{d}");
+}

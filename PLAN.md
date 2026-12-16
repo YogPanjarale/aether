@@ -441,4 +441,5 @@ AIR stays in every case: every target depends on it.
   - **Left:** `Text` to and from bytes, and `get` giving a borrow, which needs the flow-sensitive borrows work.
 - **Sitting 128 (developer experience, chosen by the owner):** hover and go to definition in VS Code. `aether query hover|definition` (SPEC 12.5) answers for an offset in unsaved text, even with errors, and the extension (0.3.0) asks it.
   - **Left:** completion, next.
+- **Sitting 129 (developer experience):** hover for built-in methods (their signatures), fields, keywords and built-in types; go to definition for fields.
 

@@ -755,163 +755,11 @@ impl Cx<'_> {
 
     /// The built-in methods of a type (Appendix A and B, SPEC 3.10).
     fn builtin_method(&self, t: &Ty, name: &str) -> Option<Method> {
-        let unit = Ty::unit();
-        Some(match (t, name) {
-            // Asking an option or a result which it holds (SPEC 4).
-            (Ty::Option(_), "is_some" | "is_none") | (Ty::Result(..), "is_ok" | "is_err") => {
-                method(Recv::Ref, &[], Ty::Bool)
-            }
-            // The value, or `default` in its place.
-            (Ty::Option(x) | Ty::Result(x, _), "unwrap_or") => {
-                method(Recv::Value, &[("default", (**x).clone())], (**x).clone())
-            }
-            (Ty::Vec(x, _), "push") => method(
-                Recv::RefVar,
-                &[("x", (**x).clone())],
-                Ty::Result(Box::new(Ty::unit()), Box::new(Ty::Full(x.clone()))),
-            ),
-            (Ty::Vec(x, _), "get") => {
-                method(Recv::Ref, &[("i", Ty::Int(IntTy::Size))], Ty::Option(x.clone()))
-            }
-            (Ty::Ring(x, _), "push_overwrite") => method(Recv::RefVar, &[("x", (**x).clone())], unit),
-            // With `exhausted = error`, the value comes back when the heap
-            // is full (SPEC E.4).
-            (Ty::List(x, h), "push") => {
-                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
-                    Ty::Result(Box::new(Ty::unit()), Box::new(Ty::OutOfMemory(x.clone())))
-                } else {
-                    unit
-                };
-                method(Recv::RefVar, &[("x", (**x).clone())], ret)
-            }
-            (Ty::List(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
-            (Ty::Array(..) | Ty::Slice(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
-            (Ty::List(..) | Ty::Map(..), "clear") => method(Recv::RefVar, &[], unit),
-            // Growing a text works as growing a list, with nothing to give
-            // back but `()` (SPEC E.5).
-            (Ty::Text(h), "write" | "push_str" | "push") => {
-                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
-                    Ty::Result(
-                        Box::new(Ty::unit()),
-                        Box::new(Ty::OutOfMemory(Box::new(Ty::unit()))),
-                    )
-                } else {
-                    unit.clone()
-                };
-                let params: &[(&str, Ty)] = match name {
-                    "push_str" => &[("s", Ty::Str)],
-                    "push" => &[("c", Ty::Char)],
-                    // The format string is checked separately.
-                    _ => &[],
-                };
-                method(Recv::RefVar, params, ret)
-            }
-            (Ty::Text(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
-            // With `exhausted = error`, the entry comes back when the heap
-            // is full (SPEC E.6).
-            (Ty::Map(k, v, h), "insert") => {
-                let old = Ty::Option(v.clone());
-                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
-                    let entry = Ty::Tuple(vec![(**k).clone(), (**v).clone()]);
-                    Ty::Result(Box::new(old), Box::new(Ty::OutOfMemory(Box::new(entry))))
-                } else {
-                    old
-                };
-                method(
-                    Recv::RefVar,
-                    &[("key", (**k).clone()), ("value", (**v).clone())],
-                    ret,
-                )
-            }
-            (Ty::Map(k, v, _), "get" | "remove" | "contains_key") => {
-                let key = Ty::Ref {
-                    mutable: false,
-                    inner: k.clone(),
-                };
-                let (recv, ret) = match name {
-                    "contains_key" => (Recv::Ref, Ty::Bool),
-                    "get" => (Recv::Ref, Ty::Option(v.clone())),
-                    _ => (Recv::RefVar, Ty::Option(v.clone())),
-                };
-                method(recv, &[("key", key)], ret)
-            }
-            (Ty::Map(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
-            (Ty::Text(_), "clear") => method(Recv::RefVar, &[], unit),
-            (Ty::List(x, _), "pop") => method(Recv::RefVar, &[], Ty::Option(x.clone())),
-            (Ty::List(x, _), "get") => {
-                method(Recv::Ref, &[("i", Ty::Int(IntTy::Size))], Ty::Option(x.clone()))
-            }
-            (Ty::Vec(_, n) | Ty::Ring(_, n), "len") => method(
-                Recv::Ref,
-                &[],
-                Ty::Range {
-                    base: IntTy::Size,
-                    lo: Const::Value(0),
-                    hi: n.clone(),
-                    inclusive: true,
-                },
-            ),
-            (Ty::Pool(x, _), "take") => method(
-                Recv::Ref,
-                &[("init", (**x).clone())],
-                Ty::Option(Box::new(Ty::Owned(x.clone()))),
-            ),
-            (Ty::Adt(id, _), "encode") if self.res.def(*id).kind == DefKind::Packet => method(
-                Recv::Ref,
-                &[(
-                    "buf",
-                    Ty::Ref {
-                        mutable: true,
-                        inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
-                    },
-                )],
-                Ty::Result(
-                    Box::new(Ty::Int(IntTy::Size)),
-                    Box::new(Ty::Std(StdEnum::EncodeError)),
-                ),
-            ),
-            (Ty::Builtin(id), _) => match (self.res.def(*id).name.as_str(), name) {
-                ("Adc", "read") => method(
-                    Recv::RefVar,
-                    &[(
-                        "ch",
-                        Ty::Range {
-                            base: IntTy::U8,
-                            lo: Const::Value(0),
-                            hi: Const::Value(19),
-                            inclusive: false,
-                        },
-                    )],
-                    Ty::Result(Box::new(Ty::Int(IntTy::U16)), Box::new(self.simsat("AdcError"))),
-                ),
-                ("Uart", "read") => method(
-                    Recv::RefVar,
-                    &[(
-                        "buf",
-                        Ty::Ref {
-                            mutable: true,
-                            inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
-                        },
-                    )],
-                    Ty::Result(Box::new(Ty::Int(IntTy::Size)), Box::new(self.simsat("UartError"))),
-                ),
-                ("Uart", "write") => method(
-                    Recv::RefVar,
-                    &[(
-                        "bytes",
-                        Ty::Ref {
-                            mutable: false,
-                            inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
-                        },
-                    )],
-                    Ty::Result(Box::new(Ty::unit()), Box::new(self.simsat("UartError"))),
-                ),
-                ("Pin", "into_output") => method(Recv::Value, &[], self.simsat("OutputPin")),
-                ("OutputPin", "set_high" | "set_low" | "toggle") => method(Recv::RefVar, &[], unit),
-                _ => return None,
-            },
-            _ => return None,
-        })
+        Builtins {
+            types: self.types,
+            res: self.res,
+        }
+        .method(t, name)
     }
 
     /// The names of a type's built-in methods, for "its methods are".
@@ -1174,5 +1022,206 @@ impl Cx<'_> {
             );
         }
         Ty::Float(FloatTy::F32)
+    }
+}
+
+/// The language's built-in methods, which the checker and editors' hovers
+/// both look up.
+pub struct Builtins<'a> {
+    pub types: &'a crate::Types,
+    pub res: &'a aether_resolve::Resolution,
+}
+
+impl Builtins<'_> {
+    fn simsat(&self, name: &str) -> Ty {
+        self.res
+            .defs
+            .iter()
+            .position(|d| d.kind == DefKind::Builtin(BuiltinItemKind::Type) && d.name == name)
+            .map_or(Ty::Error, |i| Ty::Builtin(DefId(i as u32)))
+    }
+
+    /// The built-in methods of a type (Appendix A and B, SPEC 3.10).
+    fn method(&self, t: &Ty, name: &str) -> Option<Method> {
+        let unit = Ty::unit();
+        Some(match (t, name) {
+            // Asking an option or a result which it holds (SPEC 4).
+            (Ty::Option(_), "is_some" | "is_none") | (Ty::Result(..), "is_ok" | "is_err") => {
+                method(Recv::Ref, &[], Ty::Bool)
+            }
+            // The value, or `default` in its place.
+            (Ty::Option(x) | Ty::Result(x, _), "unwrap_or") => {
+                method(Recv::Value, &[("default", (**x).clone())], (**x).clone())
+            }
+            (Ty::Vec(x, _), "push") => method(
+                Recv::RefVar,
+                &[("x", (**x).clone())],
+                Ty::Result(Box::new(Ty::unit()), Box::new(Ty::Full(x.clone()))),
+            ),
+            (Ty::Vec(x, _), "get") => {
+                method(Recv::Ref, &[("i", Ty::Int(IntTy::Size))], Ty::Option(x.clone()))
+            }
+            (Ty::Ring(x, _), "push_overwrite") => method(Recv::RefVar, &[("x", (**x).clone())], unit),
+            // With `exhausted = error`, the value comes back when the heap
+            // is full (SPEC E.4).
+            (Ty::List(x, h), "push") => {
+                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
+                    Ty::Result(Box::new(Ty::unit()), Box::new(Ty::OutOfMemory(x.clone())))
+                } else {
+                    unit
+                };
+                method(Recv::RefVar, &[("x", (**x).clone())], ret)
+            }
+            (Ty::List(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            (Ty::Array(..) | Ty::Slice(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            (Ty::List(..) | Ty::Map(..), "clear") => method(Recv::RefVar, &[], unit),
+            // Growing a text works as growing a list, with nothing to give
+            // back but `()` (SPEC E.5).
+            (Ty::Text(h), "write" | "push_str" | "push") => {
+                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
+                    Ty::Result(
+                        Box::new(Ty::unit()),
+                        Box::new(Ty::OutOfMemory(Box::new(Ty::unit()))),
+                    )
+                } else {
+                    unit.clone()
+                };
+                let params: &[(&str, Ty)] = match name {
+                    "push_str" => &[("s", Ty::Str)],
+                    "push" => &[("c", Ty::Char)],
+                    // The format string is checked separately.
+                    _ => &[],
+                };
+                method(Recv::RefVar, params, ret)
+            }
+            (Ty::Text(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            // With `exhausted = error`, the entry comes back when the heap
+            // is full (SPEC E.6).
+            (Ty::Map(k, v, h), "insert") => {
+                let old = Ty::Option(v.clone());
+                let ret = if self.types.heaps.get(h) == Some(&crate::Exhausted::Error) {
+                    let entry = Ty::Tuple(vec![(**k).clone(), (**v).clone()]);
+                    Ty::Result(Box::new(old), Box::new(Ty::OutOfMemory(Box::new(entry))))
+                } else {
+                    old
+                };
+                method(
+                    Recv::RefVar,
+                    &[("key", (**k).clone()), ("value", (**v).clone())],
+                    ret,
+                )
+            }
+            (Ty::Map(k, v, _), "get" | "remove" | "contains_key") => {
+                let key = Ty::Ref {
+                    mutable: false,
+                    inner: k.clone(),
+                };
+                let (recv, ret) = match name {
+                    "contains_key" => (Recv::Ref, Ty::Bool),
+                    "get" => (Recv::Ref, Ty::Option(v.clone())),
+                    _ => (Recv::RefVar, Ty::Option(v.clone())),
+                };
+                method(recv, &[("key", key)], ret)
+            }
+            (Ty::Map(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            (Ty::Text(_), "clear") => method(Recv::RefVar, &[], unit),
+            (Ty::List(x, _), "pop") => method(Recv::RefVar, &[], Ty::Option(x.clone())),
+            (Ty::List(x, _), "get") => {
+                method(Recv::Ref, &[("i", Ty::Int(IntTy::Size))], Ty::Option(x.clone()))
+            }
+            (Ty::Vec(_, n) | Ty::Ring(_, n), "len") => method(
+                Recv::Ref,
+                &[],
+                Ty::Range {
+                    base: IntTy::Size,
+                    lo: Const::Value(0),
+                    hi: n.clone(),
+                    inclusive: true,
+                },
+            ),
+            (Ty::Pool(x, _), "take") => method(
+                Recv::Ref,
+                &[("init", (**x).clone())],
+                Ty::Option(Box::new(Ty::Owned(x.clone()))),
+            ),
+            (Ty::Adt(id, _), "encode") if self.res.def(*id).kind == DefKind::Packet => method(
+                Recv::Ref,
+                &[(
+                    "buf",
+                    Ty::Ref {
+                        mutable: true,
+                        inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
+                    },
+                )],
+                Ty::Result(
+                    Box::new(Ty::Int(IntTy::Size)),
+                    Box::new(Ty::Std(StdEnum::EncodeError)),
+                ),
+            ),
+            (Ty::Builtin(id), _) => match (self.res.def(*id).name.as_str(), name) {
+                ("Adc", "read") => method(
+                    Recv::RefVar,
+                    &[(
+                        "ch",
+                        Ty::Range {
+                            base: IntTy::U8,
+                            lo: Const::Value(0),
+                            hi: Const::Value(19),
+                            inclusive: false,
+                        },
+                    )],
+                    Ty::Result(Box::new(Ty::Int(IntTy::U16)), Box::new(self.simsat("AdcError"))),
+                ),
+                ("Uart", "read") => method(
+                    Recv::RefVar,
+                    &[(
+                        "buf",
+                        Ty::Ref {
+                            mutable: true,
+                            inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
+                        },
+                    )],
+                    Ty::Result(Box::new(Ty::Int(IntTy::Size)), Box::new(self.simsat("UartError"))),
+                ),
+                ("Uart", "write") => method(
+                    Recv::RefVar,
+                    &[(
+                        "bytes",
+                        Ty::Ref {
+                            mutable: false,
+                            inner: Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))),
+                        },
+                    )],
+                    Ty::Result(Box::new(Ty::unit()), Box::new(self.simsat("UartError"))),
+                ),
+                ("Pin", "into_output") => method(Recv::Value, &[], self.simsat("OutputPin")),
+                ("OutputPin", "set_high" | "set_low" | "toggle") => method(Recv::RefVar, &[], unit),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    /// A built-in method's signature as it would be declared, for a hover:
+    /// `fn push(&var self, x: Int32) -> Result<(), Full<Int32>>`.
+    pub fn signature(&self, t: &Ty, name: &str) -> Option<String> {
+        let m = self.method(t, name)?;
+        let recv = match m.recv {
+            Recv::Value => "self",
+            Recv::Ref => "&self",
+            Recv::RefVar => "&var self",
+        };
+        let mut params = vec![recv.to_string()];
+        params.extend(
+            m.params
+                .iter()
+                .map(|(n, t)| format!("{n}: {}", t.display(self.res))),
+        );
+        let ret = if m.ret == Ty::unit() {
+            String::new()
+        } else {
+            format!(" -> {}", m.ret.display(self.res))
+        };
+        Some(format!("fn {name}({}){ret}", params.join(", ")))
     }
 }
