@@ -34,5 +34,6 @@ The owner: "work on the benchmarking and stuff ... do profiling and stuff too". 
 ## Not done
 
 - **`HashMap`** is still about 2.4× slower than Rust's. Each hash and comparison is a call through a function pointer from the runtime into compiled code, and the runtime can't be inlined. Generating each map type's probing code in the compiler would fix it.
+- **The sieve's remaining gap** (1.4× C): at O3 every loop has a copy without ticks (the fill became a `memset`), but `count += 1` keeps its overflow check, a branch to `aether_rt_raise` per element. That keeps LLVM from vectorising the count, which C's compiler does. The check can't fail there, since the loop runs 100,000 times, but proving that needs range analysis in the compiler.
 - **Real-time tasks on Linux** with a deadline still call the tick at every loop step, which keeps their loops from being vectorised. Checking every N steps, or a timer that sets the flag, would bound that cost.
 - **A C `hashmap`** would need a hand-written table, which wouldn't compare like for like.
