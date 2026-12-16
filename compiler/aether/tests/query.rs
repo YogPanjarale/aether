@@ -159,3 +159,84 @@ fn definition_finds_fields() {
     let d = query("definition", MEMBERS, "p.b\n", 2);
     assert!(d.contains(r#""range": {"start": [4, 5], "end": [4, 6]}"#), "{d}");
 }
+
+/// Completion after inserting `typed` just after the first `at`: the
+/// labels, in order, and the whole answer.
+fn complete(text: &str, at: &str, typed: &str) -> (Vec<String>, String) {
+    let i = text.find(at).expect("in the text") + at.len();
+    let edited = format!("{}{typed}{}", &text[..i], &text[i..]);
+    let out = query("complete", &edited, &edited[i..], typed.len());
+    let labels = out
+        .split("\"label\": \"")
+        .skip(1)
+        .map(|s| s[..s.find('"').unwrap()].to_string())
+        .collect();
+    (labels, out)
+}
+
+#[test]
+fn completion_after_a_dot_lists_members() {
+    // A struct's fields and methods, from a half-typed line.
+    let (l, out) = complete(PROGRAM, "r.twice()", "\n    r.");
+    assert_eq!(l, ["raw", "twice"], "{out}");
+    assert!(out.contains(r#""detail": "fn twice(&self) -> Int32""#), "{out}");
+    // Built-in methods, with their signatures.
+    let (l, out) = complete(MEMBERS, "p.a + p.b", "\n    xs.pu");
+    assert!(
+        l.contains(&"push".to_string()) && l.contains(&"len".to_string()),
+        "{out}"
+    );
+    assert!(
+        out.contains("fn push(&var self, x: Int32) -> Result<(), Full<Int32>>"),
+        "{out}"
+    );
+    // Through a reference, and a field's docs.
+    let (l, out) = complete(MEMBERS, "p.a + p.b", "\n    p.");
+    assert_eq!(l, ["a", "b"], "{out}");
+    assert!(out.contains(r#""docs": "The left one.""#), "{out}");
+}
+
+#[test]
+fn completion_after_a_type_lists_variants_and_functions() {
+    let text = "\
+enum Mode { Idle, Run(Int32) }
+extend Mode {
+    fn start() -> Mode { Mode.Idle }
+    fn busy(&self) -> Bool { false }
+}
+fn f() -> Mode {
+    Mode.Idle
+}
+";
+    let (l, out) = complete(text, "fn f() -> Mode {", "\n    let m = Mode.");
+    assert_eq!(l, ["Idle", "Run", "start"], "{out}");
+    assert!(out.contains(r#""detail": "Mode(Int32)""#), "{out}");
+}
+
+#[test]
+fn completion_elsewhere_lists_what_is_in_scope() {
+    let (l, out) = complete(PROGRAM, "let r = Reading { raw: x }", "\n    let y = ");
+    // Locals, nearest first, then the module's items, then built-ins and
+    // keywords.
+    assert_eq!(l[..2], ["r", "x"], "{out}");
+    let at = |name: &str| {
+        l.iter()
+            .position(|x| x == name)
+            .unwrap_or_else(|| panic!("{name}: {out}"))
+    };
+    assert!(
+        at("x") < at("double") && at("double") < at("Int32") && at("Int32") < at("while"),
+        "{out}"
+    );
+    assert!(out.contains(r#""detail": "let r: Reading""#), "{out}");
+    assert!(out.contains(r#""docs": "Doubles a value.""#), "{out}");
+    // A local from another function, or a later line, isn't offered.
+    let (l, _) = complete(PROGRAM, "fn twice(&self) -> Int32 {", " ");
+    assert!(
+        !l.contains(&"r".to_string()) && !l.contains(&"x".to_string()),
+        "{l:?}"
+    );
+    // Nothing in a comment.
+    let (l, _) = complete(PROGRAM, "let r = Reading { raw: x }", " // a no");
+    assert!(l.is_empty(), "{l:?}");
+}

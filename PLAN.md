@@ -442,4 +442,6 @@ AIR stays in every case: every target depends on it.
 - **Sitting 128 (developer experience, chosen by the owner):** hover and go to definition in VS Code. `aether query hover|definition` (SPEC 12.5) answers for an offset in unsaved text, even with errors, and the extension (0.3.0) asks it.
   - **Left:** completion, next.
 - **Sitting 129 (developer experience):** hover for built-in methods (their signatures), fields, keywords and built-in types; go to definition for fields.
+- **Sitting 130 (developer experience):** completion as you type. `aether query complete` (SPEC 12.5) lists members after `.` and the names in scope elsewhere, on half-typed code; the extension (0.4.0) shows them.
+  - **Left:** field names in a struct literal, and methods from a type parameter's bounds. With that, the dev-tooling work the owner asked for is done; the C, Rust and Aether benchmarks for the README come next.
 

@@ -1,6 +1,6 @@
 # Aether for VS Code
 
-Syntax colouring, a file icon, inline errors, hover and go to definition for the Aether programming language (`.ae` files). It also colours `aether` code blocks in Markdown files.
+Syntax colouring, a file icon, inline errors, hover, go to definition and completion for the Aether programming language (`.ae` files). It also colours `aether` code blocks in Markdown files.
 
 ## What gets coloured
 
@@ -34,14 +34,14 @@ When you open or save an `.ae` file, the extension runs `aether check --message-
 - **Turning it off:** use `aether.checkOnSave`. **Aether: Check File** runs a check by hand.
 - **Program-level messages aren't shown:** a diagnostic without a source location has nowhere to go, so it isn't displayed. (Older compilers sent "type checking is not implemented yet" (`E0001`) this way; since sitting 25, `aether check` runs every check and no longer does.)
 
-## Hover and go to definition
+## Hover, go to definition and completion
 
 Hovering over a name shows its declaration, its `///` documentation, and for a local, its type. Built-in methods (`len`, `push`, ...) show their signatures, fields their types, and keywords and built-in types a line on what they are. Hovering over another expression shows its type. **Go to Definition** (F12, or Ctrl-click) jumps to where a name is declared.
 
 - **How:** the extension runs `aether query hover` or `aether query definition` with the editor's text, saved or not (SPEC 12.5). It uses the same `aether.path`.
 - **Files with errors:** they still get answers, from whatever the compiler could make of them.
 - **Standard modules:** `net.tcp` and the others are built into the compiler, so their functions hover but have nowhere to jump to.
-- **Not yet:** completion as you type.
+- **Completion as you type:** after a `.`, the fields and methods of what's before it, an enum's variants or a module's items. Elsewhere, the variables in scope (nearest first), then the file's functions and types, built-in names and keywords. Each comes with its type or signature and its `///` docs. Ctrl-Space asks for it anywhere.
 
 ## Debugging
 

@@ -38,7 +38,7 @@ Usage: aether <command> [options]
 Commands:
   new <name>                   Create a project: aether.toml and src/main.ae
   check [file.ae]              Check a program without building it
-  query hover|definition <file.ae> <offset> [--stdin]
+  query hover|definition|complete <file.ae> <offset> [--stdin]
                                For editors: what's at a byte offset, as JSON
   report assumptions [file.ae] Check, then list what the program takes on trust
   report memory [file.ae]      Check, then print the memory report

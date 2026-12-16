@@ -7,8 +7,14 @@
 //! - `aether query definition <file> <offset>` prints `{"file": path,
 //!   "range": ...}` where the name at `offset` is declared, or `null`.
 //!
+//! - `aether query complete <file> <offset>` prints a list of
+//!   `{"label", "kind", "detail", "docs", "group"}`: what could be typed at
+//!   `offset` (in `complete`).
+//!
 //! A range is `{"start": [line, column], "end": [line, column]}`, 1-based,
 //! with columns in characters.
+
+mod complete;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -54,12 +60,20 @@ pub fn run(kind: &str, file: &str, offset: u32, text: Option<String>) -> Result<
         Some(t) => t,
         None => std::fs::read_to_string(file).map_err(|e| format!("cannot read `{file}`: {e}"))?,
     };
-    let a = analyse(SourceFile::new(file.replace('\\', "/"), text));
+    let name = file.replace('\\', "/");
+    if kind == "complete" {
+        return Ok(complete::complete(&name, text, offset));
+    }
+    let a = analyse(SourceFile::new(name, text));
     let entry = FileId(0);
     Ok(match kind {
         "hover" => hover(&a, entry, offset).unwrap_or_else(|| "null".into()),
         "definition" => definition(&a, entry, offset).unwrap_or_else(|| "null".into()),
-        _ => return Err(format!("unknown query `{kind}`: `hover` or `definition`")),
+        _ => {
+            return Err(format!(
+                "unknown query `{kind}`: `hover`, `definition` or `complete`"
+            ));
+        }
     })
 }
 

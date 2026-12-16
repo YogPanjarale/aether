@@ -32,6 +32,7 @@ function activate(context) {
     }),
     vscode.languages.registerHoverProvider("aether", { provideHover: hover }),
     vscode.languages.registerDefinitionProvider("aether", { provideDefinition: definition }),
+    vscode.languages.registerCompletionItemProvider("aether", { provideCompletionItems: complete }, "."),
     vscode.commands.registerCommand("aether.checkFile", () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (doc && doc.languageId === "aether") check(doc);
@@ -101,6 +102,36 @@ async function definition(doc, position, token) {
   if (!answer) return null;
   const file = path.isAbsolute(answer.file) ? answer.file : path.join(path.dirname(doc.uri.fsPath), answer.file);
   return new vscode.Location(vscode.Uri.file(file), toRange(answer.range));
+}
+
+// `aether query complete` kinds, as VS Code's.
+const KINDS = {
+  field: "Field",
+  method: "Method",
+  function: "Function",
+  variable: "Variable",
+  constant: "Constant",
+  struct: "Struct",
+  enum: "Enum",
+  enumMember: "EnumMember",
+  interface: "Interface",
+  module: "Module",
+  keyword: "Keyword",
+  typeParameter: "TypeParameter",
+  value: "Value",
+};
+
+async function complete(doc, position, token) {
+  const answer = await query("complete", doc, position, token);
+  if (!Array.isArray(answer)) return [];
+  return answer.map((c) => {
+    const item = new vscode.CompletionItem(c.label, vscode.CompletionItemKind[KINDS[c.kind] || "Text"]);
+    if (c.detail) item.detail = c.detail;
+    if (c.docs) item.documentation = new vscode.MarkdownString(c.docs);
+    // Locals first, then items, built-ins and keywords, each by name.
+    item.sortText = `${c.group}${c.label}`;
+    return item;
+  });
 }
 
 function check(doc) {

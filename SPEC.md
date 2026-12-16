@@ -996,7 +996,7 @@ Memory report · system Mem · profile realtime
 
 ### 12.5 `aether query`
 
-From sitting 128, for editors. `aether query hover <file.ae> <offset>` and `aether query definition <file.ae> <offset>` answer for the byte `offset` of the file, with one line of JSON on stdout, or `null` when there's nothing to say. With `--stdin`, the file's text comes from standard input instead of the disk, so an unsaved buffer can be asked about; imported files are still read from disk.
+From sitting 128, for editors. `aether query hover <file.ae> <offset>`, `aether query definition <file.ae> <offset>` and `aether query complete <file.ae> <offset>` answer for the byte `offset` of the file, with one line of JSON on stdout, or `null` when there's nothing to say. With `--stdin`, the file's text comes from standard input instead of the disk, so an unsaved buffer can be asked about; imported files are still read from disk.
 
 - **Errors don't stop it:** the file is loaded, resolved and type-checked as far as each stage gets, and the answer uses what they found. A query exits 0 unless it's used wrongly (exit 2).
 - **Ranges** are `{"start": [line, column], "end": [line, column]}`, 1-based, with columns in characters.
@@ -1009,6 +1009,12 @@ From sitting 128, for editors. `aether query hover <file.ae> <offset>` and `aeth
   - **A keyword,** or a word that is one only in its place (`every`, `deadline`, `priority`, ...): what it does, in a line.
   - **Other expressions:** the type of the innermost one at `offset`.
 - **`definition`** gives `{"file": path, "range": ...}` for the name where the item, local or field is declared. Standard modules (`net.tcp`, ...) are part of the compiler, not files, so their items give `null`.
+- **`complete`** (from sitting 130) gives a list of `{"label", "kind", "detail", "docs", "group"}`: what could be typed at `offset`. The editor filters it by the word being typed.
+  - **After `.`:** the members of what's before it. A value gives its fields, then its methods and built-in methods, with types and signatures; references, owning pointers and `Slot`s are looked through. An enum gives its variants, and a type its functions without `self`. A module gives its items, or only its `pub` ones when it's another module.
+  - **Anywhere else:** the names in scope. These are the locals declared before `offset` whose block (or loop, `match`, `if`, closure, function or task) holds it, nearest first, with a later one hiding an earlier one of the same name. A `let` doesn't see its own names. Then the module's items and imports, the built-in names, and the keywords. `group` is 0 to 3 in that order.
+  - **Half-typed code:** when nothing has been typed at `offset`, a placeholder name is put there before checking, so `reading.` and `let y =` parse.
+  - **Comments and literals:** in a `//` comment or inside a string or character literal, the list is empty.
+  - **`kind`** is one of `field`, `method`, `function`, `variable`, `constant`, `struct`, `enum`, `enumMember`, `interface`, `module`, `keyword`, `typeParameter` and `value`.
 
 ## 13. Differences from the guide in M1
 

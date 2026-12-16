@@ -764,31 +764,11 @@ impl Cx<'_> {
 
     /// The names of a type's built-in methods, for "its methods are".
     fn builtin_names(&self, t: &Ty) -> Vec<&'static str> {
-        match t {
-            Ty::Vec(..) => vec!["push", "len", "get", "iter"],
-            Ty::List(..) => vec!["push", "pop", "len", "get", "clear", "iter"],
-            Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
-            Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear", "iter"],
-            Ty::Ring(..) => vec!["push_overwrite", "len", "iter"],
-            Ty::Array(..) | Ty::Slice(_) => vec!["len", "iter"],
-            Ty::Quantity(_) => vec!["value_in"],
-            Ty::Scope => vec!["spawn"],
-            Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
-            Ty::Adt(id, _) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
-            Ty::Result(..) => vec!["is_ok", "is_err", "unwrap_or", "or_raise"],
-            Ty::Option(_) => vec!["is_some", "is_none", "unwrap_or", "or_raise"],
-            Ty::Pool(..) => vec!["take"],
-            Ty::Endpoint { rx: false, .. } => vec!["send", "try_send"],
-            Ty::Endpoint { rx: true, .. } => vec!["recv", "try_recv", "drain", "take"],
-            Ty::Builtin(id) => match self.res.def(*id).name.as_str() {
-                "Adc" => vec!["read"],
-                "Uart" => vec!["read", "write"],
-                "Pin" => vec!["into_output"],
-                "OutputPin" => vec!["set_high", "set_low", "toggle"],
-                _ => vec![],
-            },
-            _ => vec![],
+        Builtins {
+            types: self.types,
+            res: self.res,
         }
+        .names(t)
     }
 
     fn value_method(&mut self, span: Span, receiver: &Expr, rt: &Ty, name: &Ident, args: &[Arg]) -> Ty {
@@ -1200,6 +1180,36 @@ impl Builtins<'_> {
             },
             _ => return None,
         })
+    }
+
+    /// The names of a type's built-in methods, for "its methods are" and
+    /// completion.
+    pub fn names(&self, t: &Ty) -> Vec<&'static str> {
+        match t {
+            Ty::Vec(..) => vec!["push", "len", "get", "iter"],
+            Ty::List(..) => vec!["push", "pop", "len", "get", "clear", "iter"],
+            Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
+            Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear", "iter"],
+            Ty::Ring(..) => vec!["push_overwrite", "len", "iter"],
+            Ty::Array(..) | Ty::Slice(_) => vec!["len", "iter"],
+            Ty::Quantity(_) => vec!["value_in"],
+            Ty::Scope => vec!["spawn"],
+            Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
+            Ty::Adt(id, _) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
+            Ty::Result(..) => vec!["is_ok", "is_err", "unwrap_or", "or_raise"],
+            Ty::Option(_) => vec!["is_some", "is_none", "unwrap_or", "or_raise"],
+            Ty::Pool(..) => vec!["take"],
+            Ty::Endpoint { rx: false, .. } => vec!["send", "try_send"],
+            Ty::Endpoint { rx: true, .. } => vec!["recv", "try_recv", "drain", "take"],
+            Ty::Builtin(id) => match self.res.def(*id).name.as_str() {
+                "Adc" => vec!["read"],
+                "Uart" => vec!["read", "write"],
+                "Pin" => vec!["into_output"],
+                "OutputPin" => vec!["set_high", "set_low", "toggle"],
+                _ => vec![],
+            },
+            _ => vec![],
+        }
     }
 
     /// A built-in method's signature as it would be declared, for a hover:

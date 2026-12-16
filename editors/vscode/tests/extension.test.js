@@ -27,6 +27,13 @@ if (process.argv[2] === "query") {
   const text = fs.readFileSync(0, "utf8");
   const range = { start: [1, 2], end: [1, 5] };
   if (kind === "hover") console.log(JSON.stringify({ contents: offset + ":" + text, range }));
+  else if (kind === "complete")
+    console.log(
+      JSON.stringify([
+        { label: "raw", kind: "field", detail: "Int32", docs: "The reading.", group: 0 },
+        { label: "every", kind: "keyword", detail: "", docs: "", group: 3 },
+      ]),
+    );
   else console.log(JSON.stringify({ file: "other.ae", range }));
   process.exit(0);
 }
@@ -59,6 +66,12 @@ const vscode = {
       Object.assign(this, { contents, range });
     }
   },
+  CompletionItem: class {
+    constructor(label, kind) {
+      Object.assign(this, { label, kind });
+    }
+  },
+  CompletionItemKind: { Field: 5, Keyword: 14, Text: 1 },
   MarkdownString: class {
     constructor(value) {
       this.value = value;
@@ -80,6 +93,10 @@ const vscode = {
     }),
     registerHoverProvider: (_, p) => (state.hover = p),
     registerDefinitionProvider: (_, p) => (state.definition = p),
+    registerCompletionItemProvider: (_, p, ...triggers) => {
+      state.completion = p;
+      state.triggers = triggers;
+    },
   },
   window: {
     createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
@@ -154,4 +171,17 @@ test("definition opens the file next to the one being edited", async () => {
   const loc = await state.definition.provideDefinition(d, { line: 0, character: 0 });
   assert.equal(loc.uri.fsPath, path.join(dir, "other.ae"));
   assert.deepEqual([loc.range.l1, loc.range.c1], [0, 1]);
+});
+
+test("completion turns the compiler's list into items, triggered by a dot", async () => {
+  assert.deepEqual(state.triggers, ["."]);
+  const d = { ...doc, offsetAt: () => 0 };
+  const items = await state.completion.provideCompletionItems(d, { line: 0, character: 0 });
+  assert.deepEqual(
+    items.map((i) => [i.label, i.kind, i.detail, i.documentation && i.documentation.value, i.sortText]),
+    [
+      ["raw", 5, "Int32", "The reading.", "0raw"],
+      ["every", 14, undefined, undefined, "3every"],
+    ],
+  );
 });
