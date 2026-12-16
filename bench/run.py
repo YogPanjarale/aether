@@ -2,7 +2,7 @@
 """Builds each benchmark in Aether, C, Rust, Go, Java, JavaScript and
 Python, checks that they print the same answer, and times them.
 
-    python3 bench/run.py [--runs N] [--slow-runs N] [--langs Aether,C,...] [--write]
+    python3 bench/run.py [--runs N] [--slow-runs N] [--langs Aether,C,...] [--benches sieve,kv,...] [--write]
 
 Aether is built with `aether build --release`, C with `gcc -O2`, Rust with
 `rustc -O`, Go with `go build`, Java with `javac`; JavaScript runs in
@@ -37,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # system: under WSL, loading a program from the Windows drive (`/mnt/...`)
 # added about 20 ms to each run of a 6.7 MB Aether program.
 OUT = os.environ.get("BENCH_OUT", os.path.join(tempfile.gettempdir(), "aether-bench"))
-BENCHES = ["sieve", "mandelbrot", "collatz", "hashmap", "appendlog", "echo-latency", "echo-bulk", "kv"]
+BENCHES = ["sieve", "mandelbrot", "collatz", "hashmap", "appendlog", "echo-latency", "echo-bulk", "kv", "conns"]
 # Server benchmarks: (the directory with the servers and `client.rs`, the
 # client's arguments, port first). The client is built once and run
 # against each language's server.
@@ -45,6 +45,7 @@ SERVERS = {
     "echo-latency": ("echo", ["7311", "20000", "latency"]),
     "echo-bulk": ("echo", ["7311", "20000", "bulk"]),
     "kv": ("kv", ["7312", "1000000", "256"]),
+    "conns": ("conns", ["7313", "100", "1000"]),
 }
 
 
@@ -213,9 +214,10 @@ def main():
     runs = int(arg("--runs", 5))
     slow_runs = int(arg("--slow-runs", 3))
     langs = arg("--langs", ",".join(l[0] for l in LANGUAGES)).split(",")
+    benches = arg("--benches", ",".join(BENCHES)).split(",")
     print(f"aether: {aether()}", file=sys.stderr)
     rows = []
-    for bench in BENCHES:
+    for bench in benches:
         programs = build(bench, langs)
         client = None
         if bench in SERVERS:

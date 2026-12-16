@@ -1,0 +1,42 @@
+//@ run-pass
+//@ run-for: 100ms
+// Task groups (SPEC E.19): spawned calls run alongside the task that
+// spawned them, a full group refuses more, and a spawned task that raises
+// ends, under its owner's `on fault`. The simulator runs only declared
+// tasks, so there `spawn` returns false; `native_task_groups_spawn_and_end`
+// in `compiler/aether/tests/build.rs` runs it on Linux.
+
+@profile(native)
+system Groups {
+    async task run on fault ignore
+        state tasks: TaskGroup<capacity = 2> = TaskGroup.new()
+    {
+        let a = tasks.spawn(nap(1, 30 ms))
+        let b = tasks.spawn(nap(2, 10 ms))
+        let c = tasks.spawn(nap(3, 10 ms))
+        let n = tasks.len()
+        log.info("spawned {a} {b} {c}, running {n}")
+        sleep(20 ms).await
+        let n = tasks.len()
+        log.info("running {n}")
+        sleep(20 ms).await
+        let d = tasks.spawn(overflow(254))
+        sleep(10 ms).await
+        let n = tasks.len()
+        log.info("spawned {d}, running {n}")
+    }
+}
+
+async fn nap(n: UInt32, d: Duration) {
+    log.info("nap {n} starts")
+    sleep(d).await
+    log.info("nap {n} ends")
+}
+
+async fn overflow(start: UInt8) {
+    var x = start
+    loop {
+        sleep(1 ms).await
+        x = x + 1
+    }
+}

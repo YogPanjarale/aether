@@ -765,6 +765,7 @@ pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &T
         Ty::Channel { .. }
         | Ty::Pool(..)
         | Ty::Heap { .. }
+        | Ty::TaskGroup(_)
         | Ty::Endpoint { .. }
         | Ty::Drain(_)
         | Ty::Iter(_)

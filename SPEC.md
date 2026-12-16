@@ -1074,6 +1074,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0210` | An async function awaits itself, directly or through others (M2, Appendix D.4) |
 | `E0211` | An `impl` that doesn't match its trait: a missing or extra method, a different signature, or more effects than the trait declares (Appendix F.5) |
 | `E0212` | A type argument that doesn't implement a trait its parameter is bounded by (Appendix F.6) |
+| `E0213` | A `spawn` on a task group whose argument isn't one call of an async function, or whose function returns a value or takes a reference (Appendix E.19) |
 | `E0304` | A derive on a type with a field that doesn't support it |
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow, a box, an array element, or a task's `owns` or `state` |
@@ -1085,7 +1086,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0703` | Malformed device declaration |
 | `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
 | `E1202` | `extern "js"` or `@export(js)` in a program whose system isn't for a web page (M2, Appendix D.5) |
-| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs`, or `par` or `thread.scope`, in a program whose system isn't native (M3, Appendix E.12, E.16, F.11) |
+| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs`, or `par`, `thread.scope` or a task group's `spawn`, in a program whose system isn't native (M3, Appendix E.12, E.16, E.19, F.11) |
 | `E1501` | A `par` body or spawned thread uses a value that isn't `Share`, or moves a value from outside into its threads; a spawned thread copying a value that isn't `Copy` (M3, Appendix E.16, F.11) |
 | `E1502` | A value mutated from several threads of a `par` or a `thread.scope` at once, or a spawned thread changing its copy (M3, Appendix E.16, F.11) |
 | `E1505` | A `Pending` write where a `Durable` one is needed (M3, Appendix E.15) |
@@ -1868,6 +1869,42 @@ From sitting 100. `examples/native/ground` is a ground station written in Aether
   - The second runs the dashboard against the ground station, in Node and, if there's a headless Chromium, in a browser. It checks the page's fields against the simulator's ground side. In the browser it presses Send: the satellite takes `SetMode`, and the page then shows Safe.
 - **The demo** (sitting 103): `examples/native/demo.sh`, described in DEMO.md under "The M3 demo". Its output without the live step is recorded in `examples/native/demo.expected`, and a build test checks it.
 - **Not yet:** several pages at once, and the satellite's log on the page.
+
+### E.19 Task groups
+
+From sitting 133. A native program can start tasks while it runs: a server serves each connection in a task of its own, so a slow client doesn't hold up the others.
+
+```aether
+async task serve
+    state conns: TaskGroup<capacity = 1000> = TaskGroup.new()
+{
+    let Ok(listener) = tcp.listen(7000) else { return }
+    loop {
+        let Ok(conn) = listener.accept().await else { return }
+        if not conns.spawn(echo(conn)) {
+            conn.close()
+        }
+    }
+}
+
+async fn echo(conn: tcp.Stream) { ... }
+```
+
+- **The type:** `TaskGroup<capacity = N>`, where `N` is a constant `Size`: at most `N` of the group's tasks run at once. `TaskGroup.new()` makes an empty one. A group isn't `Copy`, and it isn't `Share`, so it stays with the task that made it, usually in its `state`.
+- **`group.spawn(f(args)) -> Bool`** takes `&var group` and one call of an `async fn`, written without `.await`. The call starts as a task of its own, and `spawn` returns at once with `true`. When `N` of the group's tasks are running, it returns `false` and the call doesn't start (its arguments are dropped). Anything else is `E0213`:
+  - "`spawn` takes a call of an async function", for a call of a plain function, a call with `.await`, or anything that isn't a call. The help says to declare the function with `async fn` and pass the call without `.await`.
+  - "a spawned call can't return a value, and this one returns `UInt32`": nothing waits for the task, so nothing could read its result.
+  - "a spawned call can't take a reference, and `xs` is `&[UInt8]`": the arguments move into the new task, which may outlive what they borrow.
+  - "`spawn` takes one call of an async function", for no arguments or more than one.
+- **`group.len() -> Size`:** how many of its tasks are running.
+- **Running:** a spawned task runs on the same event loop as the async tasks (E.11): it's polled when no declared task is ready, until it waits, returns or raises, and it waits for time, messages and sockets as they do. Its log lines carry the name of the task that spawned it.
+- **Faults:** a fault in a spawned task is reported under the task that spawned it, as "`ArithmeticFault`, in a spawned task, which ends" when that task has `on fault restart` or `on fault ignore`, and the spawned task ends. Without `on fault`, the line ends "no handler; stopping", and the program stops.
+- **Memory:** each task's frame comes from the system allocator when it's spawned and goes back when it ends. Frames aren't in the memory report.
+- **Restarts:** when the task that owns the group restarts, its `state` makes a new, empty group. Tasks of the old group run on until they end.
+- **Native only:** `spawn` in a program whose system has another profile is `E1203` "`spawn` is for native programs, but the program's profile is `wasm-browser`". The simulator runs only the tasks a system declares: there `spawn` returns `false`, and `len` is 0.
+- **Tests:** `tests/ui/native/spawn.ae` (a full group, tasks that end, and a fault) and `tests/ui/native/tcp-group.ae` (an echo server of one task per connection) run on Linux in build tests. The second checks that two connections are served at once and that a third is turned away. `spawn_errors.ae` and `browser/spawn_profile.ae` check the errors.
+- **Differs from the guide:** the guide's `spawn` returns `Err(Full(args))`, giving the arguments back. Here it returns `Bool`, so a caller that wants to use an argument after a refused spawn must pass a copy, as `tcp.Stream` is.
+- **Not yet:** waiting for a group's tasks to end, cancelling them, and groups on the board or in web pages.
 
 ## Appendix F. Language features after M3
 

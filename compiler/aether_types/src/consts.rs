@@ -1368,6 +1368,7 @@ impl Subst<'_> {
                 self.ty(elem);
                 self.capacity(capacity);
             }
+            Ty::TaskGroup(n) => self.capacity(n),
             Ty::Range {
                 lo, hi, inclusive, ..
             } => {

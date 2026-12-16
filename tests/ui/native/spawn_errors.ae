@@ -1,0 +1,33 @@
+//@ check-fail
+// `group.spawn` takes one call of an async function that returns `()` and
+// takes no references, written without `.await` (SPEC E.19).
+
+async fn serve(n: UInt32) {
+    sleep(1 ms).await
+}
+
+async fn answer() -> UInt32 {
+    sleep(1 ms).await
+    42
+}
+
+async fn borrowing(xs: &[UInt8]) {
+    sleep(1 ms).await
+}
+
+fn plain(n: UInt32) {}
+
+@profile(native)
+system Server {
+    async task run
+        state tasks: TaskGroup<capacity = 4> = TaskGroup.new()
+    {
+        let bytes: [UInt8; 2] = [1, 2]
+        let a = tasks.spawn(plain(1))
+        let b = tasks.spawn(answer())
+        let c = tasks.spawn(borrowing(&bytes))
+        let d = tasks.spawn(serve(1).await)
+        let e = tasks.spawn(serve(1), serve(2))
+        let f = tasks.spawn(serve(1))
+    }
+}

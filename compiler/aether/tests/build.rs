@@ -1721,6 +1721,151 @@ fn native_tcp_echoes_on_linux() {
     assert_eq!(status.code(), Some(130));
 }
 
+/// `TaskGroup.spawn` on Linux (SPEC E.19): `tests/ui/native/spawn.ae`
+/// spawns into a group of two, so the third is refused; the spawned tasks
+/// run alongside their owner and end, and one that raises ends with its
+/// fault reported under its owner.
+#[test]
+fn native_task_groups_spawn_and_end() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-spawn-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "tests/ui/native/spawn.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let out = Command::new(dir.join("spawn")).output().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let messages: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "info run: spawned true true false, running 2",
+            "info run: nap 1 starts",
+            "info run: nap 2 starts",
+            "info run: nap 2 ends",
+            "info run: running 1",
+            "info run: nap 1 ends",
+            "fault run: ArithmeticFault, in a spawned task, which ends",
+            "info run: spawned true, running 0",
+        ],
+        "{text}"
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
+/// `TaskGroup.spawn` on Linux (SPEC E.19): `tests/ui/native/tcp-group.ae`
+/// serves each connection in a task of its own, two at once. Two
+/// connections are used in turn while both are open, which a server of
+/// one connection at a time couldn't do; a third is turned away while
+/// they are. SIGINT then ends it.
+#[test]
+fn native_task_groups_serve_connections_at_once() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-tcp-group-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "tests/ui/native/tcp-group.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let mut child = Command::new(dir.join("tcp-group"))
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let first = lines.next().unwrap().unwrap();
+    let port: u16 = first
+        .rsplit(' ')
+        .next()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(|| panic!("no port in {first:?}"));
+    let connect = || {
+        let c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        c.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        c
+    };
+    let echo = |c: &mut std::net::TcpStream, text: &[u8]| {
+        c.write_all(text).unwrap();
+        let mut got = vec![0u8; text.len()];
+        c.read_exact(&mut got).unwrap();
+        assert_eq!(got, text);
+    };
+    let mut a = connect();
+    let mut b = connect();
+    echo(&mut a, b"one");
+    echo(&mut b, b"two");
+    echo(&mut a, b"three");
+    echo(&mut b, b"four");
+    // Both are running, so a third is closed at once.
+    let mut c = connect();
+    let mut rest = [0u8; 1];
+    assert_eq!(
+        c.read(&mut rest).unwrap(),
+        0,
+        "the third connection wasn't closed"
+    );
+    drop((a, b, c));
+
+    let mut logged = Vec::new();
+    for line in lines.by_ref() {
+        let line = line.unwrap();
+        let closed = line.ends_with("closed");
+        logged.push(line);
+        if closed && logged.iter().filter(|l| l.ends_with("closed")).count() == 2 {
+            break;
+        }
+    }
+    let kill = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    logged.extend(lines.map(|l| l.unwrap()));
+    let status = child.wait().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let messages: Vec<&str> = logged
+        .iter()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "info serve: busy",
+            "info serve: closed",
+            "info serve: closed",
+            "stopped by SIGINT"
+        ],
+        "{first}\n{logged:?}"
+    );
+    assert_eq!(status.code(), Some(130));
+}
+
 /// The key-value store (`examples/native/kv`) answers the Redis protocol:
 /// commands split across writes, pipelined, and each of its errors, as
 /// `redis-cli` would send them. SIGINT then ends it.

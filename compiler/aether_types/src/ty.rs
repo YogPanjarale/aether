@@ -251,6 +251,9 @@ pub enum Ty {
         exhausted: Exhausted,
     },
     Owned(Box<Ty>),
+    /// `TaskGroup<capacity = N>`: up to `N` tasks started while the program
+    /// runs, by `spawn` (SPEC E.19).
+    TaskGroup(Const),
     /// `Box<T, in h>`: one value in heap `h`, or a `dyn Trait` (SPEC F.13).
     Box(Box<Ty>, String),
     /// `Slot<dyn Trait, N>`: a trait object stored in `N` bytes, with no
@@ -365,6 +368,7 @@ impl Ty {
                 format!("Heap<limit = {limit}, exhausted = {}>", exhausted.name())
             }
             Ty::Owned(t) => format!("Owned<{}>", show(t)),
+            Ty::TaskGroup(n) => format!("TaskGroup<capacity = {}>", n.text()),
             Ty::Box(t, h) => format!("Box<{}, in {h}>", show(t)),
             Ty::Slot(t, n) => format!("Slot<{}, {}>", show(t), n.text()),
             Ty::Endpoint { rx, channel } => format!("{}.{}", show(channel), if *rx { "rx" } else { "tx" }),
@@ -440,6 +444,7 @@ impl Ty {
             Ty::List(t, h) => Ty::List(s(t), h.clone()),
             Ty::Map(k, v, h) => Ty::Map(s(k), s(v), h.clone()),
             Ty::Owned(t) => Ty::Owned(s(t)),
+            Ty::TaskGroup(n) => Ty::TaskGroup(n.subst(args)),
             Ty::Box(t, h) => Ty::Box(s(t), h.clone()),
             Ty::Slot(t, n) => Ty::Slot(s(t), n.subst(args)),
             Ty::Endpoint { rx, channel } => Ty::Endpoint {

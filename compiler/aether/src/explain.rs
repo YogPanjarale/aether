@@ -219,6 +219,23 @@ Inside another generic function, add the bound to the parameter that's
 passed on: `fn twice<U: Shape>(x: &U) -> Int32 { 2 * total(x) }`.",
     ),
     (
+        "E0213",
+        "A `spawn` that isn't one call of an async function",
+        "`group.spawn(f(args))` starts the call as a task of its own, which runs
+alongside the task that spawned it. So the argument must be one call of an
+`async fn`, written without `.await`; the function must return `()`, since
+nothing waits for its result; and it can't take references, since the
+arguments move into the new task, which may outlive what they borrow.
+
+Example:
+
+    async fn answer() -> UInt32 { ... }
+    tasks.spawn(answer())         // error: returns a value
+    tasks.spawn(serve(c).await)   // error: awaited
+
+Pass the values themselves, and send results back on a channel.",
+    ),
+    (
         "E0301",
         "Use of a moved value",
         "A value that isn't `Copy` has one owner. Passing it to a function or

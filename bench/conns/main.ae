@@ -1,0 +1,56 @@
+// The `conns` benchmark's server: accepts 100 connections on port 7313 and
+// serves each in a task of its own (SPEC E.19), sending back whatever it's
+// sent until the client closes it; exits when all 100 have closed.
+// `bench/conns/client.rs` is the client.
+
+import net.tcp
+
+@profile(native)
+system ConnsServer {
+    async task serve
+        state conns: TaskGroup<capacity = 100> = TaskGroup.new()
+    {
+        let listener = match tcp.listen(7313) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("listen: {e:?}")
+                return
+            }
+        }
+        var accepted: UInt32 = 0
+        while accepted < 100 {
+            let conn = match listener.accept().await {
+                Ok(c) => c,
+                Err(e) => {
+                    log.error("accept: {e:?}")
+                    return
+                }
+            }
+            if not conns.spawn(echo(conn)) {
+                conn.close()
+            }
+            accepted = accepted + 1
+        }
+        listener.close()
+        while conns.len() > 0 {
+            sleep(1 ms).await
+        }
+    }
+}
+
+async fn echo(conn: tcp.Stream) {
+    var buf: [UInt8; 4096] = [0; 4096]
+    loop {
+        let n = match conn.read(&var buf).await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        if n == 0 {
+            break
+        }
+        if let Err(_) = conn.write_all(&buf[0..n]).await {
+            break
+        }
+    }
+    conn.close()
+}

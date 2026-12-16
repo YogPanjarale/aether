@@ -25,6 +25,12 @@ impl Fb<'_, '_> {
         if let Callee::Fn(f) = callee
             && self.cx.module.function(f).frame.is_some()
         {
+            // The argument of `group.spawn` starts as a task of its own.
+            if let Some([group, capacity]) = self.spawning.take() {
+                let mut all = vec![group, capacity];
+                all.extend(args);
+                return self.call(Callee::Spawn(f), all, dest);
+            }
             return self.await_call(f, args, dest);
         }
         // Arrays passed where slices are wanted.
@@ -32,6 +38,7 @@ impl Fb<'_, '_> {
             Callee::Fn(f) => self.wanted(*f),
             // The frame comes first.
             Callee::Start(f) => std::iter::once(None).chain(self.wanted(*f)).collect(),
+            Callee::Spawn(f) => [None, None].into_iter().chain(self.wanted(*f)).collect(),
             Callee::Poll(_) => Vec::new(),
             Callee::Value(Operand::Copy(f) | Operand::Move(f)) => match self.place_ty(f) {
                 Ty::Fn { params, .. } => params.into_iter().map(Some).collect(),
@@ -100,7 +107,7 @@ impl Fb<'_, '_> {
             | Callee::Value(_)
             | Callee::Dyn(_)
             | Callee::Builtin(Builtin::Tick | Builtin::Par(_) | Builtin::ThreadScope) => self.unwind(),
-            Callee::Builtin(_) | Callee::Start(_) => Unwind::Continue,
+            Callee::Builtin(_) | Callee::Start(_) | Callee::Spawn(_) => Unwind::Continue,
         };
         let diverges = self.place_ty(&dest) == Ty::Never;
         let next = (!diverges).then(|| self.new_block());
@@ -689,6 +696,19 @@ impl Fb<'_, '_> {
             (SrcTy::Map(..), "contains_key") => (Builtin::MapContains, Recv::Ref),
             (SrcTy::Map(..), "remove") => (Builtin::MapRemove, Recv::RefVar),
             (SrcTy::Map(..), "len") => (Builtin::MapLen, Recv::Ref),
+            (SrcTy::TaskGroup(n), "spawn") => {
+                // The call goes through `call`, which spawns it instead of
+                // awaiting it.
+                let group = self.receiver(receiver, Recv::RefVar);
+                let capacity = Operand::Const(Const::Int(self.cx.constant(n) as i128, IntTy::U64));
+                self.spawning = Some([group, capacity]);
+                if let [a] = args {
+                    self.expr_into(dest, &a.value);
+                }
+                self.spawning = None;
+                return;
+            }
+            (SrcTy::TaskGroup(_), "len") => (Builtin::GroupLen, Recv::Ref),
             (SrcTy::List(..), "clear") => (Builtin::ListClear, Recv::RefVar),
             (SrcTy::Map(..), "clear") => (Builtin::MapClear, Recv::RefVar),
             (SrcTy::Text(_), "clear") => (Builtin::TextClear, Recv::RefVar),
@@ -832,6 +852,10 @@ impl Fb<'_, '_> {
             }
             Some(Res::Prelude(p)) if p.name == "HashMap" => {
                 self.builtin_into(dest, Builtin::MapNew, Vec::new())
+            }
+            // An empty group: no record yet (see `Callee::Spawn`).
+            Some(Res::Prelude(p)) if p.name == "TaskGroup" => {
+                self.assign(dest, Rvalue::Use(Operand::Const(Const::Int(0, IntTy::U64))))
             }
             _ => {
                 let ty = self.ty_of(e);

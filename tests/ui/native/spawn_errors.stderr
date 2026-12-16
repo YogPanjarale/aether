@@ -1,0 +1,42 @@
+error[E0213]: `spawn` takes a call of an async function
+  --> tests/ui/native/spawn_errors.ae:26:29
+   |
+26 |         let a = tasks.spawn(plain(1))
+   |                             ^^^^^^^^ not a call of an `async fn`
+   |
+note: the call starts as a task of its own, so it must be one that can wait
+help: declare the function with `async fn`, and pass `spawn` a call of it without `.await`
+
+error[E0213]: a spawned call can't return a value, and this one returns `UInt32`
+  --> tests/ui/native/spawn_errors.ae:27:29
+   |
+27 |         let b = tasks.spawn(answer())
+   |                             ^^^^^^^^ returns a value
+   |
+note: nothing waits for a spawned task, so nothing could read its result
+
+error[E0213]: a spawned call can't take a reference, and `xs` is `&[UInt8]`
+  --> tests/ui/native/spawn_errors.ae:28:29
+   |
+28 |         let c = tasks.spawn(borrowing(&bytes))
+   |                             ^^^^^^^^^^^^^^^^^ takes a reference
+   |
+note: the arguments move into the new task, which may outlive what they borrow
+help: pass the value itself
+
+error[E0213]: `spawn` takes a call of an async function
+  --> tests/ui/native/spawn_errors.ae:29:29
+   |
+29 |         let d = tasks.spawn(serve(1).await)
+   |                             ^^^^^^^^^^^^^^ not a call of an `async fn`
+   |
+note: the call starts as a task of its own, so it must be one that can wait
+help: declare the function with `async fn`, and pass `spawn` a call of it without `.await`
+
+error[E0213]: `spawn` takes one call of an async function
+  --> tests/ui/native/spawn_errors.ae:30:17
+   |
+30 |         let e = tasks.spawn(serve(1), serve(2))
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ here
+   |
+help: write the call without `.await`, as in `group.spawn(serve(conn))`

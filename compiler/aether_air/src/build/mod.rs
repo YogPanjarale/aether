@@ -576,6 +576,9 @@ impl<'a> Cx<'a> {
             T::List(x, h) => Ty::List(Box::new(self.ty(x)), self.heap(h)),
             T::Text(h) => Ty::Text(self.heap(h)),
             T::Map(k, v, h) => Ty::Map(Box::new(self.ty(k)), Box::new(self.ty(v)), self.heap(h)),
+            // The address of the runtime's record of the group, null until
+            // its first `spawn` (runtime `spawn.rs`): plain data to AIR.
+            T::TaskGroup(_) => Ty::Int(IntTy::U64),
             T::Adt(d, args) if !args.is_empty() => {
                 // Inside a generic function, the arguments can name its
                 // type parameters.
@@ -855,6 +858,9 @@ pub(crate) struct Fb<'c, 'a> {
     unit: Option<Local>,
     /// An async function or task body: lowered as a state machine.
     is_async: bool,
+    /// Lowering the argument of `group.spawn`: the group's `&var` and its
+    /// capacity, for the call (see `call`).
+    spawning: Option<[Operand; 2]>,
     /// Cleanup blocks, by the locals they drop and how many parts each
     /// had then.
     cleanups: HashMap<Vec<(Local, usize)>, BlockId>,
@@ -899,6 +905,7 @@ impl<'c, 'a> Fb<'c, 'a> {
             pending: Vec::new(),
             unit: None,
             is_async: false,
+            spawning: None,
             cleanups: HashMap::new(),
             par: None,
             pars: 0,

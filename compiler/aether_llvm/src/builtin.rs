@@ -336,6 +336,11 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 self.map_remove(args, d.ptr, &t)?;
             }
             Builtin::MapLen => self.map_len(args, d.ptr)?,
+            Builtin::GroupLen => {
+                let g = self.scalar(&args[0])?;
+                let n = self.rt("aether_rt_group_len", &[g.into()])?.unwrap();
+                self.b.build_store(d.ptr, n)?;
+            }
             Builtin::MapAt => self.map_at(args, d.ptr)?,
             Builtin::TextClear => self.text_clear(args)?,
             Builtin::VecLen => {

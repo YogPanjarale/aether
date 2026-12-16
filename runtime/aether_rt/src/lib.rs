@@ -62,6 +62,29 @@ mod net;
 #[cfg(feature = "os")]
 mod os;
 mod par;
+#[cfg(feature = "os")]
+mod spawn;
+
+/// The simulator runs only the tasks a system declares: `TaskGroup.spawn`
+/// says the group is full, and a group has no tasks (SPEC E.19).
+#[cfg(feature = "sim")]
+mod spawn_sim {
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_group_spawn(
+        _group: *mut *mut u8,
+        _capacity: u64,
+        _poll: unsafe extern "C" fn(*mut u8) -> u8,
+        _size: u64,
+        _align: u64,
+    ) -> *mut u8 {
+        core::ptr::null_mut()
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_group_len(_group: *const *mut u8) -> u64 {
+        0
+    }
+}
 #[cfg(feature = "rp2040")]
 mod rp2040;
 #[cfg(feature = "sim")]

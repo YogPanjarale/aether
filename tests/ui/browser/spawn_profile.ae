@@ -1,0 +1,15 @@
+//@ check-fail
+// Starting tasks while the program runs is for native programs (SPEC E.19).
+
+async fn later() {
+    sleep(1 ms).await
+}
+
+@profile(wasm_browser)
+system Page {
+    async task run
+        state tasks: TaskGroup<capacity = 4> = TaskGroup.new()
+    {
+        let ok = tasks.spawn(later())
+    }
+}

@@ -460,6 +460,9 @@ impl Validator<'_> {
                 if let Callee::Start(id) | Callee::Poll(id) = callee {
                     self.coroutine_call(callee, *id, &ts, dest_ty.as_ref());
                 }
+                if let Callee::Spawn(id) = callee {
+                    self.spawn_call(*id, &ts, dest_ty.as_ref());
+                }
                 if let Callee::Value(o) = callee {
                     match self.operand(o) {
                         Some(Ty::Fn { params, ret }) => {
@@ -550,6 +553,32 @@ impl Validator<'_> {
                 self.target(*resume, false);
             }
             Terminator::Return | Terminator::Unreachable => {}
+        }
+    }
+
+    /// `spawn[f](&var group, capacity, args...) -> Bool`.
+    fn spawn_call(&mut self, id: FnId, ts: &[Ty], dest: Option<&Ty>) {
+        let Some(g) = self.m.functions.get(id.0 as usize) else {
+            return self.problem(format_args!("a spawn of a missing function #{}", id.0));
+        };
+        if g.frame.is_none() {
+            return self.problem(format_args!("`{}` is spawned, but isn't async", g.name));
+        }
+        let name = g.name.clone();
+        let mut want = vec![Ty::reference(true, Ty::Int(IntTy::U64)), Ty::Int(IntTy::U64)];
+        want.extend((1..=g.params).map(|i| g.locals[i as usize].ty.clone()));
+        if want.len() != ts.len() {
+            return self.problem(format_args!(
+                "spawning `{name}` takes {} arguments, given {}",
+                want.len(),
+                ts.len()
+            ));
+        }
+        for (p, a) in want.iter().zip(ts) {
+            self.expect(p, a, &format!("argument to spawning `{name}`"));
+        }
+        if let Some(d) = dest {
+            self.expect(d, &Ty::Bool, &format!("result of spawning `{name}`"));
         }
     }
 
@@ -811,6 +840,11 @@ impl Validator<'_> {
                 )
             }
             Builtin::MapLen => ("len", vec![W::Ref(false, Box::new(W::Map))], W::Int),
+            Builtin::GroupLen => (
+                "group_len",
+                vec![W::Ref(false, Box::new(W::T(Ty::Int(IntTy::U64))))],
+                W::Int,
+            ),
             Builtin::MapAt => {
                 let (k, v) = kv();
                 (

@@ -1,0 +1,7 @@
+error[E1203]: `spawn` is for native programs, but the program's profile is `wasm-browser`
+  --> tests/ui/browser/spawn_profile.ae:13:18
+   |
+13 |         let ok = tasks.spawn(later())
+   |                  ^^^^^^^^^^^^^^^^^^^^ starting tasks while the program runs needs an operating system
+   |
+help: use `@profile(native)` on the system

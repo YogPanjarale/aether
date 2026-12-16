@@ -126,6 +126,9 @@ impl<'a> Layouts<'a> {
             // The entries' pointer, length and capacity, then the index's
             // pointer and size.
             Ty::Map(..) => Layout::new(40, 8),
+            // The address of the runtime's record of the group, null
+            // until its first `spawn`.
+            Ty::TaskGroup(_) => Layout::new(8, 8),
             // Peripherals are handles to the simulated hardware.
             Ty::Builtin(_) => Layout::new(8, 8),
             Ty::Std(_) => Layout::new(1, 1),

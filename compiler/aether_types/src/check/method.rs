@@ -67,7 +67,7 @@ pub const SERVICE_FUNCTIONS: &[(&str, &[(&str, &str)])] = &[
 /// the `*_new` functions.
 pub fn type_functions(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
-        "Vec" | "Ring" | "List" | "Text" | "HashMap" => &[("new", "fn new() -> Self")],
+        "Vec" | "Ring" | "List" | "Text" | "HashMap" | "TaskGroup" => &[("new", "fn new() -> Self")],
         "Box" => &[("new", "fn new(x: T) -> Box<T, in heap>")],
         "Slot" => &[("new", "fn new(x: T) -> Slot<dyn Trait, N>")],
         "Int8" | "Int16" | "Int32" | "Int64" | "UInt8" | "UInt16" | "UInt32" | "UInt64" | "Int" | "Size" => {
@@ -200,7 +200,9 @@ impl Cx<'_> {
             Some(Res::Prelude(p)) if p.kind == PreludeKind::Service => {
                 return self.service(span, p.name, name, args);
             }
-            Some(Res::Prelude(p)) if matches!(p.name, "Vec" | "Ring" | "List" | "Text" | "HashMap") => {
+            Some(Res::Prelude(p))
+                if matches!(p.name, "Vec" | "Ring" | "List" | "Text" | "HashMap" | "TaskGroup") =>
+            {
                 return self.collection_new(span, p.name, name, args, expected);
             }
             Some(Res::Prelude(p)) if p.name == "Box" => return self.box_new(span, name, args, expected),
@@ -391,6 +393,7 @@ impl Cx<'_> {
             Some(t @ Ty::List(..)) if ty == "List" => t,
             Some(t @ Ty::Text(_)) if ty == "Text" => t,
             Some(t @ Ty::Map(..)) if ty == "HashMap" => t,
+            Some(t @ Ty::TaskGroup(_)) if ty == "TaskGroup" => t,
             Some(Ty::Error) => Ty::Error,
             _ => {
                 let i = self.error(
@@ -400,6 +403,8 @@ impl Cx<'_> {
                         "the key, value and heap of `HashMap.new()` aren't known here".to_string()
                     } else if ty == "Text" {
                         "the heap of `Text.new()` isn't known here".to_string()
+                    } else if ty == "TaskGroup" {
+                        "the capacity of `TaskGroup.new()` isn't known here".to_string()
                     } else if ty == "List" {
                         "the element type and heap of `List.new()` aren't known here".to_string()
                     } else {
@@ -411,6 +416,7 @@ impl Cx<'_> {
                     "List" => "List<UInt8, in main>",
                     "Text" => "Text<in main>",
                     "HashMap" => "HashMap<UInt32, UInt8, in main>",
+                    "TaskGroup" => "TaskGroup<capacity = 100>",
                     _ => &format!("{ty}<UInt8, 8>"),
                 };
                 let help = format!("write the type on the binding, as in `let v: {example} = {ty}.new()`");
@@ -951,6 +957,10 @@ impl Cx<'_> {
             self.mutates.push(super::key(self.file, span));
             self.mutable_receiver(receiver, rt, &name.name);
         }
+        if let (Ty::TaskGroup(_), "spawn") = (&t, name.name.as_str()) {
+            self.spawn_call(span, args);
+            return m.ret;
+        }
         // `t.write("...")` takes a format string, as `log` does.
         if let (Ty::Text(_), "write") = (&t, name.name.as_str()) {
             match args {
@@ -971,6 +981,107 @@ impl Cx<'_> {
         }
         self.arguments(span, &name.name, &m.params, args);
         m.ret
+    }
+
+    /// The argument of `group.spawn(f(args))` (SPEC E.19): one call of an
+    /// `async fn` that returns `()` and takes no references, not awaited,
+    /// in a native program. `E0213` otherwise.
+    fn spawn_call(&mut self, span: Span, args: &[Arg]) {
+        if let Some(p) = crate::attrs::program_profile(self.program)
+            && p != crate::attrs::Profile::Native
+        {
+            let i = self.error(
+                span,
+                "E1203",
+                format!(
+                    "`spawn` is for native programs, but the program's profile is `{}`",
+                    p.name()
+                ),
+                "starting tasks while the program runs needs an operating system",
+            );
+            self.add(i, |d| d.help("use `@profile(native)` on the system"));
+        }
+        let call = match args {
+            [Arg { name: None, value }] => strip(value),
+            _ => {
+                let i = self.error(
+                    span,
+                    "E0213",
+                    "`spawn` takes one call of an async function".into(),
+                    "here",
+                );
+                self.add(i, |d| {
+                    d.help("write the call without `.await`, as in `group.spawn(serve(conn))`")
+                });
+                // Checked as spawned calls, so they aren't also "not awaited".
+                for a in args {
+                    let at = strip(&a.value).span;
+                    self.awaited = Some(at);
+                    self.expr(&a.value, None);
+                    if self.awaited == Some(at) {
+                        self.awaited = None;
+                    }
+                }
+                return;
+            }
+        };
+        let sig = match &call.kind {
+            ExprKind::Call { callee, .. } => match self.target(callee) {
+                Some(Res::Def(d)) => match self.types.items.get(&d) {
+                    Some(ItemSig::Fn(s)) if s.is_async => Some(s.clone()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(sig) = sig else {
+            let i = self.error(
+                call.span,
+                "E0213",
+                "`spawn` takes a call of an async function".into(),
+                "not a call of an `async fn`",
+            );
+            self.add(i, |d| {
+                d.note("the call starts as a task of its own, so it must be one that can wait")
+                    .help("declare the function with `async fn`, and pass `spawn` a call of it without `.await`")
+            });
+            self.expr(call, None);
+            return;
+        };
+        // Not awaited: it runs as a task of its own.
+        self.awaited = Some(call.span);
+        let t = self.expr(call, None);
+        if self.awaited == Some(call.span) {
+            self.awaited = None;
+        }
+        if !matches!(self.shallow(&t), Ty::Error) && self.shallow(&t) != Ty::unit() {
+            let shown = self.show(&t);
+            let i = self.error(
+                call.span,
+                "E0213",
+                format!("a spawned call can't return a value, and this one returns `{shown}`"),
+                "returns a value",
+            );
+            self.add(i, |d| {
+                d.note("nothing waits for a spawned task, so nothing could read its result")
+            });
+        }
+        for (name, ty) in &sig.params {
+            if borrows(ty) {
+                let shown = self.show(ty);
+                let i = self.error(
+                    call.span,
+                    "E0213",
+                    format!("a spawned call can't take a reference, and `{name}` is `{shown}`"),
+                    "takes a reference",
+                );
+                self.add(i, |d| {
+                    d.note("the arguments move into the new task, which may outlive what they borrow")
+                        .help("pass the value itself")
+                });
+            }
+        }
     }
 
     /// A `&var self` method borrows its receiver mutably (SPEC 9.2).
@@ -1136,6 +1247,10 @@ impl Builtins<'_> {
                 method(recv, &[("key", key)], ret)
             }
             (Ty::Map(..), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            // Its argument, a call of an async function, is checked by
+            // `spawn_call` (SPEC E.19).
+            (Ty::TaskGroup(_), "spawn") => method(Recv::RefVar, &[], Ty::Bool),
+            (Ty::TaskGroup(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
             (Ty::Text(_), "clear") => method(Recv::RefVar, &[], unit),
             (Ty::List(x, _), "pop") => method(Recv::RefVar, &[], Ty::Option(x.clone())),
             (Ty::List(x, _), "get") => {
@@ -1222,6 +1337,7 @@ impl Builtins<'_> {
             Ty::List(..) => vec!["push", "pop", "len", "get", "clear", "iter"],
             Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
             Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear", "iter"],
+            Ty::TaskGroup(_) => vec!["spawn", "len"],
             Ty::Ring(..) => vec!["push_overwrite", "len", "iter"],
             Ty::Array(..) | Ty::Slice(_) => vec!["len", "iter"],
             Ty::Iter(_) => super::iter::METHODS.to_vec(),
@@ -1311,5 +1427,16 @@ impl Builtins<'_> {
             format!(" -> {}", m.ret.display(self.res))
         };
         Some(format!("fn {name}({}){ret}", params.join(", ")))
+    }
+}
+
+/// Whether a value of type `t` holds a reference.
+fn borrows(t: &Ty) -> bool {
+    match t {
+        Ty::Ref { .. } | Ty::Slice(_) => true,
+        Ty::Tuple(ts) => ts.iter().any(borrows),
+        Ty::Array(t, _) | Ty::Option(t) => borrows(t),
+        Ty::Result(a, b) => borrows(a) || borrows(b),
+        _ => false,
     }
 }

@@ -562,6 +562,7 @@ fn shape(name: &str) -> Option<Shape> {
             &["limit", "exhausted"],
             "Heap<limit = 64 MiB, exhausted = raise>",
         ),
+        "TaskGroup" => s(0, 0, &["capacity"], "TaskGroup<capacity = 100>"),
         "Channel" => s(
             1,
             0,
@@ -1519,6 +1520,7 @@ impl Lower<'_> {
                     None => Ty::Error,
                 }
             }
+            "TaskGroup" => Ty::TaskGroup(self.constant(file, named["capacity"], SIZE)),
             "Channel" => {
                 let elem = next_ty();
                 let capacity = self.constant(file, named["capacity"], SIZE);

@@ -797,6 +797,12 @@ pub enum Callee {
     /// Starts a call of an async function: `(&var frame, args...)` puts the
     /// arguments in the frame, ready for the first poll.
     Start(FnId),
+    /// `group.spawn(f(args))` (SPEC E.19): `(&var group, capacity, args...)
+    /// -> Bool`. Asks the runtime for a frame in the group (a `UInt64`
+    /// slot holding the address of the runtime's record, null at first),
+    /// starts the call in it as `Start` does, and says whether it could:
+    /// false when `capacity` of the group's tasks are running.
+    Spawn(FnId),
     /// Runs a started async function until it returns or suspends:
     /// `(&var frame) -> T?`, `Some(result)` once it has returned. It can
     /// raise.
@@ -909,6 +915,8 @@ pub enum Builtin {
     MapRemove,
     /// `(&m) -> usize`.
     MapLen,
+    /// `(&group) -> Size`: how many of a task group's tasks are running.
+    GroupLen,
     /// `(&m, i) -> &(K, V)`, with `i < len`: one step of `for e in &m`.
     MapAt,
     /// A peripheral moved out of the board: `board.adc1`, `board.pins.pa5`.

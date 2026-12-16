@@ -1089,19 +1089,79 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
     /// `start[f](&var frame, args...)`: the arguments into the frame, at
     /// state 0.
     fn start(&mut self, id: FnId, args: &[Operand]) -> R<()> {
-        let st = self.cg.frames[&id];
         let frame = self.scalar(&args[0])?.into_pointer_value();
+        self.start_in(id, frame, &args[1..])
+    }
+
+    /// Puts a call's arguments in `frame`, at state 0.
+    fn start_in(&mut self, id: FnId, frame: PointerValue<'ctx>, args: &[Operand]) -> R<()> {
+        let st = self.cg.frames[&id];
         let p = self.b.build_struct_gep(st, frame, 0, "")?;
         self.b.build_store(p, self.cg.ctx.i32_type().const_zero())?;
-        for (i, a) in args.iter().enumerate().skip(1) {
+        for (i, a) in args.iter().enumerate() {
             let k = self
                 .cg
-                .frame_field(id, Local(i as u32))
+                .frame_field(id, Local(i as u32 + 1))
                 .expect("parameters are in the frame");
             let p = self.b.build_struct_gep(st, frame, k, "")?;
             self.write(p, a)?;
         }
         Ok(())
+    }
+
+    /// `spawn[f](&var group, capacity, args...) -> Bool` (SPEC E.19): the
+    /// runtime gives a frame for the new task, or null when the group is
+    /// full; the call starts in the frame, and the runtime polls it from
+    /// then on. When there's no frame, the arguments are dropped.
+    fn spawn(&mut self, id: FnId, args: &[Operand], dest: &Place) -> R<()> {
+        let ctx = self.cg.ctx;
+        let group = self.scalar(&args[0])?;
+        let capacity = self.scalar(&args[1])?;
+        let frame_ty = Ty::Frame(id);
+        let size = ctx.i64_type().const_int(self.cg.size_of(&frame_ty), false);
+        let align = ctx
+            .i64_type()
+            .const_int(u64::from(self.cg.align_of(&frame_ty)), false);
+        let poll = self.cg.fns[id.0 as usize].as_global_value().as_pointer_value();
+        let frame = self
+            .rt(
+                "aether_rt_group_spawn",
+                &[
+                    group.into(),
+                    capacity.into(),
+                    poll.into(),
+                    size.into(),
+                    align.into(),
+                ],
+            )?
+            .unwrap()
+            .into_pointer_value();
+        let d = self.place(dest)?.ptr;
+        let full = self.b.build_is_null(frame, "")?;
+        let rest = args[2..].to_vec();
+        let params: Vec<Ty> = {
+            let g = self.cg.air.function(id);
+            (1..=g.params).map(|i| g.locals[i as usize].ty.clone()).collect()
+        };
+        self.branch(
+            full,
+            |fx| {
+                for (a, t) in rest.iter().zip(&params) {
+                    if fx.cg.needs_drop(t) {
+                        let glue = fx.cg.drop_glue(t)?;
+                        let p = fx.operand_ptr(a)?;
+                        fx.b.build_call(glue, &[p.into()], "")?;
+                    }
+                }
+                fx.b.build_store(d, ctx.i8_type().const_zero())?;
+                Ok(())
+            },
+            |fx| {
+                fx.start_in(id, frame, &rest)?;
+                fx.b.build_store(d, ctx.i8_type().const_int(1, false))?;
+                Ok(())
+            },
+        )
     }
 
     /// `poll[f](&var frame) -> T?`: `Some` of its result once it has
@@ -1195,6 +1255,12 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 next,
                 unwind,
             } => {
+                if let Callee::Spawn(id) = callee {
+                    self.spawn(*id, args, dest)?;
+                    let next = next.expect("a spawn returns");
+                    self.b.build_unconditional_branch(self.blocks[next.0 as usize])?;
+                    return Ok(());
+                }
                 if let Callee::Start(id) = callee {
                     self.start(*id, args)?;
                     let next = next.expect("a start returns");

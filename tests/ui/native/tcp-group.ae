@@ -1,0 +1,54 @@
+//@ run-pass
+//@ run-for: 10ms
+// A TCP echo server that serves each connection in a task of its own
+// (SPEC E.19), up to 2 at once. On the simulator there are no sockets, so
+// `listen` fails with `Unsupported`; `native_task_groups_serve_connections_at_once`
+// in `compiler/aether/tests/build.rs` builds it for Linux and talks to it.
+
+import net.tcp
+
+@profile(native)
+system Echo {
+    async task serve
+        state conns: TaskGroup<capacity = 2> = TaskGroup.new()
+    {
+        let listener = match tcp.listen(0) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("can't listen: {e:?}")
+                return
+            }
+        }
+        let port = listener.port()
+        log.info("listening on {port}")
+        loop {
+            let conn = match listener.accept().await {
+                Ok(c) => c,
+                Err(e) => {
+                    log.error("accept: {e:?}")
+                    return
+                }
+            }
+            if not conns.spawn(echo(conn)) {
+                log.info("busy")
+                conn.close()
+            }
+        }
+    }
+}
+
+async fn echo(conn: tcp.Stream) {
+    var buf: [UInt8; 256] = [0; 256]
+    loop {
+        let n = match conn.read(&var buf).await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        if n == 0 {
+            break
+        }
+        let _ = conn.write_all(&buf[0..n]).await
+    }
+    conn.close()
+    log.info("closed")
+}

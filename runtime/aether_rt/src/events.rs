@@ -169,7 +169,19 @@ pub fn step() -> Next {
             return Next::Stopped;
         }
         let t = now();
-        let Some(i) = released(sc, t) else { break };
+        let Some(i) = released(sc, t) else {
+            // Then the tasks `TaskGroup.spawn` started, when they can go on.
+            #[cfg(feature = "os")]
+            match crate::spawn::run(t) {
+                crate::spawn::Ran::Some => continue,
+                crate::spawn::Ran::None => {}
+                crate::spawn::Ran::Stop => {
+                    sched().stopped = true;
+                    return Next::Stopped;
+                }
+            }
+            break;
+        };
         let task = &sc.tasks[i];
         if task.release == abi::RELEASE_ASYNC {
             if !poll(sc, i) {
@@ -254,7 +266,8 @@ fn released(sc: &Sched, t: i64) -> Option<usize> {
 
 /// When the next task is released.
 fn next_release(sc: &Sched, t: i64) -> Option<i64> {
-    sc.tasks
+    let declared = sc
+        .tasks
         .iter()
         .enumerate()
         .filter_map(|(i, task)| match task.release {
@@ -265,12 +278,19 @@ fn next_release(sc: &Sched, t: i64) -> Option<i64> {
             }
             _ => None,
         })
-        .min()
+        .min();
+    // And the tasks `TaskGroup.spawn` started.
+    #[cfg(feature = "os")]
+    let declared = match (declared, crate::spawn::next_wake(t)) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    declared
 }
 
 /// When an async task is to be polled: now if it is ready or its channel
 /// holds a message, at its time if it waits for one, never if it is done.
-fn wake(run: Run, t: i64) -> Option<i64> {
+pub(crate) fn wake(run: Run, t: i64) -> Option<i64> {
     match run {
         Run::Ready | Run::Restarted(_) => Some(t),
         Run::Done => None,
@@ -381,7 +401,7 @@ fn after_fault(task: &Task) -> bool {
 }
 
 /// Records the raised fault and emits `[time] fault task: Name, what`.
-fn report(task: &Task, what: &str) {
+pub(crate) fn report(task: &Task, what: &str) {
     let t = now();
     let s = unsafe { state() };
     s.faults = s.faults.saturating_add(1);
@@ -401,6 +421,10 @@ fn report(task: &Task, what: &str) {
 /// signal; otherwise 0, and the task waits.
 #[unsafe(no_mangle)]
 pub extern "C" fn aether_rt_wait_signal(key: u32) -> u8 {
+    #[cfg(feature = "os")]
+    if let Some(r) = crate::spawn::wait_signal(key) {
+        return r;
+    }
     let sc = sched();
     let s = unsafe { state() };
     let Some(i) = sc.tasks.iter().position(|t| core::ptr::eq(t, s.task)) else {
@@ -430,6 +454,8 @@ pub(crate) fn signal(key: u32) {
     if key == 0 {
         return;
     }
+    #[cfg(feature = "os")]
+    crate::spawn::signal(key);
     let sc = sched();
     for i in 0..sc.tasks.len() {
         match sc.run[i] {

@@ -6,6 +6,7 @@ Small programs, each written the same way in Aether, C, Rust, Go, Java, JavaScri
 cargo build-os                 # the runtime native Aether programs link with
 python3 bench/run.py           # build, check and time; add --write to save RESULTS.md
 python3 bench/run.py --langs Aether,C,Rust --runs 5   # some languages only
+python3 bench/run.py --benches conns,kv                # some benchmarks only
 python3 bench/chart.py         # redraw time.svg and memory.svg from RESULTS.md
 ```
 
@@ -19,11 +20,13 @@ python3 bench/chart.py         # redraw time.svg and memory.svg from RESULTS.md
 | `echo-latency` | A TCP server echoes one connection's 20,000 messages of 64 bytes, each sent once the last came back | The cost of a round trip. Mostly the network stack's: under WSL2 a round trip takes about 145 µs in every language |
 | `echo-bulk` | The same servers echo 80 MiB in 4 KiB messages, sent without waiting | Each server's read and write loop. The kernel's copying through loopback takes most of the time |
 | `kv` | A key-value server takes 1,000,000 SETs, then 1,000,000 GETs, as 16-byte binary requests streamed over one connection | Networking, request parsing and the map together, as in a cache or database server |
+| `conns` | An echo server serves 100 connections at once, each sending 1,000 messages of 64 bytes, each once the last came back | Serving many clients at once: how a server shares its time between connections |
 
 ## What the numbers include
 
 - **Builds:** Aether with `aether build --release` (LLVM's `default<O3>` pipeline for native programs), C with `gcc -O2`, Rust with `rustc -O`, Go with `go build`, Java with `javac` (or the compiler inside the Java runtime, if there's no `javac`). JavaScript runs in Node, Python in CPython.
-- **Servers:** for `echo-latency`, `echo-bulk` and `kv`, each language's program is a server for one connection, and one client, `client.rs` in Rust, drives all of them and checks every reply. Their time is the client's, from its first request to its last reply, so the server's start-up isn't in it; their memory is the server's. Every server serves one connection, because an Aether program can serve only as many at once as it declares tasks, until per-connection tasks come. C's `kv` server uses a small hash table written for it, since C has no standard one.
+- **Servers:** for `echo-latency`, `echo-bulk`, `kv` and `conns`, each language's program is a server, and one client, `client.rs` in Rust, drives all of them and checks every reply. Their time is the client's, from its first request to its last reply, so the server's start-up isn't in it; their memory is the server's. C's `kv` server uses a small hash table written for it, since C has no standard one.
+- **Many connections (`conns`):** the client opens 100 connections, then a thread for each sends its messages, all at once. Each server takes its language's usual way to serve them. Aether starts a task per connection with `TaskGroup.spawn` (SPEC E.19), all on one thread's event loop. C uses `epoll` on one thread, JavaScript and Python (`asyncio`) their event loops, and Go a goroutine per connection. Rust and Java use a thread per connection. Under WSL2 each read and write on a socket costs tens of microseconds of system time, so a server on one thread is bound by one core, and the servers on many threads are about ten times as fast. The other server benchmarks serve one connection.
 - **Memory:** the peak resident set of the whole process, from GNU `time` (`/usr/bin/time -f %M`), as the median over the same runs. It includes each language's runtime: Java's and Node's virtual machines, Go's garbage collector, Aether's scheduler and its declared heaps' use, not their limits.
 - **Runs:** JavaScript and Python run 3 times, with no warm-up, as Python's `collatz` alone takes about 40 seconds.
 - **Start-up:** Java's and Node's times include starting the virtual machine and compiling while running, which is about 40 to 80 ms of each result, more than the whole run of some C programs.
