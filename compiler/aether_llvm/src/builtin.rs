@@ -172,6 +172,14 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         ))
     }
 
+    /// The channel a handle from `core_channel` stands for.
+    fn handle_ptr(&mut self, handle: &Operand) -> R<PointerValue<'ctx>> {
+        let h = self.scalar(handle)?.into_int_value();
+        Ok(self
+            .b
+            .build_int_to_ptr(h, self.cg.ctx.ptr_type(Default::default()), "")?)
+    }
+
     /// Compiles a built-in operation. Returns the status of one that can
     /// raise (`tick`), as an `i1`.
     pub fn builtin(&mut self, b: &Builtin, args: &[Operand], dest: &Place) -> R<Option<IntValue<'ctx>>> {
@@ -179,13 +187,18 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
         let size = self.cg.size_ty();
         let d = self.place(dest)?;
         match b {
-            Builtin::Send(c) | Builtin::TrySend(c) => {
-                let ch = self.cg.channels[c];
+            Builtin::Send(c) | Builtin::TrySend(c) | Builtin::CoreSend(c) | Builtin::CoreTrySend(c) => {
+                // A channel between cores comes as its handle, first.
+                let (ch, args) = match b {
+                    Builtin::Send(_) | Builtin::TrySend(_) => (self.cg.channels[c], args),
+                    _ => (self.handle_ptr(&args[0])?, &args[1..]),
+                };
                 let value = self.operand_ptr(&args[0])?;
-                let name = if matches!(b, Builtin::Send(_)) {
-                    "aether_rt_send"
-                } else {
-                    "aether_rt_try_send"
+                let name = match b {
+                    Builtin::Send(_) => "aether_rt_send",
+                    Builtin::TrySend(_) => "aether_rt_try_send",
+                    Builtin::CoreSend(_) => "aether_rt_core_send",
+                    _ => "aether_rt_core_try_send",
                 };
                 let status = self.rt_int(name, &[ch.into(), value.into()])?;
                 if let Ty::Result(..) = &d.ty {
@@ -209,16 +222,40 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     )?;
                 }
             }
+            Builtin::CoreChannel(c) => {
+                let template = self.cg.core_channels[c];
+                let core = self.scalar(&args[0])?;
+                let p = self
+                    .rt("aether_rt_core_channel", &[template.into(), core.into()])?
+                    .unwrap()
+                    .into_pointer_value();
+                let h = self.b.build_ptr_to_int(p, ctx.i64_type(), "")?;
+                self.b.build_store(d.ptr, h)?;
+            }
+            Builtin::CoreId | Builtin::CoreCount => {
+                let f = if matches!(b, Builtin::CoreId) {
+                    "aether_rt_core_id"
+                } else {
+                    "aether_rt_core_count"
+                };
+                let n = self.rt(f, &[])?.unwrap();
+                self.b.build_store(d.ptr, n)?;
+            }
             Builtin::Take(c) => {
                 let ch = self.cg.channels[c];
                 self.rt("aether_rt_take", &[ch.into(), d.ptr.into()])?;
             }
-            Builtin::TryRecv(c) | Builtin::Recv(c) => {
-                let ch = self.cg.channels[c];
+            Builtin::TryRecv(c) | Builtin::Recv(c) | Builtin::CoreTryRecv(c) | Builtin::CoreRecv(c) => {
+                let ch = match b {
+                    Builtin::TryRecv(_) | Builtin::Recv(_) => self.cg.channels[c],
+                    _ => self.handle_ptr(&args[0])?,
+                };
                 let p = self.cg.payload_field(&self.b, d.ptr, &d.ty, 1, 0)?;
                 let f = match b {
                     Builtin::Recv(_) => "aether_rt_recv",
-                    _ => "aether_rt_try_recv",
+                    Builtin::TryRecv(_) => "aether_rt_try_recv",
+                    Builtin::CoreRecv(_) => "aether_rt_core_recv",
+                    _ => "aether_rt_core_try_recv",
                 };
                 let got = self.rt_int(f, &[ch.into(), p.into()])?;
                 let et = self.cg.llty(&d.ty).into_struct_type();

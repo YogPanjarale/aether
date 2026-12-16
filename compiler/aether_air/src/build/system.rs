@@ -37,6 +37,7 @@ impl Cx<'_> {
             channels: Vec::new(),
             pools: Vec::new(),
             tasks: Vec::new(),
+            core_channels: Vec::new(),
             cores: members
                 .iter()
                 .find_map(|m| match m {
@@ -75,6 +76,27 @@ impl Cx<'_> {
                         overflow,
                     });
                 }
+                Some(SrcTy::PerCore(c)) => {
+                    let SrcTy::Channel {
+                        elem,
+                        capacity,
+                        overflow,
+                    } = *c
+                    else {
+                        continue;
+                    };
+                    let id = ChannelId {
+                        system: s,
+                        index: sys.core_channels.len() as u32,
+                    };
+                    self.items.insert(l, SysItem::CoreChannel(id));
+                    sys.core_channels.push(Channel {
+                        name: name.name.clone(),
+                        elem: self.ty(&elem),
+                        capacity: self.constant(&capacity),
+                        overflow,
+                    });
+                }
                 Some(SrcTy::Pool(elem, n)) => {
                     let id = PoolId {
                         system: s,
@@ -88,6 +110,13 @@ impl Cx<'_> {
                     });
                 }
                 _ => {}
+            }
+        }
+        for m in members {
+            if let SystemMember::Executor { name, .. } = m
+                && let Some(Res::Local(l)) = self.res.get(file, name.span)
+            {
+                self.items.insert(l, SysItem::Executor);
             }
         }
         // `drain_loop` reads channel types from the module.
@@ -189,7 +218,7 @@ impl Cx<'_> {
                     })
                     .and_then(|i| match i {
                         SysItem::Channel(c) => Some(c),
-                        SysItem::Pool(_) => None,
+                        _ => None,
                     })
                     .unwrap_or(ChannelId { system: 0, index: 0 });
                 Release::On {

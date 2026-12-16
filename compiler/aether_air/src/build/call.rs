@@ -546,8 +546,60 @@ impl Fb<'_, '_> {
     pub(super) fn channel(&self, e: &Expr) -> Option<ChannelId> {
         match self.sys_item(e)? {
             SysItem::Channel(c) => Some(c),
-            SysItem::Pool(_) => None,
+            _ => None,
         }
+    }
+
+    /// `ch.mine().tx` or `ch.of(i).rx` (SPEC E.21): the `PerCore` channel,
+    /// and the core's expression, `None` for `mine()`.
+    fn core_endpoint<'e>(&self, e: &'e Expr) -> Option<(ChannelId, Option<&'e Expr>)> {
+        let ExprKind::Field { base, .. } = &strip(e).kind else {
+            return None;
+        };
+        let ExprKind::MethodCall { receiver, name, args } = &strip(base).kind else {
+            return None;
+        };
+        let Some(SysItem::CoreChannel(c)) = self.sys_item(receiver) else {
+            return None;
+        };
+        match (name.name.as_str(), args.as_slice()) {
+            ("mine", []) => Some((c, None)),
+            ("of", [a]) => Some((c, Some(&a.value))),
+            _ => None,
+        }
+    }
+
+    /// The handle of a core's channel: this core's for `None`, else core
+    /// `core`'s, which must be below the count (`ContractFault`).
+    fn core_handle(&mut self, c: ChannelId, core: Option<&Expr>) -> Operand {
+        let size = Ty::Int(IntTy::Size);
+        let i = self.temp(size.clone());
+        match core {
+            None => self.builtin_into(Place::local(i), Builtin::CoreId, Vec::new()),
+            Some(e) => {
+                let v = self.operand(e);
+                self.assign(Place::local(i), Rvalue::Use(v));
+                let n = self.temp(size);
+                self.builtin_into(Place::local(n), Builtin::CoreCount, Vec::new());
+                let ok = self.temp(Ty::Bool);
+                self.assign(
+                    Place::local(ok),
+                    Rvalue::Binary(
+                        BinOp::Lt,
+                        Operand::Copy(Place::local(i)),
+                        Operand::Copy(Place::local(n)),
+                    ),
+                );
+                self.assert(Operand::Copy(Place::local(ok)), RuntimeFault::Contract);
+            }
+        }
+        let h = self.temp(Ty::Int(IntTy::U64));
+        self.builtin_into(
+            Place::local(h),
+            Builtin::CoreChannel(c),
+            vec![Operand::Copy(Place::local(i))],
+        );
+        Operand::Copy(Place::local(h))
     }
 
     fn method_into(&mut self, dest: Place, e: &Expr, receiver: &Expr, name: &ast::Ident, args: &[Arg]) {
@@ -590,8 +642,37 @@ impl Fb<'_, '_> {
             return;
         }
         let values = |fb: &mut Self| args.iter().map(|a| fb.operand(&a.value)).collect::<Vec<_>>();
+        // Channels between cores (SPEC E.21).
+        if let Some((c, core)) = self.core_endpoint(receiver) {
+            let h = self.core_handle(c, core);
+            if m == "recv" {
+                self.wait(dest, |fb, t| {
+                    fb.builtin_into(Place::local(t), Builtin::CoreRecv(c), vec![h.clone()])
+                });
+                return;
+            }
+            let b = match m {
+                "send" => Builtin::CoreSend(c),
+                "try_send" => Builtin::CoreTrySend(c),
+                _ => Builtin::CoreTryRecv(c),
+            };
+            let mut ops = vec![h];
+            ops.extend(values(self));
+            self.builtin_into(dest, b, ops);
+            return;
+        }
         // Channels and pools.
         match self.sys_item(receiver) {
+            Some(SysItem::Executor | SysItem::CoreChannel(_)) => {
+                // `cores.id()`, `cores.count()` and `ch.count()`.
+                let b = if m == "id" {
+                    Builtin::CoreId
+                } else {
+                    Builtin::CoreCount
+                };
+                self.builtin_into(dest, b, Vec::new());
+                return;
+            }
             Some(SysItem::Channel(c)) => {
                 if m == "recv" {
                     self.wait(dest, |fb, t| {

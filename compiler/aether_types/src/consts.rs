@@ -1369,6 +1369,7 @@ impl Subst<'_> {
                 self.capacity(capacity);
             }
             Ty::TaskGroup(n) => self.capacity(n),
+            Ty::PerCore(t) => self.ty(t),
             Ty::Range {
                 lo, hi, inclusive, ..
             } => {

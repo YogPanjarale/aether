@@ -718,6 +718,11 @@ impl Validator<'_> {
             let s = m.systems.get(c.system as usize)?;
             s.channels.get(c.index as usize).map(|c| c.elem.clone())
         };
+        let core_channel = |c: &ChannelId| {
+            let s = m.systems.get(c.system as usize)?;
+            s.core_channels.get(c.index as usize).map(|c| c.elem.clone())
+        };
+        let handle = || W::T(Ty::Int(IntTy::U64));
         let pool = |p: &PoolId| {
             let s = m.systems.get(p.system as usize)?;
             s.pools.get(p.index as usize).map(|p| p.elem.clone())
@@ -730,6 +735,30 @@ impl Validator<'_> {
                 let ret = W::Either(t(unit()), Box::new(W::Result(t(unit()), t(e.clone()))));
                 ("send", vec![W::T(e)], ret)
             }
+            Builtin::CoreChannel(_) => ("core_channel", vec![W::Int], handle()),
+            Builtin::CoreSend(c)
+            | Builtin::CoreTrySend(c)
+            | Builtin::CoreTryRecv(c)
+            | Builtin::CoreRecv(c) => {
+                let Some(e) = core_channel(c) else {
+                    return self.problem("an operation on a missing channel between cores");
+                };
+                match b {
+                    Builtin::CoreSend(_) => {
+                        let ret = W::Either(t(unit()), Box::new(W::Result(t(unit()), t(e.clone()))));
+                        ("core_send", vec![handle(), W::T(e)], ret)
+                    }
+                    Builtin::CoreTrySend(_) => (
+                        "core_try_send",
+                        vec![handle(), W::T(e.clone())],
+                        W::Result(t(unit()), t(e)),
+                    ),
+                    Builtin::CoreTryRecv(_) => ("core_try_recv", vec![handle()], W::Option(t(e))),
+                    _ => ("core_recv", vec![handle()], W::Option(t(e))),
+                }
+            }
+            Builtin::CoreId => ("core_id", vec![], W::Int),
+            Builtin::CoreCount => ("core_count", vec![], W::Int),
             Builtin::TrySend(c) => {
                 let Some(e) = channel(c) else {
                     return self.problem("a send on a missing channel");

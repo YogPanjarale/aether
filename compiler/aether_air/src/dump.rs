@@ -220,6 +220,13 @@ fn channel_name(m: &Module, c: ChannelId) -> String {
         .map_or("?".into(), |c| c.name.clone())
 }
 
+fn core_channel_name(m: &Module, c: ChannelId) -> String {
+    m.systems
+        .get(c.system as usize)
+        .and_then(|s| s.core_channels.get(c.index as usize))
+        .map_or("?".into(), |c| c.name.clone())
+}
+
 fn pool_name(m: &Module, p: PoolId) -> String {
     m.systems
         .get(p.system as usize)
@@ -563,6 +570,13 @@ fn heap_name(m: &Module, h: HeapId) -> &str {
 pub fn builtin(m: &Module, b: &Builtin) -> String {
     match b {
         Builtin::Send(c) => format!("send[{}]", channel_name(m, *c)),
+        Builtin::CoreChannel(c) => format!("core_channel[{}]", core_channel_name(m, *c)),
+        Builtin::CoreSend(c) => format!("core_send[{}]", core_channel_name(m, *c)),
+        Builtin::CoreTrySend(c) => format!("core_try_send[{}]", core_channel_name(m, *c)),
+        Builtin::CoreTryRecv(c) => format!("core_try_recv[{}]", core_channel_name(m, *c)),
+        Builtin::CoreRecv(c) => format!("core_recv[{}]", core_channel_name(m, *c)),
+        Builtin::CoreId => "core_id".into(),
+        Builtin::CoreCount => "core_count".into(),
         Builtin::TrySend(c) => format!("try_send[{}]", channel_name(m, *c)),
         Builtin::Take(c) => format!("take[{}]", channel_name(m, *c)),
         Builtin::TryRecv(c) => format!("try_recv[{}]", channel_name(m, *c)),

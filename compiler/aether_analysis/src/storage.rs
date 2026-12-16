@@ -26,6 +26,7 @@ fn held(t: &Ty, inside: Option<&'static str>) -> Option<&'static str> {
         Ty::Map(k, v, _) => held(k, Some("a collection")).or_else(|| held(v, Some("a collection"))),
         Ty::Vec(t, _) | Ty::Ring(t, _) => held(t, Some("a collection")),
         Ty::Channel { elem, .. } => held(elem, Some("a channel")),
+        Ty::PerCore(c) => held(c, inside),
         Ty::Pool(t, _) | Ty::Owned(t) => held(t, Some("a pool")),
         _ => None,
     }
@@ -91,6 +92,41 @@ fn holds_fn(types: &Types, t: &Ty, depth: u32) -> bool {
             _ => false,
         },
         _ => false,
+    }
+}
+
+/// The first part of `t` that points into one process's memory, which a
+/// channel between cores can't carry (SPEC E.21): a reference, a heap
+/// value, a pool slot or a function value.
+fn process_local(types: &Types, t: &Ty, depth: u32) -> Option<&'static str> {
+    if depth > 16 {
+        return None;
+    }
+    let inner = |t: &Ty| process_local(types, t, depth + 1);
+    match t {
+        Ty::Ref { .. } | Ty::Slice(_) => Some("a reference"),
+        Ty::List(..) => Some("a `List`"),
+        Ty::Text(_) => Some("a `Text`"),
+        Ty::Map(..) => Some("a `HashMap`"),
+        Ty::Box(..) => Some("a `Box`"),
+        Ty::Owned(_) => Some("a pool slot"),
+        Ty::Fn { .. } | Ty::Dyn(_) | Ty::Slot(..) => Some("a function value or trait object"),
+        Ty::Tuple(ts) => ts.iter().find_map(inner),
+        Ty::Array(t, _)
+        | Ty::Option(t)
+        | Ty::Full(t)
+        | Ty::OutOfMemory(t)
+        | Ty::Vec(t, _)
+        | Ty::Ring(t, _) => inner(t),
+        Ty::Result(a, b) => inner(a).or_else(|| inner(b)),
+        Ty::Adt(d, args) => match types.items.get(d) {
+            Some(ItemSig::Struct(fs)) => fs.iter().find_map(|f| inner(&f.ty.subst(args))),
+            Some(ItemSig::Enum(vs)) => vs
+                .iter()
+                .find_map(|v| v.payload.iter().find_map(|p| inner(&p.subst(args)))),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -185,7 +221,7 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
         let local = res.local(l);
         let inside = match local.kind {
             LocalKind::Binding { .. } | LocalKind::Param => None,
-            LocalKind::Channel | LocalKind::Pool | LocalKind::Heap => Some("a system"),
+            LocalKind::Channel | LocalKind::Pool | LocalKind::Heap | LocalKind::Executor => Some("a system"),
             LocalKind::Owns => Some("a task's `owns`"),
             LocalKind::State => Some("a task's `state`"),
             LocalKind::TypeParam { .. } | LocalKind::ConstParam { .. } => None,
@@ -198,6 +234,40 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
                 format!("{in_} can't hold a borrow in M1"),
                 format!("`{}` has type `{shown}`", local.name),
                 help(t, "keep each borrow in its own binding"),
+            );
+        } else if let Ty::PerCore(c) = t
+            && let Ty::Channel {
+                overflow: aether_types::Overflow::Block,
+                ..
+            } = &**c
+        {
+            let d =
+                Diagnostic::error("a channel between cores can't have `overflow = block` yet".to_string())
+                    .with_code("E0407");
+            let d = program
+                .file(local.file)
+                .source
+                .primary(d, local.span, "a `PerCore` channel");
+            st.diags.push(
+                d.note("a send would have to wait for another core to make room, which isn't modelled yet")
+                    .help("use `overflow = reject`, and try again later when `send` gives the item back, or `overflow = drop_oldest`"),
+            );
+        } else if let Ty::PerCore(c) = t
+            && let Ty::Channel { elem, .. } = &**c
+            && let Some(what) = process_local(types, elem, 0)
+        {
+            let shown = elem.display(res);
+            let d = Diagnostic::error(format!(
+                "a channel between cores can't carry {what}, and its items are `{shown}`"
+            ))
+            .with_code("E0407");
+            let d = program
+                .file(local.file)
+                .source
+                .primary(d, local.span, "a `PerCore` channel");
+            st.diags.push(
+                d.note("each core is a process of its own: an item is copied to the other core, where an address in it would mean nothing")
+                    .help("send plain data: numbers, `Bool`s, arrays, and structs and enums of them"),
             );
         } else if matches!(
             local.kind,

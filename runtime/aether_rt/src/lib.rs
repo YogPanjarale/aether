@@ -456,6 +456,110 @@ pub unsafe extern "C" fn aether_rt_recv(ch: *mut abi::Channel, out: *mut u8) -> 
     u8::from(got)
 }
 
+// ---- channels between cores (SPEC E.21) --------------------------------
+//
+// Only native programs have them: on Linux, and on the simulator.
+
+/// Core `core`'s copy of a `PerCore` channel. With one core, as on the
+/// simulator, the template is the channel; compiled code checks `core`
+/// against [`aether_rt_core_count`] first.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_core_channel(template: *mut abi::Channel, core: u64) -> *mut abi::Channel {
+    #[cfg(feature = "os")]
+    if let Some(p) = cores::channel(template, core) {
+        return p;
+    }
+    if core == 0 {
+        template
+    } else {
+        core::ptr::null_mut()
+    }
+}
+
+/// `ch.of(i).tx.send(x)`: as [`aether_rt_send`].
+///
+/// # Safety
+///
+/// `ch` came from [`aether_rt_core_channel`]; `value` points to an item.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_core_send(ch: *mut abi::Channel, value: *const u8) -> u8 {
+    #[cfg(feature = "os")]
+    if let Some(r) = cores::send(ch, value, false) {
+        return r;
+    }
+    unsafe { aether_rt_send(ch, value) }
+}
+
+/// `ch.of(i).tx.try_send(x)`: as [`aether_rt_try_send`].
+///
+/// # Safety
+///
+/// As [`aether_rt_core_send`].
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_core_try_send(ch: *mut abi::Channel, value: *const u8) -> u8 {
+    #[cfg(feature = "os")]
+    if let Some(r) = cores::send(ch, value, true) {
+        return r;
+    }
+    unsafe { aether_rt_try_send(ch, value) }
+}
+
+/// `ch.mine().rx.try_recv()`: as [`aether_rt_try_recv`].
+///
+/// # Safety
+///
+/// `ch` came from [`aether_rt_core_channel`]; `out` has room for an item.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_core_try_recv(ch: *mut abi::Channel, out: *mut u8) -> u8 {
+    #[cfg(feature = "os")]
+    if let Some(got) = cores::recv(ch, out) {
+        return u8::from(got);
+    }
+    unsafe { aether_rt_try_recv(ch, out) }
+}
+
+/// One try of `ch.mine().rx.recv().await`: as [`aether_rt_recv`].
+///
+/// # Safety
+///
+/// As [`aether_rt_core_try_recv`].
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_core_recv(ch: *mut abi::Channel, out: *mut u8) -> u8 {
+    #[cfg(feature = "os")]
+    if let Some(got) = cores::recv(ch, out) {
+        if !got {
+            unsafe { state() }.wait.channel = ch;
+        }
+        return u8::from(got);
+    }
+    unsafe { aether_rt_recv(ch, out) }
+}
+
+/// `cores.id()`: this core's number, from 0.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_core_id() -> u64 {
+    #[cfg(feature = "os")]
+    return u64::from(cores::core());
+    #[cfg(not(feature = "os"))]
+    0
+}
+
+/// `cores.count()`: how many cores the program runs on.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_core_count() -> u64 {
+    #[cfg(feature = "os")]
+    return u64::from(cores::count());
+    #[cfg(not(feature = "os"))]
+    1
+}
+
 /// One try of `sleep(d).await`: 1 once the clock reads `until`; otherwise
 /// 0, and `until` is when the polled task wakes.
 #[unsafe(no_mangle)]

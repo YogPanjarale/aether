@@ -1,0 +1,13 @@
+error[E0407]: `PerCore` takes a channel type: `PerCore<Channel<T, capacity = N, overflow = reject>>`
+ --> tests/ui/native/core-channel-errors.ae:8:18
+  |
+8 |     channel odd: PerCore<UInt32>
+  |                  ^^^^^^^^^^^^^^^ not a channel
+
+error[E0407]: `ids` is a channel per core, but the system has no executor
+  --> tests/ui/native/core-channel-errors.ae:13:13
+   |
+13 |     channel ids: PerCore<Channel<UInt32, capacity = 4, overflow = reject>>
+   |             ^^^ a `PerCore` channel
+   |
+help: declare one: `executor cores: ThreadPerCore<cores = all>`, or use a plain `Channel`

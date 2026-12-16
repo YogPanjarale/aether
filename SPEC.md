@@ -1079,7 +1079,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow, a box, an array element, or a task's `owns` or `state` |
 | `E0406` | `priority`, `deadline` or `@wcet` in a profile without real-time tasks (`wasm-browser`, from M2) |
-| `E0407` | A misused executor: a second one in a system, a type other than `ThreadPerCore<cores = N>` (`N` from 1 to 1024, or `all`), `@executor` that doesn't name the system's executor or is on a periodic task, or a channel or pool in a system with an executor (Appendix E.20) |
+| `E0407` | A misused executor: a second one in a system, a type other than `ThreadPerCore<cores = N>` (`N` from 1 to 1024, or `all`), `@executor` that doesn't name the system's executor or is on a periodic task, or a plain channel or pool in a system with an executor (Appendix E.20). A misused channel between cores: `PerCore` of something other than a channel, in a system without an executor, with `overflow = block`, or with items that hold references, heap values or function values (E.21) |
 | `E0505` | Static memory exceeds the budget |
 | `E0506` | A value too big for its `Slot` (Appendix F.15) |
 | `E0604` | `rx.take()` outside a task released by that channel |
@@ -1933,13 +1933,13 @@ system Server {
 
 - **The executor:** `executor name: ThreadPerCore<cores = N>`, where `N` is a whole number from 1 to 1024, or `all` for one per processor the program may use. `executor` is a keyword only here. A system has at most one.
 - **`@executor(name)`** on an async task runs it on every core, each core with its own copy of the task and its `state`. A task without it runs on the first core only.
-- **Nothing shared:** each core runs as a process of its own (see "How it runs"), so a system with an executor can't have channels or pools yet: they couldn't join tasks on different cores. Heaps are per core, each with the whole `limit`.
+- **Nothing shared:** each core runs as a process of its own (see "How it runs"), so a system with an executor can't have plain channels or pools: they couldn't join tasks on different cores. Its channels are per core (E.21). Heaps are per core, each with the whole `limit`.
 - **`tcp.listen_reuse_port(port)`** listens as `listen` does, letting other sockets listen on the port too (`SO_REUSEPORT`). Each core listens with its own socket, and Linux spreads incoming connections across them.
 - **Errors**, all `E0407`:
   - a second executor ("a system has one executor so far");
   - another type, or `cores` that isn't 1 to 1024 or `all`;
   - `@executor` without the executor's name, naming something else ("the system has no executor `shards`"), or on a periodic task;
-  - a channel or pool in a system with an executor ("a system with an executor can't have a channel yet").
+  - a plain channel or a pool in a system with an executor ("a system with an executor can't have a channel yet", with help to use `PerCore`).
 
   An executor in a system of another profile is `E1203`.
 - **How it runs:** before any task starts, the program forks once for each core after the first. Processes rather than threads, because compiled code keeps tasks' state, heaps and the runtime's records in globals, and a process gives each core its own copy. `par` and `thread.scope` threads still share their process's memory.
@@ -1948,7 +1948,50 @@ system Server {
 - **The simulator** runs one core, so each task runs once.
 - **Tests:** `tests/ui/native/cores.ae` runs on Linux in a build test. It serves on three cores, and the test checks that there are three processes, that 30 connections are echoed, that the first core's task runs once, and that one SIGINT stops them all. `executor_errors.ae` and `browser/executor_profile.ae` check the errors.
 - **Differs from the guide:** the guide's executor runs threads. Each core is a process here, which reports and `/usr/bin/time` count per process. The guide's `bind_reuse_port` is `listen_reuse_port`, after `listen`.
-- **Not yet:** channels between cores (the guide's `to_shard.of(core)`), `core.id()`, `WorkStealing`, and executors in the memory report.
+- **Not yet:** `WorkStealing`, and executors in the memory report. Channels between cores and the core's number came in sitting 135 (E.21).
+
+### E.21 Channels between cores
+
+From sitting 135. The cores of a `ThreadPerCore` executor (E.20) share nothing, so they talk through channels, one per core, as in the guide's key-value store (`databases/kv-store.md`):
+
+```aether
+struct Hop {
+    sender: Size
+    value: Size
+}
+
+@profile(native)
+system Ring {
+    executor cores: ThreadPerCore<cores = 3>
+    channel hops: PerCore<Channel<Hop, capacity = 4, overflow = reject>>
+
+    @executor(cores)
+    async task pass {
+        let me = cores.id()
+        let next = (me + 1) % cores.count()
+        let hop = Hop { sender: me, value: me * 10 }
+        if let Err(_) = hops.of(next).tx.send(hop) {
+            log.error("full")
+        }
+        let got = hops.mine().rx.recv().await
+        ...
+    }
+}
+```
+
+- **The channel:** `channel name: PerCore<Channel<T, capacity = N, overflow = reject>>` is one channel for each core, only in a system with an executor (`E0407` otherwise, with help to declare one or use a plain `Channel`).
+- **A core's channel:** `name.of(i)` is core `i`'s channel and `name.mine()` this core's. Each has `tx` and `rx` as any channel, with `send`, `try_send`, `try_recv` and `recv().await`. `i` from `cores.count()` on is a `ContractFault`. `name.count()` is how many there are.
+- **The cores:** `cores.id()`, where `cores` is the executor's name, is this core's number from 0, and `cores.count()` how many cores run. The guide's `core.id()` is the executor's here, because `core` already names the standard library's root (`core.time`).
+- **Plain data:** an item is copied into memory every core's process shares, and out on the core that receives it. So items can't hold references, heap values (`List`, `Text`, `HashMap`, `Box`), pool slots or function values. That is `E0407` "a channel between cores can't carry a `Text`, and its items are `Job`", with a note on why.
+- **No blocking:** `overflow = block` is `E0407`, because a send would have to wait for another core to make room, which isn't modelled yet. With `reject`, `send` gives the item back when the channel is full.
+- **How it runs:** before the fork, the runtime maps shared memory with each core's copy of each channel, a lock word and its buffer, and makes an `eventfd` for each core. A send locks the copy, adds the item, and writes to the receiving core's `eventfd`. That core's event loop watches the `eventfd` and looks at what its tasks wait for again. A core with a task waiting on a channel keeps waiting even when nothing else is scheduled, since another core may still send.
+- **One core:** with `cores = 1`, and on the simulator, which runs one core, a `PerCore` channel is an ordinary channel: `of(0)` and `mine()` are the same one.
+- **Tests:**
+  - `tests/ui/native/core-channels.ae` passes a message round three cores; a build test runs it on Linux and checks each core's line, and the simulator's output is recorded.
+  - `core-channels-bounds.ae` raises `ContractFault` for `of(count)`.
+  - `core-channel-errors.ae` and `core-channel-items.ae` check the errors.
+- **Also fixed:** a type ending in `>>` at the end of a line, as `PerCore<Channel<...>>` does, swallowed the line break, so the next line ran on into it. A parser test covers it.
+- **Not yet:** `overflow = block` and an awaited send; replies routed to the task that sent a request; channels between cores in the memory report.
 
 ## Appendix F. Language features after M3
 

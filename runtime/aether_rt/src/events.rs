@@ -288,6 +288,17 @@ fn next_release(sc: &Sched, t: i64) -> Option<i64> {
     declared
 }
 
+/// Whether a task waits for a message: on several cores, another core may
+/// still send one, so the loop goes on waiting (SPEC E.21).
+#[cfg(feature = "os")]
+pub(crate) fn waits_on_channel() -> bool {
+    let sc = sched();
+    sc.run[..sc.tasks.len()]
+        .iter()
+        .any(|r| matches!(r, Run::Waiting(w) if !w.channel.is_null()))
+        || crate::spawn::waits_on_channel()
+}
+
 /// When an async task is to be polled: now if it is ready or its channel
 /// holds a message, at its time if it waits for one, never if it is done.
 pub(crate) fn wake(run: Run, t: i64) -> Option<i64> {

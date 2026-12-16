@@ -34,6 +34,20 @@ fn member(src: &str) -> String {
         .to_string()
 }
 
+/// `>>` closing two argument lists at the end of a line ends the item: it
+/// isn't a shift carrying the line on (SPEC E.21's `PerCore<Channel<...>>`).
+#[test]
+fn a_closing_double_angle_ends_the_line() {
+    let printed = p(
+        "system S {\n    executor cores: ThreadPerCore<cores = all>\n    channel hops: PerCore<Channel<UInt32, capacity = 4, overflow = reject>>\n\n    @executor(cores)\n    async task t {\n    }\n}",
+    );
+    assert!(
+        printed.contains("(executor cores ThreadPerCore<cores = all>) (channel hops PerCore<Channel<UInt32, capacity = 4, overflow = reject>>)"),
+        "{printed}"
+    );
+    assert!(printed.contains("task t async"), "{printed}");
+}
+
 #[test]
 fn board_channels_and_pools() {
     assert_eq!(member("board = SimSat.take()"), "(board = (method SimSat take))");

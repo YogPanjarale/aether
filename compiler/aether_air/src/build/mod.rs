@@ -129,6 +129,9 @@ pub fn lower(program: &Program, res: &Resolution, types: &Types) -> Module {
 enum SysItem {
     Channel(ChannelId),
     Pool(PoolId),
+    /// A `PerCore` channel: its index in `System::core_channels`.
+    CoreChannel(ChannelId),
+    Executor,
 }
 
 pub(crate) struct Cx<'a> {
@@ -611,6 +614,8 @@ impl<'a> Cx<'a> {
             // Channels, pools and endpoints aren't values; type variables
             // and errors don't survive a successful check.
             T::Channel { .. }
+            | T::PerCore(_)
+            | T::Executor
             | T::Pool(..)
             | T::Heap { .. }
             | T::Endpoint { .. }

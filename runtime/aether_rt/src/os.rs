@@ -112,6 +112,8 @@ struct Waiter {
 /// Each watched descriptor's token in `epoll`.
 const TIMER: u64 = 1;
 const SIGNALS: u64 = 2;
+/// This core's `eventfd`, when there are others ([`crate::cores`]).
+const CORES: u64 = 3;
 
 impl Waiter {
     /// Blocks SIGINT and SIGTERM, so that they arrive through the
@@ -135,7 +137,11 @@ impl Waiter {
             if epoll < 0 || timer < 0 || signals < 0 {
                 return None;
             }
-            for (fd, token) in [(timer, TIMER), (signals, SIGNALS)] {
+            let mut watched = std::vec![(timer, TIMER), (signals, SIGNALS)];
+            if let Some(fd) = crate::cores::wake_fd() {
+                watched.push((fd, CORES));
+            }
+            for (fd, token) in watched {
                 let mut e = sys::EpollEvent {
                     events: sys::EPOLLIN,
                     data: token,
@@ -192,6 +198,13 @@ impl Waiter {
                     if unsafe { sys::read(self.signals, info.as_mut_ptr().cast(), info.len()) } > 0 {
                         return Some(i32::from_ne_bytes([info[0], info[1], info[2], info[3]]));
                     }
+                } else if token == CORES {
+                    // Another core sent to one of this core's channels.
+                    let mut count = [0u8; 8];
+                    if let Some(fd) = crate::cores::wake_fd() {
+                        unsafe { sys::read(fd, count.as_mut_ptr().cast(), 8) };
+                    }
+                    woken = true;
                 } else if token == TIMER {
                     let mut expirations = [0u8; 8];
                     unsafe { sys::read(self.timer, expirations.as_mut_ptr().cast(), 8) };
@@ -307,8 +320,15 @@ pub unsafe extern "C" fn aether_rt_main(
         }
         let wait = match events::step() {
             Next::Stopped => return crate::cores::finish(1, Some(sys::SIGTERM)),
-            // Nothing scheduled, but an open socket can still wake a task.
-            Next::Idle if waiter.is_some() && net::OPEN.load(Ordering::Relaxed) > 0 => None,
+            // Nothing scheduled, but an open socket, or another core's
+            // message, can still wake a task.
+            Next::Idle
+                if waiter.is_some()
+                    && (net::OPEN.load(Ordering::Relaxed) > 0
+                        || (crate::cores::count() > 1 && events::waits_on_channel())) =>
+            {
+                None
+            }
             Next::Idle => return crate::cores::finish(0, None),
             Next::In(ns) => Some(ns),
         };

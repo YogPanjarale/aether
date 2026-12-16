@@ -71,7 +71,7 @@ $ aether report size
 Size report · system Dashboard · profile wasm-browser · release
 
   download        size      gzip
-  dashboard.wasm  49.7 KiB  19.8 KiB
+  dashboard.wasm  49.7 KiB  19.9 KiB
   dashboard.js    9.1 KiB   2.9 KiB
   total           58.8 KiB  22.8 KiB of 64.0 KiB
 

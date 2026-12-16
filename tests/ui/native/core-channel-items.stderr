@@ -1,0 +1,17 @@
+error[E0407]: a channel between cores can't carry a `Text`, and its items are `Job`
+  --> tests/ui/native/core-channel-items.ae:14:13
+   |
+14 |     channel jobs: PerCore<Channel<Job, capacity = 4, overflow = reject>>
+   |             ^^^^ a `PerCore` channel
+   |
+note: each core is a process of its own: an item is copied to the other core, where an address in it would mean nothing
+help: send plain data: numbers, `Bool`s, arrays, and structs and enums of them
+
+error[E0407]: a channel between cores can't have `overflow = block` yet
+  --> tests/ui/native/core-channel-items.ae:15:13
+   |
+15 |     channel waits: PerCore<Channel<UInt32, capacity = 4, overflow = block>>
+   |             ^^^^^ a `PerCore` channel
+   |
+note: a send would have to wait for another core to make room, which isn't modelled yet
+help: use `overflow = reject`, and try again later when `send` gives the item back, or `overflow = drop_oldest`

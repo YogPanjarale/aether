@@ -17,17 +17,31 @@
 //! its tasks end, it waits for theirs to end. If one of them exits with a
 //! failure, it stops the rest, and the program exits with that code. Each
 //! of the others stops if core 0 dies.
+//!
+//! Channels between cores (`PerCore<Channel<...>>`, SPEC E.21) live in
+//! memory every process shares, mapped before the fork: for each channel,
+//! a record per core, with a lock word and the channel's buffer. Items are
+//! plain data, copied in and out under the lock. A send to another core
+//! writes to that core's `eventfd`, which its event loop watches, so a task
+//! waiting there looks at the channel again.
 
 use std::boxed::Box;
 use std::sync::Mutex;
 use std::vec::Vec;
 
-use crate::abi::{CORES_ALL, Program, System, Task};
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use crate::abi::{CORES_ALL, Channel, Program, System, Task};
 
 mod sys {
     pub const PR_SET_PDEATHSIG: i32 = 1;
     pub const SIGTERM: i32 = 15;
     pub const WNOHANG: i32 = 1;
+    pub const PROT_READ: i32 = 1;
+    pub const PROT_WRITE: i32 = 2;
+    pub const MAP_SHARED: i32 = 1;
+    pub const MAP_ANONYMOUS: i32 = 0x20;
+    pub const EFD_NONBLOCK: i32 = 0o4000;
 
     unsafe extern "C" {
         pub fn fork() -> i32;
@@ -36,6 +50,9 @@ mod sys {
         pub fn kill(pid: i32, sig: i32) -> i32;
         pub fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
         pub fn _exit(code: i32) -> !;
+        pub fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
+        pub fn eventfd(initval: u32, flags: i32) -> i32;
+        pub fn write(fd: i32, buf: *const core::ffi::c_void, count: usize) -> isize;
     }
 }
 
@@ -46,9 +63,159 @@ static CORE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(
 /// for, and the first failure among those that have.
 static CHILDREN: Mutex<(Vec<i32>, i32)> = Mutex::new((Vec::new(), 0));
 
+/// How many cores the program runs on.
+static COUNT: AtomicU32 = AtomicU32::new(1);
+
+/// One core's copy of a channel between cores, in shared memory: its
+/// buffer follows.
+#[repr(C)]
+struct Shared {
+    lock: AtomicU32,
+    /// The core that receives from it.
+    core: u32,
+    ch: Channel,
+}
+
+/// Each `PerCore` channel's shared records: (its template's address, the
+/// first record's address, the distance between records).
+static CHANNELS: Mutex<Vec<(usize, usize, usize)>> = Mutex::new(Vec::new());
+
+/// Each core's `eventfd`, made before the fork, so every core can wake
+/// any other.
+static WAKE: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
 /// This process's core.
 pub fn core() -> u32 {
     CORE.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// How many cores the program runs on.
+pub fn count() -> u32 {
+    COUNT.load(Ordering::Relaxed)
+}
+
+/// This core's `eventfd`, for the loop to watch, when there are others.
+pub fn wake_fd() -> Option<i32> {
+    WAKE.lock().unwrap().get(core() as usize).copied()
+}
+
+/// The shared memory for each `PerCore` channel of `system`, and the cores'
+/// `eventfd`s, before the fork. False if Linux refuses.
+fn share_channels(system: &System, n: u32) -> bool {
+    let mut wake = WAKE.lock().unwrap();
+    for _ in 0..n {
+        let fd = unsafe { sys::eventfd(0, sys::EFD_NONBLOCK) };
+        if fd < 0 {
+            return false;
+        }
+        wake.push(fd);
+    }
+    let templates =
+        unsafe { core::slice::from_raw_parts(system.core_channels, system.core_channel_count as usize) };
+    let mut table = CHANNELS.lock().unwrap();
+    for t in templates {
+        let header = size_of::<Shared>().next_multiple_of(64);
+        let stride = (header + (t.capacity * t.elem_size) as usize).next_multiple_of(64);
+        let base = unsafe {
+            sys::mmap(
+                core::ptr::null_mut(),
+                stride * n as usize,
+                sys::PROT_READ | sys::PROT_WRITE,
+                sys::MAP_SHARED | sys::MAP_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        if base as isize == -1 {
+            return false;
+        }
+        for k in 0..n as usize {
+            let record = unsafe { base.add(k * stride) };
+            let shared = Shared {
+                lock: AtomicU32::new(0),
+                core: k as u32,
+                ch: Channel {
+                    name: t.name,
+                    elem_size: t.elem_size,
+                    capacity: t.capacity,
+                    overflow: t.overflow,
+                    buffer: unsafe { record.add(header) },
+                    drop: None,
+                    head: 0,
+                    len: 0,
+                },
+            };
+            unsafe { core::ptr::write(record.cast::<Shared>(), shared) };
+        }
+        table.push((t as *const Channel as usize, base as usize, stride));
+    }
+    true
+}
+
+/// Core `core`'s copy of the channel whose template is `template`, when
+/// the program runs on several cores.
+pub fn channel(template: *const Channel, core: u64) -> Option<*mut Channel> {
+    let table = CHANNELS.lock().unwrap();
+    let &(_, base, stride) = table.iter().find(|e| e.0 == template as usize)?;
+    let record = (base + core as usize * stride) as *mut Shared;
+    Some(unsafe { &raw mut (*record).ch })
+}
+
+/// The shared record holding `ch`, if it's a channel between cores.
+fn shared(ch: *mut Channel) -> Option<&'static Shared> {
+    let at = ch as usize;
+    let table = CHANNELS.lock().unwrap();
+    table
+        .iter()
+        .find(|&&(_, base, stride)| at >= base && at < base + stride * count() as usize)?;
+    let offset = core::mem::offset_of!(Shared, ch);
+    Some(unsafe { &*((at - offset) as *const Shared) })
+}
+
+/// Runs `f` on the channel with its record locked.
+fn locked<R>(s: &Shared, ch: *mut Channel, f: impl FnOnce(&mut Channel) -> R) -> R {
+    while s
+        .lock
+        .compare_exchange_weak(0, 1, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+    let r = f(unsafe { &mut *ch });
+    s.lock.store(0, Ordering::Release);
+    r
+}
+
+/// A send on a channel between cores (`try_` for `try_send`): 0 when the
+/// item went in, 1 when it's full and refused. `None` for a channel that
+/// isn't shared, which the caller sends on as usual.
+pub fn send(ch: *mut Channel, value: *const u8, try_: bool) -> Option<u8> {
+    let s = shared(ch)?;
+    let r = locked(s, ch, |c| {
+        if c.len == c.capacity {
+            if try_ || c.overflow != crate::abi::OVERFLOW_DROP_OLDEST {
+                return 1;
+            }
+            unsafe { crate::channel::drop_oldest(c) };
+        }
+        unsafe { crate::channel::push(c, value) };
+        0
+    });
+    if r == 0 && s.core != core() {
+        let fd = WAKE.lock().unwrap().get(s.core as usize).copied();
+        if let Some(fd) = fd {
+            let one = 1u64.to_ne_bytes();
+            unsafe { sys::write(fd, one.as_ptr().cast(), 8) };
+        }
+    }
+    Some(r)
+}
+
+/// A receive on a channel between cores: whether an item was moved to
+/// `out`. `None` for a channel that isn't shared.
+pub fn recv(ch: *mut Channel, out: *mut u8) -> Option<bool> {
+    let s = shared(ch)?;
+    Some(locked(s, ch, |c| unsafe { crate::channel::pop(c, out) }))
 }
 
 /// Whether this process has other cores to look after.
@@ -79,6 +246,11 @@ fn cores_of(program: &Program) -> u32 {
 pub unsafe fn start(program: *const Program) -> *const Program {
     let p = unsafe { &*program };
     let n = cores_of(p);
+    COUNT.store(n, Ordering::Relaxed);
+    if n > 1 && !share_channels(unsafe { &*p.systems }, n) {
+        std::eprintln!("error: Linux refused the memory or events for channels between cores");
+        unsafe { sys::_exit(1) };
+    }
     let mut children = Vec::new();
     let mut core = 0;
     for k in 1..n {

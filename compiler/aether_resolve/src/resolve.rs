@@ -139,6 +139,8 @@ pub enum LocalKind {
     Pool,
     /// A system's heap (profile `native`).
     Heap,
+    /// A system's executor (SPEC E.20): `cores.id()`.
+    Executor,
     /// A task's `owns` or `state` name. Both are mutable in the body.
     Owns,
     State,
@@ -164,6 +166,7 @@ impl LocalKind {
             LocalKind::Channel => "channel",
             LocalKind::Pool => "pool",
             LocalKind::Heap => "heap",
+            LocalKind::Executor => "executor",
             LocalKind::Owns => "owns",
             LocalKind::State => "state",
             LocalKind::TypeParam { .. } => "type parameter",
@@ -1742,6 +1745,7 @@ impl<'c, 'p> Walker<'c, 'p> {
                 SystemMember::Channel { name, .. } => names.push((name, LocalKind::Channel)),
                 SystemMember::Pool { name, .. } => names.push((name, LocalKind::Pool)),
                 SystemMember::Heap { name, .. } => names.push((name, LocalKind::Heap)),
+                SystemMember::Executor { name, .. } => names.push((name, LocalKind::Executor)),
                 _ => {}
             }
         }

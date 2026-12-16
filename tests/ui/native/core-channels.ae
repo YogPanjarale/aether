@@ -1,0 +1,31 @@
+//@ run-pass
+//@ run-for: 10ms
+// Channels between cores (SPEC E.21): each of three cores sends a `Hop`
+// to the next core's channel and logs the one it gets. The simulator runs
+// one core, whose next core is itself; `native_channels_join_cores` in
+// `compiler/aether/tests/build.rs` runs it on Linux.
+
+struct Hop {
+    sender: Size
+    value: Size
+}
+
+@profile(native)
+system Ring {
+    executor cores: ThreadPerCore<cores = 3>
+    channel hops: PerCore<Channel<Hop, capacity = 4, overflow = reject>>
+
+    @executor(cores)
+    async task pass {
+        let me = cores.id()
+        let next = (me + 1) % cores.count()
+        let hop = Hop { sender: me, value: me * 10 }
+        if let Err(_) = hops.of(next).tx.send(hop) {
+            log.error("full")
+        }
+        let got = hops.mine().rx.recv().await
+        let sender = got.sender
+        let value = got.value
+        log.info("core {me} got {value} from core {sender}")
+    }
+}

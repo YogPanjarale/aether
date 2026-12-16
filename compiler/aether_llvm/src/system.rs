@@ -284,58 +284,87 @@ impl<'ctx> Codegen<'ctx, '_> {
         }
     }
 
+    /// The records of a system's channels, `aether.{kind}s.{si}`, each
+    /// with its buffer, `aether.{kind}.{si}.{ci}`: their addresses.
+    fn channel_table(
+        &mut self,
+        si: usize,
+        kind: &str,
+        list: &[aether_air::Channel],
+    ) -> R<Vec<PointerValue<'ctx>>> {
+        let ct = self.channel_ty();
+        let mut channels: Vec<StructValue> = Vec::new();
+        for (ci, ch) in list.iter().enumerate() {
+            let et = self.llty(&ch.elem);
+            let buffer = self.storage(
+                &format!("aether.{kind}.{si}.{ci}"),
+                et.array_type(ch.capacity as u32).into(),
+                self.align_of(&ch.elem),
+            );
+            let drop = if self.needs_drop(&ch.elem) {
+                self.drop_glue(&ch.elem)?
+                    .as_global_value()
+                    .as_pointer_value()
+                    .into()
+            } else {
+                self.null()
+            };
+            let overflow = match ch.overflow {
+                Overflow::DropOldest => 0,
+                Overflow::Reject => 1,
+                Overflow::Block => 2,
+            };
+            let name = self.str_const(&ch.name);
+            channels.push(ct.const_named_struct(&[
+                name,
+                self.i64(self.size_of(&ch.elem)),
+                self.i64(ch.capacity),
+                self.i8(overflow),
+                buffer.as_pointer_value().into(),
+                drop,
+                self.i64(0),
+                self.i64(0),
+            ]));
+        }
+        let g = self.module.add_global(
+            ct.array_type(channels.len() as u32),
+            None,
+            &format!("aether.{kind}s.{si}"),
+        );
+        g.set_initializer(&ct.const_array(&channels));
+        g.set_linkage(Linkage::Internal);
+        Ok((0..channels.len())
+            .map(|ci| self.element(g, ct, channels.len() as u32, ci as u32))
+            .collect())
+    }
+
     /// Channels and pools, before any function refers to them.
     pub fn declare_systems(&mut self) -> R<()> {
         let air = self.air;
         for (si, sys) in air.systems.iter().enumerate() {
-            let ct = self.channel_ty();
-            let mut channels: Vec<StructValue> = Vec::new();
-            for (ci, ch) in sys.channels.iter().enumerate() {
-                let et = self.llty(&ch.elem);
-                let buffer = self.storage(
-                    &format!("aether.channel.{si}.{ci}"),
-                    et.array_type(ch.capacity as u32).into(),
-                    self.align_of(&ch.elem),
-                );
-                let drop = if self.needs_drop(&ch.elem) {
-                    self.drop_glue(&ch.elem)?
-                        .as_global_value()
-                        .as_pointer_value()
-                        .into()
-                } else {
-                    self.null()
-                };
-                let overflow = match ch.overflow {
-                    Overflow::DropOldest => 0,
-                    Overflow::Reject => 1,
-                    Overflow::Block => 2,
-                };
-                let name = self.str_const(&ch.name);
-                channels.push(ct.const_named_struct(&[
-                    name,
-                    self.i64(self.size_of(&ch.elem)),
-                    self.i64(ch.capacity),
-                    self.i8(overflow),
-                    buffer.as_pointer_value().into(),
-                    drop,
-                    self.i64(0),
-                    self.i64(0),
-                ]));
-            }
-            let g = self.module.add_global(
-                ct.array_type(channels.len() as u32),
-                None,
-                &format!("aether.channels.{si}"),
-            );
-            g.set_initializer(&ct.const_array(&channels));
-            g.set_linkage(Linkage::Internal);
-            for ci in 0..channels.len() {
+            for (ci, p) in self
+                .channel_table(si, "channel", &sys.channels)?
+                .into_iter()
+                .enumerate()
+            {
                 let id = ChannelId {
                     system: si as u32,
                     index: ci as u32,
                 };
-                let p = self.element(g, ct, channels.len() as u32, ci as u32);
                 self.channels.insert(id, p);
+            }
+            // The `PerCore` channels' records, which the runtime copies for
+            // each core (SPEC E.21).
+            for (ci, p) in self
+                .channel_table(si, "core_channel", &sys.core_channels)?
+                .into_iter()
+                .enumerate()
+            {
+                let id = ChannelId {
+                    system: si as u32,
+                    index: ci as u32,
+                };
+                self.core_channels.insert(id, p);
             }
 
             let pt = self.pool_ty();
@@ -405,7 +434,7 @@ impl<'ctx> Codegen<'ctx, '_> {
         let air = self.air;
         let tt = self.task_ty();
         let (p, i32t) = (self.ptr().into(), self.ctx.i32_type().into());
-        let st = self.table_ty(&[self.fat().into(), p, i32t, p, i32t, p, i32t, i32t]);
+        let st = self.table_ty(&[self.fat().into(), p, i32t, p, i32t, p, i32t, i32t, p, i32t]);
         let mut systems = Vec::new();
         for (si, sys) in air.systems.iter().enumerate() {
             let mut tasks = Vec::new();
@@ -490,16 +519,24 @@ impl<'ctx> Codegen<'ctx, '_> {
             let channels = self.module.get_global(&format!("aether.channels.{si}")).unwrap();
             let pools = self.module.get_global(&format!("aether.pools.{si}")).unwrap();
             let name = self.str_const(&sys.name);
-            systems.push(st.const_named_struct(&[
-                name,
-                channels.as_pointer_value().into(),
-                self.i32(sys.channels.len() as u64),
-                pools.as_pointer_value().into(),
-                self.i32(sys.pools.len() as u64),
-                g.as_pointer_value().into(),
-                self.i32(sys.tasks.len() as u64),
-                self.i32(u64::from(sys.cores)),
-            ]));
+            systems.push(
+                st.const_named_struct(&[
+                    name,
+                    channels.as_pointer_value().into(),
+                    self.i32(sys.channels.len() as u64),
+                    pools.as_pointer_value().into(),
+                    self.i32(sys.pools.len() as u64),
+                    g.as_pointer_value().into(),
+                    self.i32(sys.tasks.len() as u64),
+                    self.i32(u64::from(sys.cores)),
+                    self.module
+                        .get_global(&format!("aether.core_channels.{si}"))
+                        .unwrap()
+                        .as_pointer_value()
+                        .into(),
+                    self.i32(sys.core_channels.len() as u64),
+                ]),
+            );
         }
         let systems_g = self
             .module

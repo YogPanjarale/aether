@@ -165,6 +165,13 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_map_entry_tagged", "ppppppi"),
     ("aether_rt_group_spawn", "pplpll"),
     ("aether_rt_group_len", "lp"),
+    ("aether_rt_core_channel", "ppl"),
+    ("aether_rt_core_send", "bpp"),
+    ("aether_rt_core_try_send", "bpp"),
+    ("aether_rt_core_try_recv", "bpp"),
+    ("aether_rt_core_recv", "bpp"),
+    ("aether_rt_core_id", "l"),
+    ("aether_rt_core_count", "l"),
     ("aether_rt_map_remove", "bpppp"),
     ("aether_rt_map_free", "vppp"),
     ("aether_rt_hash_bytes", "lpl"),
@@ -546,6 +553,7 @@ pub fn codegen_for<'ctx>(
         drops: HashMap::new(),
         strings: HashMap::new(),
         channels: HashMap::new(),
+        core_channels: HashMap::new(),
         pools: HashMap::new(),
         encoders: HashMap::new(),
         decoders: HashMap::new(),
@@ -617,6 +625,8 @@ pub(crate) struct Codegen<'ctx, 'm> {
     pub strings: HashMap<String, GlobalValue<'ctx>>,
     /// Each channel's and pool's table entry (see `runtime/aether_rt`).
     pub channels: HashMap<ChannelId, PointerValue<'ctx>>,
+    /// The template record of each `PerCore` channel (SPEC E.21).
+    pub core_channels: HashMap<ChannelId, PointerValue<'ctx>>,
     pub pools: HashMap<PoolId, PointerValue<'ctx>>,
     /// `encode` and `{x:?}` functions, per type.
     pub encoders: HashMap<AdtId, FunctionValue<'ctx>>,

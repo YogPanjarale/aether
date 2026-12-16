@@ -1,0 +1,16 @@
+//@ check-fail
+// A channel between cores carries plain data, since its items are copied
+// to another process, and doesn't block (SPEC E.21).
+
+struct Job {
+    id: UInt32
+    name: Text<in main>
+}
+
+@profile(native)
+system Server {
+    executor cores: ThreadPerCore<cores = all>
+    heap main: Heap<limit = 1 MiB, exhausted = raise>
+    channel jobs: PerCore<Channel<Job, capacity = 4, overflow = reject>>
+    channel waits: PerCore<Channel<UInt32, capacity = 4, overflow = block>>
+}

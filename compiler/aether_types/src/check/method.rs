@@ -1251,6 +1251,12 @@ impl Builtins<'_> {
             // `spawn_call` (SPEC E.19).
             (Ty::TaskGroup(_), "spawn") => method(Recv::RefVar, &[], Ty::Bool),
             (Ty::TaskGroup(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
+            // A core's channel of a `PerCore` (SPEC E.21).
+            (Ty::PerCore(c), "mine") => method(Recv::Ref, &[], (**c).clone()),
+            (Ty::PerCore(c), "of") => method(Recv::Ref, &[("core", Ty::Int(IntTy::Size))], (**c).clone()),
+            (Ty::PerCore(_), "count") | (Ty::Executor, "count") | (Ty::Executor, "id") => {
+                method(Recv::Ref, &[], Ty::Int(IntTy::Size))
+            }
             (Ty::Text(_), "clear") => method(Recv::RefVar, &[], unit),
             (Ty::List(x, _), "pop") => method(Recv::RefVar, &[], Ty::Option(x.clone())),
             (Ty::List(x, _), "get") => {
@@ -1338,6 +1344,8 @@ impl Builtins<'_> {
             Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
             Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear", "iter"],
             Ty::TaskGroup(_) => vec!["spawn", "len"],
+            Ty::PerCore(_) => vec!["mine", "of", "count"],
+            Ty::Executor => vec!["id", "count"],
             Ty::Ring(..) => vec!["push_overwrite", "len", "iter"],
             Ty::Array(..) | Ty::Slice(_) => vec!["len", "iter"],
             Ty::Iter(_) => super::iter::METHODS.to_vec(),

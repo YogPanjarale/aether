@@ -165,6 +165,8 @@ impl<'a> Layouts<'a> {
                 _ => return None,
             },
             Ty::Channel { .. }
+            | Ty::PerCore(_)
+            | Ty::Executor
             | Ty::Pool(..)
             | Ty::Heap { .. }
             | Ty::Endpoint { .. }

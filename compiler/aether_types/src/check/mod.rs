@@ -3425,6 +3425,8 @@ impl Cx<'_> {
             Ty::Pool(..) => Some("a pool"),
             Ty::Heap { .. } => Some("a heap"),
             Ty::TaskGroup(_) => Some("a task group"),
+            Ty::PerCore(_) => Some("a channel"),
+            Ty::Executor => Some("an executor"),
             Ty::Builtin(_) => Some("a peripheral"),
             Ty::Scope => Some("a thread scope"),
             Ty::Ref { inner, .. } | Ty::Option(inner) => self.not_share(&inner),

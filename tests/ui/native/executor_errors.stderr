@@ -17,7 +17,8 @@ error[E0407]: a system with an executor can't have a channel yet
 9 |     channel jobs: Channel<UInt32, capacity = 4, overflow = reject>
   |             ^^^^ shared between tasks
   |
-note: each core runs in its own process, with its own copy of everything, so a channel or pool can't join tasks on different cores; channels between cores come later
+note: each core runs in its own process, with its own copy of everything, so a channel or pool can't join tasks on different cores
+help: for a channel, use one per core: `PerCore<Channel<...>>`
 
 error[E0407]: `@executor` is for async tasks, and `tick` is periodic
   --> tests/ui/native/executor_errors.ae:11:5

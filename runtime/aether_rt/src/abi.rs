@@ -82,6 +82,10 @@ pub struct System {
     /// Its `ThreadPerCore` executor's cores (SPEC E.20): 0 for none,
     /// [`CORES_ALL`] for `cores = all`.
     pub cores: u32,
+    /// Its `PerCore` channels (SPEC E.21): the record each core's copy
+    /// starts as. With one core, the record is the channel.
+    pub core_channels: *mut Channel,
+    pub core_channel_count: u32,
 }
 
 /// `cores = all`: one for each processor Linux says the program may use.

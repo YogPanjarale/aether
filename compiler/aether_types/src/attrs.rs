@@ -515,9 +515,30 @@ impl Attrs<'_> {
                 }
             }
         }
-        let Some(exec) = declared else { return };
+        let per_core = |ty: &Type| matches!(&ty.kind, TypeKind::Path { segments, .. } if segments.len() == 1 && segments[0].name == "PerCore");
+        let Some(exec) = declared else {
+            // A channel between cores needs cores.
+            for m in members {
+                if let SystemMember::Channel { name, ty, .. } = m
+                    && per_core(ty)
+                {
+                    let i = self.error(
+                        name.span,
+                        "E0407",
+                        format!(
+                            "`{}` is a channel per core, but the system has no executor",
+                            name.name
+                        ),
+                        "a `PerCore` channel",
+                    );
+                    self.add(i, |d| d.help("declare one: `executor cores: ThreadPerCore<cores = all>`, or use a plain `Channel`"));
+                }
+            }
+            return;
+        };
         for m in members {
             let (name, what) = match m {
+                SystemMember::Channel { ty, .. } if per_core(ty) => continue,
                 SystemMember::Channel { name, .. } => (name, "channel"),
                 SystemMember::Pool { name, .. } => (name, "pool"),
                 _ => continue,
@@ -530,7 +551,8 @@ impl Attrs<'_> {
             );
             self.label(i, exec.span, "the executor");
             self.add(i, |d| {
-                d.note("each core runs in its own process, with its own copy of everything, so a channel or pool can't join tasks on different cores; channels between cores come later")
+                d.note("each core runs in its own process, with its own copy of everything, so a channel or pool can't join tasks on different cores")
+                    .help("for a channel, use one per core: `PerCore<Channel<...>>`")
             });
         }
     }
@@ -892,6 +914,8 @@ pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &T
         | Ty::Pool(..)
         | Ty::Heap { .. }
         | Ty::TaskGroup(_)
+        | Ty::PerCore(_)
+        | Ty::Executor
         | Ty::Endpoint { .. }
         | Ty::Drain(_)
         | Ty::Iter(_)

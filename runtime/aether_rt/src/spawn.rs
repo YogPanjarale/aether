@@ -312,6 +312,15 @@ pub(crate) fn wait_signal(key: u32) -> Option<u8> {
     })
 }
 
+/// Whether a child waits for a message.
+pub(crate) fn waits_on_channel() -> bool {
+    spawned()
+        .children
+        .iter()
+        .flatten()
+        .any(|c| matches!(c.run, Run::Waiting(w) if !w.channel.is_null()))
+}
+
 /// When a child is to be polled next: now if one is ready, else the
 /// earliest time one waits for.
 pub(crate) fn next_wake(t: i64) -> Option<i64> {

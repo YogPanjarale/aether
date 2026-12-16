@@ -548,6 +548,7 @@ fn shape(name: &str) -> Option<Shape> {
         "Full" => s(1, 0, &[], "Full<T>"),
         "OutOfMemory" => s(1, 0, &[], "OutOfMemory<T>"),
         "Owned" => s(1, 0, &[], "Owned<T>"),
+        "PerCore" => s(1, 0, &[], "PerCore<Channel<T, capacity = 16, overflow = reject>>"),
         "Vec" => s(1, 1, &[], "Vec<T, N>"),
         "Ring" => s(1, 1, &[], "Ring<T, N>"),
         "Pool" => s(1, 1, &[], "Pool<T, N>"),
@@ -825,7 +826,12 @@ impl Lower<'_> {
                                 }
                             }
                         }
-                        ast::SystemMember::Board { .. } | ast::SystemMember::Executor { .. } => {}
+                        ast::SystemMember::Executor { name, .. } => {
+                            if let Some(Res::Local(l)) = self.res.get(file, name.span) {
+                                types.locals.insert(l, Ty::Executor);
+                            }
+                        }
+                        ast::SystemMember::Board { .. } => {}
                     }
                 }
                 ItemSig::System
@@ -1479,6 +1485,20 @@ impl Lower<'_> {
             "Full" => Ty::Full(next_ty()),
             "OutOfMemory" => Ty::OutOfMemory(next_ty()),
             "Owned" => Ty::Owned(next_ty()),
+            "PerCore" => match *next_ty() {
+                t @ Ty::Channel { .. } => Ty::PerCore(Box::new(t)),
+                Ty::Error => Ty::Error,
+                _ => {
+                    self.error(
+                        file,
+                        span,
+                        "E0407",
+                        "`PerCore` takes a channel type: `PerCore<Channel<T, capacity = N, overflow = reject>>`".into(),
+                        "not a channel",
+                    );
+                    Ty::Error
+                }
+            },
             "Vec" => Ty::Vec(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "Ring" => Ty::Ring(next_ty(), consts.next().unwrap_or(Const::Value(0))),
             "Pool" => Ty::Pool(next_ty(), consts.next().unwrap_or(Const::Value(0))),

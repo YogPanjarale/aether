@@ -822,6 +822,19 @@ pub enum Callee {
 pub enum Builtin {
     /// `ch.tx.send(x)`: `Result<(), T>` on `reject`, `()` otherwise.
     Send(ChannelId),
+    /// `(core: Size) -> UInt64`: the handle of core `core`'s channel of a
+    /// `PerCore` (SPEC E.21), whose index in `System::core_channels` the
+    /// id gives. `core` is below the core count.
+    CoreChannel(ChannelId),
+    /// `ch.of(i).tx.send(x)` and the rest: as `Send`, `TrySend`, `TryRecv`
+    /// and `Recv`, with the channel's handle first.
+    CoreSend(ChannelId),
+    CoreTrySend(ChannelId),
+    CoreTryRecv(ChannelId),
+    CoreRecv(ChannelId),
+    /// `() -> Size`: this core's number, and how many there are.
+    CoreId,
+    CoreCount,
     /// `ch.tx.try_send(x) -> Result<(), T>`.
     TrySend(ChannelId),
     /// `ch.rx.take() -> T`, in a task released by `ch`.
@@ -1004,6 +1017,8 @@ pub struct System {
     pub channels: Vec<Channel>,
     pub pools: Vec<Pool>,
     pub tasks: Vec<Task>,
+    /// Its `PerCore` channels (SPEC E.21): each a channel for every core.
+    pub core_channels: Vec<Channel>,
     /// Its `ThreadPerCore` executor's cores (SPEC E.20): 0 for none,
     /// `u32::MAX` for `cores = all`.
     pub cores: u32,

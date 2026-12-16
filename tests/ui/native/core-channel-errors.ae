@@ -1,0 +1,14 @@
+//@ check-fail
+// A channel between cores is a channel, one per core of the system's
+// executor (SPEC E.21). `core-channel-items.ae` has the rest.
+
+@profile(native)
+system Server {
+    executor cores: ThreadPerCore<cores = all>
+    channel odd: PerCore<UInt32>
+}
+
+@profile(native)
+system Plain {
+    channel ids: PerCore<Channel<UInt32, capacity = 4, overflow = reject>>
+}

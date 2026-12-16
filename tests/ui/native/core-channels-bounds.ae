@@ -1,0 +1,16 @@
+//@ run-pass
+//@ run-exit: 1
+// `of` with a core that doesn't exist is a `ContractFault` (SPEC E.21),
+// which stops a program whose task has no `on fault`.
+
+@profile(native)
+system Bounds {
+    executor cores: ThreadPerCore<cores = 1>
+    channel hops: PerCore<Channel<UInt32, capacity = 4, overflow = reject>>
+
+    async task outside {
+        let n = hops.count()
+        let _ = hops.of(n).tx.try_send(7)
+        log.info("not reached")
+    }
+}

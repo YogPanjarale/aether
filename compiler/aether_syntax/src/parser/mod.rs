@@ -195,7 +195,15 @@ impl<'a> Parser<'a> {
     // ---- the token cursor ------------------------------------------------
 
     fn newlines_significant(&self) -> bool {
-        !self.after_continuation && *self.newline_stack.last().expect("never empty")
+        // With the second `>` of a `>>` pending, the innermost generic list
+        // is closed already: the bracket outside it decides.
+        let stack = &self.newline_stack;
+        let open = if self.pending_gt && stack.len() > 1 {
+            stack[stack.len() - 2]
+        } else {
+            *stack.last().expect("never empty")
+        };
+        !self.after_continuation && open
     }
 
     fn skip_trivia(&mut self) {
@@ -1757,7 +1765,9 @@ impl<'a> Parser<'a> {
     fn parse_generic_args(&mut self) -> Vec<GenericArg> {
         self.open(&T::Lt, false);
         let mut args = Vec::new();
-        while !matches!(self.peek(), T::Gt | T::Shr | T::Eof) && !self.pending_gt {
+        // `pending_gt` first: after an inner list's `>>`, a `peek` here,
+        // inside this list, would skip the line break that ends the type.
+        while !self.pending_gt && !matches!(self.peek(), T::Gt | T::Shr | T::Eof) {
             let before = self.pos;
             let arg = if matches!(self.peek(), T::Ident(_)) && *self.nth(1) == T::Eq {
                 let name = self.ident("a name").expect("checked");
@@ -1789,7 +1799,7 @@ impl<'a> Parser<'a> {
                 GenericArg::Type(self.parse_type())
             };
             args.push(arg);
-            if !self.eat(&T::Comma) && !matches!(self.peek(), T::Gt | T::Shr) && !self.pending_gt {
+            if !self.pending_gt && !self.eat(&T::Comma) && !matches!(self.peek(), T::Gt | T::Shr) {
                 self.error_expected("`,` or `>`");
                 self.ensure_progress(before);
                 break;
@@ -1813,6 +1823,9 @@ impl<'a> Parser<'a> {
             T::Shr => {
                 self.bump();
                 self.pending_gt = true;
+                // Closing two argument lists, `>>` ends the type: it's not
+                // the shift that would carry the line on.
+                self.after_continuation = false;
             }
             _ => self.error_expected("`>`"),
         }

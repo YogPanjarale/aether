@@ -1721,6 +1721,51 @@ fn native_tcp_echoes_on_linux() {
     assert_eq!(status.code(), Some(130));
 }
 
+/// Channels between cores on Linux (SPEC E.21):
+/// `tests/ui/native/core-channels.ae` passes a message round a ring of
+/// three cores, each a process: each core gets the one its neighbour sent.
+#[test]
+fn native_channels_join_cores() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-core-channels-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "tests/ui/native/core-channels.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let out = Command::new("timeout")
+        .args(["10", dir.join("core-channels").to_str().unwrap()])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut messages: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    messages.sort_unstable();
+    assert_eq!(
+        messages,
+        [
+            "info pass: core 0 got 20 from core 2",
+            "info pass: core 1 got 0 from core 0",
+            "info pass: core 2 got 10 from core 1",
+        ],
+        "{text}"
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
 /// A `ThreadPerCore` executor on Linux (SPEC E.20):
 /// `tests/ui/native/cores.ae` serves on three cores, each a process with
 /// its own socket on the port. Every connection is echoed whichever core
