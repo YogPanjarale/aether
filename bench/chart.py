@@ -4,11 +4,10 @@ bench/RESULTS.md, as `run.py --write` saved them.
 
     python3 bench/chart.py
 
-One panel per benchmark, a row per language, a dot on a logarithmic axis
-(the results span three orders of magnitude, so bars would mislead).
-Aether is the blue dot; the other languages are grey. Time is shown
-relative to the fastest language in that benchmark, with the measured
-time beside each dot; memory in MiB.
+One panel per benchmark: horizontal bars on a linear axis, shortest first,
+the measured value at the end of each bar. Aether's bar is blue, the
+others grey. A bar more than CUT times the shortest is cut short with a
+break mark, so a slow language doesn't flatten the rest.
 """
 
 import math
@@ -17,26 +16,34 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-STYLE = """
-  .surface { fill: #ffffff; }
-  .title { fill: #191919; font: 600 16px system-ui, -apple-system, 'Segoe UI', sans-serif; }
-  .subtitle, .tick, .lang, .value, .note { fill: #666666; font: 12px system-ui, -apple-system, 'Segoe UI', sans-serif; }
-  .panel { fill: #191919; font: 600 13px system-ui, -apple-system, 'Segoe UI', sans-serif; }
-  .lang.aether, .value.aether { fill: #191919; font-weight: 600; }
-  .grid { stroke: #e7e7e7; stroke-width: 1; }
-  .axis { stroke: #c2c2c2; stroke-width: 1; }
-  .dot { fill: #a3a3a3; stroke: #ffffff; stroke-width: 2; }
-  .dot.aether { fill: #257de0; }
-  @media (prefers-color-scheme: dark) {
-    .surface { fill: #191919; }
-    .title, .panel, .lang.aether, .value.aether { fill: #efefef; }
-    .subtitle, .tick, .lang, .value, .note { fill: #9c9c9c; }
-    .grid { stroke: #303030; }
-    .axis { stroke: #474747; }
-    .dot { fill: #6b6b6b; stroke: #191919; }
-    .dot.aether { fill: #338ced; }
-  }
+FONT = "font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+STYLE = f"""
+  text {{ {FONT}; fill: #24292f; font-size: 12px; }}
+  .title {{ font-size: 15px; font-weight: 600; }}
+  .panel {{ font-size: 13px; font-weight: 600; }}
+  .tick, .note {{ fill: #57606a; font-size: 11px; }}
+  .bold {{ font-weight: 600; }}
+  .grid {{ stroke: #d0d7de; stroke-width: 1; stroke-dasharray: 2 3; }}
+  .axis {{ stroke: #57606a; stroke-width: 1; }}
+  .bar {{ fill: #8c959f; }}
+  .bar.aether {{ fill: #0969da; }}
+  .cut {{ stroke: #ffffff; stroke-width: 3; }}
 """
+
+# A bar longer than this many times the shortest is cut short with a break
+# mark, so one slow language doesn't flatten the rest; its label still
+# gives the measured value.
+CUT = 8
+
+
+def ticks(v):
+    """Round tick values from 0 to at least v: 3 to 5 steps of 1, 2, 2.5 or
+    5 times a power of ten."""
+    for p in (10 ** e for e in range(-2, 8)):
+        for m in (1, 2, 2.5, 5):
+            step = m * p
+            if math.ceil(v / step) <= 5:
+                return [step * i for i in range(math.ceil(v / step) + 1)]
 
 
 def tables():
@@ -69,61 +76,68 @@ def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def chart(name, title, subtitle, rows, langs, ticks, place, label, tip):
-    """rows: [(benchmark, {language: value or None})]. place(value, row)
-    gives the dot's position on the axis's scale; label gives its text."""
-    lo, hi = math.log(ticks[0]), math.log(ticks[-1])
-    width, cols = 960, 2
-    pad, gap = 24, 36
+def chart(name, title, rows, langs, unit, label, note):
+    """rows: [(benchmark, {language: value or None})]. Horizontal bars,
+    shortest first; unit(v) formats an axis tick."""
+    width, cols, pad, gap = 900, 2, 20, 40
     panel_w = (width - 2 * pad - gap) / cols
-    lang_w, value_w = 78, 66
+    lang_w, value_w = 80, 64
     plot_w = panel_w - lang_w - value_w
-    row_h, head_h, axis_h = 22, 26, 26
+    bar_h, row_h, head_h, axis_h = 14, 20, 24, 22
     panel_h = head_h + row_h * len(langs) + axis_h
-    top = 72
-    height = top + panel_h * math.ceil(len(rows) / cols) + 20 * (math.ceil(len(rows) / cols) - 1) + 34
-    x_of = lambda v: lang_w + (math.log(v) - lo) / (hi - lo) * plot_w
+    top = 44
+    grid_rows = math.ceil(len(rows) / cols)
+    height = top + grid_rows * panel_h + (grid_rows - 1) * 16 + 44
 
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height:.0f}" '
-        f'viewBox="0 0 {width} {height:.0f}" role="img" aria-labelledby="t d">',
-        f"<title id=\"t\">{esc(title)}</title><desc id=\"d\">{esc(subtitle)}</desc>",
+        f'viewBox="0 0 {width} {height:.0f}" role="img" aria-labelledby="t">',
+        f'<title id="t">{esc(title)}</title>',
         f"<style>{STYLE}</style>",
-        f'<rect class="surface" width="{width}" height="{height:.0f}" rx="8"/>',
-        f'<text class="title" x="{pad}" y="32">{esc(title)}</text>',
-        f'<text class="subtitle" x="{pad}" y="52">{esc(subtitle)}</text>',
+        f'<rect width="{width}" height="{height:.0f}" fill="#ffffff"/>',
+        f'<text class="title" x="{pad}" y="28">{esc(title)}</text>',
     ]
     for k, (bench, values) in enumerate(rows):
         ox = pad + (k % cols) * (panel_w + gap)
-        oy = top + (k // cols) * (panel_h + 20)
+        oy = top + (k // cols) * (panel_h + 16)
+        present = sorted((v, l) for l, v in values.items() if v is not None)
+        missing = [l for l in langs if values.get(l) is None]
+        fastest = present[0][0]
+        fits = [v for v, _ in present if v <= fastest * CUT]
+        marks = ticks(max(fits) * 1.05)
+        end = marks[-1]
+        scale = plot_w / end
+        y_axis = head_h + row_h * len(langs)
         out.append(f'<g transform="translate({ox:.1f},{oy:.1f})">')
         out.append(f'<text class="panel" x="0" y="14">{esc(bench)}</text>')
-        y_axis = head_h + row_h * len(langs)
-        for t in ticks:
-            x = x_of(t)
-            out.append(f'<line class="grid" x1="{x:.1f}" y1="{head_h - 4}" x2="{x:.1f}" y2="{y_axis}"/>')
-            if math.log10(t).is_integer():  # label powers of ten; the rest are gridlines only
-                out.append(f'<text class="tick" x="{x:.1f}" y="{y_axis + 16}" text-anchor="middle">{esc(place.tick(t))}</text>')
+        for t in marks:
+            x = lang_w + t * scale
+            if t:
+                out.append(f'<line class="grid" x1="{x:.1f}" y1="{head_h - 2}" x2="{x:.1f}" y2="{y_axis}"/>')
+            out.append(f'<text class="tick" x="{x:.1f}" y="{y_axis + 15}" text-anchor="middle">{esc(unit(t))}</text>')
+        out.append(f'<line class="axis" x1="{lang_w}" y1="{head_h - 2}" x2="{lang_w}" y2="{y_axis}"/>')
         out.append(f'<line class="axis" x1="{lang_w}" y1="{y_axis}" x2="{lang_w + plot_w:.1f}" y2="{y_axis}"/>')
-        for i, lang in enumerate(langs):
-            y = head_h + row_h * i + row_h / 2
+        order = [l for _, l in present] + missing
+        for i, lang in enumerate(order):
+            y = head_h + row_h * i + (row_h - bar_h) / 2
             cls = " aether" if lang == "Aether" else ""
-            out.append(f'<text class="lang{cls}" x="0" y="{y + 4:.1f}">{esc(lang)}</text>')
+            bold = ' class="bold"' if lang == "Aether" else ""
+            out.append(f'<text{bold} x="0" y="{y + 11:.1f}">{esc(lang)}</text>')
             v = values.get(lang)
             if v is None:
-                out.append(f'<text class="value" x="{lang_w}" y="{y + 4:.1f}">no {esc(lang)} version</text>')
+                out.append(f'<text class="tick" x="{lang_w + 6}" y="{y + 11:.1f}">no {esc(lang)} version</text>')
                 continue
-            x = x_of(place(v, values))
-            out.append(
-                f'<circle class="dot{cls}" cx="{x:.1f}" cy="{y:.1f}" r="6">'
-                f"<title>{esc(tip(bench, lang, v, values))}</title></circle>"
-            )
-            out.append(f'<text class="value{cls}" x="{x + 11:.1f}" y="{y + 4:.1f}">{esc(label(v))}</text>')
+            cut = v > end
+            w = plot_w if cut else max(v * scale, 1)
+            out.append(f'<rect class="bar{cls}" x="{lang_w}" y="{y:.1f}" width="{w:.1f}" height="{bar_h}"/>')
+            if cut:
+                cx = lang_w + w - 18
+                out.append(f'<line class="cut" x1="{cx - 3:.1f}" y1="{y + bar_h + 1:.1f}" x2="{cx + 3:.1f}" y2="{y - 1:.1f}"/>')
+                out.append(f'<line class="cut" x1="{cx + 3:.1f}" y1="{y + bar_h + 1:.1f}" x2="{cx + 9:.1f}" y2="{y - 1:.1f}"/>')
+            out.append(f'<text{bold} x="{lang_w + w + 5:.1f}" y="{y + 11:.1f}">{esc(label(v))}</text>')
         out.append("</g>")
-    out.append(
-        f'<text class="note" x="{pad}" y="{height - 14:.0f}">Logarithmic axis. Median of 15 runs (3 for JavaScript and '
-        f"Python), AMD Ryzen 7 8845HS under WSL2. Source: bench/RESULTS.md</text>"
-    )
+    for i, line in enumerate(note):
+        out.append(f'<text class="note" x="{pad}" y="{height - 26 + 15 * i:.0f}">{esc(line)}</text>')
     out.append("</svg>")
     with open(os.path.join(HERE, name), "w", newline="\n") as f:
         f.write("\n".join(out) + "\n")
@@ -138,40 +152,27 @@ def mib(v):
 
 
 def main():
-    (time_head, time_rows), (mem_head, mem_rows) = tables()[:2]
+    (time_head, time_rows), (_, mem_rows) = tables()[:2]
     langs = [l for l in time_head[1:] if l != "Aether / C"]
     as_numbers = lambda rows: [(b, {l: number(r.get(l, "")) for l in langs}) for b, r in rows.items()]
-
-    def relative(v, values):
-        return v / min(x for x in values.values() if x)
-
-    relative.tick = lambda t: f"{t:g}×"
+    setup = "Median of 15 runs (3 for JavaScript and Python), AMD Ryzen 7 8845HS under WSL2. Source: bench/RESULTS.md."
     chart(
         "time.svg",
-        "Run time, relative to the fastest language",
-        "Lower is better. Each dot is a language; the label is its measured time.",
+        "Run time (lower is better)",
         as_numbers(time_rows),
         langs,
-        [1, 2, 5, 10, 20, 50, 100, 200],
-        relative,
+        lambda t: "0" if t == 0 else (f"{t / 1000:g} s" if t >= 1000 else f"{t:g} ms"),
         ms,
-        lambda b, l, v, vals: f"{b}, {l}: {ms(v)}, {relative(v, vals):.1f}× the fastest",
+        ["Bars with a break mark are cut short; the label is the measured time.", setup],
     )
-
-    def absolute(v, values):
-        return v
-
-    absolute.tick = lambda t: f"{t:g} MiB"
     chart(
         "memory.svg",
-        "Peak memory of the whole process",
-        "Lower is better. The resident set at its largest, runtime included.",
+        "Peak memory (lower is better)",
         as_numbers(mem_rows),
         langs,
-        [1, 2, 5, 10, 20, 50, 100, 200],
-        absolute,
+        lambda t: "0" if t == 0 else f"{t:g} MiB",
         mib,
-        lambda b, l, v, vals: f"{b}, {l}: {mib(v)}",
+        ["The process's peak resident set, runtime included. Bars with a break mark are cut short.", setup],
     )
 
 

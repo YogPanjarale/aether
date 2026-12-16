@@ -31,9 +31,9 @@ bash demo.sh                            # the 5-minute demo in DEMO.md, includin
 
 Four small benchmarks, each written the same way in Aether, C, Rust, Go, Java, JavaScript and Python (`bench/`). The runner checks that every language prints the same answer before it times them.
 
-![Run time of each benchmark in seven languages, relative to the fastest, on a logarithmic axis](bench/time.svg)
+![Run time of each benchmark in seven languages, as bar charts](bench/time.svg)
 
-![Peak memory of each benchmark in seven languages, on a logarithmic axis](bench/memory.svg)
+![Peak memory of each benchmark in seven languages, as bar charts](bench/memory.svg)
 
 | Benchmark | Aether | C | Rust | Go | Java | JavaScript | Python |
 | --- | --: | --: | --: | --: | --: | --: | --: |
