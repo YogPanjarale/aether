@@ -248,6 +248,16 @@ impl Resolution {
         &self.locals[id.0 as usize]
     }
 
+    /// The innermost resolved name whose span holds byte `offset` of
+    /// `file`, for an editor's hover and go to definition.
+    pub fn name_at(&self, file: FileId, offset: u32) -> Option<(Span, Res)> {
+        self.names
+            .range((file, 0, 0)..=(file, offset, u32::MAX))
+            .filter(|(k, _)| k.1 <= offset && offset <= k.2)
+            .min_by_key(|(k, _)| k.2 - k.1)
+            .map(|(k, r)| (Span::new(k.1 as usize, k.2 as usize), *r))
+    }
+
     /// The definition declared with its name at `span` in `file`.
     pub fn def_at(&self, file: FileId, span: Span) -> Option<DefId> {
         self.defs

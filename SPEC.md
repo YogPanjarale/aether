@@ -994,6 +994,20 @@ Memory report · system Mem · profile realtime
 - Sections with nothing in them are left out.
 - The stack table lists each task's stack (section 10.1) in declaration order. A system without tasks has no stack table.
 
+### 12.5 `aether query`
+
+From sitting 128, for editors. `aether query hover <file.ae> <offset>` and `aether query definition <file.ae> <offset>` answer for the byte `offset` of the file, with one line of JSON on stdout, or `null` when there's nothing to say. With `--stdin`, the file's text comes from standard input instead of the disk, so an unsaved buffer can be asked about; imported files are still read from disk.
+
+- **Errors don't stop it:** the file is loaded, resolved and type-checked as far as each stage gets, and the answer uses what they found. A query exits 0 unless it's used wrongly (exit 2).
+- **Ranges** are `{"start": [line, column], "end": [line, column]}`, 1-based, with columns in characters.
+- **`hover`** gives `{"contents": markdown, "range": ...}`.
+  - **A name of an item:** its declaration in an `aether` code block, without a function's body. A method or trait method also names its type or trait. Then the item's `///` lines, if any.
+  - **A local:** `let`, `var`, `parameter` and the like, with its name and type.
+  - **A built-in name or a module:** what it is.
+  - **A method call:** the method's.
+  - **Other expressions:** the type of the innermost one at `offset`.
+- **`definition`** gives `{"file": path, "range": ...}` for the name where the item or local is declared. Standard modules (`net.tcp`, ...) are part of the compiler, not files, so their items give `null`.
+
 ## 13. Differences from the guide in M1
 
 | Area | Guide | M1 |

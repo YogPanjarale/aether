@@ -1,0 +1,104 @@
+//! `aether query` (SPEC 12.5): hovers and definitions for an editor, on
+//! saved files, unsaved text and files with errors.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+const PROGRAM: &str = "\
+/// A reading from the thermistor.
+@derive(Copy)
+struct Reading { raw: Int32 }
+
+extend Reading {
+    /// Twice the raw value.
+    fn twice(&self) -> Int32 { self.raw * 2 }
+}
+
+/// Doubles a value.
+fn double(x: Int32) -> Int32 {
+    let r = Reading { raw: x }
+    r.twice()
+}
+";
+
+/// Runs a query on `text` given on stdin, at the offset of the first
+/// `at` plus `plus`.
+fn query(kind: &str, text: &str, at: &str, plus: usize) -> String {
+    let offset = text.find(at).expect("in the text") + plus;
+    // Each call its own directory: tests run in parallel.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("aether-query-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ae");
+    // On disk is an older version: the query must use the text it's given.
+    std::fs::write(&file, "fn old() { }\n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "query",
+            kind,
+            file.to_str().unwrap(),
+            &offset.to_string(),
+            "--stdin",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn hover_shows_signatures_docs_and_types() {
+    let h = query("hover", PROGRAM, "r.twice()", 3);
+    assert!(h.contains("fn twice(&self) -> Int32"), "{h}");
+    assert!(h.contains("_in `Reading`_"), "{h}");
+    assert!(h.contains("Twice the raw value."), "{h}");
+
+    let h = query("hover", PROGRAM, "Reading { raw: x }", 0);
+    assert!(h.contains("struct Reading { raw: Int32 }"), "{h}");
+    assert!(h.contains("A reading from the thermistor."), "{h}");
+
+    let h = query("hover", PROGRAM, "r.twice()", 0);
+    assert!(h.contains("let r: Reading"), "{h}");
+    assert!(
+        h.contains(r#""range": {"start": [13, 5], "end": [13, 6]}"#),
+        "{h}"
+    );
+
+    let h = query("hover", PROGRAM, "x }", 0);
+    assert!(h.contains("parameter x: Int32"), "{h}");
+
+    // Whitespace has nothing to say.
+    assert_eq!(query("hover", PROGRAM, "\n\n/// Doubles", 1), "null");
+}
+
+#[test]
+fn definition_finds_items_methods_and_locals() {
+    let d = query("definition", PROGRAM, "r.twice()", 3);
+    assert!(d.contains(r#""range": {"start": [7, 8], "end": [7, 13]}"#), "{d}");
+    let d = query("definition", PROGRAM, "r.twice()", 0);
+    assert!(
+        d.contains(r#""range": {"start": [12, 9], "end": [12, 10]}"#),
+        "{d}"
+    );
+    let d = query("definition", PROGRAM, "Reading { raw: x }", 0);
+    assert!(d.contains(r#""range": {"start": [3, 8], "end": [3, 15]}"#), "{d}");
+    assert!(d.contains("main.ae"), "{d}");
+}
+
+#[test]
+fn queries_answer_in_files_with_errors() {
+    // A type error and an unknown name don't stop the answer.
+    let broken = PROGRAM.replace("r.twice()", "r.twice() + totl + true");
+    let h = query("hover", &broken, "r.twice()", 3);
+    assert!(h.contains("fn twice(&self) -> Int32"), "{h}");
+    // Nor does a syntax error elsewhere.
+    let broken = format!("{PROGRAM}\nfn half(x: Int32 -> Int32 {{ x / 2 }}\n");
+    let d = query("definition", &broken, "Reading { raw: x }", 0);
+    assert!(d.contains(r#""start": [3, 8]"#), "{d}");
+}

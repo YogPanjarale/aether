@@ -1,6 +1,6 @@
 # Aether for VS Code
 
-Syntax colouring, a file icon and inline errors for the Aether programming language (`.ae` files). It also colours `aether` code blocks in Markdown files.
+Syntax colouring, a file icon, inline errors, hover and go to definition for the Aether programming language (`.ae` files). It also colours `aether` code blocks in Markdown files.
 
 ## What gets coloured
 
@@ -33,6 +33,15 @@ When you open or save an `.ae` file, the extension runs `aether check --message-
 - **WSL:** the compiler is a Linux binary, so open the folder in VS Code through the WSL remote (**WSL: Open Folder in WSL**). The extension then runs inside WSL, next to the compiler.
 - **Turning it off:** use `aether.checkOnSave`. **Aether: Check File** runs a check by hand.
 - **Program-level messages aren't shown:** a diagnostic without a source location has nowhere to go, so it isn't displayed. (Older compilers sent "type checking is not implemented yet" (`E0001`) this way; since sitting 25, `aether check` runs every check and no longer does.)
+
+## Hover and go to definition
+
+Hovering over a name shows its declaration, its `///` documentation, and for a local, its type. Hovering over another expression shows its type. **Go to Definition** (F12, or Ctrl-click) jumps to where a name is declared.
+
+- **How:** the extension runs `aether query hover` or `aether query definition` with the editor's text, saved or not (SPEC 12.5). It uses the same `aether.path`.
+- **Files with errors:** they still get answers, from whatever the compiler could make of them.
+- **Standard modules:** `net.tcp` and the others are built into the compiler, so their functions hover but have nowhere to jump to.
+- **Not yet:** completion as you type.
 
 ## Debugging
 

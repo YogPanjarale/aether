@@ -439,4 +439,6 @@ AIR stays in every case: every target depends on it.
   - **Left:** the store's design beyond the protocol (several connections, shards, expiry, persistence); `get` returning a borrow, and `Text` to and from bytes, which it worked around.
 - **Sitting 127 (smaller deferred items, 2):** gaps the store found. `is_some`, `is_none`, `is_ok`, `is_err` and `unwrap_or` on options and results, and byte-string literals (`b"GET"`, a `[UInt8; N]`). The store uses both.
   - **Left:** `Text` to and from bytes, and `get` giving a borrow, which needs the flow-sensitive borrows work.
+- **Sitting 128 (developer experience, chosen by the owner):** hover and go to definition in VS Code. `aether query hover|definition` (SPEC 12.5) answers for an offset in unsaved text, even with errors, and the extension (0.3.0) asks it.
+  - **Left:** completion, next.
 

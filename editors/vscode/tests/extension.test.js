@@ -1,6 +1,7 @@
 // Runs src/extension.js against a stand-in for the `vscode` module and a
 // fake compiler, to check the glue between them: run on save, show the
-// diagnostics, clear old ones, warn once when the compiler is missing.
+// diagnostics, clear old ones, warn once when the compiler is missing, and
+// ask `aether query` for hovers and definitions with the editor's text.
 
 "use strict";
 
@@ -20,6 +21,15 @@ fs.writeFileSync(
   fake,
   `#!/usr/bin/env node
 const fs = require("fs");
+if (process.argv[2] === "query") {
+  // Echo what was asked: the kind, the byte offset and the text on stdin.
+  const [kind, file, offset] = process.argv.slice(3, 6);
+  const text = fs.readFileSync(0, "utf8");
+  const range = { start: [1, 2], end: [1, 5] };
+  if (kind === "hover") console.log(JSON.stringify({ contents: offset + ":" + text, range }));
+  else console.log(JSON.stringify({ file: "other.ae", range }));
+  process.exit(0);
+}
 const file = process.argv[process.argv.length - 1];
 if (fs.existsSync(${JSON.stringify(path.join(dir, "FAIL"))}))
   console.log(JSON.stringify({severity:"error",code:"E0111",message:"cannot find \`totl\` in this scope",file,labels:[{line:2,column:5,width:4,text:"not found",primary:true}],notes:[],help:[]}));
@@ -39,7 +49,21 @@ class Range {
 }
 const vscode = {
   Range,
-  Location: class {},
+  Location: class {
+    constructor(uri, range) {
+      Object.assign(this, { uri, range });
+    }
+  },
+  Hover: class {
+    constructor(contents, range) {
+      Object.assign(this, { contents, range });
+    }
+  },
+  MarkdownString: class {
+    constructor(value) {
+      this.value = value;
+    }
+  },
   DiagnosticRelatedInformation: class {},
   DiagnosticSeverity: { Error: 0, Warning: 1 },
   Diagnostic: class {
@@ -54,6 +78,8 @@ const vscode = {
       delete: (uri) => state.sets.delete(uri.fsPath),
       dispose() {},
     }),
+    registerHoverProvider: (_, p) => (state.hover = p),
+    registerDefinitionProvider: (_, p) => (state.definition = p),
   },
   window: {
     createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
@@ -112,4 +138,20 @@ test("other languages are ignored", async () => {
   state.handlers.save({ ...doc, languageId: "markdown" });
   await settle();
   assert.equal(state.sets.size, 0);
+});
+
+test("hover sends the unsaved text and a byte offset", async () => {
+  // `é` is two bytes in UTF-8: character 3 of `é = 1` is byte 4.
+  const text = "é = 1\n";
+  const unsaved = { ...doc, getText: () => text, offsetAt: (p) => p.character };
+  const h = await state.hover.provideHover(unsaved, { line: 0, character: 3 });
+  assert.equal(h.contents.value, "4:" + text);
+  assert.deepEqual([h.range.l1, h.range.c1, h.range.l2, h.range.c2], [0, 1, 0, 4]);
+});
+
+test("definition opens the file next to the one being edited", async () => {
+  const d = { ...doc, offsetAt: () => 0 };
+  const loc = await state.definition.provideDefinition(d, { line: 0, character: 0 });
+  assert.equal(loc.uri.fsPath, path.join(dir, "other.ae"));
+  assert.deepEqual([loc.range.l1, loc.range.c1], [0, 1]);
 });

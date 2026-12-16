@@ -274,7 +274,8 @@ impl Diagnostic {
 }
 
 /// A JSON string literal.
-fn json_str(s: &str) -> String {
+/// `s` as a JSON string, with its quotes.
+pub fn json_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

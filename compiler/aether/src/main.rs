@@ -21,6 +21,7 @@ mod explain;
 mod flash;
 mod gzip;
 mod project;
+mod query;
 mod serial;
 mod size;
 
@@ -37,6 +38,8 @@ Usage: aether <command> [options]
 Commands:
   new <name>                   Create a project: aether.toml and src/main.ae
   check [file.ae]              Check a program without building it
+  query hover|definition <file.ae> <offset> [--stdin]
+                               For editors: what's at a byte offset, as JSON
   report assumptions [file.ae] Check, then list what the program takes on trust
   report memory [file.ae]      Check, then print the memory report
   report schedule [file.ae]    Check, then print the schedule report
@@ -134,6 +137,32 @@ fn main() -> ExitCode {
             Err(code) => code,
         },
         ["check", file] => check(file, json),
+        ["query", kind, file, offset, rest @ ..] => {
+            let Ok(offset) = offset.parse::<u32>() else {
+                return usage("`query` needs a byte offset, e.g. `aether query hover src/main.ae 120`");
+            };
+            let text = match rest {
+                [] => None,
+                ["--stdin"] => {
+                    let mut t = String::new();
+                    if std::io::Read::read_to_string(&mut std::io::stdin(), &mut t).is_err() {
+                        return usage("`--stdin` needs the file's text on standard input");
+                    }
+                    Some(t)
+                }
+                _ => return usage("`query` takes only `--stdin` after the offset"),
+            };
+            match query::run(kind, file, offset, text) {
+                Ok(answer) => {
+                    println!("{answer}");
+                    ExitCode::SUCCESS
+                }
+                Err(message) => usage(&message),
+            }
+        }
+        ["query", ..] => {
+            usage("`query` needs a kind, a file and a byte offset, e.g. `aether query hover src/main.ae 120`")
+        }
         ["debug", "parse-stmts", file] => debug_parse(file, true),
         ["debug", "parse", file] => debug_parse(file, false),
         ["debug", "resolve", file] => debug_resolve(file),

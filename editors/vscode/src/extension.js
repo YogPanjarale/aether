@@ -1,5 +1,6 @@
 // Runs `aether check` when an Aether file is opened or saved, and shows
-// the errors as squiggles and in the Problems panel.
+// the errors as squiggles and in the Problems panel. Hover and go to
+// definition ask `aether query` about the text as it is in the editor.
 
 "use strict";
 
@@ -29,6 +30,8 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument((doc) => {
       if (doc.languageId === "aether") clear(doc.uri.fsPath);
     }),
+    vscode.languages.registerHoverProvider("aether", { provideHover: hover }),
+    vscode.languages.registerDefinitionProvider("aether", { provideDefinition: definition }),
     vscode.commands.registerCommand("aether.checkFile", () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (doc && doc.languageId === "aether") check(doc);
@@ -49,11 +52,60 @@ function clear(entry) {
   touched.delete(entry);
 }
 
-function check(doc) {
-  const entry = doc.uri.fsPath;
+function compilerPath() {
   let compiler = vscode.workspace.getConfiguration("aether").get("path", "aether") || "aether";
   // Allow `~/...`: `execFile` doesn't go through a shell, so expand it here.
   if (compiler === "~" || compiler.startsWith("~/")) compiler = path.join(os.homedir(), compiler.slice(1));
+  return compiler;
+}
+
+// Asks `aether query <kind>` about `position`, giving it the editor's text,
+// saved or not. Resolves to the parsed answer, or null.
+function query(kind, doc, position, token) {
+  if (doc.uri.scheme !== "file") return Promise.resolve(null);
+  const text = doc.getText();
+  // The compiler counts in bytes of UTF-8.
+  const offset = Buffer.byteLength(text.slice(0, doc.offsetAt(position)), "utf8");
+  const file = doc.uri.fsPath;
+  return new Promise((resolve) => {
+    const child = cp.execFile(
+      compilerPath(),
+      ["query", kind, file, String(offset), "--stdin"],
+      { cwd: path.dirname(file), maxBuffer: 4 * 1024 * 1024, timeout: 10000 },
+      (error, stdout) => {
+        if (error) return resolve(null);
+        try {
+          resolve(JSON.parse(stdout));
+        } catch {
+          resolve(null);
+        }
+      },
+    );
+    token?.onCancellationRequested(() => child.kill());
+    child.stdin.end(text);
+  });
+}
+
+function toRange(r) {
+  return new vscode.Range(r.start[0] - 1, r.start[1] - 1, r.end[0] - 1, r.end[1] - 1);
+}
+
+async function hover(doc, position, token) {
+  const answer = await query("hover", doc, position, token);
+  if (!answer) return null;
+  return new vscode.Hover(new vscode.MarkdownString(answer.contents), toRange(answer.range));
+}
+
+async function definition(doc, position, token) {
+  const answer = await query("definition", doc, position, token);
+  if (!answer) return null;
+  const file = path.isAbsolute(answer.file) ? answer.file : path.join(path.dirname(doc.uri.fsPath), answer.file);
+  return new vscode.Location(vscode.Uri.file(file), toRange(answer.range));
+}
+
+function check(doc) {
+  const entry = doc.uri.fsPath;
+  const compiler = compilerPath();
   const cwd = path.dirname(entry);
   const run = (runs.get(entry) || 0) + 1;
   runs.set(entry, run);
