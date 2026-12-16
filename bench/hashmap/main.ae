@@ -1,0 +1,33 @@
+// Inserts 1,000,000 keys from a linear congruential sequence into a
+// HashMap, then looks each one up and sums the values. The heap's own
+// allocator and the map's hashing.
+
+const COUNT: Size = 1000000
+
+fn next(x: UInt64) -> UInt64 {
+    (x * 1103515245 + 12345) % 2147483648
+}
+
+@profile(native)
+system Bench {
+    heap main: Heap<limit = 256 MiB, exhausted = raise>
+
+    async task run {
+        var map: HashMap<UInt64, UInt64, in main> = HashMap.new()
+        var x: UInt64 = 1
+        for i in 0..COUNT {
+            x = next(x)
+            let _ = map.insert(x, i as UInt64)
+        }
+        var sum: UInt64 = 0
+        x = 1
+        for _ in 0..COUNT {
+            x = next(x)
+            if let Some(v) = map.get(&x) {
+                sum += v
+            }
+        }
+        let n = map.len()
+        log.info("{n} {sum}")
+    }
+}

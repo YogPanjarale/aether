@@ -1,0 +1,33 @@
+# Sitting 131: benchmarks against C and Rust
+
+The owner: "work on the benchmarking and stuff ... do profiling and stuff too". They asked for benchmarks against C and Rust for the README after the dev tooling, and were away for this sitting.
+
+**Done when:** a few programs in all three languages give the same answers, a runner times them, and the README shows the numbers with how they were measured.
+
+## Done
+
+- **`bench/`:** `sieve`, `mandelbrot`, `collatz` and `hashmap`, each as `main.ae`, `main.c` and `main.rs` (no C `hashmap`).
+  - **The runner:** `run.py` builds them (`aether build --release`, `gcc -O2`, `rustc -O`), checks that every language prints the same answer, and reports the median wall time of N runs after a warm-up. `--write` saves `RESULTS.md` with the machine and compiler versions.
+  - **The README:** `bench/README.md` says what each benchmark exercises and what the numbers include: start-up, Aether's overflow and bounds checks, and what isn't covered.
+- **The finding:** the first run had Aether 77× slower than C on `sieve`, 11× on `mandelbrot` and 17× on `collatz`. The disassembly showed every loop step called `aether_rt_tick`, the preemption and deadline check, across the static library boundary. That's a call LLVM can't see through, so no loop could be vectorised, unrolled or unswitched. In a task without a deadline the call did nothing.
+  - **perf** doesn't work under WSL2's kernel without installing its tools, which needs `sudo`, so the profiling was by `objdump` of the release objects.
+- **The fix** (SPEC E.10):
+  - **The flag:** the runtime exports `aether_rt_ticking`, a count of the activations running with a deadline. On the simulator and the RP2040 it's always 1.
+  - **Linux:** a function reads the flag once as it starts (an unordered atomic load in its entry block) and calls the tick only when it isn't 0. One thread runs every task to completion, so the flag can't change during a call, and a `par` worker's ticks do nothing.
+  - **Web pages:** they have no deadlines, so their loops don't tick at all. Their module got 0.3 KiB smaller, and the web demo's recording is updated.
+  - **Simulator and RP2040:** they still call the tick at every step, since it preempts there. A first version used the flag on the RP2040 too, and the Cortex-M0+ build needed `__atomic_load_4`, which doesn't exist there; the tests caught it.
+  - **O3:** native release builds use LLVM's `default<O3>`, whose loop unswitching makes a copy of a loop without the tick test. Other targets keep O2 for size.
+- **Results** (medians of 10 runs, `bench/RESULTS.md`): sieve 73 ms (C 44, Rust 43), mandelbrot 81 ms (61, 71), collatz 901 ms (867, 641), hashmap 730 ms (Rust 251).
+  - **Before the fix,** the same programs took 2.3 s, 0.55 s and 14.6 s in single runs. Separate runs in this WSL2 session vary by 10 to 40%, so the table is a rough guide.
+- **Tests:** the whole suite (555) passes. A debug build's stack report for one native test grew from 64 to 80 bytes, with the extra block per tick; the recording is updated.
+
+## Decided
+
+- **A flag in the runtime, not a per-target compiler switch.** The compiler can't know whether a task has a deadline at a loop deep in a called function; the runtime does, at the activation.
+- **Read once per function.** The flag can't change while the function runs, so a plain load in the loop would only have stopped LLVM from hoisting it. A field in the function's codegen state keeps the one load.
+
+## Not done
+
+- **`HashMap`** is about 3× slower than Rust's. Each hash and comparison is a call through a function pointer from the runtime into compiled code, and the runtime can't be inlined. Generating each map type's probing code in the compiler would fix it.
+- **Real-time tasks on Linux** with a deadline still call the tick at every loop step, which keeps their loops from being vectorised. Checking every N steps, or a timer that sets the flag, would bound that cost.
+- **A C `hashmap`** would need a hand-written table, which wouldn't compare like for like.

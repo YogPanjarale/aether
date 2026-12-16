@@ -1,0 +1,37 @@
+// Counts the points of a 1000 x 1000 grid over [-2, 1] x [-1.5, 1.5]
+// that stay in the Mandelbrot set for 50 iterations. Float64 arithmetic.
+
+const SIZE: Int32 = 1000
+const ITERATIONS: Int32 = 50
+
+fn inside(cr: Float64, ci: Float64) -> Bool {
+    var zr = 0.0
+    var zi = 0.0
+    for _ in 0..ITERATIONS {
+        let r2 = zr * zr
+        let i2 = zi * zi
+        if r2 + i2 > 4.0 {
+            return false
+        }
+        zi = 2.0 * zr * zi + ci
+        zr = r2 - i2 + cr
+    }
+    true
+}
+
+@profile(native)
+system Bench {
+    async task run {
+        var count: Int32 = 0
+        for y in 0..SIZE {
+            let ci = (y as Float64) * 3.0 / (SIZE as Float64) - 1.5
+            for x in 0..SIZE {
+                let cr = (x as Float64) * 3.0 / (SIZE as Float64) - 2.0
+                if inside(cr, ci) {
+                    count += 1
+                }
+            }
+        }
+        log.info("{count}")
+    }
+}

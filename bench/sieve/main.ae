@@ -1,0 +1,43 @@
+// Counts the primes below 100,000 with the sieve of Eratosthenes, 200
+// times over. Array indexing, with its bounds checks.
+
+const N: Size = 100000
+const ROUNDS: Size = 200
+
+fn count_primes(sieve: &var [Bool; 100000]) -> Size {
+    for i in 0..N {
+        sieve[i] = true
+    }
+    sieve[0] = false
+    sieve[1] = false
+    var i: Size = 2
+    while i * i < N bound 1000 {
+        if sieve[i] {
+            var j = i * i
+            while j < N bound 100000 {
+                sieve[j] = false
+                j += i
+            }
+        }
+        i += 1
+    }
+    var count: Size = 0
+    for k in 0..N {
+        if sieve[k] {
+            count += 1
+        }
+    }
+    count
+}
+
+@profile(native)
+system Bench {
+    async task run {
+        var sieve: [Bool; 100000] = [false; 100000]
+        var total: Size = 0
+        for _ in 0..ROUNDS {
+            total += count_primes(&var sieve)
+        }
+        log.info("{total}")
+    }
+}

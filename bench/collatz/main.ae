@@ -1,0 +1,34 @@
+// The start below 3,000,000 with the longest Collatz chain, and its
+// length. Integer division and multiplication, with overflow checks.
+
+const LIMIT: UInt64 = 3000000
+
+fn steps(start: UInt64) -> UInt64 {
+    var n = start
+    var count: UInt64 = 0
+    while n != 1 bound 10000 {
+        if n % 2 == 0 {
+            n = n / 2
+        } else {
+            n = 3 * n + 1
+        }
+        count += 1
+    }
+    count
+}
+
+@profile(native)
+system Bench {
+    async task run {
+        var best: UInt64 = 0
+        var best_start: UInt64 = 0
+        for start in 1..LIMIT {
+            let s = steps(start)
+            if s > best {
+                best = s
+                best_start = start
+            }
+        }
+        log.info("{best_start} {best}")
+    }
+}
