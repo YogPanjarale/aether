@@ -24,7 +24,11 @@ fn double(x: Int32) -> Int32 {
 /// Runs a query on `text` given on stdin, at the offset of the first
 /// `at` plus `plus`.
 fn query(kind: &str, text: &str, at: &str, plus: usize) -> String {
-    let offset = text.find(at).expect("in the text") + plus;
+    query_at(kind, text, text.find(at).expect("in the text") + plus)
+}
+
+/// Runs a query on `text` given on stdin, at byte `offset`.
+fn query_at(kind: &str, text: &str, offset: usize) -> String {
     // Each call its own directory: tests run in parallel.
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -239,4 +243,121 @@ fn completion_elsewhere_lists_what_is_in_scope() {
     // Nothing in a comment.
     let (l, _) = complete(PROGRAM, "let r = Reading { raw: x }", " // a no");
     assert!(l.is_empty(), "{l:?}");
+}
+
+#[test]
+fn completion_hides_other_modules_private_members() {
+    // `net.tcp`'s `Listener` has private fields (`fd`, `key`).
+    let text = "\
+import net.tcp
+
+@profile(native)
+system S {
+    async task serve {
+        let listener = match tcp.listen(7007) {
+            Ok(l) => l,
+            Err(_) => return,
+        }
+        log.info(\"{}\", listener.port())
+    }
+}
+";
+    let (l, out) = complete(text, "log.info(\"{}\", listener.port())", "\n        listener.");
+    assert_eq!(l, ["port", "accept", "close"], "{out}");
+}
+
+#[test]
+fn completion_after_a_service_or_built_in_type() {
+    let (l, out) = complete(PROGRAM, "let r = Reading { raw: x }", "\n    log.");
+    assert_eq!(l, ["debug", "info", "warn", "error"], "{out}");
+    let (l, _) = complete(PROGRAM, "let r = Reading { raw: x }", "\n    clock.");
+    assert_eq!(l, ["now"]);
+    let (l, _) = complete(PROGRAM, "let r = Reading { raw: x }", "\n    let v = UInt8.");
+    assert_eq!(l, ["try_from", "clamp"]);
+    let (l, _) = complete(PROGRAM, "let r = Reading { raw: x }", "\n    let v = Vec.");
+    assert_eq!(l, ["new"]);
+}
+
+/// Completion at `‸` in `program`: the labels.
+fn complete_at(program: &str) -> Vec<String> {
+    let i = program.find('‸').expect("a cursor");
+    let text = program.replace('‸', "");
+    let out = query_at("complete", &text, i);
+    out.split("\"label\": \"")
+        .skip(1)
+        .map(|s| s[..s.find('"').unwrap()].to_string())
+        .collect()
+}
+
+const SHAPES: &str = "\
+trait Shape {
+    fn area(&self) -> Int32
+    fn twice(&self) -> Int32 { self.area() * 2 }
+}
+struct Square { side: Int32 }
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+}
+@derive(Copy, Default)
+struct Point { x: Int32; y: Int32 }
+BODY
+";
+
+#[test]
+fn completion_covers_traits_generics_literals_and_defaults() {
+    let at = |body: &str| complete_at(&SHAPES.replace("BODY", body));
+    // A trait's default methods, on a type that implements it.
+    assert_eq!(at("fn g(q: Square) {\n    q.‸\n}"), ["side", "area", "twice"]);
+    // A type parameter's bounds.
+    assert_eq!(
+        at("fn g<T: Shape>(t: &T) -> Int32 {\n    t.‸\n    0\n}"),
+        ["area", "twice"]
+    );
+    // A struct literal's fields not written yet, typed or not.
+    assert_eq!(at("fn g() {\n    let p = Point { ‸ }\n}"), ["x", "y"]);
+    assert_eq!(at("fn g() {\n    let p = Point { x: 1, ‸ }\n}"), ["y"]);
+    assert_eq!(at("fn g() {\n    let p = Point { x: 1, y‸ }\n}"), ["y"]);
+    // `default` from `@derive(Default)`.
+    assert!(at("fn g() {\n    let p = Point.‸\n}").contains(&"default".to_string()));
+}
+
+#[test]
+fn completion_covers_channels_boards_and_iterators() {
+    let task = "\
+import boards.SimSat
+@derive(Copy)
+struct Reading { raw: UInt16 }
+@profile(realtime)
+system Obc {
+    board = SimSat.take()
+    channel readings: Channel<Reading, capacity = 4, overflow = drop_oldest>
+    task sample every 100 ms deadline 20 ms priority 3
+        owns adc = board.adc1
+    {
+        BODY
+    }
+}
+";
+    assert_eq!(complete_at(&task.replace("BODY", "readings.‸")), ["tx", "rx"]);
+    let board = task
+        .replace("owns adc = board.adc1", "owns adc = board.‸")
+        .replace("BODY", "");
+    assert_eq!(complete_at(&board), ["adc1", "uart1", "uart2", "pins"]);
+    assert!(complete_at(&task.replace("BODY", "adc.‸")).contains(&"read".to_string()));
+
+    let native = "\
+@profile(native)
+system S {
+    heap main: Heap<limit = 64 KiB, exhausted = raise>
+    async task t {
+        var names: List<Int32, in main> = List.new()
+        let n = names.iter().‸
+    }
+}
+";
+    let l = complete_at(native);
+    assert!(
+        l.contains(&"map".to_string()) && l.contains(&"collect_bounded".to_string()),
+        "{l:?}"
+    );
 }

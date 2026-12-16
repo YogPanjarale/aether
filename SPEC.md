@@ -1010,9 +1010,12 @@ From sitting 128, for editors. `aether query hover <file.ae> <offset>`, `aether 
   - **Other expressions:** the type of the innermost one at `offset`.
 - **`definition`** gives `{"file": path, "range": ...}` for the name where the item, local or field is declared. Standard modules (`net.tcp`, ...) are part of the compiler, not files, so their items give `null`.
 - **`complete`** (from sitting 130) gives a list of `{"label", "kind", "detail", "docs", "group"}`: what could be typed at `offset`. The editor filters it by the word being typed.
-  - **After `.`:** the members of what's before it. A value gives its fields, then its methods and built-in methods, with types and signatures; references, owning pointers and `Slot`s are looked through. An enum gives its variants, and a type its functions without `self`. A module gives its items, or only its `pub` ones when it's another module.
+  - **After `.`:** the members of what's before it.
+    - **A value:** its fields, then its methods (with the default methods of the traits its type implements) and built-in methods, with types and signatures. Another module's private fields and `extend` methods are left out. References, owning pointers and `Slot`s are looked through.
+    - **Other values:** a type parameter gives its bounds' methods, a channel `tx` and `rx`, `board` its peripherals, a `Gpio` its pins, and an iterator its methods. An enum gives its variants, and a type its functions without `self`. A type with `@derive(Default)` or `impl Default` also gives `default`. A service gives its functions (`log.` gives `debug`, `info`, `warn` and `error`), and a built-in type its own (`Vec.new`, `UInt8.clamp`). A module gives its items, or only its `pub` ones when it's another module.
   - **Anywhere else:** the names in scope. These are the locals declared before `offset` whose block (or loop, `match`, `if`, closure, function or task) holds it, nearest first, with a later one hiding an earlier one of the same name. A `let` doesn't see its own names. Then the module's items and imports, the built-in names, and the keywords. `group` is 0 to 3 in that order.
-  - **Half-typed code:** when nothing has been typed at `offset`, a placeholder name is put there before checking, so `reading.` and `let y =` parse.
+  - **A field's name in a struct literal:** the struct's fields not written yet.
+  - **Half-typed code:** when nothing has been typed at `offset`, a placeholder name is put there before checking, so `reading.` and `let y =` parse. After `.`, if that gives nothing, the name is tried as a method call, which types what's before it even when it can't be kept (an iterator).
   - **Comments and literals:** in a `//` comment or inside a string or character literal, the list is empty.
   - **`kind`** is one of `field`, `method`, `function`, `variable`, `constant`, `struct`, `enum`, `enumMember`, `interface`, `module`, `keyword`, `typeParameter` and `value`.
 

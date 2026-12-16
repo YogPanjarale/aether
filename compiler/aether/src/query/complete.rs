@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 use aether_resolve::builtins::{self, PreludeKind};
-use aether_resolve::{DefId, DefKind, FileId, LocalId, LocalKind, Res};
+use aether_resolve::{DefId, DefKind, FileId, LocalId, LocalKind, ModuleId, Res};
 use aether_syntax::ast::{Block, Expr, ExprKind, Item, ItemKind, Stmt, StmtKind, SystemMember};
 use aether_syntax::token::{Keyword, TokenKind};
 use aether_syntax::visit::{self, Visitor};
@@ -78,17 +78,31 @@ pub fn complete(name: &str, text: String, offset: u32) -> String {
     if in_comment_or_literal(&before, offset as u32) {
         return "[]".into();
     }
-    let mut patched = text;
-    if start == offset {
-        patched.insert_str(offset, PLACEHOLDER);
-    }
-    let a = analyse(SourceFile::new(name.to_string(), patched));
     let file = FileId(0);
-    let after_dot = a.program.file(file).source.text[..start].ends_with('.');
+    let after_dot = text[..start].ends_with('.');
+    let analysed = |call: bool| {
+        let mut patched = text.clone();
+        // The end of the word being typed, which may go on past `offset`.
+        let end = offset + patched[offset..].len() - patched[offset..].trim_start_matches(is_word).len();
+        if call && !patched[end..].starts_with('(') {
+            patched.insert_str(end, "()");
+        }
+        if start == offset && end == offset {
+            patched.insert_str(offset, PLACEHOLDER);
+        }
+        analyse(SourceFile::new(name.to_string(), patched))
+    };
     let items = if after_dot {
-        members(&a, file, start as u32)
+        let found = members(&analysed(false), file, start as u32);
+        // Written as a field, a name after an iterator leaves it untyped
+        // (it can't be kept); as a method call, it's typed.
+        if found.is_empty() {
+            members(&analysed(true), file, start as u32)
+        } else {
+            found
+        }
     } else {
-        scope(&a, file, start as u32)
+        scope(&analysed(false), file, start as u32)
     };
     let mut seen = std::collections::HashSet::new();
     let list: Vec<String> = items
@@ -135,14 +149,43 @@ fn members(a: &Analysis, file: FileId, start: u32) -> Vec<Completion> {
         Some(Member::Field(base, _) | Member::Method(base, _)) => base,
         _ => return Vec::new(),
     };
+    // Another module's private fields and methods aren't offered.
+    let here = a.program.file(file).module;
+    let visible = |d: DefId, is_pub: bool| is_pub || res.def(d).module == here;
     // A path before the dot: a type, an enum or a module.
     if let Some((span, r)) = res.name_at(file, base.hi.saturating_sub(1))
         && span == base
     {
         match r {
-            Res::Def(d) | Res::SelfType(d) => return statics(a, d),
+            Res::Def(d) | Res::SelfType(d) if !matches!(res.def(d).kind, DefKind::Const) => {
+                return statics(a, d, here);
+            }
+            // `owns adc = board.`
+            Res::Board => {
+                let b = aether_types::check::Builtins { types, res };
+                let t = b.board().unwrap_or(Ty::Error);
+                return b
+                    .peripherals(&t)
+                    .into_iter()
+                    .map(|(n, ty)| Completion::new(&n, "field", ty.to_string(), 0))
+                    .collect();
+            }
+            // `log.`, `clock.`; `Vec.`, `UInt8.`
+            Res::Prelude(p) => {
+                let service = aether_types::check::SERVICE_FUNCTIONS
+                    .iter()
+                    .find(|(s, _)| *s == p.name);
+                let fs = match service {
+                    Some((_, fs)) => *fs,
+                    None => aether_types::check::type_functions(p.name),
+                };
+                return fs
+                    .iter()
+                    .map(|(n, sig)| Completion::new(n, "function", sig.to_string(), 1))
+                    .collect();
+            }
             Res::Module(m) => {
-                let own = a.program.file(file).module == m;
+                let own = here == m;
                 let mut out: Vec<Completion> = res.items[m.0 as usize]
                     .values()
                     .filter(|d| own || res.def(**d).is_pub)
@@ -154,10 +197,16 @@ fn members(a: &Analysis, file: FileId, start: u32) -> Vec<Completion> {
             _ => {}
         }
     }
-    let Some(mut t) = value_type(a, file, base) else {
+    // The expression's type, or failing that a local's own: a system's
+    // channels and an `owns` clause aren't always recorded as expressions.
+    let local = match res.name_at(file, base.hi.saturating_sub(1)) {
+        Some((span, Res::Local(l))) if span == base => types.locals.get(&l).cloned(),
+        _ => None,
+    };
+    let Some(mut t) = value_type(a, file, base).or(local) else {
         return Vec::new();
     };
-    while let Ty::Slot(inner, _) = t {
+    while let Ty::Slot(inner, _) | Ty::Ref { inner, .. } | Ty::Owned(inner) | Ty::Box(inner, _) = t {
         t = *inner;
     }
     let mut out = Vec::new();
@@ -165,7 +214,7 @@ fn members(a: &Analysis, file: FileId, start: u32) -> Vec<Completion> {
         Ty::Adt(id, args) => {
             match types.items.get(id) {
                 Some(ItemSig::Struct(fields)) => {
-                    for f in fields {
+                    for f in fields.iter().filter(|f| visible(*id, f.is_pub)) {
                         let mut c = Completion::new(&f.name, "field", f.ty.subst(args).display(res), 0);
                         c.docs = field_docs(a, *id, &f.name);
                         out.push(c);
@@ -183,9 +232,30 @@ fn members(a: &Analysis, file: FileId, start: u32) -> Vec<Completion> {
                 }
                 _ => {}
             }
-            out.extend(methods(a, *id, true));
+            out.extend(methods(a, *id, true, here));
+            // A trait's methods the `impl` doesn't write: its defaults.
+            for imp in res.impls.iter().filter(|i| i.owner == *id) {
+                out.extend(methods(a, imp.trait_, true, here));
+            }
         }
-        Ty::Dyn(trait_) => out.extend(methods(a, *trait_, true)),
+        Ty::Dyn(trait_) => out.extend(methods(a, *trait_, true, here)),
+        // `t.` where `T: Shape`: the bounds' methods.
+        Ty::Param { index, .. } => {
+            for b in param_bounds(a, file, start, *index as usize) {
+                out.extend(methods(a, b, true, here));
+            }
+        }
+        // `readings.`: its two ends.
+        Ty::Channel { .. } => {
+            out.push(Completion::new("tx", "field", "the sending end".into(), 0));
+            out.push(Completion::new("rx", "field", "the receiving end".into(), 0));
+        }
+        Ty::Builtin(_) => {
+            let b = aether_types::check::Builtins { types, res };
+            for (n, ty) in b.peripherals(&t) {
+                out.push(Completion::new(&n, "field", ty.to_string(), 0));
+            }
+        }
         _ => {}
     }
     let b = aether_types::check::Builtins { types, res };
@@ -198,7 +268,7 @@ fn members(a: &Analysis, file: FileId, start: u32) -> Vec<Completion> {
 
 /// An enum's variants and a type's functions that take no `self`:
 /// `Answer.Line`, `Reading.new`.
-fn statics(a: &Analysis, d: DefId) -> Vec<Completion> {
+fn statics(a: &Analysis, d: DefId, here: ModuleId) -> Vec<Completion> {
     let (Some(res), Some(types)) = (a.res.as_ref(), a.types.as_ref()) else {
         return Vec::new();
     };
@@ -214,12 +284,91 @@ fn statics(a: &Analysis, d: DefId) -> Vec<Completion> {
             out.push(Completion::new(&v.name, "enumMember", detail, 0));
         }
     }
-    out.extend(methods(a, d, false));
+    out.extend(methods(a, d, false, here));
+    for imp in res.impls.iter().filter(|i| i.owner == d) {
+        out.extend(methods(a, imp.trait_, false, here));
+    }
+    if has_default(a, d) {
+        out.push(Completion::new(
+            "default",
+            "function",
+            "fn default() -> Self".into(),
+            1,
+        ));
+    }
     out
 }
 
-/// A type's or trait's methods, those taking `self` or those not.
-fn methods(a: &Analysis, d: DefId, with_self: bool) -> Vec<Completion> {
+/// Whether a type has `default()`: `@derive(Default)` or `impl Default`.
+fn has_default(a: &Analysis, d: DefId) -> bool {
+    let Some(res) = a.res.as_ref() else { return false };
+    if res.default_impls.contains_key(&d) {
+        return true;
+    }
+    let Some(path) = res.def(d).item else { return false };
+    a.program.file(path.file).ast.items[path.index]
+        .attrs
+        .iter()
+        .any(|at| {
+            at.name.name == "derive"
+                && at
+                    .args
+                    .iter()
+                    .any(|arg| matches!(&arg.value.kind, ExprKind::Name(i) if i.name == "Default"))
+        })
+}
+
+/// The traits bounding the `index`th type parameter of the function
+/// around `offset`.
+fn param_bounds(a: &Analysis, file: FileId, offset: u32, index: usize) -> Vec<DefId> {
+    let (Some(res), Some(types)) = (a.res.as_ref(), a.types.as_ref()) else {
+        return Vec::new();
+    };
+    let f = a.program.file(file);
+    let around = res
+        .defs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| {
+            matches!(
+                d.kind,
+                DefKind::Fn | DefKind::Method { .. } | DefKind::TraitMethod { .. }
+            )
+        })
+        .filter_map(|(i, d)| {
+            let path = d.item?;
+            if path.file != file {
+                return None;
+            }
+            let mut it = &f.ast.items[path.index];
+            if let (ItemKind::Extend { items, .. } | ItemKind::Trait { items, .. }, Some(m)) =
+                (&it.kind, path.member)
+            {
+                it = &items[m];
+            }
+            (it.span.lo <= offset && offset <= it.span.hi)
+                .then_some((it.span.hi - it.span.lo, DefId(i as u32)))
+        })
+        .min_by_key(|(len, _)| *len)
+        .map(|(_, d)| d);
+    let Some(Some(ItemSig::Fn(sig))) = around.map(|d| types.items.get(&d)) else {
+        return Vec::new();
+    };
+    sig.bounds
+        .get(index)
+        .into_iter()
+        .flatten()
+        .filter_map(|b| match b {
+            aether_types::Bound::Trait(t, _) => Some(*t),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A type's or trait's methods, those taking `self` or those not, that
+/// module `here` can call: an `extend` block's from another module only if
+/// they're `pub`. A trait's methods are as visible as the trait.
+fn methods(a: &Analysis, d: DefId, with_self: bool, here: ModuleId) -> Vec<Completion> {
     let (Some(res), Some(types)) = (a.res.as_ref(), a.types.as_ref()) else {
         return Vec::new();
     };
@@ -228,7 +377,9 @@ fn methods(a: &Analysis, d: DefId, with_self: bool) -> Vec<Completion> {
         let Some(ItemSig::Fn(sig)) = types.items.get(m) else {
             continue;
         };
-        if sig.self_param.is_some() == with_self {
+        let def = res.def(*m);
+        let callable = def.is_pub || def.module == here || !matches!(def.kind, DefKind::Method { .. });
+        if sig.self_param.is_some() == with_self && callable {
             let kind = if with_self { "method" } else { "function" };
             out.push(item_with(a, *m, kind, 1));
         }
@@ -263,6 +414,10 @@ fn field_docs(a: &Analysis, d: DefId, name: &str) -> String {
 // ---- names in scope ---------------------------------------------------------
 
 fn scope(a: &Analysis, file: FileId, start: u32) -> Vec<Completion> {
+    // A field's name in a struct literal: the fields not written yet.
+    if let Some(fields) = literal_fields(a, file, start) {
+        return fields;
+    }
     let mut out = Vec::new();
     if let Some(res) = a.res.as_ref() {
         out.extend(locals(a, file, start));
@@ -458,4 +613,83 @@ fn item_with(a: &Analysis, d: DefId, kind: &'static str, group: u8) -> Completio
     let mut c = Completion::new(&def.name, kind, detail, group);
     c.docs = docs(&f.source, it.span.lo as usize);
     c
+}
+
+/// Finds the struct literal whose field name is at `offset`.
+struct LiteralFinder {
+    offset: u32,
+    /// The literal's type expression, and the fields written elsewhere in it.
+    found: Option<(Span, Vec<String>)>,
+}
+
+impl Visitor for LiteralFinder {
+    fn visit_expr(&mut self, e: &Expr) {
+        if let ExprKind::Struct { ty, fields } = &e.kind
+            && fields
+                .iter()
+                .any(|f| f.name.span.lo <= self.offset && self.offset <= f.name.span.hi)
+        {
+            let others = fields
+                .iter()
+                .filter(|f| !(f.name.span.lo <= self.offset && self.offset <= f.name.span.hi))
+                .map(|f| f.name.name.clone())
+                .collect();
+            self.found = Some((ty.span, others));
+        }
+        visit::walk_expr(self, e);
+    }
+}
+
+fn literal_fields(a: &Analysis, file: FileId, offset: u32) -> Option<Vec<Completion>> {
+    let (res, types) = (a.res.as_ref()?, a.types.as_ref()?);
+    let mut f = LiteralFinder { offset, found: None };
+    for item in &a.program.file(file).ast.items {
+        literal_items(&mut f, item);
+    }
+    let (ty, written) = f.found?;
+    let (span, r) = res.name_at(file, ty.hi.saturating_sub(1))?;
+    let (Res::Def(d) | Res::SelfType(d)) = r else {
+        return None;
+    };
+    if span.hi != ty.hi {
+        return None;
+    }
+    let Some(ItemSig::Struct(fields)) = types.items.get(&d) else {
+        return None;
+    };
+    let here = a.program.file(file).module;
+    Some(
+        fields
+            .iter()
+            .filter(|x| !written.contains(&x.name) && (x.is_pub || res.def(d).module == here))
+            .map(|x| {
+                let mut c = Completion::new(&x.name, "field", x.ty.display(res), 0);
+                c.docs = field_docs(a, d, &x.name);
+                c
+            })
+            .collect(),
+    )
+}
+
+fn literal_items(v: &mut LiteralFinder, item: &Item) {
+    match &item.kind {
+        ItemKind::Fn(decl) => v.visit_block(&decl.body),
+        ItemKind::Extend { items, .. } | ItemKind::Trait { items, .. } => {
+            for i in items {
+                literal_items(v, i);
+            }
+        }
+        ItemKind::Const { value, .. } => v.visit_expr(value),
+        ItemKind::System { members, .. } => {
+            for m in members {
+                if let SystemMember::Task(t) = m {
+                    for s in &t.state {
+                        v.visit_expr(&s.value);
+                    }
+                    v.visit_block(&t.body);
+                }
+            }
+        }
+        _ => {}
+    }
 }

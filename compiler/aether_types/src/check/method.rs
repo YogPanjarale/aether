@@ -45,7 +45,40 @@ fn method(recv: Recv, params: &[(&str, Ty)], ret: Ty) -> Method {
     }
 }
 
-const LOG_LEVELS: &[&str] = &["debug", "info", "warn", "error"];
+/// Each ambient service's functions (SPEC 9.4), with how a call looks:
+/// the checker's "its functions are", and editors' completion.
+pub const SERVICE_FUNCTIONS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "log",
+        &[
+            ("debug", "fn debug(\"text {x}\")"),
+            ("info", "fn info(\"text {x}\")"),
+            ("warn", "fn warn(\"text {x}\")"),
+            ("error", "fn error(\"text {x}\")"),
+        ],
+    ),
+    ("clock", &[("now", "fn now() -> Instant")]),
+    ("thread", &[("scope", "fn scope(|s| { s.spawn(|| ...) })")]),
+    ("fault_log", &[("count", "fn count() -> UInt16")]),
+];
+
+/// The functions a built-in type is called with, like `Vec.new()`: for
+/// editors' completion. The checker's own cases are in `associated` and
+/// the `*_new` functions.
+pub fn type_functions(name: &str) -> &'static [(&'static str, &'static str)] {
+    match name {
+        "Vec" | "Ring" | "List" | "Text" | "HashMap" => &[("new", "fn new() -> Self")],
+        "Box" => &[("new", "fn new(x: T) -> Box<T, in heap>")],
+        "Slot" => &[("new", "fn new(x: T) -> Slot<dyn Trait, N>")],
+        "Int8" | "Int16" | "Int32" | "Int64" | "UInt8" | "UInt16" | "UInt32" | "UInt64" | "Int" | "Size" => {
+            &[
+                ("try_from", "fn try_from(x: integer) -> Result<Self, RangeError>"),
+                ("clamp", "fn clamp(x: integer) -> Self"),
+            ]
+        }
+        _ => &[],
+    }
+}
 
 /// A board's pins: SimSat's `pa0` … `pa15` and `pb0` … `pb15`, the
 /// Shrike-Lite's `gpio0` … `gpio29`.
@@ -280,12 +313,11 @@ impl Cx<'_> {
     // ---- services --------------------------------------------------------------
 
     fn service(&mut self, span: Span, service: &str, name: &Ident, args: &[Arg]) -> Ty {
-        let known: &[&str] = match service {
-            "log" => LOG_LEVELS,
-            "clock" => &["now"],
-            "thread" => &["scope"],
-            _ => &["count"],
-        };
+        let known: Vec<&str> = SERVICE_FUNCTIONS
+            .iter()
+            .find(|(s, _)| *s == service)
+            .map(|(_, fs)| fs.iter().map(|(n, _)| *n).collect())
+            .unwrap_or_default();
         if !known.contains(&name.name.as_str()) {
             let names: Vec<String> = known.iter().map(|n| n.to_string()).collect();
             let i = self.error(
@@ -1192,6 +1224,7 @@ impl Builtins<'_> {
             Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear", "iter"],
             Ty::Ring(..) => vec!["push_overwrite", "len", "iter"],
             Ty::Array(..) | Ty::Slice(_) => vec!["len", "iter"],
+            Ty::Iter(_) => super::iter::METHODS.to_vec(),
             Ty::Quantity(_) => vec!["value_in"],
             Ty::Scope => vec!["spawn"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
@@ -1210,6 +1243,51 @@ impl Builtins<'_> {
             },
             _ => vec![],
         }
+    }
+
+    /// The board the program imports, as a type: what `board` is.
+    pub fn board(&self) -> Option<Ty> {
+        aether_resolve::builtins::BOARDS.iter().find_map(|b| {
+            self.res
+                .defs
+                .iter()
+                .position(|d| d.kind == DefKind::Builtin(BuiltinItemKind::Type) && d.name == *b)
+                .map(|i| Ty::Builtin(DefId(i as u32)))
+        })
+    }
+
+    /// A board's peripherals, or a `Gpio`'s pins, with their types'
+    /// names: for editors' completion.
+    pub fn peripherals(&self, t: &Ty) -> Vec<(String, &'static str)> {
+        let Ty::Builtin(id) = t else { return Vec::new() };
+        let name = self.res.def(*id).name.as_str();
+        let board = aether_resolve::builtins::BOARDS
+            .iter()
+            .copied()
+            .find(|b| {
+                self.res
+                    .defs
+                    .iter()
+                    .any(|d| d.kind == DefKind::Builtin(BuiltinItemKind::Type) && d.name == *b)
+            })
+            .unwrap_or("SimSat");
+        if name == "Gpio" {
+            return match board {
+                "ShrikeLite" => (0..30).map(|i| (format!("gpio{i}"), "Pin")).collect(),
+                _ => ["pa", "pb"]
+                    .iter()
+                    .flat_map(|p| (0..16).map(move |i| (format!("{p}{i}"), "Pin")))
+                    .collect(),
+            };
+        }
+        if name != board {
+            return Vec::new();
+        }
+        board_fields(board)
+            .0
+            .iter()
+            .map(|(f, t)| (f.to_string(), *t))
+            .collect()
     }
 
     /// A built-in method's signature as it would be declared, for a hover:

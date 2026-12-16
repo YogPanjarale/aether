@@ -28,11 +28,21 @@ The owner: "sure come to completion as type". Sittings 128 and 129 gave hover an
   - **The extension:** a test of the provider's items, kinds, docs and sort order.
 - **Docs:** SPEC 12.5, the extension's README and the PLAN check-in.
 
+## Fixed after the owner tried it
+
+- **Private members:** `listener.` offered `net.tcp`'s private fields `fd` and `key`. Another module's private fields and `extend` methods are now left out, with a test.
+- **Services and built-in types:** `log.` gave nothing, because services and built-in types have no methods table. The services' functions are now a table, `SERVICE_FUNCTIONS`, shared with the checker's "its functions are"; built-in types' functions (`Vec.new`, `UInt8.clamp`) are listed by `type_functions`. Both are tested.
+- **A sweep of the owner's "list such possible issues, test them and fix":** a probe of 41 cases (`self.`, `Self.`, chains, built-in types' values, tasks' channels, pools, peripherals and state, trait objects and bounds, struct literals, scopes of `for`, `match`, `if let` and closures, shadowing, mid-word, non-ASCII, `web.dom`, comments and strings). It found nine that didn't work, now fixed and tested:
+  - **Traits:** a trait's default methods on a type that implements it (`twice` on a `Square`), and a type parameter's bounds' methods (`t.` with `T: Shape`).
+  - **Struct literals:** a field's name gives the fields not written yet, with or without a partial name.
+  - **Tasks:** a channel gives `tx` and `rx`; `board.` in `owns` gives the board's peripherals, from the checker's board table, now shared through `Builtins`.
+  - **Iterators:** `names.iter().` gives `map`, `filter`, ... `collect_bounded`, from the checker's own list. An iterator can't be kept, so the field form leaves it untyped; an empty answer after `.` is retried with the name as a method call.
+  - **`default`:** offered on a type with `@derive(Default)` or `impl Default`.
+  - **Locals' types:** when an expression's type wasn't recorded, a local's own type is used.
+- **The owner's report:** "`listener.` only gives words that match". The compiler and the installed extension both give `port`, `accept` and `close` there, checked by running the installed extension's provider against the compiler. VS Code was most likely still running 0.3.0, which has no completion, so it fell back to words from the file. A reload loads 0.4.0.
+
 ## Not done
 
-- **Field names in a struct literal** (`Part { ` lists the names in scope, not `at` and `len`).
-- **Methods from a type parameter's bounds** (`x.` where `x: T` and `T: Shape`).
-- **Functions on built-in types** (`UInt8.`, `Vec.`).
 - **Snippets,** such as arguments filled in for a function.
 - **Types of locals in broken code:** after a syntax error such as an unclosed call, locals may be listed without their types.
 
