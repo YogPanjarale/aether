@@ -42,6 +42,9 @@ pub(crate) struct Fx<'a, 'ctx, 'm> {
     scope: Option<inkwell::debug_info::DIScope<'ctx>>,
     /// Its lexical blocks, by [`aether_air::Loc::scope`] less one.
     lexical: Vec<inkwell::debug_info::DIScope<'ctx>>,
+    /// Whether loop steps tick, in a native program: the runtime's
+    /// `aether_rt_ticking`, read once as the function starts.
+    pub ticking: Option<IntValue<'ctx>>,
 }
 
 /// `DW_OP_deref`: the variable is where the stored pointer points.
@@ -84,6 +87,7 @@ pub(crate) fn define(cg: &mut Codegen, index: usize) -> R<()> {
         }),
         scope,
         lexical: Vec::new(),
+        ticking: None,
     };
     if let (Some(sp), Some(d)) = (scope, &fx.cg.dwarf) {
         for s in &f.scopes {

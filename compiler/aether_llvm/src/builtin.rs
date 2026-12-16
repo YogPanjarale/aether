@@ -527,12 +527,67 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                     &[scope.into(), code.into(), env.into(), size.into()],
                 )?;
             }
-            Builtin::Tick => {
+            // A loop step's tick. A web page has no deadlines, so it has
+            // none. A native program ticks only when the runtime says it has
+            // work (`aether_rt_ticking`): a load and a branch at each step,
+            // rather than a call LLVM can't see through. The simulator and
+            // the board preempt at every tick.
+            Builtin::Tick if self.cg.target == aether_air::backend::Target::Wasm32 => {
+                return Ok(Some(self.cg.ctx.bool_type().const_zero()));
+            }
+            Builtin::Tick if self.cg.target != aether_air::backend::Target::Host => {
                 let r = self.rt_int(crate::RT_TICK, &[])?;
                 let stop = self
                     .b
                     .build_int_compare(IntPredicate::NE, r, r.get_type().const_zero(), "")?;
                 return Ok(Some(stop));
+            }
+            Builtin::Tick => {
+                let ctx = self.cg.ctx;
+                let i32t = ctx.i32_type();
+                // Read once as the function starts: one thread runs every
+                // task to completion, so it can't change during a call (a
+                // `par` worker's ticks do nothing). Inside a loop it's then
+                // a value the loop doesn't change, so LLVM can make a copy
+                // of the loop without ticks.
+                let ticking = match self.ticking {
+                    Some(v) => v,
+                    None => {
+                        let flag = match self.cg.module.get_global(crate::RT_TICKING) {
+                            Some(g) => g,
+                            None => {
+                                let g = self.cg.module.add_global(i32t, None, crate::RT_TICKING);
+                                g.set_linkage(inkwell::module::Linkage::External);
+                                g
+                            }
+                        };
+                        let load = self.entry.build_load(i32t, flag.as_pointer_value(), "ticking")?;
+                        let li = load.into_int_value().as_instruction().expect("a load");
+                        li.set_alignment(4).map_err(|e| crate::CgError(e.to_string()))?;
+                        li.set_atomic_ordering(inkwell::AtomicOrdering::Unordered)
+                            .map_err(|e| crate::CgError(e.to_string()))?;
+                        self.ticking = Some(load.into_int_value());
+                        load.into_int_value()
+                    }
+                };
+                let on = self
+                    .b
+                    .build_int_compare(IntPredicate::NE, ticking, i32t.const_zero(), "")?;
+                let from = self.b.get_insert_block().expect("in a block");
+                let call = ctx.append_basic_block(self.fv, "tick");
+                let done = ctx.append_basic_block(self.fv, "ticked");
+                self.b.build_conditional_branch(on, call, done)?;
+                self.b.position_at_end(call);
+                let r = self.rt_int(crate::RT_TICK, &[])?;
+                let late = self
+                    .b
+                    .build_int_compare(IntPredicate::NE, r, r.get_type().const_zero(), "")?;
+                let after = self.b.get_insert_block().expect("in a block");
+                self.b.build_unconditional_branch(done)?;
+                self.b.position_at_end(done);
+                let stop = self.b.build_phi(ctx.bool_type(), "stop")?;
+                stop.add_incoming(&[(&ctx.bool_type().const_zero(), from), (&late, after)]);
+                return Ok(Some(stop.as_basic_value().into_int_value()));
             }
             Builtin::FaultLogCount => {
                 let n = self.rt_int("aether_rt_fault_count", &[])?;

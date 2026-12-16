@@ -1,8 +1,8 @@
 Memory report · system Store · profile native
 
   stack  size
-  serve  64 B
-  total  64 B
+  serve  80 B
+  total  80 B
   (debug build, compiled Aether code only; the runtime's own frames aren't counted)
 
   heaps  limit      when full

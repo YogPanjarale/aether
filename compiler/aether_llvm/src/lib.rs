@@ -144,6 +144,8 @@ pub const RT_RAISE: &str = "aether_rt_raise";
 pub const RT_OWNED_DROP: &str = "aether_rt_owned_drop";
 /// The runtime's preemption point at each loop iteration (`Builtin::Tick`).
 pub const RT_TICK: &str = "aether_rt_tick";
+/// The runtime's flag saying whether a tick has anything to do.
+pub const RT_TICKING: &str = "aether_rt_ticking";
 /// The runtime's cycle count, which compiled code adds to.
 pub const RT_CYCLES: &str = "aether_rt_cycles";
 
@@ -396,8 +398,16 @@ fn optimised<'ctx>(
     let debug_info = opt == OptLevel::Debug && target != Target::Wasm32;
     let module = codegen_for(context, air, machine, name, target, debug_info)?;
     if opt == OptLevel::Release {
+        // Native programs get O3, whose loop unswitching makes a copy of a
+        // loop without ticks (`Builtin::Tick`) that can be vectorised; the
+        // others keep O2's smaller code.
+        let pipeline = if target == Target::Host {
+            "default<O3>"
+        } else {
+            "default<O2>"
+        };
         module
-            .run_passes("default<O2>", machine, PassBuilderOptions::create())
+            .run_passes(pipeline, machine, PassBuilderOptions::create())
             .map_err(|e| backend::Error::new(format!("LLVM optimisation failed: {e}")))?;
     }
     Ok(module)
@@ -541,6 +551,7 @@ pub fn codegen_for<'ctx>(
         vtables: Vec::new(),
         threads: uses_par(air),
         counts_cycles: target != Target::Host,
+        target,
         dwarf: None,
     };
     if debug_info {
@@ -618,6 +629,8 @@ pub(crate) struct Codegen<'ctx, 'm> {
     /// Whether blocks add to the cycle count: not on Linux, where the
     /// clock is real.
     pub counts_cycles: bool,
+    /// What the program is for: a loop step's tick depends on it.
+    pub target: Target,
     /// Debug information, in debug builds (see `dwarf.rs`).
     pub dwarf: Option<dwarf::Dwarf<'ctx>>,
 }

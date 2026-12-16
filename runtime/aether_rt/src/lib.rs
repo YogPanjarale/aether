@@ -464,6 +464,21 @@ pub extern "C" fn aether_rt_clock_now() -> i64 {
     now()
 }
 
+/// Whether [`aether_rt_tick`] has anything to do: compiled code reads
+/// this at each loop step and calls the tick only when it isn't 0, so a
+/// loop that can't be late costs a load and a branch rather than a call
+/// (which also kept LLVM from vectorising it). The simulator and the
+/// RP2040 preempt at ticks, so it's always 1 there. On an operating system
+/// it counts the activations running with a deadline; a web page has no
+/// deadlines.
+#[unsafe(no_mangle)]
+pub static aether_rt_ticking: core::sync::atomic::AtomicU32 =
+    core::sync::atomic::AtomicU32::new(if cfg!(any(feature = "sim", feature = "rp2040")) {
+        1
+    } else {
+        0
+    });
+
 /// The start of each loop iteration: a point where the running task may be
 /// preempted. Returns 1, having raised `TimingFault`, when the activation
 /// has reached its deadline.

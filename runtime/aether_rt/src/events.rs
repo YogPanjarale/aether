@@ -195,13 +195,20 @@ pub fn step() -> Next {
         // Only an operating system has deadlines; a page's tasks run when
         // the page gets to them.
         #[cfg(feature = "os")]
-        {
+        let ticking = {
             sc.deadline = (task.deadline_ns > 0).then(|| at + task.deadline_ns);
-        }
+            if sc.deadline.is_some() {
+                crate::aether_rt_ticking.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+            }
+            sc.deadline.is_some()
+        };
         let ok = activate(task);
         #[cfg(feature = "os")]
         {
             sched().deadline = None;
+            if ticking {
+                crate::aether_rt_ticking.fetch_sub(1, core::sync::atomic::Ordering::Relaxed);
+            }
         }
         if !ok {
             sched().stopped = true;

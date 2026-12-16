@@ -443,5 +443,7 @@ AIR stays in every case: every target depends on it.
   - **Left:** completion, next.
 - **Sitting 129 (developer experience):** hover for built-in methods (their signatures), fields, keywords and built-in types; go to definition for fields.
 - **Sitting 130 (developer experience):** completion as you type. `aether query complete` (SPEC 12.5) lists members after `.` and the names in scope elsewhere, on half-typed code; the extension (0.4.0) shows them.
-  - **Left:** field names in a struct literal, and methods from a type parameter's bounds. With that, the dev-tooling work the owner asked for is done; the C, Rust and Aether benchmarks for the README come next.
+  - **Left:** snippets. Struct literals and bounds were done after the owner's review, in the same sitting.
+- **Sitting 131 (benchmarks, asked for by the owner):** `bench/`: four programs in Aether, C and Rust with a runner that checks their answers agree and times them. Profiling them showed every loop step called into the runtime; native programs now test a flag read once per function, and get O3. Loops in tasks without a deadline ran up to 30 times faster.
+  - **Left:** `HashMap` is about three times slower than Rust's: it hashes and compares through function pointers into the runtime.
 
