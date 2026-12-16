@@ -37,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # system: under WSL, loading a program from the Windows drive (`/mnt/...`)
 # added about 20 ms to each run of a 6.7 MB Aether program.
 OUT = os.environ.get("BENCH_OUT", os.path.join(tempfile.gettempdir(), "aether-bench"))
-BENCHES = ["sieve", "mandelbrot", "collatz", "hashmap"]
+BENCHES = ["sieve", "mandelbrot", "collatz", "hashmap", "appendlog"]
 
 
 def aether():
@@ -137,12 +137,12 @@ def answer(stdout):
 TIME = "/usr/bin/time"
 
 
-def run(cmd):
+def run(cmd, cwd):
     """(seconds, stdout, peak resident memory in bytes, or None) of one run."""
     with tempfile.NamedTemporaryFile("r") as mem:
         measure = [TIME, "-f", "%M", "-o", mem.name] if os.path.exists(TIME) else []
         start = time.perf_counter()
-        r = subprocess.run(measure + cmd, capture_output=True, text=True)
+        r = subprocess.run(measure + cmd, capture_output=True, text=True, cwd=cwd)
         elapsed = time.perf_counter() - start
         if r.returncode != 0:
             sys.exit(f"{cmd} exited with {r.returncode}: {r.stderr}")
@@ -150,20 +150,21 @@ def run(cmd):
     return elapsed, r.stdout, int(kib.splitlines()[-1]) * 1024 if measure and kib else None
 
 
-def timed(programs, runs, slow_runs):
+def timed(programs, runs, slow_runs, cwd):
     """{language: (median seconds, answer, median peak memory)}. The languages take turns, run
-    by run, so a busy moment slows them all rather than one."""
+    by run, so a busy moment slows them all rather than one. Programs run
+    in `cwd`, where those that write files write them."""
     times = {lang: [] for lang in programs}
     memory = {lang: [] for lang in programs}
     answers = {}
     for lang, (cmd, slow) in programs.items():  # warm-up, which also gets the answer
         if not slow:
-            answers[lang] = answer(run(cmd)[1])
+            answers[lang] = answer(run(cmd, cwd)[1])
     for i in range(max(runs, slow_runs)):
         for lang, (cmd, slow) in programs.items():
             if i >= (slow_runs if slow else runs):
                 continue
-            elapsed, out, peak = run(cmd)
+            elapsed, out, peak = run(cmd, cwd)
             times[lang].append(elapsed)
             memory[lang].append(peak)
             answers.setdefault(lang, answer(out))
@@ -185,7 +186,7 @@ def main():
     rows = []
     for bench in BENCHES:
         programs = build(bench, langs)
-        results = timed(programs, runs, slow_runs)
+        results = timed(programs, runs, slow_runs, os.path.join(OUT, bench))
         answers = {a for _, a, _ in results.values()}
         if len(answers) != 1:
             sys.exit(f"{bench}: the answers differ: {results}")

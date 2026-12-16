@@ -1,6 +1,6 @@
 # Benchmarks: Aether against C, Rust, Go, Java, JavaScript and Python
 
-Four small programs, each written the same way in Aether, C, Rust, Go, Java, JavaScript and Python. They do the same work and print the same answer, and `run.py` checks that the answers agree before it reports any times. Languages whose tools aren't installed are skipped.
+Five small programs, each written the same way in Aether, C, Rust, Go, Java, JavaScript and Python. They do the same work and print the same answer, and `run.py` checks that the answers agree before it reports any times. Languages whose tools aren't installed are skipped.
 
 ```sh
 cargo build-os                 # the runtime native Aether programs link with
@@ -15,6 +15,7 @@ python3 bench/chart.py         # redraw time.svg and memory.svg from RESULTS.md
 | `mandelbrot` | Counts the points of a 1000 × 1000 grid that stay in the Mandelbrot set for 50 iterations | `Float64` arithmetic and a call per point |
 | `collatz` | Finds the start below 3,000,000 with the longest Collatz chain | 64-bit integer division and multiplication |
 | `hashmap` | Inserts 1,000,000 keys into a hash map, then looks each one up | The map and its allocator: each language's own map (Aether's `HashMap` in a declared heap; no C version) |
+| `appendlog` | Appends 20,000 records of 64 bytes to a new file, with an `fsync` after every 100 | A database's write path: file writes and syncs (group commit). Most of the time is the disk's |
 
 ## What the numbers include
 

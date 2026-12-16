@@ -1741,6 +1741,7 @@ passes.close()
 
   `Error` is `NotFound`, `PermissionDenied` or `Failed` (anything else, or a closed file). `File` is a `Copy` handle, closed only by `close()`.
 - **Blocking, for now:** the functions are `async`, but each call finishes before it returns: a regular file is always ready to `epoll`, and a local read or write is short. The guide's `io_uring` backend, with buffers moved into the operation, is for later.
+- **System calls:** `append` is one write and one `lseek` for a file opened with `Append`, whose position after the write is its length (from sitting 132; it asked for the length with `fstat` before). For a file opened with `Write`, it still asks for the length.
 - **The same results on both platforms:** a test runs `compiler/aether/tests/files.ae` in a temporary directory on the simulator and on Linux.
 - **Not yet:** directories, metadata other than the size, renaming, and file names that aren't UTF-8. Durability came in sittings 95–96 (E.15).
 

@@ -12,6 +12,7 @@ extern "rt" {
     fn fs_read(file: Int32, buf: &var [UInt8]) -> Int64
     fn fs_read_at(file: Int32, buf: &var [UInt8], offset: UInt64) -> Int64
     fn fs_write(file: Int32, bytes: &[UInt8]) -> Int64
+    fn fs_append(file: Int32, bytes: &[UInt8]) -> Int64
     fn fs_write_str(file: Int32, text: Str) -> Int64
     fn fs_size(file: Int32) -> Int64
     fn fs_sync(file: Int32) -> Int64
@@ -143,12 +144,12 @@ extend File {
     /// Writes all of `bytes`, as `write`, and says so with a `Pending`:
     /// written, but not yet durable.
     pub async fn append(&self, bytes: &[UInt8]) -> Result<Pending, Error> {
-        let n = fs_write(self.handle, bytes)
-        if n < 0 {
-            return Err(error(n))
+        // The file's length after the write, from its position.
+        let end = fs_append(self.handle, bytes)
+        if end < 0 {
+            return Err(error(end))
         }
-        let end = self.size().await?
-        Ok(Pending { handle: self.handle, end: end })
+        Ok(Pending { handle: self.handle, end: UInt64.clamp(end) })
     }
 
     /// `append` for text, as UTF-8.

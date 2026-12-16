@@ -1,0 +1,45 @@
+// Appends 20,000 records of 64 bytes to `appendlog.dat`, syncing the file
+// to disk after every 100 (group commit), then prints the record count and
+// the file's size. The file is removed first, so every run starts empty.
+
+import io.fs
+
+const RECORDS: UInt32 = 20000
+const BATCH: UInt32 = 100
+
+@profile(native)
+system AppendLog {
+    async task run {
+        let _ = fs.remove("appendlog.dat").await
+        let file = match fs.open("appendlog.dat", fs.Access.Append).await {
+            Ok(f) => f,
+            Err(e) => {
+                log.error("open: {e:?}")
+                return
+            }
+        }
+        var record: [UInt8; 64] = [0; 64]
+        var i: UInt32 = 0
+        while i < RECORDS bound 20000 {
+            record[0] = UInt8.clamp(i & 255)
+            record[1] = UInt8.clamp((i >> 8) & 255)
+            if let Err(e) = file.append(&record).await {
+                log.error("append: {e:?}")
+                return
+            }
+            i += 1
+            if i % BATCH == 0 {
+                if let Err(e) = file.sync().await {
+                    log.error("sync: {e:?}")
+                    return
+                }
+            }
+        }
+        let size = match file.size().await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        file.close()
+        log.info("{i} {size}")
+    }
+}

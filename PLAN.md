@@ -446,4 +446,6 @@ AIR stays in every case: every target depends on it.
   - **Left:** snippets. Struct literals and bounds were done after the owner's review, in the same sitting.
 - **Sitting 131 (benchmarks, asked for by the owner):** `bench/`: four programs in Aether, C and Rust with a runner that checks their answers agree and times them. Profiling them showed every loop step called into the runtime; native programs now test a flag read once per function, and get O3. Loops in tasks without a deadline ran up to 30 times faster.
   - **Left:** `bench/hashmap` is about 1.8 times slower than Rust's. Each lookup is a call into the runtime, which hashes and compares through function pointers; generating the probe in the compiler would remove those calls.
+- **Sitting 132 (server benchmarks, asked for by the owner):** `bench/appendlog`, a database's write path, in all seven languages. `append` dropped its `fstat` for files opened to append, which halved the cost of an unsynced append. The TCP benchmarks need per-connection tasks first: an Aether program serves only as many connections at once as it declares tasks.
+  - **Left:** the guide's `TaskGroup` with `spawn` (and `bind_reuse_port`), then TCP echo and a key-value server at many connections; a blocking channel `send` for the in-process queue benchmark.
 

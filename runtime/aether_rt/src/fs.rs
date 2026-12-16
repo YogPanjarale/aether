@@ -23,8 +23,14 @@ pub const PERMISSION_DENIED: i64 = -3;
 /// Anything else, such as a closed handle.
 pub const FAILED: i64 = -5;
 
+/// An open file, and whether it was opened to append.
+struct Open {
+    file: File,
+    appends: bool,
+}
+
 /// The open files; a closed one leaves `None`, reused by the next open.
-static FILES: Mutex<Vec<Option<File>>> = Mutex::new(Vec::new());
+static FILES: Mutex<Vec<Option<Open>>> = Mutex::new(Vec::new());
 
 fn code(e: &std::io::Error) -> i64 {
     match e.kind() {
@@ -36,11 +42,15 @@ fn code(e: &std::io::Error) -> i64 {
 
 /// `f(file)` for handle `h`, or [`FAILED`] if it isn't open.
 fn with(h: i32, f: impl FnOnce(&mut File) -> std::io::Result<i64>) -> i64 {
+    with_open(h, |o| f(&mut o.file))
+}
+
+fn with_open(h: i32, f: impl FnOnce(&mut Open) -> std::io::Result<i64>) -> i64 {
     let Ok(mut files) = FILES.lock() else {
         return FAILED;
     };
     match files.get_mut(h as usize).and_then(Option::as_mut) {
-        Some(file) => f(file).unwrap_or_else(|e| code(&e)),
+        Some(open) => f(open).unwrap_or_else(|e| code(&e)),
         None => FAILED,
     }
 }
@@ -70,7 +80,10 @@ pub extern "C" fn aether_rt_fs_open(ptr: *const u8, len: i64, access: u32) -> i3
         _ => o.read(true).append(true).create(true),
     };
     let file = match o.open(path) {
-        Ok(f) => f,
+        Ok(f) => Open {
+            file: f,
+            appends: access >= 2,
+        },
         Err(e) => return code(&e) as i32,
     };
     let Ok(mut files) = FILES.lock() else {
@@ -119,6 +132,23 @@ pub extern "C" fn aether_rt_fs_read_at(h: i32, buf: *mut u8, len: i64, offset: u
 pub extern "C" fn aether_rt_fs_write(h: i32, bytes: *const u8, len: i64) -> i64 {
     let bytes = text(bytes, len);
     with(h, |f| f.write_all(bytes).map(|()| bytes.len() as i64))
+}
+
+/// Writes all of `bytes`, as [`aether_rt_fs_write`], and gives the file's
+/// length just after them, or an error code. For a file opened to append
+/// that's its position, where `O_APPEND` leaves it: `lseek` costs less
+/// than asking for the length with `fstat`, which other files need.
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_fs_append(h: i32, bytes: *const u8, len: i64) -> i64 {
+    let bytes = text(bytes, len);
+    with_open(h, |o| {
+        o.file.write_all(bytes)?;
+        if o.appends {
+            o.file.stream_position().map(|p| p as i64)
+        } else {
+            o.file.metadata().map(|m| m.len() as i64)
+        }
+    })
 }
 
 /// Writes all of a string: as [`aether_rt_fs_write`].
