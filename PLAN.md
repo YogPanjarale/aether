@@ -445,5 +445,5 @@ AIR stays in every case: every target depends on it.
 - **Sitting 130 (developer experience):** completion as you type. `aether query complete` (SPEC 12.5) lists members after `.` and the names in scope elsewhere, on half-typed code; the extension (0.4.0) shows them.
   - **Left:** snippets. Struct literals and bounds were done after the owner's review, in the same sitting.
 - **Sitting 131 (benchmarks, asked for by the owner):** `bench/`: four programs in Aether, C and Rust with a runner that checks their answers agree and times them. Profiling them showed every loop step called into the runtime; native programs now test a flag read once per function, and get O3. Loops in tasks without a deadline ran up to 30 times faster.
-  - **Left:** `HashMap` is about three times slower than Rust's: it hashes and compares through function pointers into the runtime.
+  - **Left:** `HashMap` is about 2.4 times slower than Rust's, after growing its index at half full: it hashes and compares through function pointers into the runtime.
 

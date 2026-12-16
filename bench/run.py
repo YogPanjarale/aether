@@ -6,7 +6,9 @@ same answer, and times them.
 
 Aether is built with `aether build --release`, C with `gcc -O2`, Rust with
 `rustc -O`. Each program runs `--runs` times (default 5) after one warm-up
-run; the table shows the median wall time, start-up included. `--write`
+run, the languages taking turns; the table shows the median wall time,
+start-up included. Programs are built in `$BENCH_OUT` (default: the
+system's temporary directory), not on a WSL drive mount. `--write`
 also saves the table to bench/RESULTS.md.
 
 The compiler is `$AETHER`, or `aether` on the path, or the debug build in
@@ -21,10 +23,14 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "target")
+# Programs are built outside the repository, on the machine's own file
+# system: under WSL, loading a program from the Windows drive (`/mnt/...`)
+# added about 20 ms to each run of a 6.7 MB Aether program.
+OUT = os.environ.get("BENCH_OUT", os.path.join(tempfile.gettempdir(), "aether-bench"))
 BENCHES = ["sieve", "mandelbrot", "collatz", "hashmap"]
 
 
@@ -70,14 +76,19 @@ def answer(stdout):
     return re.sub(r"^\[[^\]]*\] info \w+: ", "", line)
 
 
-def timed(program, runs):
-    subprocess.run([program], check=True, capture_output=True)  # warm-up
-    times = []
+def timed(programs, runs):
+    """{language: (median seconds, answer)}. The languages take turns, run
+    by run, so a busy moment slows them all rather than one."""
+    times = {lang: [] for lang in programs}
+    answers = {}
+    for lang, p in programs.items():  # warm-up
+        answers[lang] = answer(subprocess.run([p], check=True, capture_output=True, text=True).stdout)
     for _ in range(runs):
-        start = time.perf_counter()
-        out = subprocess.run([program], check=True, capture_output=True, text=True)
-        times.append(time.perf_counter() - start)
-    return statistics.median(times), answer(out.stdout)
+        for lang, p in programs.items():
+            start = time.perf_counter()
+            subprocess.run([p], check=True, capture_output=True)
+            times[lang].append(time.perf_counter() - start)
+    return {lang: (statistics.median(times[lang]), answers[lang]) for lang in programs}
 
 
 def main():
@@ -85,7 +96,7 @@ def main():
     rows = []
     for bench in BENCHES:
         programs = build(bench)
-        results = {lang: timed(p, runs) for lang, p in programs.items()}
+        results = timed(programs, runs)
         answers = {a for _, a in results.values()}
         if len(answers) != 1:
             sys.exit(f"{bench}: the answers differ: {results}")

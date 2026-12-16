@@ -17,8 +17,13 @@ The owner: "work on the benchmarking and stuff ... do profiling and stuff too". 
   - **Web pages:** they have no deadlines, so their loops don't tick at all. Their module got 0.3 KiB smaller, and the web demo's recording is updated.
   - **Simulator and RP2040:** they still call the tick at every step, since it preempts there. A first version used the flag on the RP2040 too, and the Cortex-M0+ build needed `__atomic_load_4`, which doesn't exist there; the tests caught it.
   - **O3:** native release builds use LLVM's `default<O3>`, whose loop unswitching makes a copy of a loop without the tick test. Other targets keep O2 for size.
-- **Results** (medians of 10 runs, `bench/RESULTS.md`): sieve 73 ms (C 44, Rust 43), mandelbrot 81 ms (61, 71), collatz 901 ms (867, 641), hashmap 730 ms (Rust 251).
+- **First results,** in the first commit (medians of 10 runs, built on `/mnt/d`; see below): sieve 73 ms (C 44, Rust 43), mandelbrot 81 ms (61, 71), collatz 901 ms (867, 641), hashmap 730 ms (Rust 251).
   - **Before the fix,** the same programs took 2.3 s, 0.55 s and 14.6 s in single runs. Separate runs in this WSL2 session vary by 10 to 40%, so the table is a rough guide.
+- **Two more findings, after the first commit:**
+  - **Start-up:** Aether's numbers carried about 20 ms that weren't Aether's. An Aether hello world took 22 ms from start to exit, against 1.6 ms for Rust's. A preloaded library stamping the clock at the first constructor and the last destructor put the time before the program started: loading the 6.7 MB binary from `/mnt/d`, WSL's mount of the Windows drive. From `/tmp` it takes about 2 ms, as Rust's does. `run.py` now builds in the system's temporary directory (`$BENCH_OUT`).
+  - **`HashMap`:** probing stopped at 7/8 full. Growing at half full made `bench/hashmap` about 30% faster in interleaved runs (median 730 → 496 ms) and costs a larger index (4 bytes per slot, twice the slots). SPEC E.6 says so.
+  - **The runner** now alternates languages run by run, so a busy moment slows them all. Separate runs of the runner still differ by 10 to 30%, the hashmap most.
+- **Final numbers** (medians of 15 runs, `bench/RESULTS.md`): sieve 47 ms (C 33, Rust 28), mandelbrot 56 ms (54, 55), collatz 860 ms (877, 627), hashmap 679 ms (Rust 282).
 - **Tests:** the whole suite (555) passes. A debug build's stack report for one native test grew from 64 to 80 bytes, with the extra block per tick; the recording is updated.
 
 ## Decided
@@ -28,6 +33,6 @@ The owner: "work on the benchmarking and stuff ... do profiling and stuff too". 
 
 ## Not done
 
-- **`HashMap`** is about 3× slower than Rust's. Each hash and comparison is a call through a function pointer from the runtime into compiled code, and the runtime can't be inlined. Generating each map type's probing code in the compiler would fix it.
+- **`HashMap`** is still about 2.4× slower than Rust's. Each hash and comparison is a call through a function pointer from the runtime into compiled code, and the runtime can't be inlined. Generating each map type's probing code in the compiler would fix it.
 - **Real-time tasks on Linux** with a deadline still call the tick at every loop step, which keeps their loops from being vectorised. Checking every N steps, or a timer that sets the flag, would bound that cost.
 - **A C `hashmap`** would need a hand-written table, which wouldn't compare like for like.

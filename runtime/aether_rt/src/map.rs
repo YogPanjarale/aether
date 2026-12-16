@@ -103,8 +103,9 @@ impl Map {
             self.entries = p;
             self.cap = cap;
         }
-        // At most 7/8 of the slots are used.
-        if (self.len + 1) * 8 > self.slots * 7 {
+        // At most half the slots are used, which keeps probe runs short:
+        // at 7/8, `bench/hashmap` took 15 to 45% longer in repeated runs.
+        if (self.len + 1) * 2 > self.slots {
             let slots = if self.slots == 0 { 8 } else { self.slots() * 2 };
             let fresh = unsafe { aether_rt_heap_grow(heap, core::ptr::null_mut(), 0, (slots * 4) as u64, 4) };
             if fresh.is_null() {

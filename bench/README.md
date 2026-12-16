@@ -16,8 +16,9 @@ python3 bench/run.py           # build, check and time; add --write to save RESU
 
 ## What the numbers include
 
-- **Builds:** Aether with `aether build --release` (LLVM's `default<O2>` pipeline), C with `gcc -O2`, Rust with `rustc -O`.
-- **Times:** wall time of the whole process, start-up included, as the median of several runs after a warm-up. Aether's runtime starts its scheduler before the task runs; C and Rust start nothing.
-- **Safety checks:** Aether checks integer overflow and array bounds at run time, always. Rust checks bounds but not overflow in a release build; C checks neither. Each Aether loop step also reads a flag that says whether the runtime needs a tick, for deadlines.
+- **Builds:** Aether with `aether build --release` (LLVM's `default<O3>` pipeline for native programs), C with `gcc -O2`, Rust with `rustc -O`.
+- **Times:** wall time of the whole process, start-up included, as the median of several runs after a warm-up, with the languages taking turns. Aether's runtime starts its scheduler before the task runs; C and Rust start nothing. Starting an Aether program and stopping it takes about 2 ms, as a Rust one does.
+- **Where they're built:** in `$BENCH_OUT`, by default the system's temporary directory. Under WSL, a program run from the Windows drive (`/mnt/...`) loaded about 20 ms more slowly, which a first version of these numbers included.
+- **Safety checks:** Aether checks integer overflow and array bounds at run time, always. Rust checks bounds but not overflow in a release build; C checks neither. Each Aether loop step also tests a flag, read once per function, that says whether the runtime needs a tick for deadlines (SPEC E.10).
 - **Results:** `RESULTS.md` has the last saved run, with the machine and compiler versions. Small differences between runs are noise; the numbers are a rough guide to where Aether stands, not a ranking.
 - **Not covered:** programs with real-time tasks. Their loops call into the runtime at each step, to preempt and check deadlines. These benchmarks run one async task with no deadline.

@@ -1525,7 +1525,7 @@ let _ = stock.insert(Sku { shop: 1, item: 42 }, 10)
 
 - **Iteration:** `for e in &map` gives `&(K, V)`, in insertion order. Removing an entry moves the last one into its place.
 - **Growing:** `insert` produces `alloc(h)`. When the heap can't grow the map, the map is unchanged, and the entry is dropped (`raise`, then `MemoryFault.Exhausted`) or given back (`error`).
-- **The table:** entries are kept in insertion order, with an index probed linearly from the key's hash and at most 7/8 full. This isn't the guide's Swiss table. The hash is fixed (not seeded), so a program that takes keys from untrusted input can be slowed by keys chosen to collide.
+- **The table:** entries are kept in insertion order, with an index probed linearly from the key's hash and at most half full (7/8 before sitting 131). This isn't the guide's Swiss table. The hash is fixed (not seeded), so a program that takes keys from untrusted input can be slowed by keys chosen to collide.
 - **Not yet:** `HashSet`, `entry()`, `get` for values that aren't `Copy`, `new_in`, and a seeded hash.
 
 ### E.7 `@default_alloc`
