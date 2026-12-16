@@ -57,6 +57,8 @@ pub enum TokenKind {
     /// A number with a unit symbol, such as `100 ms` (SPEC.md 2.4).
     Quantity(Number, &'static Unit),
     Str(String),
+    /// `b"GET\r\n"`: ASCII and `\xNN` bytes (SPEC 2.5).
+    Bytes(Vec<u8>),
     Char(char),
     /// The text of a `///` comment, without the slashes and one leading space.
     DocComment(String),
@@ -120,6 +122,7 @@ impl TokenKind {
             TokenKind::Number(_) => "a number".into(),
             TokenKind::Quantity(_, u) => format!("a quantity in `{}`", u.symbol),
             TokenKind::Str(_) => "a string".into(),
+            TokenKind::Bytes(_) => "a byte string".into(),
             TokenKind::Char(_) => "a character".into(),
             TokenKind::DocComment(_) => "a doc comment".into(),
             TokenKind::Newline => "end of line".into(),

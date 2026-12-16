@@ -1,0 +1,31 @@
+error[E0103]: a byte string holds ASCII and `\x` escapes
+ --> tests/ui/lex/byte-strings.ae:4:25
+  |
+4 | const A: [UInt8; 2] = b"é"
+  |                         ^ not ASCII
+  |
+help: write its bytes as escapes, such as `\xc3\xa9` for `é` in UTF-8
+
+error[E0103]: invalid byte escape
+ --> tests/ui/lex/byte-strings.ae:5:25
+  |
+5 | const B: [UInt8; 1] = b"\xg1"
+  |                         ^^ expected two hex digits after `\x`
+  |
+help: write a byte as `\x0a`
+
+error[E0103]: a byte string holds ASCII and `\x` escapes
+ --> tests/ui/lex/byte-strings.ae:6:25
+  |
+6 | const D: [UInt8; 2] = b"\u{e9}"
+  |                         ^^^^^^ not ASCII
+  |
+help: write its bytes as escapes, such as `\xc3\xa9` for `é` in UTF-8
+
+error[E0103]: unterminated byte string
+ --> tests/ui/lex/byte-strings.ae:7:23
+  |
+7 | const C: [UInt8; 1] = b"open
+  |                       ^^ this byte string has no closing `"`
+  |
+help: strings end on the line they start

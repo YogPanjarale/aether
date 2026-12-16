@@ -757,6 +757,14 @@ impl Cx<'_> {
     fn builtin_method(&self, t: &Ty, name: &str) -> Option<Method> {
         let unit = Ty::unit();
         Some(match (t, name) {
+            // Asking an option or a result which it holds (SPEC 4).
+            (Ty::Option(_), "is_some" | "is_none") | (Ty::Result(..), "is_ok" | "is_err") => {
+                method(Recv::Ref, &[], Ty::Bool)
+            }
+            // The value, or `default` in its place.
+            (Ty::Option(x) | Ty::Result(x, _), "unwrap_or") => {
+                method(Recv::Value, &[("default", (**x).clone())], (**x).clone())
+            }
             (Ty::Vec(x, _), "push") => method(
                 Recv::RefVar,
                 &[("x", (**x).clone())],
@@ -919,7 +927,8 @@ impl Cx<'_> {
             Ty::Scope => vec!["spawn"],
             Ty::Float(_) => vec!["round", "floor", "ceil", "abs", "sqrt", "sin", "cos"],
             Ty::Adt(id, _) if self.res.def(*id).kind == DefKind::Packet => vec!["encode"],
-            Ty::Result(..) | Ty::Option(_) => vec!["or_raise"],
+            Ty::Result(..) => vec!["is_ok", "is_err", "unwrap_or", "or_raise"],
+            Ty::Option(_) => vec!["is_some", "is_none", "unwrap_or", "or_raise"],
             Ty::Pool(..) => vec!["take"],
             Ty::Endpoint { rx: false, .. } => vec!["send", "try_send"],
             Ty::Endpoint { rx: true, .. } => vec!["recv", "try_recv", "drain", "take"],

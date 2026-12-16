@@ -889,6 +889,10 @@ impl Eval<'_> {
             ExprKind::Bool(b) => Some((Value::Bool(*b), Ty::Bool)),
             ExprKind::Char(c) => Some((Value::Char(*c), Ty::Char)),
             ExprKind::Str(s) => Some((Value::Str(s.clone()), Ty::Str)),
+            ExprKind::Bytes(b) => Some((
+                Value::Array(b.iter().map(|&x| Value::Int(i128::from(x))).collect()),
+                Ty::Array(Box::new(Ty::Int(IntTy::U8)), Const::Value(b.len() as i128)),
+            )),
             ExprKind::Paren(x) => self.eval(file, x, expected),
             ExprKind::Name(id) => match self.res.get(file, id.span) {
                 Some(Res::Def(d)) if self.res.def(d).kind == DefKind::Const => {

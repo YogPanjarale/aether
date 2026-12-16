@@ -580,6 +580,7 @@ impl<'a> Mv<'a> {
             ExprKind::Number(_)
             | ExprKind::Quantity(..)
             | ExprKind::Str(_)
+            | ExprKind::Bytes(_)
             | ExprKind::Char(_)
             | ExprKind::Bool(_)
             | ExprKind::Name(_)

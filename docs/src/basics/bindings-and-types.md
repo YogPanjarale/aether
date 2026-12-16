@@ -58,6 +58,7 @@ let d = a.checked_add(10)       // None
 | `Str` | `"nominal"` | A borrowed, immutable string slice; literals live in flash |
 | `String<N>` | `String<32>.new()` | An owned string with a fixed capacity of `N` bytes |
 | `[T; N]` | `[0; 64]` | A fixed-size array |
+| `[UInt8; N]` | `b"PING\r\n"` | A byte string: ASCII and `\xNN` escapes, as an array of bytes |
 | `&[T]` | `&buffer[0..8]` | A borrowed slice |
 | `(A, B)` | `(1, true)` | A tuple |
 | `()` | `()` | The unit type, returned by functions with no result |

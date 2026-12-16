@@ -75,6 +75,7 @@ pub fn expr(e: &Expr) -> String {
         ExprKind::Number(n) => number(*n),
         ExprKind::Quantity(n, u) => format!("{}{}", number(*n), u.symbol),
         ExprKind::Str(s) => format!("{s:?}"),
+        ExprKind::Bytes(b) => format!("b{:?}", String::from_utf8_lossy(b)),
         ExprKind::Char(c) => format!("{c:?}"),
         ExprKind::Bool(b) => b.to_string(),
         ExprKind::Name(i) => i.name.clone(),

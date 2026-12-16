@@ -91,21 +91,21 @@ fn parse(buf: &[UInt8]) -> Parsed {
     Parsed.Complete(cmd)
 }
 
-const PING: [Char; 4] = ['P', 'I', 'N', 'G']
-const SET: [Char; 3] = ['S', 'E', 'T']
-const GET: [Char; 3] = ['G', 'E', 'T']
-const DEL: [Char; 3] = ['D', 'E', 'L']
-const EXISTS: [Char; 6] = ['E', 'X', 'I', 'S', 'T', 'S']
-const DBSIZE: [Char; 6] = ['D', 'B', 'S', 'I', 'Z', 'E']
-const COMMAND: [Char; 7] = ['C', 'O', 'M', 'M', 'A', 'N', 'D']
+const PING: [UInt8; 4] = b"PING"
+const SET: [UInt8; 3] = b"SET"
+const GET: [UInt8; 3] = b"GET"
+const DEL: [UInt8; 3] = b"DEL"
+const EXISTS: [UInt8; 6] = b"EXISTS"
+const DBSIZE: [UInt8; 6] = b"DBSIZE"
+const COMMAND: [UInt8; 7] = b"COMMAND"
 
 /// Whether the argument is `name`, in any case.
-fn is(buf: &[UInt8], p: Part, name: &[Char]) -> Bool {
+fn is(buf: &[UInt8], p: Part, name: &[UInt8]) -> Bool {
     if p.len != name.len() { return false }
     for i in 0..p.len {
         var b = buf[p.at + i]
         if b >= 97 and b <= 122 { b = b - 32 }    // lower case to upper
-        if (b as UInt32) != (name[i] as UInt32) { return false }
+        if b != name[i] { return false }
     }
     true
 }
@@ -165,10 +165,7 @@ fn run(store: &var HashMap<Key, Value, in main>, buf: &[UInt8], cmd: Command) ->
         if is(buf, name, &EXISTS) {
             return Answer.Integer(if store.contains_key(&k) { 1 } else { 0 })
         }
-        return match store.remove(&k) {
-            Some(_) => Answer.Integer(1),
-            None => Answer.Integer(0),
-        }
+        return Answer.Integer(if store.remove(&k).is_some() { 1 } else { 0 })
     }
     Answer.Line("-ERR unknown command\r\n")
 }
@@ -248,7 +245,7 @@ system Kv {
                                 conn.write_all(&r.bytes[0..r.len]).await
                             },
                         }
-                        if let Err(_) = sent { open = false }
+                        if sent.is_err() { open = false }
                         // Move what's left to the front.
                         for i in cmd.end..have { buf[i - cmd.end] = buf[i] }
                         have = have - cmd.end

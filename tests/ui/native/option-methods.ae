@@ -1,0 +1,43 @@
+//@ run-pass
+//@ run-for: 30ms
+// `is_some`, `is_none`, `is_ok`, `is_err` and `unwrap_or` (SPEC 4). The
+// first four borrow; `unwrap_or` takes the option or result and the
+// default, and drops whichever it doesn't give back. With lists in a small
+// heap, anything dropped twice or never would show by the third
+// activation.
+
+fn half(n: Int32) -> Result<Int32, Str> {
+    if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
+}
+
+fn list(n: Int32) -> List<Int32, in main> {
+    var l: List<Int32, in main> = List.new()
+    l.push(n)
+    l
+}
+
+@profile(native)
+system Opt {
+    heap main: Heap<limit = 128 B, exhausted = raise>
+
+    task t every 10 ms priority 3 {
+        let some: Option<Int32> = Some(4)
+        let none: Option<Int32> = None
+        let a = some.is_some()
+        let b = none.is_none()
+        let c = half(4).is_ok()
+        let d = half(3).is_err()
+        let x = none.unwrap_or(9)
+        let y = some.unwrap_or(9)
+        let z = half(3).unwrap_or(-1)
+        log.info("{a} {b} {c} {d} {x} {y} {z}")
+
+        let full: Option<List<Int32, in main>> = Some(list(1))
+        let empty: Option<List<Int32, in main>> = None
+        let p = full.is_some()
+        let kept = full.unwrap_or(list(2))
+        let other = empty.unwrap_or(list(3))
+        let n = kept.len() + other.len()
+        log.info("{p} {n}")
+    }
+}

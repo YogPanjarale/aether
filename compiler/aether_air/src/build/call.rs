@@ -714,6 +714,25 @@ impl Fb<'_, '_> {
                 self.or_raise(dest, receiver, args);
                 return;
             }
+            (SrcTy::Option(_), "is_some" | "is_none") | (SrcTy::Result(..), "is_ok" | "is_err") => {
+                // `Some` is variant 1 of an option, `Ok` variant 0 of a
+                // result.
+                let r = self.place(receiver);
+                let want = i128::from(matches!(m, "is_some" | "is_err"));
+                let d = self.temp(Ty::Int(IntTy::U32));
+                self.assign(Place::local(d), Rvalue::Variant(r));
+                let rv = Rvalue::Binary(
+                    BinOp::Eq,
+                    Operand::Copy(Place::local(d)),
+                    Operand::Const(Const::Int(want, IntTy::U32)),
+                );
+                self.assign(dest, rv);
+                return;
+            }
+            (SrcTy::Result(..) | SrcTy::Option(_), "unwrap_or") => {
+                self.unwrap_or(dest, receiver, args);
+                return;
+            }
             (SrcTy::Float(_), "abs" | "sqrt" | "sin" | "cos") => {
                 let op = match m {
                     "abs" => UnOp::Abs,
@@ -966,6 +985,35 @@ impl Fb<'_, '_> {
         self.switch_to(ok);
         let v = self.use_place(r.project(Proj::Variant(good)).field(0));
         self.assign(dest, Rvalue::Use(v));
+    }
+
+    /// `x.unwrap_or(default)`: the `Ok` or `Some` value, or `default`.
+    /// The default waits in a temporary, which the scope drops if it isn't
+    /// used.
+    fn unwrap_or(&mut self, dest: Place, receiver: &Expr, args: &[Arg]) {
+        let r = self.place(receiver);
+        let Some(a) = args.first() else { return };
+        let v = self.operand(&a.value);
+        let t = self.temp(self.place_ty(&dest));
+        self.assign(Place::local(t), Rvalue::Use(v));
+        let good = u32::from(matches!(self.place_ty(&r), Ty::Option(_)));
+        let (ok, other, join) = (self.new_block(), self.new_block(), self.new_block());
+        let d = self.temp(Ty::Int(IntTy::U32));
+        self.assign(Place::local(d), Rvalue::Variant(r.clone()));
+        self.terminate(Terminator::Switch {
+            value: Operand::Copy(Place::local(d)),
+            cases: vec![(i128::from(good), ok), (i128::from(1 - good), other)],
+            default: None,
+        });
+        self.switch_to(other);
+        let v = self.use_place(Place::local(t));
+        self.assign(dest.clone(), Rvalue::Use(v));
+        self.terminate(Terminator::Goto(join));
+        self.switch_to(ok);
+        let v = self.use_place(r.project(Proj::Variant(good)).field(0));
+        self.assign(dest, Rvalue::Use(v));
+        self.terminate(Terminator::Goto(join));
+        self.switch_to(join);
     }
 
     /// `e?`: the `Ok` or `Some` value, or return the `Err` or `None`.

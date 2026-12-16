@@ -1,0 +1,7 @@
+//@ check-fail
+// Byte strings (SPEC 2.5) hold ASCII and `\xNN` escapes.
+
+const A: [UInt8; 2] = b"é"
+const B: [UInt8; 1] = b"\xg1"
+const D: [UInt8; 2] = b"\u{e9}"
+const C: [UInt8; 1] = b"open

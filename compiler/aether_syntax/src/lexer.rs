@@ -38,6 +38,7 @@ impl Lexer<'_> {
                     | T::Number(_)
                     | T::Quantity(..)
                     | T::Str(_)
+                    | T::Bytes(_)
                     | T::Char(_)
                     | T::RParen
                     | T::RBracket
@@ -95,6 +96,7 @@ impl Lexer<'_> {
                 }
                 b'0'..=b'9' => self.number(),
                 b'"' => self.string(),
+                b'b' if self.peek_at(1) == Some(b'"') => self.byte_string(),
                 b'\'' => self.char_literal(),
                 c if c == b'_' || c.is_ascii_alphabetic() => self.word(),
                 c if c >= 0x80 => self.non_ascii(),
@@ -524,6 +526,85 @@ impl Lexer<'_> {
                 }
             }
         }
+    }
+
+    /// `b"..."`: ASCII characters, the usual escapes, and `\xNN` for any
+    /// byte (SPEC 2.5).
+    fn byte_string(&mut self) {
+        let start = self.pos;
+        self.pos += 2;
+        let mut value = Vec::new();
+        loop {
+            match self.peek() {
+                None | Some(b'\n') => {
+                    self.error_at(
+                        "E0103",
+                        "unterminated byte string",
+                        Span::new(start, start + 2),
+                        "this byte string has no closing `\"`",
+                        Some("strings end on the line they start"),
+                    );
+                    break;
+                }
+                Some(b'"') => {
+                    self.pos += 1;
+                    break;
+                }
+                Some(b'\\') if self.peek_at(1) == Some(b'x') => {
+                    let at = self.pos;
+                    let hex = self.file.text.get(self.pos + 2..self.pos + 4).unwrap_or("");
+                    match u8::from_str_radix(hex, 16) {
+                        Ok(b) if hex.len() == 2 && hex.bytes().all(|c| c.is_ascii_hexdigit()) => {
+                            value.push(b);
+                            self.pos += 4;
+                        }
+                        _ => {
+                            self.error_at(
+                                "E0103",
+                                "invalid byte escape",
+                                Span::new(at, (at + 2).min(self.src.len())),
+                                "expected two hex digits after `\\x`",
+                                Some("write a byte as `\\x0a`"),
+                            );
+                            self.pos += 2;
+                        }
+                    }
+                }
+                Some(b'\\') => {
+                    let at = self.pos;
+                    match self.escape() {
+                        Some(ch) if ch.is_ascii() => value.push(ch as u8),
+                        Some(_) => self.error_at(
+                            "E0103",
+                            "a byte string holds ASCII and `\\x` escapes",
+                            Span::new(at, self.pos),
+                            "not ASCII",
+                            Some("write its bytes as escapes, such as `\\xc3\\xa9` for `é` in UTF-8"),
+                        ),
+                        None => {}
+                    }
+                }
+                Some(c) if c.is_ascii() => {
+                    self.pos += 1;
+                    if c != b'\r' {
+                        value.push(c);
+                    }
+                }
+                Some(_) => {
+                    let ch = self.file.text[self.pos..].chars().next().expect("not at end");
+                    let at = self.pos;
+                    self.pos += ch.len_utf8();
+                    self.error_at(
+                        "E0103",
+                        "a byte string holds ASCII and `\\x` escapes",
+                        Span::new(at, self.pos),
+                        "not ASCII",
+                        Some("write its bytes as escapes, such as `\\xc3\\xa9` for `é` in UTF-8"),
+                    );
+                }
+            }
+        }
+        self.push(TokenKind::Bytes(value), start, self.pos);
     }
 
     fn char_literal(&mut self) {

@@ -1,0 +1,36 @@
+//@ run-pass
+// Byte strings (SPEC 2.5): `b"..."` is a `[UInt8; N]` of its ASCII
+// characters and `\xNN` escapes, as a value, a constant, an argument and
+// in a comparison.
+
+const OK: [UInt8; 4] = b"+OK\r"
+
+fn same(a: &[UInt8], b: &[UInt8]) -> Bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+fn sum(xs: &[UInt8]) -> UInt32 {
+    var n: UInt32 = 0
+    for x in xs { n += *x as UInt32 }
+    n
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let get = b"GET"
+        let n = get.len()
+        let first = get[0]
+        let raw = b"\x00\xff\n\t\\\""
+        let s = sum(&raw)
+        let ok = OK[3]
+        let yes = same(&get, &b"GET")
+        let no = same(&get, &b"SET")
+        let empty = b"".len()
+        log.info("{n} {first} {s} {ok} {yes} {no} {empty}")
+    }
+}

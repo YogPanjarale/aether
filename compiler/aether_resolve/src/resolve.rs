@@ -2028,6 +2028,7 @@ impl<'c, 'p> Walker<'c, 'p> {
             ExprKind::Number(_)
             | ExprKind::Quantity(..)
             | ExprKind::Str(_)
+            | ExprKind::Bytes(_)
             | ExprKind::Char(_)
             | ExprKind::Bool(_)
             | ExprKind::Variant(_)

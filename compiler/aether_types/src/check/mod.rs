@@ -1645,6 +1645,7 @@ impl Cx<'_> {
             ExprKind::Number(n) => self.literal(e.span, *n, false, expected),
             ExprKind::Quantity(_, unit) => Ty::Quantity(unit.kind),
             ExprKind::Str(_) => Ty::Str,
+            ExprKind::Bytes(b) => Ty::Array(Box::new(Ty::Int(IntTy::U8)), Const::Value(b.len() as i128)),
             ExprKind::Char(_) => Ty::Char,
             ExprKind::Bool(_) => Ty::Bool,
             ExprKind::Paren(x) => self.expr_with(x, expected, used),

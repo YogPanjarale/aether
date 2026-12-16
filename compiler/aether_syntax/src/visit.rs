@@ -70,6 +70,7 @@ pub fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &Expr) {
         ExprKind::Number(_)
         | ExprKind::Quantity(..)
         | ExprKind::Str(_)
+        | ExprKind::Bytes(_)
         | ExprKind::Char(_)
         | ExprKind::Bool(_)
         | ExprKind::Name(_)

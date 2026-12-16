@@ -75,6 +75,7 @@ A numeric literal followed by a **unit symbol** is one quantity-literal token. S
 - **Strings:** `"..."`, with the same escapes. An unterminated string is `E0103`.
   - Inside the format string of `log.*` calls, `{path}` and `{path:?}` interpolate (section 9.4). `{{` and `}}` are literal braces.
   - In any other string, `{` and `}` are ordinary characters.
+- **Byte strings** (from sitting 127): `b"GET\r\n"` is a `[UInt8; N]` of its bytes, usable wherever an array is, including constants (`const PING: [UInt8; 4] = b"PING"`). It holds ASCII characters, the escapes above except `\u{...}`, and `\xNN` for any byte. Anything else is `E0103`, as is an unterminated one.
 - **Arrays:** `[1, 2, 3]` and the repeat form `[0; 256]`. These are expressions, not tokens.
 - Tagged literals (`hex"…"`, `ip"…"`) are not in M1 (`E0190`).
 
@@ -355,6 +356,8 @@ Any other attribute is `E0190`, and so is deriving anything but `Copy`, `Eq` and
 - **Enums**, `Option` and `Result` are a tag followed by the largest payload, at the payload's alignment, then tail padding. The tag is the `@repr` type, or `UInt8` (`UInt16` past 256 variants); `Option` and `Result` use `UInt8`. A variant's payload is laid out like a tuple.
 - **`Vec<T, N>` and `Ring<T, N>`** align to the larger of 8 and `T`'s alignment, and their size rounds up to it.
 - **Peripheral types** (`Adc`, `Pin`, …) are 8-byte handles.
+
+**Asking an option or result** (from sitting 127): `o.is_some()`, `o.is_none()`, `r.is_ok()` and `r.is_err()` borrow it and give a `Bool`. `x.unwrap_or(d)` takes `x` and `d` and gives the `Some` or `Ok` value, or `d`; whichever isn't given back is dropped. `or_raise` is in section 8.3.
 
 The only generic types in M1 are the built-in ones in the table above. User-written generic structs and enums came after M3 (Appendix F.2).
 

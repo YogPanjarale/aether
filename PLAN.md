@@ -437,4 +437,6 @@ AIR stays in every case: every target depends on it.
   - **Left:** quantities as `Numeric`, which needs the owner's choice of design, since `*` and `/` change a quantity's type; a `@default` variant for enums; several `impl`s of one generic trait per type, and `dyn` of generic traits. The owner asked for the smaller deferred items next.
 - **Sitting 126 (smaller deferred items, 1):** a first piece of the Redis-like store, `examples/native/kv`: RESP over TCP with `PING`, `SET`, `GET`, `DEL`, `EXISTS` and `DBSIZE`, checked with `redis-cli` and a build test. A `Char` now converts to its code with `as` (SPEC 4).
   - **Left:** the store's design beyond the protocol (several connections, shards, expiry, persistence); `get` returning a borrow, and `Text` to and from bytes, which it worked around.
+- **Sitting 127 (smaller deferred items, 2):** gaps the store found. `is_some`, `is_none`, `is_ok`, `is_err` and `unwrap_or` on options and results, and byte-string literals (`b"GET"`, a `[UInt8; N]`). The store uses both.
+  - **Left:** `Text` to and from bytes, and `get` giving a borrow, which needs the flow-sensitive borrows work.
 

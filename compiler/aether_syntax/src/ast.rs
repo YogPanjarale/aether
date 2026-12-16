@@ -197,6 +197,8 @@ pub enum ExprKind {
     Number(Number),
     Quantity(Number, &'static Unit),
     Str(String),
+    /// `b"GET"`: a `[UInt8; N]` (SPEC 2.5).
+    Bytes(Vec<u8>),
     Char(char),
     Bool(bool),
     Name(Ident),

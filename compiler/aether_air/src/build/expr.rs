@@ -592,6 +592,13 @@ impl Fb<'_, '_> {
                 let ops = values.into_iter().map(|(_, v)| v).collect();
                 self.assign(dest, Rvalue::Aggregate(Aggregate::Struct(id), ops));
             }
+            ExprKind::Bytes(b) => {
+                let ops = b
+                    .iter()
+                    .map(|&x| Operand::Const(Const::Int(i128::from(x), IntTy::U8)))
+                    .collect();
+                self.assign(dest, Rvalue::Aggregate(Aggregate::Array(Ty::Int(IntTy::U8)), ops));
+            }
             ExprKind::Array(xs) => {
                 let elem = match self.ty_of(e) {
                     Ty::Array(x, _) => *x,

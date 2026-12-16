@@ -116,6 +116,7 @@ fn can_start_expr(kind: &T) -> bool {
             | T::Number(_)
             | T::Quantity(..)
             | T::Str(_)
+            | T::Bytes(_)
             | T::Char(_)
             | T::Ident(_)
             | T::LParen
@@ -1026,6 +1027,7 @@ impl<'a> Parser<'a> {
             T::Error => simple(ExprKind::Error, self),
             T::Quantity(n, u) => simple(ExprKind::Quantity(*n, u), self),
             T::Str(s) => simple(ExprKind::Str(s.clone()), self),
+            T::Bytes(b) => simple(ExprKind::Bytes(b.clone()), self),
             T::Char(c) => simple(ExprKind::Char(*c), self),
             T::Keyword(K::True) => simple(ExprKind::Bool(true), self),
             T::Keyword(K::False) => simple(ExprKind::Bool(false), self),
