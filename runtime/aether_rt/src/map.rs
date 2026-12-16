@@ -1,6 +1,9 @@
 //! `HashMap` (`@profile(native)`, SPEC E.6): the entries `(K, V)` in
-//! insertion order, and an index of slots that hold an entry's position
-//! plus one (0 for an empty slot), probed linearly from the key's hash.
+//! insertion order, and an index of slots probed linearly from the key's
+//! hash. A slot holds 0 when it's empty, or the entry's position plus one
+//! with 32 bits of the key's hash above it: a probe compares hashes in the
+//! index and reads an entry only when they match, and growing the index
+//! needs no hashing.
 //!
 //! Compiled code passes a [`Shape`] per map type: the entry's size and
 //! alignment, and functions that hash and compare keys (a key is at the
@@ -16,7 +19,7 @@ pub struct Map {
     entries: *mut u8,
     len: u64,
     cap: u64,
-    index: *mut u32,
+    index: *mut u64,
     slots: u64,
 }
 
@@ -30,6 +33,9 @@ pub struct Shape {
     eq: extern "C" fn(*const u8, *const u8) -> u8,
 }
 
+/// The bytes of one index slot.
+const SLOT: u64 = 8;
+
 /// Spreads a hash's bits (from SplitMix64), so nearby keys use far slots.
 fn mix(mut h: u64) -> u64 {
     h ^= h >> 30;
@@ -39,53 +45,69 @@ fn mix(mut h: u64) -> u64 {
     h ^ (h >> 31)
 }
 
+/// The 32 bits of a key's hash the index keeps; its home slot is these
+/// bits masked to the index's size, which never has more than 2^32 slots.
+fn tag(shape: &Shape, key: *const u8) -> u32 {
+    mix((shape.hash)(key)) as u32
+}
+
+fn slot(tag: u32, i: usize) -> u64 {
+    (u64::from(tag) << 32) | (i as u64 + 1)
+}
+
 impl Map {
     fn len(&self) -> usize {
         self.len as usize
     }
 
-    fn slots(&self) -> usize {
-        self.slots as usize
+    fn mask(&self) -> usize {
+        self.slots as usize - 1
     }
 
     fn entry(&self, shape: &Shape, i: usize) -> *mut u8 {
         unsafe { self.entries.add(i * shape.size as usize) }
     }
 
-    fn home(&self, shape: &Shape, key: *const u8) -> usize {
-        mix((shape.hash)(key)) as usize & (self.slots() - 1)
+    fn at(&self, s: usize) -> u64 {
+        unsafe { *self.index.add(s) }
     }
 
-    /// The slot holding `key`'s entry, and the entry's position.
-    fn find(&self, shape: &Shape, key: *const u8) -> Option<(usize, usize)> {
+    fn set(&mut self, s: usize, v: u64) {
+        unsafe { *self.index.add(s) = v };
+    }
+
+    /// The slot holding `key`'s entry and the entry's position, or else
+    /// the empty slot where its probe ended (`None` with no index).
+    fn find(&self, shape: &Shape, key: *const u8, tag: u32) -> Result<(usize, usize), Option<usize>> {
         if self.slots == 0 {
-            return None;
+            return Err(None);
         }
-        let mut s = self.home(shape, key);
+        let mut s = tag as usize & self.mask();
         loop {
-            let at = unsafe { *self.index.add(s) } as usize;
-            if at == 0 {
-                return None;
+            let v = self.at(s);
+            if v == 0 {
+                return Err(Some(s));
             }
-            if (shape.eq)(self.entry(shape, at - 1), key) != 0 {
-                return Some((s, at - 1));
+            let at = (v as u32) as usize - 1;
+            if (v >> 32) as u32 == tag && (shape.eq)(self.entry(shape, at), key) != 0 {
+                return Ok((s, at));
             }
-            s = (s + 1) & (self.slots() - 1);
+            s = (s + 1) & self.mask();
         }
     }
 
-    /// Puts entry `i` in the first free slot from its key's home.
-    fn place(&mut self, shape: &Shape, i: usize) {
-        let mut s = self.home(shape, self.entry(shape, i));
-        while unsafe { *self.index.add(s) } != 0 {
-            s = (s + 1) & (self.slots() - 1);
+    /// Puts slot value `v` in the first free slot from its home.
+    fn place(&mut self, v: u64) {
+        let mut s = (v >> 32) as usize & self.mask();
+        while self.at(s) != 0 {
+            s = (s + 1) & self.mask();
         }
-        unsafe { *self.index.add(s) = (i + 1) as u32 };
+        self.set(s, v);
     }
 
     /// Room for one more entry: false, with nothing lost, if the heap
-    /// can't give it.
-    fn reserve_one(&mut self, heap: *const Heap, shape: &Shape) -> bool {
+    /// can't give it. True in the second place if the index was rebuilt.
+    fn reserve_one(&mut self, heap: *const Heap, shape: &Shape) -> Option<bool> {
         if self.len == self.cap {
             let cap = if self.cap == 0 { 4 } else { self.cap * 2 };
             let p = unsafe {
@@ -98,29 +120,34 @@ impl Map {
                 )
             };
             if p.is_null() {
-                return false;
+                return None;
             }
             self.entries = p;
             self.cap = cap;
         }
         // At most half the slots are used, which keeps probe runs short:
         // at 7/8, `bench/hashmap` took 15 to 45% longer in repeated runs.
-        if (self.len + 1) * 2 > self.slots {
-            let slots = if self.slots == 0 { 8 } else { self.slots() * 2 };
-            let fresh = unsafe { aether_rt_heap_grow(heap, core::ptr::null_mut(), 0, (slots * 4) as u64, 4) };
-            if fresh.is_null() {
-                return false;
-            }
-            unsafe { core::ptr::write_bytes(fresh, 0, slots * 4) };
-            let old = (self.index, self.slots);
-            self.index = fresh.cast();
-            self.slots = slots as u64;
-            for i in 0..self.len() {
-                self.place(shape, i);
-            }
-            unsafe { aether_rt_heap_free(heap, old.0.cast(), old.1 * 4, 4) };
+        if (self.len + 1) * 2 <= self.slots {
+            return Some(false);
         }
-        true
+        let slots = if self.slots == 0 { 8 } else { self.slots * 2 };
+        let fresh = unsafe { aether_rt_heap_grow(heap, core::ptr::null_mut(), 0, slots * SLOT, SLOT) };
+        if fresh.is_null() {
+            return None;
+        }
+        unsafe { core::ptr::write_bytes(fresh, 0, (slots * SLOT) as usize) };
+        let (old, old_slots) = (self.index, self.slots);
+        self.index = fresh.cast();
+        self.slots = slots;
+        // The slots move as they are: each holds its key's hash.
+        for s in 0..old_slots as usize {
+            let v = unsafe { *old.add(s) };
+            if v != 0 {
+                self.place(v);
+            }
+        }
+        unsafe { aether_rt_heap_free(heap, old.cast(), old_slots * SLOT, SLOT) };
+        Some(true)
     }
 }
 
@@ -132,9 +159,12 @@ impl Map {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn aether_rt_map_find(map: *const Map, shape: *const Shape, key: *const u8) -> *mut u8 {
     let (map, shape) = unsafe { (&*map, &*shape) };
-    match map.find(shape, key) {
-        Some((_, i)) => map.entry(shape, i),
-        None => core::ptr::null_mut(),
+    if map.len == 0 {
+        return core::ptr::null_mut();
+    }
+    match map.find(shape, key, tag(shape, key)) {
+        Ok((_, i)) => map.entry(shape, i),
+        Err(_) => core::ptr::null_mut(),
     }
 }
 
@@ -154,18 +184,25 @@ pub unsafe extern "C" fn aether_rt_map_entry(
     fresh: *mut u8,
 ) -> *mut u8 {
     let (map, shape) = unsafe { (&mut *map, &*shape) };
-    if let Some((_, i)) = map.find(shape, key) {
-        unsafe { *fresh = 0 };
-        return map.entry(shape, i);
-    }
-    if !map.reserve_one(heap, shape) {
+    let tag = tag(shape, key);
+    let empty = match map.find(shape, key, tag) {
+        Ok((_, i)) => {
+            unsafe { *fresh = 0 };
+            return map.entry(shape, i);
+        }
+        Err(empty) => empty,
+    };
+    let Some(rebuilt) = map.reserve_one(heap, shape) else {
         return core::ptr::null_mut();
-    }
+    };
     let i = map.len();
-    // Hashing reads the key, so it's copied in first.
     unsafe { core::ptr::copy_nonoverlapping(key, map.entry(shape, i), shape.key as usize) };
     map.len += 1;
-    map.place(shape, i);
+    match empty {
+        // Where the probe ended, unless the index was rebuilt since.
+        Some(s) if !rebuilt => map.set(s, slot(tag, i)),
+        _ => map.place(slot(tag, i)),
+    }
     unsafe { *fresh = 1 };
     map.entry(shape, i)
 }
@@ -183,22 +220,22 @@ pub unsafe extern "C" fn aether_rt_map_remove(
     out: *mut u8,
 ) -> u8 {
     let (map, shape) = unsafe { (&mut *map, &*shape) };
-    let Some((mut hole, i)) = map.find(shape, key) else {
+    let Ok((mut hole, i)) = map.find(shape, key, tag(shape, key)) else {
         return 0;
     };
     let size = shape.size as usize;
     unsafe { core::ptr::copy_nonoverlapping(map.entry(shape, i), out, size) };
     // Close the gap in the index: later entries of the probe run move
     // back if their home allows it.
-    let mask = map.slots() - 1;
-    unsafe { *map.index.add(hole) = 0 };
+    let mask = map.mask();
+    map.set(hole, 0);
     let mut s = (hole + 1) & mask;
     loop {
-        let at = unsafe { *map.index.add(s) } as usize;
-        if at == 0 {
+        let v = map.at(s);
+        if v == 0 {
             break;
         }
-        let home = map.home(shape, map.entry(shape, at - 1));
+        let home = (v >> 32) as usize & mask;
         // Whether `home` is cyclically outside (hole, s].
         let outside = if hole <= s {
             home <= hole || home > s
@@ -206,24 +243,23 @@ pub unsafe extern "C" fn aether_rt_map_remove(
             home <= hole && home > s
         };
         if outside {
-            unsafe {
-                *map.index.add(hole) = at as u32;
-                *map.index.add(s) = 0;
-            }
+            map.set(hole, v);
+            map.set(s, 0);
             hole = s;
         }
         s = (s + 1) & mask;
     }
-    // Move the last entry into the gap in the entries.
+    // Move the last entry into the gap in the entries, and point its slot
+    // there.
     let last = map.len() - 1;
     if i != last {
-        let (s, _) = map
-            .find(shape, map.entry(shape, last))
-            .expect("the last entry is indexed");
-        unsafe {
-            core::ptr::copy_nonoverlapping(map.entry(shape, last), map.entry(shape, i), size);
-            *map.index.add(s) = (i + 1) as u32;
+        let last_tag = tag(shape, map.entry(shape, last));
+        let mut s = last_tag as usize & mask;
+        while map.at(s) != slot(last_tag, last) {
+            s = (s + 1) & mask;
         }
+        unsafe { core::ptr::copy_nonoverlapping(map.entry(shape, last), map.entry(shape, i), size) };
+        map.set(s, slot(last_tag, i));
     }
     map.len = last as u64;
     1
@@ -239,7 +275,7 @@ pub unsafe extern "C" fn aether_rt_map_free(map: *mut Map, heap: *const Heap, sh
     let (map, shape) = unsafe { (&mut *map, &*shape) };
     unsafe {
         aether_rt_heap_free(heap, map.entries, map.cap * shape.size, shape.align);
-        aether_rt_heap_free(heap, map.index.cast(), map.slots * 4, 4);
+        aether_rt_heap_free(heap, map.index.cast(), map.slots * SLOT, SLOT);
     }
 }
 

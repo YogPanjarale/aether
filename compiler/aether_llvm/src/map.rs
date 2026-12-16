@@ -425,10 +425,11 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
             .b
             .build_load(size, self.b.build_struct_gep(mt, map, 4, "")?, "")?
             .into_int_value();
-        let bytes = self.b.build_int_mul(slots, size.const_int(4, false), "")?;
-        // An empty map's index is null with 0 slots; memset of 0 bytes is fine.
+        // A slot is 8 bytes (runtime `map.rs`). An empty map's index is
+        // null with 0 slots; memset of 0 bytes is fine.
+        let bytes = self.b.build_int_mul(slots, size.const_int(8, false), "")?;
         self.b
-            .build_memset(index, 4, self.cg.ctx.i8_type().const_zero(), bytes)
+            .build_memset(index, 8, self.cg.ctx.i8_type().const_zero(), bytes)
             .map_err(|e| crate::CgError(e.to_string()))?;
         Ok(())
     }

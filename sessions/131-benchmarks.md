@@ -23,7 +23,12 @@ The owner: "work on the benchmarking and stuff ... do profiling and stuff too". 
   - **Start-up:** Aether's numbers carried about 20 ms that weren't Aether's. An Aether hello world took 22 ms from start to exit, against 1.6 ms for Rust's. A preloaded library stamping the clock at the first constructor and the last destructor put the time before the program started: loading the 6.7 MB binary from `/mnt/d`, WSL's mount of the Windows drive. From `/tmp` it takes about 2 ms, as Rust's does. `run.py` now builds in the system's temporary directory (`$BENCH_OUT`).
   - **`HashMap`:** probing stopped at 7/8 full. Growing at half full made `bench/hashmap` about 30% faster in interleaved runs (median 730 → 496 ms) and costs a larger index (4 bytes per slot, twice the slots). SPEC E.6 says so.
   - **The runner** now alternates languages run by run, so a busy moment slows them all. Separate runs of the runner still differ by 10 to 30%, the hashmap most.
-- **Final numbers** (medians of 15 runs, `bench/RESULTS.md`): sieve 47 ms (C 33, Rust 28), mandelbrot 56 ms (54, 55), collatz 860 ms (877, 627), hashmap 679 ms (Rust 282).
+- **The map's index, after the owner's "optimise more":** timing the phases inside the program put Aether's inserts at 470 to 640 ms against Rust's 280 to 350, and lookups at 170 to 210 against 90. An insert of a new key looked at about 1.5 occupied slots at half full, each one reading the entry (another array) and calling `eq`. Growing re-hashed every key through the callback, and an insert hashed twice.
+  - **The change:** each slot is now 8 bytes, the entry's position and 32 bits of the mixed hash. Probes compare the hashes in the index; growing moves the slots without hashing; an insert hashes once and writes the slot its probe ended at, unless the index grew meanwhile; removing finds homes from the stored hashes.
+  - **Results:** inserts 280 to 350 ms, level with Rust's; lookups about 150 ms. Half full stayed best: at 3/4 and 7/8, inserts took about 335 ms and lookups 195 ms.
+  - **The cost:** about 16 bytes of index per entry. `tests/ui/native/map.ae`'s 256-byte heap now fills at 4 entries instead of 8, and the recording is updated. SPEC E.6 says so.
+- **Earlier numbers** (medians of 15 runs, before the map's index changed): sieve 47 ms (C 33, Rust 28), mandelbrot 56 ms (54, 55), collatz 860 ms (877, 627), hashmap 679 ms (Rust 282).
+- **Last numbers** (medians of 15 runs, `bench/RESULTS.md`, on a busier machine than the earlier run): sieve 56 ms (C 37, Rust 29), mandelbrot 71 ms (72, 74), collatz 896 ms (940, 654), hashmap 542 ms (Rust 297).
 - **Tests:** the whole suite (555) passes. A debug build's stack report for one native test grew from 64 to 80 bytes, with the extra block per tick; the recording is updated.
 
 ## Decided
@@ -33,7 +38,7 @@ The owner: "work on the benchmarking and stuff ... do profiling and stuff too". 
 
 ## Not done
 
-- **`HashMap`** is still about 2.4× slower than Rust's. Each hash and comparison is a call through a function pointer from the runtime into compiled code, and the runtime can't be inlined. Generating each map type's probing code in the compiler would fix it.
+- **`HashMap`** is about 1.8× slower than Rust's (542 against 297 ms in the last run). Timed inside the programs, inserts were now level with Rust's and lookups about 1.6× slower; whole runs on this machine vary too much to split the rest reliably. Each hash and comparison is a call through a function pointer from the runtime into compiled code, and the runtime can't be inlined. Generating each map type's probing code in the compiler would fix it.
 - **The sieve's remaining gap** (1.4× C): at O3 every loop has a copy without ticks (the fill became a `memset`), but `count += 1` keeps its overflow check, a branch to `aether_rt_raise` per element. That keeps LLVM from vectorising the count, which C's compiler does. The check can't fail there, since the loop runs 100,000 times, but proving that needs range analysis in the compiler.
 - **Real-time tasks on Linux** with a deadline still call the tick at every loop step, which keeps their loops from being vectorised. Checking every N steps, or a timer that sets the flag, would bound that cost.
 - **A C `hashmap`** would need a hand-written table, which wouldn't compare like for like.

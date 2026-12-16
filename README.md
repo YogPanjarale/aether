@@ -33,14 +33,14 @@ Four small benchmarks, each written the same way in Aether, C and Rust (`bench/`
 
 | Benchmark | Aether | C | Rust |
 | --- | --: | --: | --: |
-| `sieve`: primes below 100,000, 200 times | 47 ms | 33 ms | 28 ms |
-| `mandelbrot`: a 1000 × 1000 grid, 50 iterations | 56 ms | 54 ms | 55 ms |
-| `collatz`: the longest chain below 3,000,000 | 860 ms | 877 ms | 627 ms |
-| `hashmap`: 1,000,000 inserts and lookups | 679 ms | — | 282 ms |
+| `sieve`: primes below 100,000, 200 times | 56 ms | 37 ms | 29 ms |
+| `mandelbrot`: a 1000 × 1000 grid, 50 iterations | 71 ms | 72 ms | 74 ms |
+| `collatz`: the longest chain below 3,000,000 | 896 ms | 940 ms | 654 ms |
+| `hashmap`: 1,000,000 inserts and lookups | 542 ms | — | 297 ms |
 
 - **Setup:** the median of 15 runs, wall time including start-up, on an AMD Ryzen 7 8845HS under WSL2. Aether used `--release`, C `gcc -O2` and Rust `rustc -O`. `bench/RESULTS.md` has the versions, and `python3 bench/run.py` measures again.
 - **Safety checks:** Aether checks integer overflow and array bounds on every operation; C checks neither, and Rust's release builds check bounds only.
-- **`HashMap`:** Aether's is the slowest result here, because it hashes and compares keys through calls into the runtime.
+- **`HashMap`:** Aether's is the slowest result here. Each insert or lookup is a call into the runtime, which hashes and compares the key through more calls.
 - **Noise:** under WSL2, runs of the same program vary by 10 to 30%, so read these as a rough guide.
 - **What these show:** they're single-threaded loops in a native program, not real-time tasks, whose loops also check their deadlines.
 
