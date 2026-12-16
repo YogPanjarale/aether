@@ -1,0 +1,10 @@
+// Hello, world: a native program. Its one task runs once and prints a
+// line. Build it with `aether build` in this folder and run
+// `target/host/debug/hello`, or run it on the simulator with `aether sim`.
+
+@profile(native)
+system Hello {
+    async task greet {
+        log.info("hello, world")
+    }
+}
