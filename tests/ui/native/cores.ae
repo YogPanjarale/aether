@@ -1,0 +1,55 @@
+//@ run-pass
+//@ run-for: 10ms
+// A TCP echo server on three cores (SPEC E.20): `serve` runs on each, with
+// its own socket on the port, and `hello` only on the first. The simulator
+// runs one core and has no sockets; `native_executors_run_a_task_per_core`
+// in `compiler/aether/tests/build.rs` runs it on Linux.
+
+import net.tcp
+
+@profile(native)
+system Echo {
+    executor cores: ThreadPerCore<cores = 3>
+
+    async task hello {
+        log.info("on the first core")
+    }
+
+    @executor(cores)
+    async task serve
+        state conns: TaskGroup<capacity = 16> = TaskGroup.new()
+    {
+        let listener = match tcp.listen_reuse_port(7319) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("can't listen: {e:?}")
+                return
+            }
+        }
+        log.info("listening")
+        loop {
+            let conn = match listener.accept().await {
+                Ok(c) => c,
+                Err(_) => return,
+            }
+            if not conns.spawn(echo(conn)) {
+                conn.close()
+            }
+        }
+    }
+}
+
+async fn echo(conn: tcp.Stream) {
+    var buf: [UInt8; 256] = [0; 256]
+    loop {
+        let n = match conn.read(&var buf).await {
+            Ok(n) => n,
+            Err(_) => 0,
+        }
+        if n == 0 {
+            break
+        }
+        let _ = conn.write_all(&buf[0..n]).await
+    }
+    conn.close()
+}

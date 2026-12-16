@@ -607,6 +607,9 @@ pub fn item(it: &Item) -> String {
                     SystemMember::Heap { name, ty, .. } => {
                         write!(s, "(heap {} {})", name.name, type_(ty)).unwrap()
                     }
+                    SystemMember::Executor { name, ty, .. } => {
+                        write!(s, "(executor {} {})", name.name, type_(ty)).unwrap()
+                    }
                     SystemMember::Task(t) => s.push_str(&task(t)),
                 }
             }

@@ -1,0 +1,28 @@
+//@ check-fail
+// A system has one `ThreadPerCore` executor, `@executor` names it on an
+// async task, and a system with one has no channels or pools (SPEC E.20).
+
+@profile(native)
+system Server {
+    executor cores: ThreadPerCore<cores = all>
+    executor more: ThreadPerCore<cores = 2>
+    channel jobs: Channel<UInt32, capacity = 4, overflow = reject>
+
+    @executor(cores)
+    task tick every 10 ms {
+    }
+
+    @executor(shards)
+    async task a {
+    }
+
+    @executor
+    async task b {
+    }
+}
+
+@profile(native)
+system Other {
+    executor cores: ThreadPerCore<cores = 0>
+    executor steal: WorkStealing<threads = 4>
+}

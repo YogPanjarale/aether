@@ -68,6 +68,18 @@ pub fn dump(program: &Program, res: &Resolution, types: &Types) -> String {
                                 let t = local(name.span).unwrap_or_default();
                                 let _ = writeln!(out, "    heap {}: {t}", name.name);
                             }
+                            SystemMember::Executor { name, ty, .. } => {
+                                let cores = match crate::attrs::executor_cores(ty) {
+                                    Ok(crate::attrs::Cores::All) => "all".to_string(),
+                                    Ok(crate::attrs::Cores::N(n)) => n.to_string(),
+                                    Err(_) => "?".to_string(),
+                                };
+                                let _ = writeln!(
+                                    out,
+                                    "    executor {}: ThreadPerCore<cores = {cores}>",
+                                    name.name
+                                );
+                            }
                             SystemMember::Task(task) => {
                                 if let Some(c) = types.consts.tasks.get(&(fid, task.name.span.lo)) {
                                     let ns =

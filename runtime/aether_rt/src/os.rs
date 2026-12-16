@@ -56,6 +56,7 @@ mod sys {
     pub const SIG_BLOCK: i32 = 0;
     pub const SIGINT: i32 = 2;
     pub const SIGTERM: i32 = 15;
+    pub const SIGCHLD: i32 = 17;
 
     /// `struct epoll_event`, which is packed on x86-64.
     #[repr(C, packed)]
@@ -115,11 +116,16 @@ const SIGNALS: u64 = 2;
 impl Waiter {
     /// Blocks SIGINT and SIGTERM, so that they arrive through the
     /// `signalfd`, and sets up the descriptors. `None` if Linux refuses.
+    /// Core 0 of a program on several cores also takes SIGCHLD, to learn
+    /// when another core ends ([`crate::cores`]).
     fn new() -> Option<Waiter> {
         let mut set = sys::SigSet::EMPTY;
         unsafe {
             sys::sigaddset(&mut set, sys::SIGINT);
             sys::sigaddset(&mut set, sys::SIGTERM);
+            if crate::cores::has_children() {
+                sys::sigaddset(&mut set, sys::SIGCHLD);
+            }
             if sys::pthread_sigmask(sys::SIG_BLOCK, &set, core::ptr::null_mut()) != 0 {
                 return None;
             }
@@ -202,8 +208,12 @@ impl Waiter {
     }
 }
 
-/// `[t] stopped by SIGINT`, and the exit code for the signal.
+/// `[t] stopped by SIGINT`, and the exit code for the signal. The line is
+/// core 0's alone: the other cores stop quietly.
 fn stopped_by(signo: i32) -> i32 {
+    if crate::cores::core() > 0 {
+        return 128 + signo;
+    }
     let name = match signo {
         sys::SIGINT => "SIGINT",
         sys::SIGTERM => "SIGTERM",
@@ -283,21 +293,23 @@ pub unsafe extern "C" fn aether_rt_main(
             return 2;
         }
     }
+    // One process per core, for a `ThreadPerCore` executor (SPEC E.20).
+    let program = unsafe { crate::cores::start(program) };
     // Without it (Linux refusing), the loop sleeps instead, and signals
     // act as they do by default.
     let waiter = Waiter::new();
     if !unsafe { events::start(program) } {
-        return 1;
+        return crate::cores::finish(1, Some(sys::SIGTERM));
     }
     loop {
         if until.is_some_and(|end| events::now() >= end) {
-            return 0;
+            return crate::cores::finish(0, None);
         }
         let wait = match events::step() {
-            Next::Stopped => return 1,
+            Next::Stopped => return crate::cores::finish(1, Some(sys::SIGTERM)),
             // Nothing scheduled, but an open socket can still wake a task.
             Next::Idle if waiter.is_some() && net::OPEN.load(Ordering::Relaxed) > 0 => None,
-            Next::Idle => return 0,
+            Next::Idle => return crate::cores::finish(0, None),
             Next::In(ns) => Some(ns),
         };
         let wait = match (wait, until) {
@@ -307,8 +319,15 @@ pub unsafe extern "C" fn aether_rt_main(
         };
         match &waiter {
             Some(w) => {
-                if let Some(signo) = w.wait(wait) {
-                    return stopped_by(signo);
+                match w.wait(wait) {
+                    // Another core ended: stop if it failed.
+                    Some(sys::SIGCHLD) => {
+                        if let Some(code) = crate::cores::reap() {
+                            return crate::cores::finish(code, Some(sys::SIGTERM));
+                        }
+                    }
+                    Some(signo) => return crate::cores::finish(stopped_by(signo), Some(signo)),
+                    None => {}
                 }
             }
             None => {

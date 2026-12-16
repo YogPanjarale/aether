@@ -1,0 +1,7 @@
+//@ check-fail
+// Executors are for native programs (SPEC E.20).
+
+@profile(wasm_browser)
+system Page {
+    executor cores: ThreadPerCore<cores = all>
+}

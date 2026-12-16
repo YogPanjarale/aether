@@ -1079,6 +1079,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow, a box, an array element, or a task's `owns` or `state` |
 | `E0406` | `priority`, `deadline` or `@wcet` in a profile without real-time tasks (`wasm-browser`, from M2) |
+| `E0407` | A misused executor: a second one in a system, a type other than `ThreadPerCore<cores = N>` (`N` from 1 to 1024, or `all`), `@executor` that doesn't name the system's executor or is on a periodic task, or a channel or pool in a system with an executor (Appendix E.20) |
 | `E0505` | Static memory exceeds the budget |
 | `E0506` | A value too big for its `Slot` (Appendix F.15) |
 | `E0604` | `rx.take()` outside a task released by that channel |
@@ -1086,7 +1087,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0703` | Malformed device declaration |
 | `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
 | `E1202` | `extern "js"` or `@export(js)` in a program whose system isn't for a web page (M2, Appendix D.5) |
-| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs`, or `par`, `thread.scope` or a task group's `spawn`, in a program whose system isn't native (M3, Appendix E.12, E.16, E.19, F.11) |
+| `E1203` | `import net.tcp`, `net.ws_server` or `io.fs`, or `par`, `thread.scope` a task group's `spawn` or an executor, in a program whose system isn't native (M3, Appendix E.12, E.16, E.19, E.20, F.11) |
 | `E1501` | A `par` body or spawned thread uses a value that isn't `Share`, or moves a value from outside into its threads; a spawned thread copying a value that isn't `Copy` (M3, Appendix E.16, F.11) |
 | `E1502` | A value mutated from several threads of a `par` or a `thread.scope` at once, or a spawned thread changing its copy (M3, Appendix E.16, F.11) |
 | `E1505` | A `Pending` write where a `Durable` one is needed (M3, Appendix E.15) |
@@ -1905,6 +1906,49 @@ async fn echo(conn: tcp.Stream) { ... }
 - **Tests:** `tests/ui/native/spawn.ae` (a full group, tasks that end, and a fault) and `tests/ui/native/tcp-group.ae` (an echo server of one task per connection) run on Linux in build tests. The second checks that two connections are served at once and that a third is turned away. `spawn_errors.ae` and `browser/spawn_profile.ae` check the errors.
 - **Differs from the guide:** the guide's `spawn` returns `Err(Full(args))`, giving the arguments back. Here it returns `Bool`, so a caller that wants to use an argument after a refused spawn must pass a copy, as `tcp.Stream` is.
 - **Not yet:** waiting for a group's tasks to end, cancelling them, and groups on the board or in web pages.
+
+### E.20 Executors: a loop per core
+
+From sitting 134. Spawned tasks (E.19) share one event loop, which runs on one core. A server that should use every core declares the guide's `ThreadPerCore` executor (`performance/parallelism.md`) and marks the async tasks that run on each core:
+
+```aether
+@profile(native)
+system Server {
+    executor cores: ThreadPerCore<cores = all>
+
+    @executor(cores)
+    async task serve
+        state conns: TaskGroup<capacity = 1000> = TaskGroup.new()
+    {
+        let Ok(listener) = tcp.listen_reuse_port(7000) else { return }
+        loop {
+            let Ok(conn) = listener.accept().await else { return }
+            if not conns.spawn(echo(conn)) {
+                conn.close()
+            }
+        }
+    }
+}
+```
+
+- **The executor:** `executor name: ThreadPerCore<cores = N>`, where `N` is a whole number from 1 to 1024, or `all` for one per processor the program may use. `executor` is a keyword only here. A system has at most one.
+- **`@executor(name)`** on an async task runs it on every core, each core with its own copy of the task and its `state`. A task without it runs on the first core only.
+- **Nothing shared:** each core runs as a process of its own (see "How it runs"), so a system with an executor can't have channels or pools yet: they couldn't join tasks on different cores. Heaps are per core, each with the whole `limit`.
+- **`tcp.listen_reuse_port(port)`** listens as `listen` does, letting other sockets listen on the port too (`SO_REUSEPORT`). Each core listens with its own socket, and Linux spreads incoming connections across them.
+- **Errors**, all `E0407`:
+  - a second executor ("a system has one executor so far");
+  - another type, or `cores` that isn't 1 to 1024 or `all`;
+  - `@executor` without the executor's name, naming something else ("the system has no executor `shards`"), or on a periodic task;
+  - a channel or pool in a system with an executor ("a system with an executor can't have a channel yet").
+
+  An executor in a system of another profile is `E1203`.
+- **How it runs:** before any task starts, the program forks once for each core after the first. Processes rather than threads, because compiled code keeps tasks' state, heaps and the runtime's records in globals, and a process gives each core its own copy. `par` and `thread.scope` threads still share their process's memory.
+  - **Signals:** the first core looks after the others. SIGINT or SIGTERM stops every core, with one `stopped by SIGINT` line, and the exit code is the signal's.
+  - **Faults and ends:** a fault that stops a core stops the rest (SIGTERM), and the exit code is 1. When the first core's tasks end, it waits for the others. A core whose parent dies stops.
+- **The simulator** runs one core, so each task runs once.
+- **Tests:** `tests/ui/native/cores.ae` runs on Linux in a build test. It serves on three cores, and the test checks that there are three processes, that 30 connections are echoed, that the first core's task runs once, and that one SIGINT stops them all. `executor_errors.ae` and `browser/executor_profile.ae` check the errors.
+- **Differs from the guide:** the guide's executor runs threads. Each core is a process here, which reports and `/usr/bin/time` count per process. The guide's `bind_reuse_port` is `listen_reuse_port`, after `listen`.
+- **Not yet:** channels between cores (the guide's `to_shard.of(core)`), `core.id()`, `WorkStealing`, and executors in the memory report.
 
 ## Appendix F. Language features after M3
 

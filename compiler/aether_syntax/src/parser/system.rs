@@ -133,6 +133,19 @@ impl<'a> Parser<'a> {
                     SystemMember::Pool { name, ty, span }
                 })
             }
+            T::Ident(w) if w == "executor" && matches!(self.nth(1), T::Ident(_)) => {
+                self.bump();
+                let name = self.ident("an executor name")?;
+                if !self.expect(&T::Colon) {
+                    return None;
+                }
+                let ty = self.parse_type();
+                Some(SystemMember::Executor {
+                    name,
+                    ty,
+                    span: start.to(self.prev_span),
+                })
+            }
             T::Ident(w) if w == "heap" && matches!(self.nth(1), T::Ident(_)) => {
                 self.bump();
                 let name = self.ident("a heap name")?;

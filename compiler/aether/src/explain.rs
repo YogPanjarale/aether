@@ -354,6 +354,23 @@ it runs in the background, when no real-time task is ready, so it takes no
 them.",
     ),
     (
+        "E0407",
+        "A misused executor",
+        "A native system may declare one executor, `ThreadPerCore`, which runs
+the async tasks marked `@executor(name)` on several cores. Each core is a
+process with its own copy of the tasks and their state; nothing is shared.
+
+    executor cores: ThreadPerCore<cores = all>   // or a number, 1 to 1024
+
+    @executor(cores)
+    async task serve { ... }
+
+So `@executor` names the system's executor and goes on an async task, and
+a system with an executor has no channels or pools yet, since they can't
+join tasks on different cores. Listen with `tcp.listen_reuse_port` to share
+a port between the cores.",
+    ),
+    (
         "E0501",
         "Stack budget may be exceeded",
         "The stack each task needs, measured from the compiled code's deepest call

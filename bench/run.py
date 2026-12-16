@@ -23,6 +23,7 @@ runtime (`cargo build-os`).
 """
 
 import os
+import signal
 import platform
 import re
 import shutil
@@ -30,6 +31,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -159,17 +161,60 @@ def run(cmd, cwd):
     return elapsed, r.stdout, int(kib.splitlines()[-1]) * 1024 if measure and kib else None
 
 
+def tree_rss(pid, own=True):
+    """The resident memory of `pid` (unless not `own`) and every process
+    under it, in bytes."""
+    total, todo = 0, [pid]
+    while todo:
+        p = todo.pop()
+        try:
+            if own or p != pid:
+                for line in open(f"/proc/{p}/status"):
+                    if line.startswith("VmRSS:"):
+                        total += int(line.split()[1]) * 1024
+            for t in os.listdir(f"/proc/{p}/task"):
+                todo += [int(c) for c in open(f"/proc/{p}/task/{t}/children").read().split()]
+        except (OSError, ValueError):
+            pass
+    return total
+
+
 def run_server(cmd, cwd, client):
     """One run of a server benchmark: starts the server, runs `client`
     against it and waits for the server to exit. (the client's own time,
     the client's stdout, the server's peak memory or None)."""
     with tempfile.NamedTemporaryFile("r") as mem:
         measure = [TIME, "-f", "%M", "-o", mem.name] if os.path.exists(TIME) else []
-        server = subprocess.Popen(measure + cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=cwd)
+        # In a group of its own, so that a server on several processes can
+        # be stopped as one.
+        server = subprocess.Popen(measure + cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=cwd,
+                                  start_new_session=True)
+        # GNU `time` gives the largest process's peak; a server on several
+        # processes (Aether's `ThreadPerCore`) uses their sum, so the tree
+        # is also sampled while the client runs, and the larger is kept.
+        sampled = [0]
+        done = threading.Event()
+
+        def sample():
+            while not done.wait(0.01):
+                sampled[0] = max(sampled[0], tree_rss(server.pid, own=not measure))
+
+        sampler = threading.Thread(target=sample)
+        sampler.start()
         try:
             c = subprocess.run(client, capture_output=True, text=True, timeout=120)
-            server.wait(timeout=10)
+            done.set()
+            sampler.join()
+            # Servers that run until they're stopped (`conns`) get SIGINT,
+            # which GNU `time` ignores and passes on as the server's status.
+            try:
+                server.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                os.killpg(server.pid, signal.SIGINT)
+                server.wait(timeout=10)
         finally:
+            done.set()
+            sampler.join()
             if server.poll() is None:
                 server.kill()
                 server.wait()
@@ -177,7 +222,10 @@ def run_server(cmd, cwd, client):
             sys.exit(f"the client against {cmd} failed: {c.stderr}{server.stderr.read()}")
         elapsed = int(c.stderr.split()[0]) / 1e9
         kib = mem.read().strip()
-    return elapsed, c.stdout, int(kib.splitlines()[-1]) * 1024 if measure and kib else None
+    peak = int(kib.splitlines()[-1]) * 1024 if measure and kib else None
+    if peak is not None:
+        peak = max(peak, sampled[0])
+    return elapsed, c.stdout, peak
 
 
 def timed(programs, runs, slow_runs, cwd, client=None):

@@ -46,6 +46,8 @@ mod bridge;
 mod browser;
 mod ccsds;
 mod channel;
+#[cfg(feature = "os")]
+mod cores;
 #[cfg(any(feature = "browser", feature = "os"))]
 mod events;
 mod fmt;

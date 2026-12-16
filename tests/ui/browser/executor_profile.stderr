@@ -1,0 +1,7 @@
+error[E1203]: executors are for native programs, but the system's profile is `wasm-browser`
+ --> tests/ui/browser/executor_profile.ae:6:5
+  |
+6 |     executor cores: ThreadPerCore<cores = all>
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not in this profile
+  |
+help: use `@profile(native)` on the system

@@ -210,6 +210,7 @@ impl<'ctx> Codegen<'ctx, '_> {
             i32t,
             i8t,
             p,
+            i8t,
         ])
     }
 
@@ -404,7 +405,7 @@ impl<'ctx> Codegen<'ctx, '_> {
         let air = self.air;
         let tt = self.task_ty();
         let (p, i32t) = (self.ptr().into(), self.ctx.i32_type().into());
-        let st = self.table_ty(&[self.fat().into(), p, i32t, p, i32t, p, i32t]);
+        let st = self.table_ty(&[self.fat().into(), p, i32t, p, i32t, p, i32t, i32t]);
         let mut systems = Vec::new();
         for (si, sys) in air.systems.iter().enumerate() {
             let mut tasks = Vec::new();
@@ -475,6 +476,7 @@ impl<'ctx> Codegen<'ctx, '_> {
                     self.i32(u64::from(task.rank)),
                     self.i8(on_fault),
                     poll,
+                    self.i8(u64::from(task.every_core)),
                 ]));
             }
             let g = self.module.add_global(
@@ -496,6 +498,7 @@ impl<'ctx> Codegen<'ctx, '_> {
                 self.i32(sys.pools.len() as u64),
                 g.as_pointer_value().into(),
                 self.i32(sys.tasks.len() as u64),
+                self.i32(u64::from(sys.cores)),
             ]));
         }
         let systems_g = self

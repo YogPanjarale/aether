@@ -1793,6 +1793,9 @@ impl<'c, 'p> Walker<'c, 'p> {
                 SystemMember::Channel { ty, .. }
                 | SystemMember::Pool { ty, .. }
                 | SystemMember::Heap { ty, .. } => self.ty(ty),
+                // `ThreadPerCore<cores = all>` names no type: the system's
+                // checks read it (`aether_types::attrs`, SPEC E.20).
+                SystemMember::Executor { .. } => {}
                 SystemMember::Task(task) => {
                     if !task.name.name.is_empty() {
                         match tasks.get(task.name.name.as_str()) {

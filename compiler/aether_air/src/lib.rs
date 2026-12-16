@@ -1004,6 +1004,9 @@ pub struct System {
     pub channels: Vec<Channel>,
     pub pools: Vec<Pool>,
     pub tasks: Vec<Task>,
+    /// Its `ThreadPerCore` executor's cores (SPEC E.20): 0 for none,
+    /// `u32::MAX` for `cores = all`.
+    pub cores: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1040,6 +1043,8 @@ pub struct Task {
     pub setup: FnId,
     pub init: FnId,
     pub body: FnId,
+    /// `@executor(...)`: it runs on every core of the system's executor.
+    pub every_core: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

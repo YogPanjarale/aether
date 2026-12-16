@@ -8,6 +8,7 @@
 
 extern "rt" {
     fn tcp_listen(port: UInt32) -> Int32
+    fn tcp_listen_reuse_port(port: UInt32) -> Int32
     fn tcp_port(socket: Int32) -> UInt32
     fn tcp_connect(host: Str, port: UInt32) -> Int32
     fn tcp_connected(socket: Int32) -> Int64
@@ -70,6 +71,18 @@ fn error(code: Int64) -> Error {
 /// operating system choose one; `port()` says which.
 pub fn listen(port: UInt16) -> Result<Listener, Error> {
     let fd = tcp_listen(port as UInt32)
+    if fd < 0 {
+        return Err(error(fd as Int64))
+    }
+    Ok(Listener { fd: fd, key: tcp_key(fd) })
+}
+
+/// Listens on `port` as `listen` does, letting other sockets listen on it
+/// too: each core of a `ThreadPerCore` executor listens with its own
+/// socket, and the operating system spreads connections across them
+/// (SPEC E.20).
+pub fn listen_reuse_port(port: UInt16) -> Result<Listener, Error> {
+    let fd = tcp_listen_reuse_port(port as UInt32)
     if fd < 0 {
         return Err(error(fd as Int64))
     }

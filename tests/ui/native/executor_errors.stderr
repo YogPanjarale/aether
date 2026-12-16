@@ -1,0 +1,62 @@
+error[E0407]: a system has one executor so far
+ --> tests/ui/native/executor_errors.ae:8:14
+  |
+7 |     executor cores: ThreadPerCore<cores = all>
+  |              ----- the first
+8 |     executor more: ThreadPerCore<cores = 2>
+  |              ^^^^ a second executor
+  |
+help: put the tasks on every core on the first one
+
+error[E0407]: a system with an executor can't have a channel yet
+ --> tests/ui/native/executor_errors.ae:9:13
+  |
+7 |     executor cores: ThreadPerCore<cores = all>
+  |              ----- the executor
+8 |     executor more: ThreadPerCore<cores = 2>
+9 |     channel jobs: Channel<UInt32, capacity = 4, overflow = reject>
+  |             ^^^^ shared between tasks
+  |
+note: each core runs in its own process, with its own copy of everything, so a channel or pool can't join tasks on different cores; channels between cores come later
+
+error[E0407]: `@executor` is for async tasks, and `tick` is periodic
+  --> tests/ui/native/executor_errors.ae:11:5
+   |
+11 |     @executor(cores)
+   |     ^^^^^^^^^^^^^^^^ not an async task
+   |
+help: make it an `async task`
+
+error[E0407]: the system has no executor `shards`
+  --> tests/ui/native/executor_errors.ae:15:15
+   |
+15 |     @executor(shards)
+   |               ^^^^^^ not an executor of this system
+   |
+help: declare it in the system: `executor cores: ThreadPerCore<cores = all>`
+
+error[E0407]: `@executor` takes the executor's name: `@executor(cores)`
+  --> tests/ui/native/executor_errors.ae:19:5
+   |
+19 |     @executor
+   |     ^^^^^^^^^ malformed
+   |
+note: the system declares it, as in `executor cores: ThreadPerCore<cores = all>`
+
+error[E0407]: `cores` is a whole number from 1 to 1024, or `all`
+  --> tests/ui/native/executor_errors.ae:26:21
+   |
+26 |     executor cores: ThreadPerCore<cores = 0>
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^ not a `ThreadPerCore` executor
+   |
+help: write `executor cores: ThreadPerCore<cores = all>`, or a number of cores
+
+error[E0407]: a system has one executor so far
+  --> tests/ui/native/executor_errors.ae:27:14
+   |
+26 |     executor cores: ThreadPerCore<cores = 0>
+   |              ----- the first
+27 |     executor steal: WorkStealing<threads = 4>
+   |              ^^^^^ a second executor
+   |
+help: put the tasks on every core on the first one

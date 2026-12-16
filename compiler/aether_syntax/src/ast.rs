@@ -724,6 +724,13 @@ pub enum SystemMember {
         ty: Type,
         span: Span,
     },
+    /// `executor cores: ThreadPerCore<cores = all>`; `executor` is a
+    /// keyword only here (SPEC E.20).
+    Executor {
+        name: Ident,
+        ty: Type,
+        span: Span,
+    },
     Task(Box<TaskDecl>),
 }
 

@@ -79,7 +79,13 @@ pub struct System {
     pub pool_count: u32,
     pub tasks: *const Task,
     pub task_count: u32,
+    /// Its `ThreadPerCore` executor's cores (SPEC E.20): 0 for none,
+    /// [`CORES_ALL`] for `cores = all`.
+    pub cores: u32,
 }
+
+/// `cores = all`: one for each processor Linux says the program may use.
+pub const CORES_ALL: u32 = u32::MAX;
 
 pub const OVERFLOW_DROP_OLDEST: u8 = 0;
 pub const OVERFLOW_REJECT: u8 = 1;
@@ -154,4 +160,7 @@ pub struct Task {
     /// ([`POLL_READY`]), waits ([`POLL_PENDING`]) or raises
     /// ([`POLL_RAISED`]).
     pub poll: Option<unsafe extern "C" fn() -> u8>,
+    /// 1 for `@executor(...)`: the task runs on every core, each with its
+    /// own state (SPEC E.20).
+    pub every_core: u8,
 }

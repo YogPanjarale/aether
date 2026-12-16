@@ -37,6 +37,17 @@ impl Cx<'_> {
             channels: Vec::new(),
             pools: Vec::new(),
             tasks: Vec::new(),
+            cores: members
+                .iter()
+                .find_map(|m| match m {
+                    SystemMember::Executor { ty, .. } => match aether_types::attrs::executor_cores(ty) {
+                        Ok(aether_types::attrs::Cores::All) => Some(u32::MAX),
+                        Ok(aether_types::attrs::Cores::N(n)) => Some(n),
+                        Err(_) => None,
+                    },
+                    _ => None,
+                })
+                .unwrap_or(0),
         };
         // Channels and pools first, so task bodies can use them.
         for m in members {
@@ -205,6 +216,7 @@ impl Cx<'_> {
             setup,
             init,
             body,
+            every_core: t.attrs.iter().any(|a| a.name.name == "executor"),
         }
     }
 }

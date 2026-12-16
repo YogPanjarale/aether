@@ -825,7 +825,7 @@ impl Lower<'_> {
                                 }
                             }
                         }
-                        ast::SystemMember::Board { .. } => {}
+                        ast::SystemMember::Board { .. } | ast::SystemMember::Executor { .. } => {}
                     }
                 }
                 ItemSig::System

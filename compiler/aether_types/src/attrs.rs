@@ -167,6 +167,7 @@ const PLACES: &[(&str, &[&str])] = &[
     ("profile", &["system"]),
     ("budget", &["system"]),
     ("wcet", &["task"]),
+    ("executor", &["task"]),
     ("derive", &["struct", "enum"]),
     ("repr", &["enum"]),
     ("fault", &["enum"]),
@@ -219,6 +220,12 @@ impl Attrs<'_> {
         self.diags
             .push(self.program.file(self.file).source.primary(diag, span, label));
         self.diags.len() - 1
+    }
+
+    /// Labels `span` in diagnostic `index`, as a secondary place.
+    fn label(&mut self, index: usize, span: Span, text: &str) {
+        let d = std::mem::replace(&mut self.diags[index], Diagnostic::error(""));
+        self.diags[index] = self.program.file(self.file).source.secondary(d, span, text);
     }
 
     fn add(&mut self, index: usize, f: impl FnOnce(Diagnostic) -> Diagnostic) {
@@ -306,7 +313,7 @@ impl Attrs<'_> {
                     "not an attribute yet",
                 );
                 self.add(i, |d| {
-                    d.note("the attributes are `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@js`, `@export` and `@default_alloc`")
+                    d.note("the attributes are `@profile`, `@budget`, `@wcet`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@js`, `@export`, `@executor` and `@default_alloc`")
                 });
                 continue;
             };
@@ -406,6 +413,124 @@ impl Attrs<'_> {
             );
             self.add(i, |d| {
                 d.note("JavaScript is the only place functions can be exported to so far")
+            });
+        }
+    }
+
+    /// `E0407`: a system's `ThreadPerCore` executor and the tasks on it
+    /// (SPEC E.20). One executor, in a native system, of a valid type;
+    /// `@executor(name)` names it, on an async task; and no channels or
+    /// pools, since the cores share nothing.
+    fn executors(&mut self, profile: Profile, members: &[SystemMember]) {
+        let mut declared: Option<&aether_syntax::ast::Ident> = None;
+        for m in members {
+            let SystemMember::Executor { name, ty, span } = m else {
+                continue;
+            };
+            if profile != Profile::Native {
+                let i = self.error(
+                    *span,
+                    "E1203",
+                    format!(
+                        "executors are for native programs, but the system's profile is `{}`",
+                        profile.name()
+                    ),
+                    "not in this profile",
+                );
+                self.add(i, |d| d.help("use `@profile(native)` on the system"));
+                continue;
+            }
+            if let Some(first) = declared {
+                let i = self.error(
+                    name.span,
+                    "E0407",
+                    "a system has one executor so far".into(),
+                    "a second executor",
+                );
+                self.label(i, first.span, "the first");
+                self.add(i, |d| d.help("put the tasks on every core on the first one"));
+                continue;
+            }
+            if let Err(why) = executor_cores(ty) {
+                let i = self.error(ty.span, "E0407", why.into(), "not a `ThreadPerCore` executor");
+                self.add(i, |d| {
+                    d.help("write `executor cores: ThreadPerCore<cores = all>`, or a number of cores")
+                });
+            }
+            declared = Some(name);
+        }
+        for m in members {
+            if let SystemMember::Task(t) = m {
+                for a in t.attrs.iter().filter(|a| a.name.name == "executor") {
+                    let named = match a.args.as_slice() {
+                        [arg] if arg.name.is_none() => match &arg.value.kind {
+                            ExprKind::Name(n) => Some(n),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let Some(n) = named else {
+                        let i = self.error(
+                            a.span,
+                            "E0407",
+                            "`@executor` takes the executor's name: `@executor(cores)`".into(),
+                            "malformed",
+                        );
+                        self.add(i, |d| {
+                            d.note(
+                                "the system declares it, as in `executor cores: ThreadPerCore<cores = all>`",
+                            )
+                        });
+                        continue;
+                    };
+                    match declared {
+                        Some(e) if e.name == n.name => {}
+                        _ => {
+                            let i = self.error(
+                                n.span,
+                                "E0407",
+                                format!("the system has no executor `{}`", n.name),
+                                "not an executor of this system",
+                            );
+                            self.add(i, |d| {
+                                d.help(
+                                    "declare it in the system: `executor cores: ThreadPerCore<cores = all>`",
+                                )
+                            });
+                            continue;
+                        }
+                    }
+                    if !matches!(t.release, Release::Async) {
+                        let i = self.error(
+                            a.span,
+                            "E0407",
+                            format!(
+                                "`@executor` is for async tasks, and `{}` is periodic",
+                                t.name.name
+                            ),
+                            "not an async task",
+                        );
+                        self.add(i, |d| d.help("make it an `async task`"));
+                    }
+                }
+            }
+        }
+        let Some(exec) = declared else { return };
+        for m in members {
+            let (name, what) = match m {
+                SystemMember::Channel { name, .. } => (name, "channel"),
+                SystemMember::Pool { name, .. } => (name, "pool"),
+                _ => continue,
+            };
+            let i = self.error(
+                name.span,
+                "E0407",
+                format!("a system with an executor can't have a {what} yet"),
+                "shared between tasks",
+            );
+            self.label(i, exec.span, "the executor");
+            self.add(i, |d| {
+                d.note("each core runs in its own process, with its own copy of everything, so a channel or pool can't join tasks on different cores; channels between cores come later")
             });
         }
     }
@@ -547,6 +672,7 @@ pub fn check_attributes(program: &Program) -> Vec<Diagnostic> {
                         }
                         Some(_) => {}
                     }
+                    cx.executors(profile, members);
                     for m in members {
                         match m {
                             SystemMember::Heap { name, .. } if profile == Profile::Realtime => {
@@ -869,4 +995,39 @@ pub fn check_derives(program: &Program, res: &Resolution, types: &Types) -> Vec<
         }
     }
     diags
+}
+
+/// How many cores a `ThreadPerCore` executor runs on (SPEC E.20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cores {
+    /// `cores = all`: one per processor the program may use.
+    All,
+    N(u32),
+}
+
+/// The cores of `executor name: ThreadPerCore<cores = N>`, with `N` a
+/// whole number from 1 to 1024 or `all`; what's wrong otherwise.
+pub fn executor_cores(ty: &aether_syntax::ast::Type) -> Result<Cores, &'static str> {
+    use aether_syntax::ast::{GenericArg, TypeKind};
+    let TypeKind::Path { segments, args } = &ty.kind else {
+        return Err("an executor's type is `ThreadPerCore<cores = N>`");
+    };
+    if segments.len() != 1 || segments[0].name != "ThreadPerCore" {
+        return Err("the only executor so far is `ThreadPerCore<cores = N>`");
+    }
+    let [GenericArg::Named { name, value }] = args.as_slice() else {
+        return Err("`ThreadPerCore` takes one argument, `cores = N` or `cores = all`");
+    };
+    if name.name != "cores" {
+        return Err("`ThreadPerCore` takes one argument, `cores = N` or `cores = all`");
+    }
+    let mut value = value;
+    while let ExprKind::Paren(inner) = &value.kind {
+        value = inner;
+    }
+    match &value.kind {
+        ExprKind::Name(n) if n.name == "all" => Ok(Cores::All),
+        ExprKind::Number(aether_syntax::token::Number::Int(v @ 1..=1024)) => Ok(Cores::N(*v as u32)),
+        _ => Err("`cores` is a whole number from 1 to 1024, or `all`"),
+    }
 }

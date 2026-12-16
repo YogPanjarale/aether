@@ -1721,6 +1721,89 @@ fn native_tcp_echoes_on_linux() {
     assert_eq!(status.code(), Some(130));
 }
 
+/// A `ThreadPerCore` executor on Linux (SPEC E.20):
+/// `tests/ui/native/cores.ae` serves on three cores, each a process with
+/// its own socket on the port. Every connection is echoed whichever core
+/// takes it, the task only on the first core runs once, and SIGINT stops
+/// them all, with one line, leaving no process behind.
+#[test]
+fn native_executors_run_a_task_per_core() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-cores-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "tests/ui/native/cores.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let mut child = Command::new(dir.join("cores"))
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut logged = Vec::new();
+    while logged
+        .iter()
+        .filter(|l: &&String| l.ends_with("listening"))
+        .count()
+        < 3
+    {
+        logged.push(lines.next().unwrap().unwrap());
+    }
+    // The other two cores are the program's children.
+    let children = |pid: u32| -> usize {
+        std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+            .map(|s| s.split_whitespace().count())
+            .unwrap_or(0)
+    };
+    assert_eq!(children(child.id()), 2);
+    for i in 0..30u32 {
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", 7319)).unwrap();
+        c.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let text = format!("message {i}");
+        c.write_all(text.as_bytes()).unwrap();
+        let mut got = vec![0u8; text.len()];
+        c.read_exact(&mut got).unwrap();
+        assert_eq!(got, text.as_bytes());
+    }
+    let kill = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    logged.extend(lines.map(|l| l.unwrap()));
+    let status = child.wait().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let mut messages: Vec<&str> = logged
+        .iter()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    messages.sort_unstable();
+    assert_eq!(
+        messages,
+        [
+            "info hello: on the first core",
+            "info serve: listening",
+            "info serve: listening",
+            "info serve: listening",
+            "stopped by SIGINT"
+        ],
+        "{logged:?}"
+    );
+    assert_eq!(status.code(), Some(130));
+}
+
 /// `TaskGroup.spawn` on Linux (SPEC E.19): `tests/ui/native/spawn.ae`
 /// spawns into a group of two, so the third is refused; the spawned tasks
 /// run alongside their owner and end, and one that raises ends with its

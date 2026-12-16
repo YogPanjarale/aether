@@ -56,6 +56,7 @@ pub mod os {
     const SOCK_CLOEXEC: i32 = 0o2000000;
     const SOL_SOCKET: i32 = 1;
     const SO_REUSEADDR: i32 = 2;
+    const SO_REUSEPORT: i32 = 15;
     const MSG_NOSIGNAL: i32 = 0x4000;
     const EPOLL_CTL_ADD: i32 = 1;
     const EPOLLIN: u32 = 1;
@@ -144,6 +145,18 @@ pub mod os {
     /// ([`aether_rt_tcp_port`] says which).
     #[unsafe(no_mangle)]
     pub extern "C" fn aether_rt_tcp_listen(port: u32) -> i32 {
+        listen_on(port, false)
+    }
+
+    /// As [`aether_rt_tcp_listen`], with `SO_REUSEPORT`: other sockets,
+    /// such as those of the program's other cores (SPEC E.20), may listen
+    /// on the port too, and Linux spreads the connections across them.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_tcp_listen_reuse_port(port: u32) -> i32 {
+        listen_on(port, true)
+    }
+
+    fn listen_on(port: u32, reuse_port: bool) -> i32 {
         unsafe {
             let fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
             if fd < 0 {
@@ -151,6 +164,9 @@ pub mod os {
             }
             let one: i32 = 1;
             setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (&one as *const i32).cast(), 4);
+            if reuse_port {
+                setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, (&one as *const i32).cast(), 4);
+            }
             let addr = SockAddrIn {
                 family: AF_INET as u16,
                 port: (port as u16).to_be(),
@@ -315,6 +331,11 @@ mod sim {
 
     #[unsafe(no_mangle)]
     pub extern "C" fn aether_rt_tcp_listen(_port: u32) -> i32 {
+        UNSUPPORTED as i32
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn aether_rt_tcp_listen_reuse_port(_port: u32) -> i32 {
         UNSUPPORTED as i32
     }
 
