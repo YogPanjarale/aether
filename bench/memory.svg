@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="538" viewBox="0 0 960 538" role="img" aria-labelledby="t d">
+<title id="t">Peak memory of the whole process</title><desc id="d">Lower is better. The resident set at its largest, runtime included.</desc>
+<style>
+  .surface { fill: #ffffff; }
+  .title { fill: #191919; font: 600 16px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .subtitle, .tick, .lang, .value, .note { fill: #666666; font: 12px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .panel { fill: #191919; font: 600 13px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .lang.aether, .value.aether { fill: #191919; font-weight: 600; }
+  .grid { stroke: #e7e7e7; stroke-width: 1; }
+  .axis { stroke: #c2c2c2; stroke-width: 1; }
+  .dot { fill: #a3a3a3; stroke: #ffffff; stroke-width: 2; }
+  .dot.aether { fill: #257de0; }
+  @media (prefers-color-scheme: dark) {
+    .surface { fill: #191919; }
+    .title, .panel, .lang.aether, .value.aether { fill: #efefef; }
+    .subtitle, .tick, .lang, .value, .note { fill: #9c9c9c; }
+    .grid { stroke: #303030; }
+    .axis { stroke: #474747; }
+    .dot { fill: #6b6b6b; stroke: #191919; }
+    .dot.aether { fill: #338ced; }
+  }
+</style>
+<rect class="surface" width="960" height="538" rx="8"/>
+<text class="title" x="24" y="32">Peak memory of the whole process</text>
+<text class="subtitle" x="24" y="52">Lower is better. The resident set at its largest, runtime included.</text>
+<g transform="translate(24.0,72.0)">
+<text class="panel" x="0" y="14">sieve</text>
+<line class="grid" x1="78.0" y1="22" x2="78.0" y2="180"/>
+<text class="tick" x="78.0" y="196" text-anchor="middle">1 MiB</text>
+<line class="grid" x1="116.5" y1="22" x2="116.5" y2="180"/>
+<line class="grid" x1="167.3" y1="22" x2="167.3" y2="180"/>
+<line class="grid" x1="205.8" y1="22" x2="205.8" y2="180"/>
+<text class="tick" x="205.8" y="196" text-anchor="middle">10 MiB</text>
+<line class="grid" x1="244.2" y1="22" x2="244.2" y2="180"/>
+<line class="grid" x1="295.1" y1="22" x2="295.1" y2="180"/>
+<line class="grid" x1="333.5" y1="22" x2="333.5" y2="180"/>
+<text class="tick" x="333.5" y="196" text-anchor="middle">100 MiB</text>
+<line class="grid" x1="372.0" y1="22" x2="372.0" y2="180"/>
+<line class="axis" x1="78" y1="180" x2="372.0" y2="180"/>
+<text class="lang aether" x="0" y="41.0">Aether</text>
+<circle class="dot aether" cx="133.1" cy="37.0" r="6"><title>sieve, Aether: 2.7 MiB</title></circle>
+<text class="value aether" x="144.1" y="41.0">2.7 MiB</text>
+<text class="lang" x="0" y="63.0">C</text>
+<circle class="dot" cx="107.4" cy="59.0" r="6"><title>sieve, C: 1.7 MiB</title></circle>
+<text class="value" x="118.4" y="63.0">1.7 MiB</text>
+<text class="lang" x="0" y="85.0">Rust</text>
+<circle class="dot" cx="119.2" cy="81.0" r="6"><title>sieve, Rust: 2.1 MiB</title></circle>
+<text class="value" x="130.2" y="85.0">2.1 MiB</text>
+<text class="lang" x="0" y="107.0">Go</text>
+<circle class="dot" cx="107.4" cy="103.0" r="6"><title>sieve, Go: 1.7 MiB</title></circle>
+<text class="value" x="118.4" y="107.0">1.7 MiB</text>
+<text class="lang" x="0" y="129.0">Java</text>
+<circle class="dot" cx="283.8" cy="125.0" r="6"><title>sieve, Java: 41 MiB</title></circle>
+<text class="value" x="294.8" y="129.0">41 MiB</text>
+<text class="lang" x="0" y="151.0">JavaScript</text>
+<circle class="dot" cx="295.7" cy="147.0" r="6"><title>sieve, JavaScript: 51 MiB</title></circle>
+<text class="value" x="306.7" y="151.0">51 MiB</text>
+<text class="lang" x="0" y="173.0">Python</text>
+<circle class="dot" cx="210.0" cy="169.0" r="6"><title>sieve, Python: 11 MiB</title></circle>
+<text class="value" x="221.0" y="173.0">11 MiB</text>
+</g>
+<g transform="translate(498.0,72.0)">
+<text class="panel" x="0" y="14">mandelbrot</text>
+<line class="grid" x1="78.0" y1="22" x2="78.0" y2="180"/>
+<text class="tick" x="78.0" y="196" text-anchor="middle">1 MiB</text>
+<line class="grid" x1="116.5" y1="22" x2="116.5" y2="180"/>
+<line class="grid" x1="167.3" y1="22" x2="167.3" y2="180"/>
+<line class="grid" x1="205.8" y1="22" x2="205.8" y2="180"/>
+<text class="tick" x="205.8" y="196" text-anchor="middle">10 MiB</text>
+<line class="grid" x1="244.2" y1="22" x2="244.2" y2="180"/>
+<line class="grid" x1="295.1" y1="22" x2="295.1" y2="180"/>
+<line class="grid" x1="333.5" y1="22" x2="333.5" y2="180"/>
+<text class="tick" x="333.5" y="196" text-anchor="middle">100 MiB</text>
+<line class="grid" x1="372.0" y1="22" x2="372.0" y2="180"/>
+<line class="axis" x1="78" y1="180" x2="372.0" y2="180"/>
+<text class="lang aether" x="0" y="41.0">Aether</text>
+<circle class="dot aether" cx="131.0" cy="37.0" r="6"><title>mandelbrot, Aether: 2.6 MiB</title></circle>
+<text class="value aether" x="142.0" y="41.0">2.6 MiB</text>
+<text class="lang" x="0" y="63.0">C</text>
+<circle class="dot" cx="104.1" cy="59.0" r="6"><title>mandelbrot, C: 1.6 MiB</title></circle>
+<text class="value" x="115.1" y="63.0">1.6 MiB</text>
+<text class="lang" x="0" y="85.0">Rust</text>
+<circle class="dot" cx="119.2" cy="81.0" r="6"><title>mandelbrot, Rust: 2.1 MiB</title></circle>
+<text class="value" x="130.2" y="85.0">2.1 MiB</text>
+<text class="lang" x="0" y="107.0">Go</text>
+<circle class="dot" cx="107.4" cy="103.0" r="6"><title>mandelbrot, Go: 1.7 MiB</title></circle>
+<text class="value" x="118.4" y="107.0">1.7 MiB</text>
+<text class="lang" x="0" y="129.0">Java</text>
+<circle class="dot" cx="282.4" cy="125.0" r="6"><title>mandelbrot, Java: 40 MiB</title></circle>
+<text class="value" x="293.4" y="129.0">40 MiB</text>
+<text class="lang" x="0" y="151.0">JavaScript</text>
+<circle class="dot" cx="297.4" cy="147.0" r="6"><title>mandelbrot, JavaScript: 52 MiB</title></circle>
+<text class="value" x="308.4" y="151.0">52 MiB</text>
+<text class="lang" x="0" y="173.0">Python</text>
+<circle class="dot" cx="205.2" cy="169.0" r="6"><title>mandelbrot, Python: 9.9 MiB</title></circle>
+<text class="value" x="216.2" y="173.0">9.9 MiB</text>
+</g>
+<g transform="translate(24.0,298.0)">
+<text class="panel" x="0" y="14">collatz</text>
+<line class="grid" x1="78.0" y1="22" x2="78.0" y2="180"/>
+<text class="tick" x="78.0" y="196" text-anchor="middle">1 MiB</text>
+<line class="grid" x1="116.5" y1="22" x2="116.5" y2="180"/>
+<line class="grid" x1="167.3" y1="22" x2="167.3" y2="180"/>
+<line class="grid" x1="205.8" y1="22" x2="205.8" y2="180"/>
+<text class="tick" x="205.8" y="196" text-anchor="middle">10 MiB</text>
+<line class="grid" x1="244.2" y1="22" x2="244.2" y2="180"/>
+<line class="grid" x1="295.1" y1="22" x2="295.1" y2="180"/>
+<line class="grid" x1="333.5" y1="22" x2="333.5" y2="180"/>
+<text class="tick" x="333.5" y="196" text-anchor="middle">100 MiB</text>
+<line class="grid" x1="372.0" y1="22" x2="372.0" y2="180"/>
+<line class="axis" x1="78" y1="180" x2="372.0" y2="180"/>
+<text class="lang aether" x="0" y="41.0">Aether</text>
+<circle class="dot aether" cx="128.8" cy="37.0" r="6"><title>collatz, Aether: 2.5 MiB</title></circle>
+<text class="value aether" x="139.8" y="41.0">2.5 MiB</text>
+<text class="lang" x="0" y="63.0">C</text>
+<circle class="dot" cx="104.1" cy="59.0" r="6"><title>collatz, C: 1.6 MiB</title></circle>
+<text class="value" x="115.1" y="63.0">1.6 MiB</text>
+<text class="lang" x="0" y="85.0">Rust</text>
+<circle class="dot" cx="116.5" cy="81.0" r="6"><title>collatz, Rust: 2.0 MiB</title></circle>
+<text class="value" x="127.5" y="85.0">2.0 MiB</text>
+<text class="lang" x="0" y="107.0">Go</text>
+<circle class="dot" cx="107.4" cy="103.0" r="6"><title>collatz, Go: 1.7 MiB</title></circle>
+<text class="value" x="118.4" y="107.0">1.7 MiB</text>
+<text class="lang" x="0" y="129.0">Java</text>
+<circle class="dot" cx="284.2" cy="125.0" r="6"><title>collatz, Java: 41 MiB</title></circle>
+<text class="value" x="295.2" y="129.0">41 MiB</text>
+<text class="lang" x="0" y="151.0">JavaScript</text>
+<circle class="dot" cx="295.7" cy="147.0" r="6"><title>collatz, JavaScript: 51 MiB</title></circle>
+<text class="value" x="306.7" y="151.0">51 MiB</text>
+<text class="lang" x="0" y="173.0">Python</text>
+<circle class="dot" cx="205.2" cy="169.0" r="6"><title>collatz, Python: 9.9 MiB</title></circle>
+<text class="value" x="216.2" y="173.0">9.9 MiB</text>
+</g>
+<g transform="translate(498.0,298.0)">
+<text class="panel" x="0" y="14">hashmap</text>
+<line class="grid" x1="78.0" y1="22" x2="78.0" y2="180"/>
+<text class="tick" x="78.0" y="196" text-anchor="middle">1 MiB</text>
+<line class="grid" x1="116.5" y1="22" x2="116.5" y2="180"/>
+<line class="grid" x1="167.3" y1="22" x2="167.3" y2="180"/>
+<line class="grid" x1="205.8" y1="22" x2="205.8" y2="180"/>
+<text class="tick" x="205.8" y="196" text-anchor="middle">10 MiB</text>
+<line class="grid" x1="244.2" y1="22" x2="244.2" y2="180"/>
+<line class="grid" x1="295.1" y1="22" x2="295.1" y2="180"/>
+<line class="grid" x1="333.5" y1="22" x2="333.5" y2="180"/>
+<text class="tick" x="333.5" y="196" text-anchor="middle">100 MiB</text>
+<line class="grid" x1="372.0" y1="22" x2="372.0" y2="180"/>
+<line class="axis" x1="78" y1="180" x2="372.0" y2="180"/>
+<text class="lang aether" x="0" y="41.0">Aether</text>
+<circle class="dot aether" cx="274.0" cy="37.0" r="6"><title>hashmap, Aether: 34 MiB</title></circle>
+<text class="value aether" x="285.0" y="41.0">34 MiB</text>
+<text class="lang" x="0" y="63.0">C</text>
+<text class="value" x="78" y="63.0">no C version</text>
+<text class="lang" x="0" y="85.0">Rust</text>
+<circle class="dot" cx="298.4" cy="81.0" r="6"><title>hashmap, Rust: 53 MiB</title></circle>
+<text class="value" x="309.4" y="85.0">53 MiB</text>
+<text class="lang" x="0" y="107.0">Go</text>
+<circle class="dot" cx="320.1" cy="103.0" r="6"><title>hashmap, Go: 78 MiB</title></circle>
+<text class="value" x="331.1" y="107.0">78 MiB</text>
+<text class="lang" x="0" y="129.0">Java</text>
+<circle class="dot" cx="369.5" cy="125.0" r="6"><title>hashmap, Java: 191 MiB</title></circle>
+<text class="value" x="380.5" y="129.0">191 MiB</text>
+<text class="lang" x="0" y="151.0">JavaScript</text>
+<circle class="dot" cx="344.2" cy="147.0" r="6"><title>hashmap, JavaScript: 121 MiB</title></circle>
+<text class="value" x="355.2" y="151.0">121 MiB</text>
+<text class="lang" x="0" y="173.0">Python</text>
+<circle class="dot" cx="340.2" cy="169.0" r="6"><title>hashmap, Python: 113 MiB</title></circle>
+<text class="value" x="351.2" y="173.0">113 MiB</text>
+</g>
+<text class="note" x="24" y="524">Logarithmic axis. Median of 15 runs (3 for JavaScript and Python), AMD Ryzen 7 8845HS under WSL2. Source: bench/RESULTS.md</text>
+</svg>

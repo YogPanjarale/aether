@@ -29,6 +29,7 @@ The owner: "work on the benchmarking and stuff ... do profiling and stuff too". 
   - **The cost:** about 16 bytes of index per entry. `tests/ui/native/map.ae`'s 256-byte heap now fills at 4 entries instead of 8, and the recording is updated. SPEC E.6 says so.
 - **Earlier numbers** (medians of 15 runs, before the map's index changed): sieve 47 ms (C 33, Rust 28), mandelbrot 56 ms (54, 55), collatz 860 ms (877, 627), hashmap 679 ms (Rust 282).
 - **Last numbers** (medians of 15 runs, `bench/RESULTS.md`, on a busier machine than the earlier run): sieve 56 ms (C 37, Rust 29), mandelbrot 71 ms (72, 74), collatz 896 ms (940, 654), hashmap 542 ms (Rust 297).
+- **More languages and memory, at the owner's request:** Go, Java, JavaScript (Node) and Python versions of all four programs, and each run's peak memory from GNU `time`. A first try read it from `wait4`, which counted the forking Python runner (15.6 MiB for every small program). The runner also used a stale compiler from `target/` when `CARGO_TARGET_DIR` wasn't set, so it now takes the newest build and prints its path. Results are in `bench/RESULTS.md` and the README: Aether is level with Go on time; it uses about 1 MiB more than C on small programs, and the least memory of all on `hashmap` (34 MiB, against Rust's 53 and Go's 79).
 - **Tests:** the whole suite (555) passes. A debug build's stack report for one native test grew from 64 to 80 bytes, with the extra block per tick; the recording is updated.
 
 ## Decided

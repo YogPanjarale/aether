@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="538" viewBox="0 0 960 538" role="img" aria-labelledby="t d">
+<title id="t">Run time, relative to the fastest language</title><desc id="d">Lower is better. Each dot is a language; the label is its measured time.</desc>
+<style>
+  .surface { fill: #ffffff; }
+  .title { fill: #191919; font: 600 16px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .subtitle, .tick, .lang, .value, .note { fill: #666666; font: 12px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .panel { fill: #191919; font: 600 13px system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  .lang.aether, .value.aether { fill: #191919; font-weight: 600; }
+  .grid { stroke: #e7e7e7; stroke-width: 1; }
+  .axis { stroke: #c2c2c2; stroke-width: 1; }
+  .dot { fill: #a3a3a3; stroke: #ffffff; stroke-width: 2; }
+  .dot.aether { fill: #257de0; }
+  @media (prefers-color-scheme: dark) {
+    .surface { fill: #191919; }
+    .title, .panel, .lang.aether, .value.aether { fill: #efefef; }
+    .subtitle, .tick, .lang, .value, .note { fill: #9c9c9c; }
+    .grid { stroke: #303030; }
+    .axis { stroke: #474747; }
+    .dot { fill: #6b6b6b; stroke: #191919; }
+    .dot.aether { fill: #338ced; }
+  }
+</style>
+<rect class="surface" width="960" height="538" rx="8"/>
+<text class="title" x="24" y="32">Run time, relative to the fastest language</text>
+<text class="subtitle" x="24" y="52">Lower is better. Each dot is a language; the label is its measured time.</text>
+<g transform="translate(24.0,72.0)">
+<text class="panel" x="0" y="14">sieve</text>
+<line class="grid" x1="78.0" y1="22" x2="78.0" y2="180"/>
+<text class="tick" x="78.0" y="196" text-anchor="middle">1×</text>
+<line class="grid" x1="116.5" y1="22" x2="116.5" y2="180"/>
+<line class="grid" x1="167.3" y1="22" x2="167.3" y2="180"/>
+<line class="grid" x1="205.8" y1="22" x2="205.8" y2="180"/>
+<text class="tick" x="205.8" y="196" text-anchor="middle">10×</text>
+<line class="grid" x1="244.2" y1="22" x2="244.2" y2="180"/>
+<line class="grid" x1="295.1" y1="22" x2="295.1" y2="180"/>
+<line class="grid" x1="333.5" y1="22" x2="333.5" y2="180"/>
+<text class="tick" x="333.5" y="196" text-anchor="middle">100×</text>
+<line class="grid" x1="372.0" y1="22" x2="372.0" y2="180"/>
+<line class="axis" x1="78" y1="180" x2="372.0" y2="180"/>
+<text class="lang aether" x="0" y="41.0">Aether</text>
+<circle class="dot aether" cx="114.5" cy="37.0" r="6"><title>sieve, Aether: 56 ms, 1.9× the fastest</title></circle>
+<text class="value aether" x="125.5" y="41.0">56 ms</text>
+<text class="lang" x="0" y="63.0">C</text>
+<circle class="dot" cx="90.0" cy="59.0" r="6"><title>sieve, C: 36 ms, 1.2× the fastest</title></circle>
+<text class="value" x="101.0" y="63.0">36 ms</text>
+<text class="lang" x="0" y="85.0">Rust</text>
+<circle class="dot" cx="78.0" cy="81.0" r="6"><title>sieve, Rust: 29 ms, 1.0× the fastest</title></circle>
+<text class="value" x="89.0" y="85.0">29 ms</text>
+<text class="lang" x="0" y="107.0">Go</text>
+<circle class="dot" cx="112.5" cy="103.0" r="6"><title>sieve, Go: 54 ms, 1.9× the fastest</title></circle>
+<text class="value" x="123.5" y="107.0">54 ms</text>
+<text class="lang" x="0" y="129.0">Java</text>
+<circle class="dot" cx="159.5" cy="125.0" r="6"><title>sieve, Java: 126 ms, 4.3× the fastest</title></circle>
+<text class="value" x="170.5" y="129.0">126 ms</text>
+<text class="lang" x="0" y="151.0">JavaScript</text>
+<circle class="dot" cx="177.1" cy="147.0" r="6"><title>sieve, JavaScript: 173 ms, 6.0× the fastest</title></circle>
+<text class="value" x="188.1" y="151.0">173 ms</text>
+<text class="lang" x="0" y="173.0">Python</text>
+<circle class="dot" cx="337.2" cy="169.0" r="6"><title>sieve, Python: 3,099 ms, 106.9× the fastest</title></circle>
+<text class="value" x="348.2" y="173.0">3,099 ms</text>
+</g>
+<g transform="translate(498.0,72.0)">
+<text class="panel" x="0" y="14">mandelbrot</text>
+<line class="grid" x1="78.0" y1="22" x2="78.0" y2="180"/>
+<text class="tick" x="78.0" y="196" text-anchor="middle">1×</text>
+<line class="grid" x1="116.5" y1="22" x2="116.5" y2="180"/>
+<line class="grid" x1="167.3" y1="22" x2="167.3" y2="180"/>
+<line class="grid" x1="205.8" y1="22" x2="205.8" y2="180"/>
+<text class="tick" x="205.8" y="196" text-anchor="middle">10×</text>
+<line class="grid" x1="244.2" y1="22" x2="244.2" y2="180"/>
+<line class="grid" x1="295.1" y1="22" x2="295.1" y2="180"/>
+<line class="grid" x1="333.5" y1="22" x2="333.5" y2="180"/>
+<text class="tick" x="333.5" y="196" text-anchor="middle">100×</text>
+<line class="grid" x1="372.0" y1="22" x2="372.0" y2="180"/>
+<line class="axis" x1="78" y1="180" x2="372.0" y2="180"/>
+<text class="lang aether" x="0" y="41.0">Aether</text>
+<circle class="dot aether" cx="80.9" cy="37.0" r="6"><title>mandelbrot, Aether: 58 ms, 1.1× the fastest</title></circle>
+<text class="value aether" x="91.9" y="41.0">58 ms</text>
+<text class="lang" x="0" y="63.0">C</text>
+<circle class="dot" cx="78.0" cy="59.0" r="6"><title>mandelbrot, C: 55 ms, 1.0× the fastest</title></circle>
+<text class="value" x="89.0" y="63.0">55 ms</text>
+<text class="lang" x="0" y="85.0">Rust</text>
+<circle class="dot" cx="80.0" cy="81.0" r="6"><title>mandelbrot, Rust: 57 ms, 1.0× the fastest</title></circle>
+<text class="value" x="91.0" y="85.0">57 ms</text>
+<text class="lang" x="0" y="107.0">Go</text>
+<circle class="dot" cx="80.9" cy="103.0" r="6"><title>mandelbrot, Go: 58 ms, 1.1× the fastest</title></circle>
+<text class="value" x="91.9" y="107.0">58 ms</text>
+<text class="lang" x="0" y="129.0">Java</text>
+<circle class="dot" cx="120.8" cy="125.0" r="6"><title>mandelbrot, Java: 119 ms, 2.2× the fastest</title></circle>
+<text class="value" x="131.8" y="129.0">119 ms</text>
+<text class="lang" x="0" y="151.0">JavaScript</text>
+<circle class="dot" cx="123.6" cy="147.0" r="6"><title>mandelbrot, JavaScript: 125 ms, 2.3× the fastest</title></circle>
+<text class="value" x="134.6" y="151.0">125 ms</text>
+<text class="lang" x="0" y="173.0">Python</text>
+<circle class="dot" cx="304.1" cy="169.0" r="6"><title>mandelbrot, Python: 3,238 ms, 58.9× the fastest</title></circle>
+<text class="value" x="315.1" y="173.0">3,238 ms</text>
+</g>
+<g transform="translate(24.0,298.0)">
+<text class="panel" x="0" y="14">collatz</text>
+<line class="grid" x1="78.0" y1="22" x2="78.0" y2="180"/>
+<text class="tick" x="78.0" y="196" text-anchor="middle">1×</text>
+<line class="grid" x1="116.5" y1="22" x2="116.5" y2="180"/>
+<line class="grid" x1="167.3" y1="22" x2="167.3" y2="180"/>
+<line class="grid" x1="205.8" y1="22" x2="205.8" y2="180"/>
+<text class="tick" x="205.8" y="196" text-anchor="middle">10×</text>
+<line class="grid" x1="244.2" y1="22" x2="244.2" y2="180"/>
+<line class="grid" x1="295.1" y1="22" x2="295.1" y2="180"/>
+<line class="grid" x1="333.5" y1="22" x2="333.5" y2="180"/>
+<text class="tick" x="333.5" y="196" text-anchor="middle">100×</text>
+<line class="grid" x1="372.0" y1="22" x2="372.0" y2="180"/>
+<line class="axis" x1="78" y1="180" x2="372.0" y2="180"/>
+<text class="lang aether" x="0" y="41.0">Aether</text>
+<circle class="dot aether" cx="94.7" cy="37.0" r="6"><title>collatz, Aether: 867 ms, 1.4× the fastest</title></circle>
+<text class="value aether" x="105.7" y="41.0">867 ms</text>
+<text class="lang" x="0" y="63.0">C</text>
+<circle class="dot" cx="96.6" cy="59.0" r="6"><title>collatz, C: 897 ms, 1.4× the fastest</title></circle>
+<text class="value" x="107.6" y="63.0">897 ms</text>
+<text class="lang" x="0" y="85.0">Rust</text>
+<circle class="dot" cx="78.0" cy="81.0" r="6"><title>collatz, Rust: 642 ms, 1.0× the fastest</title></circle>
+<text class="value" x="89.0" y="85.0">642 ms</text>
+<text class="lang" x="0" y="107.0">Go</text>
+<circle class="dot" cx="94.1" cy="103.0" r="6"><title>collatz, Go: 858 ms, 1.3× the fastest</title></circle>
+<text class="value" x="105.1" y="107.0">858 ms</text>
+<text class="lang" x="0" y="129.0">Java</text>
+<circle class="dot" cx="114.0" cy="125.0" r="6"><title>collatz, Java: 1,229 ms, 1.9× the fastest</title></circle>
+<text class="value" x="125.0" y="129.0">1,229 ms</text>
+<text class="lang" x="0" y="151.0">JavaScript</text>
+<circle class="dot" cx="236.2" cy="147.0" r="6"><title>collatz, JavaScript: 11.1 s, 17.3× the fastest</title></circle>
+<text class="value" x="247.2" y="151.0">11.1 s</text>
+<text class="lang" x="0" y="173.0">Python</text>
+<circle class="dot" cx="310.4" cy="169.0" r="6"><title>collatz, Python: 42.3 s, 65.9× the fastest</title></circle>
+<text class="value" x="321.4" y="173.0">42.3 s</text>
+</g>
+<g transform="translate(498.0,298.0)">
+<text class="panel" x="0" y="14">hashmap</text>
+<line class="grid" x1="78.0" y1="22" x2="78.0" y2="180"/>
+<text class="tick" x="78.0" y="196" text-anchor="middle">1×</text>
+<line class="grid" x1="116.5" y1="22" x2="116.5" y2="180"/>
+<line class="grid" x1="167.3" y1="22" x2="167.3" y2="180"/>
+<line class="grid" x1="205.8" y1="22" x2="205.8" y2="180"/>
+<text class="tick" x="205.8" y="196" text-anchor="middle">10×</text>
+<line class="grid" x1="244.2" y1="22" x2="244.2" y2="180"/>
+<line class="grid" x1="295.1" y1="22" x2="295.1" y2="180"/>
+<line class="grid" x1="333.5" y1="22" x2="333.5" y2="180"/>
+<text class="tick" x="333.5" y="196" text-anchor="middle">100×</text>
+<line class="grid" x1="372.0" y1="22" x2="372.0" y2="180"/>
+<line class="axis" x1="78" y1="180" x2="372.0" y2="180"/>
+<text class="lang aether" x="0" y="41.0">Aether</text>
+<circle class="dot aether" cx="110.6" cy="37.0" r="6"><title>hashmap, Aether: 407 ms, 1.8× the fastest</title></circle>
+<text class="value aether" x="121.6" y="41.0">407 ms</text>
+<text class="lang" x="0" y="63.0">C</text>
+<text class="value" x="78" y="63.0">no C version</text>
+<text class="lang" x="0" y="85.0">Rust</text>
+<circle class="dot" cx="78.0" cy="81.0" r="6"><title>hashmap, Rust: 226 ms, 1.0× the fastest</title></circle>
+<text class="value" x="89.0" y="85.0">226 ms</text>
+<text class="lang" x="0" y="107.0">Go</text>
+<circle class="dot" cx="113.6" cy="103.0" r="6"><title>hashmap, Go: 429 ms, 1.9× the fastest</title></circle>
+<text class="value" x="124.6" y="107.0">429 ms</text>
+<text class="lang" x="0" y="129.0">Java</text>
+<circle class="dot" cx="145.4" cy="125.0" r="6"><title>hashmap, Java: 761 ms, 3.4× the fastest</title></circle>
+<text class="value" x="156.4" y="129.0">761 ms</text>
+<text class="lang" x="0" y="151.0">JavaScript</text>
+<circle class="dot" cx="108.0" cy="147.0" r="6"><title>hashmap, JavaScript: 388 ms, 1.7× the fastest</title></circle>
+<text class="value" x="119.0" y="151.0">388 ms</text>
+<text class="lang" x="0" y="173.0">Python</text>
+<circle class="dot" cx="192.1" cy="169.0" r="6"><title>hashmap, Python: 1,765 ms, 7.8× the fastest</title></circle>
+<text class="value" x="203.1" y="173.0">1,765 ms</text>
+</g>
+<text class="note" x="24" y="524">Logarithmic axis. Median of 15 runs (3 for JavaScript and Python), AMD Ryzen 7 8845HS under WSL2. Source: bench/RESULTS.md</text>
+</svg>
