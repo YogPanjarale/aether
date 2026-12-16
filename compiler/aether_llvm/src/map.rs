@@ -1,6 +1,9 @@
 //! `HashMap<K, V, in h>`: `{ ptr entries, len, cap, ptr index, slots }`.
 //! The entries are `(K, V)` tuples in insertion order; the runtime
-//! (`runtime/aether_rt/src/map.rs`) keeps the index and does the lookups.
+//! (`runtime/aether_rt/src/map.rs`) keeps the index. Lookups probe it here,
+//! in `@"aether.mapfind.N"`, so the key's hash and `==` are direct calls
+//! LLVM can inline; an insert that finds no entry, and every remove, call
+//! the runtime.
 //!
 //! Each map type gets a constant shape `{ i64 entry size, i64 entry align,
 //! i64 key size, ptr hash, ptr eq }`, with two functions made here:
@@ -21,6 +24,13 @@ use crate::{Codegen, R};
 
 /// The FNV-1a prime, to combine the hashes of a key's parts.
 const PRIME: u64 = 0x100_0000_01b3;
+
+fn basic_ptr(cs: inkwell::values::CallSiteValue) -> PointerValue {
+    match cs.try_as_basic_value() {
+        inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+        inkwell::values::ValueKind::Instruction(_) => unreachable!("a void call"),
+    }
+}
 
 fn key_name(prefix: &str, t: &impl std::fmt::Debug) -> String {
     let mut h = DefaultHasher::new();
@@ -78,6 +88,107 @@ impl<'ctx> Codegen<'ctx, '_> {
         g.set_constant(true);
         g.set_linkage(Linkage::Internal);
         Ok(g.as_pointer_value())
+    }
+
+    /// `ptr (ptr map, ptr key, ptr tag)`: the entry holding `key`, or null.
+    /// It probes the index as the runtime lays it out (its `map.rs`): a
+    /// slot is 0 when empty, or the low 32 bits of the key's mixed hash
+    /// (the tag) above the entry's position plus one; a probe starts at
+    /// the tag masked to the slot count and goes up by one. The key's tag
+    /// is stored at `tag`, for the runtime when an insert finds no entry.
+    fn map_find_fn(&mut self, k: &Ty, v: &Ty) -> R<FunctionValue<'ctx>> {
+        let name = key_name("mapfind", &(k, v));
+        if let Some(f) = self.module.get_function(&name) {
+            return Ok(f);
+        }
+        let hash = self.hash_fn(k)?;
+        let eq = self.key_eq_fn(k)?;
+        let entry_size = self.size_of(&Self::entry_ty(k, v));
+        let (ptr, i64t, i32t) = (self.ptr(), self.ctx.i64_type(), self.ctx.i32_type());
+        let mt = self.map_ty();
+        let fv = self.module.add_function(
+            &name,
+            ptr.fn_type(&[ptr.into(), ptr.into(), ptr.into()], false),
+            Some(Linkage::Internal),
+        );
+        let [map, key, tagp] = [0, 1, 2].map(|i| fv.get_nth_param(i).unwrap().into_pointer_value());
+        let g = Glue::new(self, fv);
+        let b = &g.b;
+        let block = |n: &str| self.ctx.append_basic_block(fv, n);
+        let (setup, probe, check, compare, next, none, found) = (
+            block("setup"),
+            block("probe"),
+            block("check"),
+            block("compare"),
+            block("next"),
+            block("none"),
+            block("found"),
+        );
+        let k64 = |x: u64| i64t.const_int(x, false);
+
+        // The tag: the runtime's `mix` (SplitMix64's finaliser) of the hash.
+        let mut h = basic_int(b.build_call(hash, &[key.into()], "")?);
+        for (shift, mul) in [
+            (30, Some(0xbf58_476d_1ce4_e5b9)),
+            (27, Some(0x94d0_49bb_1331_11eb)),
+            (31, None),
+        ] {
+            h = b.build_xor(h, b.build_right_shift(h, k64(shift), false, "")?, "")?;
+            if let Some(m) = mul {
+                h = b.build_int_mul(h, k64(m), "")?;
+            }
+        }
+        let tag = b.build_int_truncate(h, i32t, "tag")?;
+        b.build_store(tagp, tag)?;
+        let slots = b
+            .build_load(i64t, b.build_struct_gep(mt, map, 4, "")?, "")?
+            .into_int_value();
+        let empty = b.build_int_compare(IntPredicate::EQ, slots, k64(0), "")?;
+        b.build_conditional_branch(empty, none, setup)?;
+
+        b.position_at_end(setup);
+        let mask = b.build_int_sub(slots, k64(1), "mask")?;
+        let tag64 = b.build_int_z_extend(tag, i64t, "")?;
+        let home = b.build_and(tag64, mask, "")?;
+        let index = b
+            .build_load(ptr, b.build_struct_gep(mt, map, 3, "")?, "")?
+            .into_pointer_value();
+        let entries = b
+            .build_load(ptr, b.build_struct_gep(mt, map, 0, "")?, "")?
+            .into_pointer_value();
+        b.build_unconditional_branch(probe)?;
+
+        b.position_at_end(probe);
+        let s = b.build_phi(i64t, "s")?;
+        let si = s.as_basic_value().into_int_value();
+        let slot = unsafe { b.build_in_bounds_gep(i64t, index, &[si], "")? };
+        let value = b.build_load(i64t, slot, "")?.into_int_value();
+        let free = b.build_int_compare(IntPredicate::EQ, value, k64(0), "")?;
+        b.build_conditional_branch(free, none, check)?;
+
+        b.position_at_end(check);
+        let high = b.build_right_shift(value, k64(32), false, "")?;
+        let same = b.build_int_compare(IntPredicate::EQ, high, tag64, "")?;
+        b.build_conditional_branch(same, compare, next)?;
+
+        b.position_at_end(compare);
+        let at = b.build_int_sub(b.build_and(value, k64(0xffff_ffff), "")?, k64(1), "")?;
+        let offset = b.build_int_mul(at, k64(entry_size), "")?;
+        let e = unsafe { b.build_in_bounds_gep(self.ctx.i8_type(), entries, &[offset], "e")? };
+        let is = basic_int(b.build_call(eq, &[e.into(), key.into()], "")?);
+        let is = b.build_int_compare(IntPredicate::NE, is, is.get_type().const_zero(), "")?;
+        b.build_conditional_branch(is, found, next)?;
+
+        b.position_at_end(next);
+        let after = b.build_and(b.build_int_add(si, k64(1), "")?, mask, "")?;
+        b.build_unconditional_branch(probe)?;
+        s.add_incoming(&[(&home, setup), (&after, next)]);
+
+        b.position_at_end(found);
+        b.build_return(Some(&e))?;
+        b.position_at_end(none);
+        b.build_return(Some(&ptr.const_null()))?;
+        Ok(fv)
     }
 
     /// `i8 (ptr, ptr)`: `==` on two keys, as the runtime calls it.
@@ -251,16 +362,44 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
     ) -> R<()> {
         let (map, k, v, h) = self.map(&args[0])?;
         let shape = self.cg.map_shape(&k, &v)?;
+        let find = self.cg.map_find_fn(&k, &v)?;
         let key = self.operand_ptr(&args[1])?;
         let fresh = self.alloca(&Ty::Int(aether_air::IntTy::U8), "fresh")?;
+        let tag = self.alloca(&Ty::Int(aether_air::IntTy::U32), "tag")?;
+        let slot = self.entry.build_alloca(self.cg.ptr(), "entry")?;
         let heap = self.cg.heap(h);
-        let entry = self
-            .rt(
-                "aether_rt_map_entry",
-                &[map.into(), heap.into(), shape.into(), key.into(), fresh.into()],
-            )?
-            .unwrap()
-            .into_pointer_value();
+        // Probe here first; only a key with no entry goes to the runtime,
+        // with its tag, so it isn't hashed twice.
+        let hit = self
+            .b
+            .build_call(find, &[map.into(), key.into(), tag.into()], "")?;
+        let hit = basic_ptr(hit);
+        self.b.build_store(slot, hit)?;
+        self.b.build_store(fresh, self.cg.ctx.i8_type().const_zero())?;
+        let missed = self.b.build_is_null(hit, "")?;
+        self.branch(
+            missed,
+            |fx| {
+                let t = fx.b.build_load(fx.cg.ctx.i32_type(), tag, "")?;
+                let e = fx
+                    .rt(
+                        "aether_rt_map_entry_tagged",
+                        &[
+                            map.into(),
+                            heap.into(),
+                            shape.into(),
+                            key.into(),
+                            fresh.into(),
+                            t.into(),
+                        ],
+                    )?
+                    .unwrap();
+                fx.b.build_store(slot, e)?;
+                Ok(())
+            },
+            |_| Ok(()),
+        )?;
+        let entry = self.b.build_load(self.cg.ptr(), slot, "")?.into_pointer_value();
         let full = self.b.build_is_null(entry, "")?;
         let (kx, vx) = (args[1].clone(), args[2].clone());
         let t = dest_ty.clone();
@@ -334,12 +473,13 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
     /// `map.get(&k) -> V?`, `map.contains_key(&k) -> Bool`.
     pub fn map_lookup(&mut self, args: &[Operand], dest: PointerValue<'ctx>, dest_ty: &Ty) -> R<()> {
         let (map, k, v, _) = self.map(&args[0])?;
-        let shape = self.cg.map_shape(&k, &v)?;
+        let find = self.cg.map_find_fn(&k, &v)?;
         let key = self.scalar(&args[1])?;
+        let tag = self.alloca(&Ty::Int(aether_air::IntTy::U32), "tag")?;
         let entry = self
-            .rt("aether_rt_map_find", &[map.into(), shape.into(), key.into()])?
-            .unwrap()
-            .into_pointer_value();
+            .b
+            .build_call(find, &[map.into(), key.into(), tag.into()], "")?;
+        let entry = basic_ptr(entry);
         let found = self.b.build_is_not_null(entry, "")?;
         if *dest_ty == Ty::Bool {
             let b = self.b.build_int_z_extend(found, self.cg.ctx.i8_type(), "")?;

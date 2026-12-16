@@ -37,7 +37,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # system: under WSL, loading a program from the Windows drive (`/mnt/...`)
 # added about 20 ms to each run of a 6.7 MB Aether program.
 OUT = os.environ.get("BENCH_OUT", os.path.join(tempfile.gettempdir(), "aether-bench"))
-BENCHES = ["sieve", "mandelbrot", "collatz", "hashmap", "appendlog"]
+BENCHES = ["sieve", "mandelbrot", "collatz", "hashmap", "appendlog", "echo-latency", "echo-bulk", "kv"]
+# Server benchmarks: (the directory with the servers and `client.rs`, the
+# client's arguments, port first). The client is built once and run
+# against each language's server.
+SERVERS = {
+    "echo-latency": ("echo", ["7311", "20000", "latency"]),
+    "echo-bulk": ("echo", ["7311", "20000", "bulk"]),
+    "kv": ("kv", ["7312", "1000000", "256"]),
+}
 
 
 def aether():
@@ -83,7 +91,7 @@ def build_c(src, out):
 
 
 def build_rust(src, out):
-    subprocess.run(["rustc", "-O", "-o", os.path.join(out, "rs"), src], check=True, cwd=HERE)
+    subprocess.run(["rustc", "-O", "--edition", "2021", "-o", os.path.join(out, "rs"), src], check=True, cwd=HERE)
     return [os.path.join(out, "rs")]
 
 
@@ -110,7 +118,7 @@ LANGUAGES = [
 
 def build(bench, langs):
     """Builds what exists of `bench` in `langs`: {language: (command, slow)}."""
-    src = os.path.join(HERE, bench)
+    src = os.path.join(HERE, SERVERS[bench][0] if bench in SERVERS else bench)
     out = os.path.join(OUT, bench)
     os.makedirs(out, exist_ok=True)
     programs = {}
@@ -150,21 +158,44 @@ def run(cmd, cwd):
     return elapsed, r.stdout, int(kib.splitlines()[-1]) * 1024 if measure and kib else None
 
 
-def timed(programs, runs, slow_runs, cwd):
+def run_server(cmd, cwd, client):
+    """One run of a server benchmark: starts the server, runs `client`
+    against it and waits for the server to exit. (the client's own time,
+    the client's stdout, the server's peak memory or None)."""
+    with tempfile.NamedTemporaryFile("r") as mem:
+        measure = [TIME, "-f", "%M", "-o", mem.name] if os.path.exists(TIME) else []
+        server = subprocess.Popen(measure + cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, cwd=cwd)
+        try:
+            c = subprocess.run(client, capture_output=True, text=True, timeout=120)
+            server.wait(timeout=10)
+        finally:
+            if server.poll() is None:
+                server.kill()
+                server.wait()
+        if c.returncode != 0:
+            sys.exit(f"the client against {cmd} failed: {c.stderr}{server.stderr.read()}")
+        elapsed = int(c.stderr.split()[0]) / 1e9
+        kib = mem.read().strip()
+    return elapsed, c.stdout, int(kib.splitlines()[-1]) * 1024 if measure and kib else None
+
+
+def timed(programs, runs, slow_runs, cwd, client=None):
     """{language: (median seconds, answer, median peak memory)}. The languages take turns, run
     by run, so a busy moment slows them all rather than one. Programs run
-    in `cwd`, where those that write files write them."""
+    in `cwd`, where those that write files write them. With a `client`
+    command, each program is a server it runs against."""
+    once = (lambda cmd: run_server(cmd, cwd, client)) if client else (lambda cmd: run(cmd, cwd))
     times = {lang: [] for lang in programs}
     memory = {lang: [] for lang in programs}
     answers = {}
     for lang, (cmd, slow) in programs.items():  # warm-up, which also gets the answer
         if not slow:
-            answers[lang] = answer(run(cmd, cwd)[1])
+            answers[lang] = answer(once(cmd)[1])
     for i in range(max(runs, slow_runs)):
         for lang, (cmd, slow) in programs.items():
             if i >= (slow_runs if slow else runs):
                 continue
-            elapsed, out, peak = run(cmd, cwd)
+            elapsed, out, peak = once(cmd)
             times[lang].append(elapsed)
             memory[lang].append(peak)
             answers.setdefault(lang, answer(out))
@@ -186,7 +217,14 @@ def main():
     rows = []
     for bench in BENCHES:
         programs = build(bench, langs)
-        results = timed(programs, runs, slow_runs, os.path.join(OUT, bench))
+        client = None
+        if bench in SERVERS:
+            folder, args = SERVERS[bench]
+            exe = os.path.join(OUT, bench, "client")
+            subprocess.run(["rustc", "-O", "--edition", "2021", "-o", exe, os.path.join(HERE, folder, "client.rs")],
+                           check=True, cwd=HERE)
+            client = [exe] + args
+        results = timed(programs, runs, slow_runs, os.path.join(OUT, bench), client)
         answers = {a for _, a, _ in results.values()}
         if len(answers) != 1:
             sys.exit(f"{bench}: the answers differ: {results}")
@@ -238,7 +276,8 @@ def main():
     versions = "; ".join(f"{l}: {version(tools[l])}" for l in shown)
     slow = ", ".join(l for l, _, _, s, _ in LANGUAGES if s and l in shown)
     setup = (
-        f"Median of {runs} runs ({slow_runs} for {slow}), wall time including start-up, on {cpu} "
+        f"Median of {runs} runs ({slow_runs} for {slow}), wall time including start-up (for the servers, the "
+        f"client's time from its first request to its last reply), on {cpu} "
         f"({platform.system()} {platform.release()}). {versions}."
     )
     print(table)

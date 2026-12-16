@@ -1,0 +1,95 @@
+// The `kv` benchmark's server: a key-value store on port 7312 for one
+// connection, with fixed-size binary requests (see `client.rs`), kept in
+// a `HashMap` in a declared heap. It exits when the client closes.
+
+import net.tcp
+
+/// The little-endian 64-bit number at `buf[at..at + 8]`.
+fn get64(buf: &[UInt8], at: Size) -> UInt64 {
+    var v: UInt64 = 0
+    var k: Size = 8
+    while k > 0 bound 8 {
+        k -= 1
+        v = (v << 8) | (buf[at + k] as UInt64)
+    }
+    v
+}
+
+/// Writes `v` little-endian at `buf[at..at + 8]`.
+fn put64(buf: &var [UInt8], at: Size, v: UInt64) {
+    var x = v
+    var k: Size = 0
+    while k < 8 bound 8 {
+        buf[at + k] = UInt8.clamp(x & 255)
+        x = x >> 8
+        k += 1
+    }
+}
+
+@profile(native)
+system KvServer {
+    heap main: Heap<limit = 64 MiB, exhausted = raise>
+
+    async task serve {
+        let listener = match tcp.listen(7312) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("listen: {e:?}")
+                return
+            }
+        }
+        let conn = match listener.accept().await {
+            Ok(c) => c,
+            Err(e) => {
+                log.error("accept: {e:?}")
+                return
+            }
+        }
+        var map: HashMap<UInt64, UInt64, in main> = HashMap.new()
+        // What's been read and not yet handled: at most 15 bytes of an
+        // unfinished request, then up to 4 KiB read after them.
+        var pending: [UInt8; 4112] = [0; 4112]
+        var have: Size = 0
+        var out: [UInt8; 2056] = [0; 2056]
+        loop {
+            let n = match conn.read(&var pending[have..have + 4096]).await {
+                Ok(n) => n,
+                Err(_) => 0,
+            }
+            if n == 0 {
+                break
+            }
+            have += n
+            var at: Size = 0
+            var o: Size = 0
+            while at + 16 <= have bound 257 {
+                let key = get64(&pending, at)
+                let value = get64(&pending, at + 8)
+                var reply: UInt64 = 0
+                if value == 0 {
+                    if let Some(v) = map.get(&key) {
+                        reply = v
+                    }
+                } else if let Some(old) = map.insert(key, value) {
+                    reply = old
+                }
+                put64(&var out, o, reply)
+                o += 8
+                at += 16
+            }
+            var r: Size = 0
+            while at + r < have bound 16 {
+                pending[r] = pending[at + r]
+                r += 1
+            }
+            have = r
+            if o > 0 {
+                if let Err(_) = conn.write_all(&out[0..o]).await {
+                    break
+                }
+            }
+        }
+        conn.close()
+        listener.close()
+    }
+}

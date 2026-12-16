@@ -47,6 +47,8 @@ fn mix(mut h: u64) -> u64 {
 
 /// The 32 bits of a key's hash the index keeps; its home slot is these
 /// bits masked to the index's size, which never has more than 2^32 slots.
+/// Compiled code probes the index itself for lookups (the compiler's
+/// `map.rs`), so this, the slot layout and [`mix`] must match it.
 fn tag(shape: &Shape, key: *const u8) -> u32 {
     mix((shape.hash)(key)) as u32
 }
@@ -183,8 +185,27 @@ pub unsafe extern "C" fn aether_rt_map_entry(
     key: *const u8,
     fresh: *mut u8,
 ) -> *mut u8 {
+    let tag = tag(unsafe { &*shape }, key);
+    unsafe { aether_rt_map_entry_tagged(map, heap, shape, key, fresh, tag) }
+}
+
+/// [`aether_rt_map_entry`] for a key whose tag (the low 32 bits of its
+/// mixed hash) compiled code has worked out already, after its own probe
+/// found no entry.
+///
+/// # Safety
+///
+/// As [`aether_rt_map_entry`], with `tag` the key's.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_map_entry_tagged(
+    map: *mut Map,
+    heap: *const Heap,
+    shape: *const Shape,
+    key: *const u8,
+    fresh: *mut u8,
+    tag: u32,
+) -> *mut u8 {
     let (map, shape) = unsafe { (&mut *map, &*shape) };
-    let tag = tag(shape, key);
     let empty = match map.find(shape, key, tag) {
         Ok((_, i)) => {
             unsafe { *fresh = 0 };

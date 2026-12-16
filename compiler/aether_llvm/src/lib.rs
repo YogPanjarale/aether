@@ -162,6 +162,7 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_text_end", "b"),
     ("aether_rt_map_find", "pppp"),
     ("aether_rt_map_entry", "pppppp"),
+    ("aether_rt_map_entry_tagged", "ppppppi"),
     ("aether_rt_map_remove", "bpppp"),
     ("aether_rt_map_free", "vppp"),
     ("aether_rt_hash_bytes", "lpl"),

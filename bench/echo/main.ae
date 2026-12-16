@@ -1,0 +1,40 @@
+// The `echo` benchmark's server: accepts one connection on port 7311,
+// sends back whatever it's sent until the client closes it, then exits.
+// `bench/echo/client.rs` is the client.
+
+import net.tcp
+
+@profile(native)
+system EchoServer {
+    async task serve {
+        let listener = match tcp.listen(7311) {
+            Ok(l) => l,
+            Err(e) => {
+                log.error("listen: {e:?}")
+                return
+            }
+        }
+        let conn = match listener.accept().await {
+            Ok(c) => c,
+            Err(e) => {
+                log.error("accept: {e:?}")
+                return
+            }
+        }
+        var buf: [UInt8; 4096] = [0; 4096]
+        loop {
+            let n = match conn.read(&var buf).await {
+                Ok(n) => n,
+                Err(_) => 0,
+            }
+            if n == 0 {
+                break
+            }
+            if let Err(_) = conn.write_all(&buf[0..n]).await {
+                break
+            }
+        }
+        conn.close()
+        listener.close()
+    }
+}
