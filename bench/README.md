@@ -3,7 +3,7 @@
 Small programs, each written the same way in Aether, C, Rust, Go, Java, JavaScript and Python. They do the same work and print the same answer, and `run.py` checks that the answers agree before it reports any times. Languages whose tools aren't installed are skipped.
 
 ```sh
-cargo build-os                 # the runtime native Aether programs link with
+cargo build-os --release       # the runtime native Aether programs link with (its release build)
 python3 bench/run.py           # build, check and time; add --write to save RESULTS.md
 python3 bench/run.py --langs Aether,C,Rust --runs 5   # some languages only
 python3 bench/run.py --benches conns,kv                # some benchmarks only

@@ -12,6 +12,7 @@
 
 mod call;
 mod closure;
+mod counter;
 mod expr;
 mod iter;
 mod par;
@@ -874,6 +875,9 @@ pub(crate) struct Fb<'c, 'a> {
     cleanups: HashMap<Vec<(Local, usize)>, BlockId>,
     /// In a `par` body: its environment (see `par.rs`).
     par: Option<par::ParEnv>,
+    /// Counters whose `+= 1` needs no overflow check, in the `for` loops
+    /// being lowered (see `counter.rs`).
+    counters: Vec<aether_resolve::LocalId>,
     /// How many `par` bodies this function has, for their names.
     pars: u32,
     /// How many closures, likewise.
@@ -916,6 +920,7 @@ impl<'c, 'a> Fb<'c, 'a> {
             spawning: None,
             cleanups: HashMap::new(),
             par: None,
+            counters: Vec::new(),
             pars: 0,
             closures: 0,
             thread_scope: None,

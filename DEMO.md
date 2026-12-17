@@ -115,7 +115,7 @@ One script drives it, `examples/native/demo.sh`. Its output, without the live st
 
 ## Before you start
 
-1. Build the compiler and put it on `PATH`, as for M1. Build the runtime for Linux programs (`cargo build-os`) and the browser runtime (`cargo build-browser`) in `runtime/aether_rt`.
+1. Build the compiler and put it on `PATH`, as for M1. Build the runtime for Linux programs (`cargo build-os`, and `cargo build-os --release` for release builds, which prefer it) and the browser runtime (`cargo build-browser`) in `runtime/aether_rt`.
 2. Run `bash examples/native/demo.sh --no-pause --no-live` once to check everything works.
 3. Make sure nothing is using ports 8000 (the page), 8090 (the ground station) and 8091 (the satellite's link). The script checks, and stops if one is taken.
 4. Open `examples/native/ground/src/main.ae` in VS Code, with the terminal beside it.

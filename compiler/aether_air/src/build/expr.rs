@@ -63,7 +63,13 @@ impl Fb<'_, '_> {
                     self.expr_into(dest.clone(), e);
                     self.pop_scope();
                 }
-                _ => self.stmt(s),
+                _ => {
+                    let counters = self.loop_counters(&b.stmts, i);
+                    let n = counters.len();
+                    self.counters.extend(counters);
+                    self.stmt(s);
+                    self.counters.truncate(self.counters.len() - n);
+                }
             }
         }
         self.pop_scope();
@@ -116,6 +122,16 @@ impl Fb<'_, '_> {
             AssignOp::Mul => ast::BinOp::Mul,
             AssignOp::Div => ast::BinOp::Div,
         };
+        if op == ast::BinOp::Add && self.counter_step(target, value) {
+            // It can't overflow (see `counter.rs`).
+            let place = self.place(target);
+            let one = self.operand(value);
+            self.assign(
+                place.clone(),
+                Rvalue::Binary(BinOp::Add, Operand::Copy(place), one),
+            );
+            return;
+        }
         let r = self.operand(value);
         let place = self.place(target);
         let lt = self.src(target);

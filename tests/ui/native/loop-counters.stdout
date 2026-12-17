@@ -1,0 +1,2 @@
+[3.17 us] info run: multiples of 3 below 10: 4
+[31.33 us] fault run: ArithmeticFault, no handler; stopping

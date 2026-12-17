@@ -19,7 +19,8 @@ also saves the tables to bench/RESULTS.md.
 The compiler is `$AETHER`, or `aether` on the path, or the newest debug
 build in `$CARGO_TARGET_DIR`, `~/.cache/aether-target` or `target/`; the
 runner prints which. Building Aether native programs needs the native
-runtime (`cargo build-os`).
+runtime, in its release build (`cargo build-os --release`), which release
+builds prefer.
 """
 
 import os
@@ -326,7 +327,7 @@ def main():
     versions = "; ".join(f"{l}: {version(tools[l])}" for l in shown)
     slow = ", ".join(l for l, _, _, s, _ in LANGUAGES if s and l in shown)
     setup = (
-        f"Median of {runs} runs ({slow_runs} for {slow}), wall time including start-up (for the servers, the "
+        f"Median of {runs} runs{f' ({slow_runs} for {slow})' if slow else ''}, wall time including start-up (for the servers, the "
         f"client's time from its first request to its last reply), on {cpu} "
         f"({platform.system()} {platform.release()}). {versions}."
     )

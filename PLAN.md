@@ -456,4 +456,9 @@ AIR stays in every case: every target depends on it.
   - **Left:** an awaited `send` for `overflow = block`, replies routed to the requesting task, and `kv` sharded across cores at many connections.
 - **Sitting 136 (reply slots, the next step the owner agreed to):** `PerCore<Replies<T, slots = N>>`, with `reserve`, `answer` and `wait` (SPEC E.22). A ticket is a `UInt64` naming the core, the slot and the reservation, so it travels in a request between cores, and the task that reserved it waits for the answer. Each slot is a one-item channel in shared memory, so the wake-ups of sitting 135 carry over.
   - **Left:** freeing the slot of a task that ends before waiting, a wait with a time limit, and the sharded `kv` benchmark.
+- **Sitting 137 (speed, asked for by the owner):**
+  - **Release builds link the release runtime.** Native release builds had been linking the runtime's debug build, unoptimised. Now they link `cargo build-os --release`'s, which halves `bench/hashmap`.
+  - **Loop counters lose their overflow check.** A `var c = 0` counted up once an iteration of a `for` needs no check (SPEC 5.2), which lets LLVM vectorise `sieve`'s counting loop.
+  - **Results:** `sieve` is now 1.1× C (from 1.5×), `hashmap` 0.7× Rust (from 1.3×) and `kv` 0.9× C (from 1.3×).
+  - **Left:** wrapping arithmetic, and a full benchmark run for `RESULTS.md`.
 

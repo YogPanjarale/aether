@@ -274,7 +274,7 @@ impl Backend for LlvmBackend {
                 // A native program runs on the operating system's
                 // runtime; everything else here is the simulator's.
                 let runtime = if request.target == Target::Host {
-                    os_runtime_library()?
+                    os_runtime_library(request.opt == OptLevel::Release)?
                 } else {
                     runtime_library()?
                 };

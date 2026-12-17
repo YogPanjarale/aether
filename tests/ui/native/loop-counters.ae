@@ -1,0 +1,40 @@
+//@ run-pass
+//@ run-exit: 1
+// A counter that starts at 0 and goes up by 1 at most once an iteration
+// of a `for` needs no overflow check, which lets LLVM vectorise its loop
+// (SPEC 4.3). `count` is such a counter. `wraps` isn't: `0..=255` has 256
+// elements, one more than a `UInt8` holds, so it still faults, which stops
+// the program.
+
+fn count(xs: &[UInt8]) -> Size {
+    var n: Size = 0
+    for x in xs {
+        if *x % 3 == 0 {
+            n += 1
+        }
+    }
+    n
+}
+
+fn wraps() -> UInt8 {
+    var n: UInt8 = 0
+    let top: UInt8 = 255
+    for _ in 0..=top {
+        n += 1
+    }
+    n
+}
+
+@profile(native)
+system Counters {
+    async task run {
+        var xs: [UInt8; 10] = [0; 10]
+        for i in 0..10 {
+            xs[i] = UInt8.try_from(i).unwrap_or(0)
+        }
+        let threes = count(&xs)
+        log.info("multiples of 3 below 10: {threes}")
+        let n = wraps()
+        log.info("not reached: {n}")
+    }
+}

@@ -81,6 +81,104 @@ fn checks_are_left_out_when_proven() {
     assert_eq!(asserts(function(&m, "main.g"), RuntimeFault::Arithmetic), 0);
 }
 
+/// A counter that starts at 0 and goes up by 1 at most once an iteration
+/// of a `for` can't overflow, so its `+= 1` has no check; each way of
+/// breaking the rules keeps the check (`aether_air/src/build/counter.rs`).
+#[test]
+fn loop_counters_need_no_overflow_check() {
+    let src = "
+fn slice(xs: &[Bool]) -> Size {
+    var c: Size = 0
+    for x in xs {
+        if *x {
+            c += 1
+        }
+    }
+    c
+}
+fn exclusive(n: UInt8) -> UInt8 {
+    var c: UInt8 = 0
+    for _ in 0..n {
+        c += 1
+    }
+    c
+}
+fn wider(n: UInt8) -> UInt16 {
+    var c: UInt16 = 0
+    for _ in 0..=n {
+        c += 1
+    }
+    c
+}
+fn inclusive(n: UInt8) -> UInt8 {
+    var c: UInt8 = 0
+    for _ in 0..=n {
+        c += 1
+    }
+    c
+}
+fn start(n: UInt8) -> UInt8 {
+    var c: UInt8 = 1
+    for _ in 0..n {
+        c += 1
+    }
+    c
+}
+fn twice(n: UInt8) -> UInt8 {
+    var c: UInt8 = 0
+    for _ in 0..n {
+        c += 1
+        c += 1
+    }
+    c
+}
+fn nested(n: UInt8) -> UInt8 {
+    var c: UInt8 = 0
+    for _ in 0..n {
+        var k: UInt8 = 0
+        while k < 2 bound 2 {
+            c += 1
+            k = k + 1
+        }
+    }
+    c
+}
+fn between(n: UInt8) -> UInt8 {
+    var c: UInt8 = 0
+    c = 3
+    for _ in 0..n {
+        c += 1
+    }
+    c
+}
+fn signed(n: Int8) -> Int8 {
+    var c: Int8 = 0
+    for _ in 0..n {
+        c += 1
+    }
+    c
+}
+fn narrow(xs: &[Bool]) -> UInt32 {
+    var c: UInt32 = 0
+    for _ in xs {
+        c += 1
+    }
+    c
+}
+@profile(native)
+system S {}";
+    let m = air(src);
+    let checks = |name: &str| asserts(function(&m, &format!("main.{name}")), RuntimeFault::Arithmetic);
+    for f in ["slice", "exclusive", "wider"] {
+        assert_eq!(checks(f), 0, "`{f}` needs no check");
+    }
+    for f in ["inclusive", "start", "twice", "between", "signed", "narrow"] {
+        assert!(checks(f) > 0, "`{f}` keeps its check");
+    }
+    // In `nested`, `k = k + 1` is checked either way; `c += 1` is too.
+    assert_eq!(checks("nested"), 2);
+}
+
 #[test]
 fn raising_drops_what_the_activation_owns() {
     let m = air(

@@ -89,14 +89,16 @@ pub fn rp2040_runtime_library() -> Result<PathBuf, backend::Error> {
 pub const OS_RUST_TARGET: &str = "x86_64-unknown-linux-gnu";
 
 /// Where the runtime for native programs is: `AETHER_RT_OS_LIB` if set,
-/// otherwise where `cargo build-os` leaves it.
-pub fn os_runtime_library() -> Result<PathBuf, backend::Error> {
+/// otherwise where `cargo build-os` leaves it. A release build prefers the
+/// runtime's release build (`cargo build-os --release`): runtime calls,
+/// such as a map's inserts, take about half the time in it.
+pub fn os_runtime_library(release: bool) -> Result<PathBuf, backend::Error> {
     cross_runtime_library(
         "AETHER_RT_OS_LIB",
         OS_RUST_TARGET,
         "native",
         "cargo build-os",
-        false,
+        release,
     )
 }
 
@@ -140,18 +142,29 @@ fn cross_runtime_library(
     // `target/debug/aether` or `target/debug/deps/<test>`: the target
     // directory is two or three levels up.
     let roots = exe.iter().flat_map(|e| e.ancestors().skip(2).take(2));
+    let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     for root in roots {
-        let profiles = if release_first {
-            ["release", "debug"]
-        } else {
-            ["debug", "release"]
-        };
-        for profile in profiles {
-            let p = root.join(rust_target).join(profile).join(RUNTIME_LIB);
-            if p.is_file() {
-                return Ok(p);
+        let [release, debug] =
+            ["release", "debug"].map(|profile| root.join(rust_target).join(profile).join(RUNTIME_LIB));
+        let (release, debug) = (
+            release.is_file().then_some(release),
+            debug.is_file().then_some(debug),
+        );
+        let p = match (release, debug) {
+            // With both, a release build is used only if it's at least as
+            // new as the debug one: an older one may be out of date with
+            // the compiler.
+            (Some(r), Some(d)) => {
+                if release_first && modified(&r) >= modified(&d) {
+                    r
+                } else {
+                    d
+                }
             }
-        }
+            (Some(p), None) | (None, Some(p)) => p,
+            (None, None) => continue,
+        };
+        return Ok(p);
     }
     Err(backend::Error::new(format!(
         "can't find the {what} runtime library: build it with `{build}` \

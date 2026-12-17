@@ -397,6 +397,12 @@ Precedence, highest first. Every binary level is left-associative, except compar
 - Bitwise and shift operators apply to integers only.
 - `==` and `!=` need `@derive(Eq)` on user types. On two references they compare the values referred to, not the addresses. Ordering comparisons apply to numbers and same-type quantities.
 - Assignment (`=`, `+=`, `-=`, `*=`, `/=`) is a statement, not an expression.
+- Integer arithmetic is checked: overflow raises `ArithmeticFault` (8.3). The one check the compiler leaves out, since it can't fail, is a loop counter's (from sitting 137):
+  - **The shape:** a `var c = 0` of an unsigned type, followed in the same block, with nothing between using `c`, by a `for` whose body changes `c` only by one `c += 1`. That `+= 1` isn't inside a loop or closure of the body, and nothing in the body borrows `c` with `&var`.
+  - **Why it can't overflow:** `c` never passes the number of iterations.
+  - **The type:** `c`'s type must count every iteration. For a range, it's at least as wide as the range's type, and wider for `..=`, since `0..=255` has 256 elements. For an array, slice or other collection, it's a `Size` or `UInt64`. `Size` counts as 32 bits for the counter and 64 for the range, so the rule holds on every target.
+  - **Which loops:** not `par for`, a channel's `drain`, or an iterator chain.
+  - **What it gains:** with no check, LLVM can turn `if x { c += 1 }` into code without branches and vectorise the loop. `tests/ui/native/loop-counters.ae` and an AIR test cover it.
 - A quantity literal is one token, so `1.0 / 10 Hz` is `1.0 / (10 Hz)`.
 - Ranges (`a..b`, `a..=b`) appear only in `for`, slices, patterns and range types.
 - `e?` on `Result<T, E>` gives `T`, in a function that returns `Result<_, E>` with the same `E`, since errors aren't converted. On `T?` it gives `T`, in a function that returns an option. Anything else is `E0201`.
