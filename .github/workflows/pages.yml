@@ -1,0 +1,52 @@
+# Publishes the guide (docs/) to GitHub Pages.
+#
+# Kept light: it runs only when the guide or what it includes changes on
+# main (or by hand from the Actions tab), cancels an older run still in
+# progress, and builds only the guide, with no Rust or LLVM. The "Try it in
+# the browser" demos need the Aether compiler, so on Pages they say they
+# aren't built; the rest of the guide is complete.
+name: Guide
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "examples/**"
+      - "editors/vscode/syntaxes/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - name: Build the guide
+        working-directory: docs
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/book
+      - id: deployment
+        uses: actions/deploy-pages@v4
