@@ -1,0 +1,42 @@
+//@ run-pass
+//@ run-for: 10ms
+// Reply slots (SPEC E.22) on one core: `reserve` runs out when every slot
+// is out, a slot takes one answer, `wait` frees it, and a ticket for a slot
+// reserved again is refused. `later` answers a ticket after a while, which
+// wakes the task waiting on it.
+
+@profile(native)
+system Slots {
+    executor cores: ThreadPerCore<cores = 1>
+    channel answers: PerCore<Replies<UInt32, slots = 2>>
+    channel tickets: PerCore<Channel<UInt64, capacity = 2, overflow = reject>>
+
+    @executor(cores)
+    async task ask {
+        let a = answers.reserve().unwrap_or(0)
+        let b = answers.reserve().unwrap_or(0)
+        let none = answers.reserve().is_none()
+        log.info("two slots, then none: {none}")
+        let first = answers.answer(a, 5)
+        let twice = answers.answer(a, 6)
+        log.info("answered: {first}, again: {twice}")
+        let five = answers.wait(a).await
+        let freed = answers.answer(a, 7)
+        log.info("got {five}; after the wait: {freed}")
+        let c = answers.reserve().unwrap_or(0)
+        let stale = answers.answer(a, 8)
+        let fresh = c != a
+        log.info("a new ticket: {fresh}; the old one: {stale}")
+        let _ = tickets.mine().tx.send(b)
+        let later = answers.wait(b).await
+        log.info("answered later: {later}")
+    }
+
+    @executor(cores)
+    async task later {
+        let t = tickets.mine().rx.recv().await
+        sleep(2 ms).await
+        let ok = answers.answer(t, 42)
+        log.info("answered {ok}")
+    }
+}

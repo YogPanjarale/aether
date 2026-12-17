@@ -255,8 +255,13 @@ pub enum Ty {
     /// runs, by `spawn` (SPEC E.19).
     TaskGroup(Const),
     /// `PerCore<Channel<...>>`: one channel for each core of the system's
-    /// executor (SPEC E.21). The argument is always a `Ty::Channel`.
+    /// executor (SPEC E.21), or `PerCore<Replies<...>>`, reply slots on
+    /// each core (SPEC E.22). The argument is a `Ty::Channel` or a
+    /// `Ty::Replies`.
     PerCore(Box<Ty>),
+    /// `Replies<T, slots = N>`: `N` reply slots, each for one answer of
+    /// type `T`, only inside `PerCore` (SPEC E.22).
+    Replies(Box<Ty>, Const),
     /// A system's `ThreadPerCore` executor, as a value: `cores.id()`.
     Executor,
     /// `Box<T, in h>`: one value in heap `h`, or a `dyn Trait` (SPEC F.13).
@@ -355,6 +360,7 @@ impl Ty {
             Ty::OutOfMemory(t) => format!("OutOfMemory<{}>", show(t)),
             Ty::Vec(t, n) => format!("Vec<{}, {}>", show(t), n.text()),
             Ty::Ring(t, n) => format!("Ring<{}, {}>", show(t), n.text()),
+            Ty::Replies(t, n) => format!("Replies<{}, slots = {}>", show(t), n.text()),
             Ty::Channel {
                 elem,
                 capacity,
@@ -438,6 +444,7 @@ impl Ty {
             Ty::OutOfMemory(t) => Ty::OutOfMemory(s(t)),
             Ty::Vec(t, n) => Ty::Vec(s(t), n.subst(args)),
             Ty::Ring(t, n) => Ty::Ring(s(t), n.subst(args)),
+            Ty::Replies(t, n) => Ty::Replies(s(t), n.subst(args)),
             Ty::Channel {
                 elem,
                 capacity,
@@ -485,6 +492,7 @@ impl Ty {
             | Ty::OutOfMemory(t)
             | Ty::Vec(t, _)
             | Ty::Ring(t, _)
+            | Ty::Replies(t, _)
             | Ty::Channel { elem: t, .. }
             | Ty::Pool(t, _)
             | Ty::List(t, _)

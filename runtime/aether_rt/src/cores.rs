@@ -113,22 +113,16 @@ fn share_channels(system: &System, n: u32) -> bool {
     let templates =
         unsafe { core::slice::from_raw_parts(system.core_channels, system.core_channel_count as usize) };
     let mut table = CHANNELS.lock().unwrap();
-    for t in templates {
+    // Reply slots are `replies.rs`'s.
+    for t in templates
+        .iter()
+        .filter(|t| t.overflow != crate::replies::OVERFLOW_REPLIES)
+    {
         let header = size_of::<Shared>().next_multiple_of(64);
         let stride = (header + (t.capacity * t.elem_size) as usize).next_multiple_of(64);
-        let base = unsafe {
-            sys::mmap(
-                core::ptr::null_mut(),
-                stride * n as usize,
-                sys::PROT_READ | sys::PROT_WRITE,
-                sys::MAP_SHARED | sys::MAP_ANONYMOUS,
-                -1,
-                0,
-            )
-        };
-        if base as isize == -1 {
+        let Some(base) = map_shared(stride * n as usize) else {
             return false;
-        }
+        };
         for k in 0..n as usize {
             let record = unsafe { base.add(k * stride) };
             let shared = Shared {
@@ -202,13 +196,34 @@ pub fn send(ch: *mut Channel, value: *const u8, try_: bool) -> Option<u8> {
         0
     });
     if r == 0 && s.core != core() {
-        let fd = WAKE.lock().unwrap().get(s.core as usize).copied();
-        if let Some(fd) = fd {
-            let one = 1u64.to_ne_bytes();
-            unsafe { sys::write(fd, one.as_ptr().cast(), 8) };
-        }
+        wake(s.core);
     }
     Some(r)
+}
+
+/// Wakes core `core`'s event loop, which looks at what its tasks wait for
+/// again.
+pub fn wake(core: u32) {
+    let fd = WAKE.lock().unwrap().get(core as usize).copied();
+    if let Some(fd) = fd {
+        let one = 1u64.to_ne_bytes();
+        unsafe { sys::write(fd, one.as_ptr().cast(), 8) };
+    }
+}
+
+/// `len` bytes of zeroed memory that processes forked later share.
+pub fn map_shared(len: usize) -> Option<*mut u8> {
+    let p = unsafe {
+        sys::mmap(
+            core::ptr::null_mut(),
+            len,
+            sys::PROT_READ | sys::PROT_WRITE,
+            sys::MAP_SHARED | sys::MAP_ANONYMOUS,
+            -1,
+            0,
+        )
+    };
+    (p as isize != -1).then_some(p)
 }
 
 /// A receive on a channel between cores: whether an item was moved to
@@ -247,7 +262,9 @@ pub unsafe fn start(program: *const Program) -> *const Program {
     let p = unsafe { &*program };
     let n = cores_of(p);
     COUNT.store(n, Ordering::Relaxed);
-    if n > 1 && !share_channels(unsafe { &*p.systems }, n) {
+    if n > 1
+        && !(share_channels(unsafe { &*p.systems }, n) && crate::replies::share(unsafe { &*p.systems }, n))
+    {
         std::eprintln!("error: Linux refused the memory or events for channels between cores");
         unsafe { sys::_exit(1) };
     }

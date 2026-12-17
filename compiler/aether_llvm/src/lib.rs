@@ -172,6 +172,10 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("aether_rt_core_recv", "bpp"),
     ("aether_rt_core_id", "l"),
     ("aether_rt_core_count", "l"),
+    ("aether_rt_reply_reserve", "lp"),
+    ("aether_rt_reply_answer", "bplp"),
+    ("aether_rt_reply_owns", "bpl"),
+    ("aether_rt_reply_wait", "bplp"),
     ("aether_rt_map_remove", "bpppp"),
     ("aether_rt_map_free", "vppp"),
     ("aether_rt_hash_bytes", "lpl"),
@@ -554,6 +558,7 @@ pub fn codegen_for<'ctx>(
         strings: HashMap::new(),
         channels: HashMap::new(),
         core_channels: HashMap::new(),
+        replies: HashMap::new(),
         pools: HashMap::new(),
         encoders: HashMap::new(),
         decoders: HashMap::new(),
@@ -627,6 +632,8 @@ pub(crate) struct Codegen<'ctx, 'm> {
     pub channels: HashMap<ChannelId, PointerValue<'ctx>>,
     /// The template record of each `PerCore` channel (SPEC E.21).
     pub core_channels: HashMap<ChannelId, PointerValue<'ctx>>,
+    /// The template record of each system's reply slots (SPEC E.22).
+    pub replies: HashMap<ChannelId, PointerValue<'ctx>>,
     pub pools: HashMap<PoolId, PointerValue<'ctx>>,
     /// `encode` and `{x:?}` functions, per type.
     pub encoders: HashMap<AdtId, FunctionValue<'ctx>>,

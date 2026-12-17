@@ -368,9 +368,10 @@ process with its own copy of the tasks and their state; nothing is shared.
 So `@executor` names the system's executor and goes on an async task. A
 system with an executor has no plain channels or pools, since they can't
 join tasks on different cores; it has channels per core instead,
-`PerCore<Channel<T, capacity = N, overflow = reject>>`, which only such a
-system can have. Their items are copied between processes, so they hold
-plain data: no references, heap values or function values. Listen with
+`PerCore<Channel<T, capacity = N, overflow = reject>>`, and reply slots,
+`PerCore<Replies<T, slots = N>>`, which only such a system can have. Their
+items are copied between processes, so they hold plain data: no
+references, heap values or function values. Listen with
 `tcp.listen_reuse_port` to share a port between the cores.",
     ),
     (

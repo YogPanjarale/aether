@@ -38,6 +38,7 @@ impl Cx<'_> {
             pools: Vec::new(),
             tasks: Vec::new(),
             core_channels: Vec::new(),
+            replies: Vec::new(),
             cores: members
                 .iter()
                 .find_map(|m| match m {
@@ -74,6 +75,20 @@ impl Cx<'_> {
                         elem: self.ty(&elem),
                         capacity: self.constant(&capacity),
                         overflow,
+                    });
+                }
+                Some(SrcTy::PerCore(c)) if matches!(*c, SrcTy::Replies(..)) => {
+                    let SrcTy::Replies(elem, slots) = *c else { continue };
+                    let id = ChannelId {
+                        system: s,
+                        index: sys.replies.len() as u32,
+                    };
+                    self.items.insert(l, SysItem::Replies(id));
+                    sys.replies.push(Channel {
+                        name: name.name.clone(),
+                        elem: self.ty(&elem),
+                        capacity: self.constant(&slots),
+                        overflow: Overflow::Reject,
                     });
                 }
                 Some(SrcTy::PerCore(c)) => {

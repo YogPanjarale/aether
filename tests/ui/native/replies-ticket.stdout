@@ -1,0 +1,2 @@
+[150 ns] info ask: got 1
+[170 ns] fault ask: ContractFault, no handler; stopping

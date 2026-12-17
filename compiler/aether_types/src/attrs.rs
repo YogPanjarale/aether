@@ -515,7 +515,24 @@ impl Attrs<'_> {
                 }
             }
         }
-        let per_core = |ty: &Type| matches!(&ty.kind, TypeKind::Path { segments, .. } if segments.len() == 1 && segments[0].name == "PerCore");
+        let named = |ty: &Type, n: &str| matches!(&ty.kind, TypeKind::Path { segments, .. } if segments.len() == 1 && segments[0].name == n);
+        let per_core = |ty: &Type| named(ty, "PerCore");
+        // `PerCore<Replies<...>>`.
+        let replies = |ty: &Type| matches!(&ty.kind, TypeKind::Path { args, .. } if per_core(ty) && matches!(args.first(), Some(GenericArg::Type(t)) if named(t, "Replies")));
+        // Reply slots are on every core (SPEC E.22).
+        for m in members {
+            if let SystemMember::Channel { name, ty, .. } = m
+                && matches!(&ty.kind, TypeKind::Path { segments, .. } if segments.len() == 1 && segments[0].name == "Replies")
+            {
+                let i = self.error(
+                    ty.span,
+                    "E0407",
+                    format!("`{}` is reply slots, which each core has its own of", name.name),
+                    "not inside `PerCore`",
+                );
+                self.add(i, |d| d.help("write `PerCore<Replies<T, slots = N>>`"));
+            }
+        }
         let Some(exec) = declared else {
             // A channel between cores needs cores.
             for m in members {
@@ -525,20 +542,22 @@ impl Attrs<'_> {
                     let i = self.error(
                         name.span,
                         "E0407",
-                        format!(
-                            "`{}` is a channel per core, but the system has no executor",
-                            name.name
-                        ),
-                        "a `PerCore` channel",
+                        format!("`{}` is per core, but the system has no executor", name.name),
+                        "one for each core",
                     );
-                    self.add(i, |d| d.help("declare one: `executor cores: ThreadPerCore<cores = all>`, or use a plain `Channel`"));
+                    let help = if replies(ty) {
+                        "declare one: `executor cores: ThreadPerCore<cores = all>`"
+                    } else {
+                        "declare one: `executor cores: ThreadPerCore<cores = all>`, or use a plain `Channel`"
+                    };
+                    self.add(i, |d| d.help(help));
                 }
             }
             return;
         };
         for m in members {
             let (name, what) = match m {
-                SystemMember::Channel { ty, .. } if per_core(ty) => continue,
+                SystemMember::Channel { ty, .. } if per_core(ty) || named(ty, "Replies") => continue,
                 SystemMember::Channel { name, .. } => (name, "channel"),
                 SystemMember::Pool { name, .. } => (name, "pool"),
                 _ => continue,
@@ -915,6 +934,7 @@ pub fn supports_in(types: &Types, res: &Resolution, params: &[Vec<Bound>], t: &T
         | Ty::Heap { .. }
         | Ty::TaskGroup(_)
         | Ty::PerCore(_)
+        | Ty::Replies(..)
         | Ty::Executor
         | Ty::Endpoint { .. }
         | Ty::Drain(_)

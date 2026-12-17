@@ -131,6 +131,8 @@ enum SysItem {
     Pool(PoolId),
     /// A `PerCore` channel: its index in `System::core_channels`.
     CoreChannel(ChannelId),
+    /// Reply slots: their index in `System::replies`.
+    Replies(ChannelId),
     Executor,
 }
 
@@ -615,6 +617,7 @@ impl<'a> Cx<'a> {
             // and errors don't survive a successful check.
             T::Channel { .. }
             | T::PerCore(_)
+            | T::Replies(..)
             | T::Executor
             | T::Pool(..)
             | T::Heap { .. }

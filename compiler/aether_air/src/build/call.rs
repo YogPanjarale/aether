@@ -663,6 +663,27 @@ impl Fb<'_, '_> {
         }
         // Channels and pools.
         match self.sys_item(receiver) {
+            Some(SysItem::Replies(c)) => {
+                // Reply slots (SPEC E.22).
+                match m {
+                    "reserve" => self.builtin_into(dest, Builtin::ReplyReserve(c), Vec::new()),
+                    "answer" => {
+                        let ops = values(self);
+                        self.builtin_into(dest, Builtin::ReplyAnswer(c), ops);
+                    }
+                    "wait" => {
+                        let ticket = values(self).remove(0);
+                        let ok = self.temp(Ty::Bool);
+                        self.builtin_into(Place::local(ok), Builtin::ReplyOwns(c), vec![ticket.clone()]);
+                        self.assert(Operand::Copy(Place::local(ok)), RuntimeFault::Contract);
+                        self.wait(dest, |fb, t| {
+                            fb.builtin_into(Place::local(t), Builtin::ReplyWait(c), vec![ticket.clone()])
+                        });
+                    }
+                    _ => self.builtin_into(dest, Builtin::CoreCount, Vec::new()),
+                }
+                return;
+            }
             Some(SysItem::Executor | SysItem::CoreChannel(_)) => {
                 // `cores.id()`, `cores.count()` and `ch.count()`.
                 let b = if m == "id" {

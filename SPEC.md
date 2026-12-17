@@ -1079,7 +1079,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0305` | Cannot assign or mutably borrow through an immutable binding |
 | `E0306` | Cannot move out of a borrow, a box, an array element, or a task's `owns` or `state` |
 | `E0406` | `priority`, `deadline` or `@wcet` in a profile without real-time tasks (`wasm-browser`, from M2) |
-| `E0407` | A misused executor: a second one in a system, a type other than `ThreadPerCore<cores = N>` (`N` from 1 to 1024, or `all`), `@executor` that doesn't name the system's executor or is on a periodic task, or a plain channel or pool in a system with an executor (Appendix E.20). A misused channel between cores: `PerCore` of something other than a channel, in a system without an executor, with `overflow = block`, or with items that hold references, heap values or function values (E.21) |
+| `E0407` | A misused executor: a second one in a system, a type other than `ThreadPerCore<cores = N>` (`N` from 1 to 1024, or `all`), `@executor` that doesn't name the system's executor or is on a periodic task, or a plain channel or pool in a system with an executor (Appendix E.20). A misused channel between cores: `PerCore` of something other than a channel or reply slots, in a system without an executor, with `overflow = block`, or with items that hold references, heap values or function values (E.21). Reply slots outside `PerCore` (E.22) |
 | `E0505` | Static memory exceeds the budget |
 | `E0506` | A value too big for its `Slot` (Appendix F.15) |
 | `E0604` | `rx.take()` outside a task released by that channel |
@@ -1991,7 +1991,64 @@ system Ring {
   - `core-channels-bounds.ae` raises `ContractFault` for `of(count)`.
   - `core-channel-errors.ae` and `core-channel-items.ae` check the errors.
 - **Also fixed:** a type ending in `>>` at the end of a line, as `PerCore<Channel<...>>` does, swallowed the line break, so the next line ran on into it. A parser test covers it.
-- **Not yet:** `overflow = block` and an awaited send; replies routed to the task that sent a request; channels between cores in the memory report.
+- **Not yet:** `overflow = block` and an awaited send; channels between cores in the memory report. Replies to the task that sent a request came in sitting 136 (E.22).
+
+### E.22 Reply slots
+
+From sitting 136. A request sent to another core (E.21) needs its answer to come back to the task that asked, which may be one of many on its core (E.19). Reply slots do that, as the guide's key-value store does with `req.reply` (`databases/kv-store.md`):
+
+```aether
+struct Ask {
+    key: Size
+    ticket: UInt64
+}
+
+@profile(native)
+system Shards {
+    executor cores: ThreadPerCore<cores = 3>
+    channel asks: PerCore<Channel<Ask, capacity = 64, overflow = reject>>
+    channel answers: PerCore<Replies<Size, slots = 16>>
+
+    @executor(cores)
+    async task shard {
+        loop {
+            let ask = asks.mine().rx.recv().await
+            let key = ask.key
+            let _ = answers.answer(ask.ticket, key * key)
+        }
+    }
+
+    @executor(cores)
+    async task client {
+        if let Some(ticket) = answers.reserve() {
+            let ask = Ask { key: 7, ticket: ticket }
+            let _ = asks.of(7 % cores.count()).tx.send(ask)
+            let square = answers.wait(ticket).await
+            ...
+        }
+    }
+}
+```
+
+- **The slots:** `channel name: PerCore<Replies<T, slots = N>>` gives each core `N` slots, each for one answer of type `T`. `N` is from 1 to 1048576 (`E0102` otherwise). Like a channel between cores, it needs the system's executor, and `T` is plain data (`E0407`). `Replies` outside `PerCore` is `E0407`, with help to write `PerCore<Replies<T, slots = N>>`.
+- **`name.reserve() -> UInt64?`:** a ticket for a free slot of this core's, or `None` when every one is out. A ticket is a `UInt64` naming the core, the slot and how many times the slot was reserved before, so it can travel inside a request, which is plain data.
+- **`name.answer(ticket, value) -> Bool`:** puts the answer in the slot the ticket names, on any core, and wakes that core. `false`, and nothing happens, if the ticket names no slot, or its slot was answered, waited on, or reserved again since.
+- **`name.wait(ticket).await -> T`:** waits for the slot's answer and frees the slot. A ticket that isn't a reserved slot of this core's is a `ContractFault`, so waiting twice on one ticket is too. Not awaited, it's `E0209`.
+- **`name.count()`:** how many cores there are, as for a channel between cores.
+- **How it runs:**
+  - Each slot is a channel of one item with a lock, a count of its reservations and a flag for a ticket being out.
+  - A task waiting on a slot waits as on a channel, and an answer from another core writes to the waiting core's `eventfd` (E.21).
+  - On several cores the slots are in the shared memory mapped before the fork. With one core, and on the simulator, they're in the process's own memory, made on first use.
+- **Cost:** on the development machine (WSL2), 100,000 asks from one core to another, one at a time, took 12.4 s, 124 µs each. A C program passing a counter back and forth between two processes with `eventfd` and `epoll` takes 107 µs a round trip there, so most of the time is the operating system waking each side.
+- **Tests:**
+  - `tests/ui/native/replies.ae` is a store sharded across three cores, where each core's client asks every core. A build test runs it on Linux, and the simulator's output is recorded.
+  - `replies-slots.ae` covers running out, answering twice, a stale ticket and a wait woken by another task.
+  - `replies-ticket.ae` covers the `ContractFault`.
+  - `replies-errors.ae`, `core-channel-errors.ae` and `core-channel-items.ae` cover the errors.
+- **Not yet:**
+  - A slot whose task ends without waiting stays out, so a task that faults between `reserve` and `wait` loses one.
+  - A wait with a time limit.
+  - Spinning briefly before sleeping, to cut the wake-up cost.
 
 ## Appendix F. Language features after M3
 

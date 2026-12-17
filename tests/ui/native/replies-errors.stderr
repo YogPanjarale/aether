@@ -1,0 +1,39 @@
+error[E0102]: a capacity must be at least 1
+  --> tests/ui/native/replies-errors.ae:10:51
+   |
+10 |     channel none: PerCore<Replies<UInt32, slots = 0>>
+   |                                                   ^ this is 0
+
+error[E0102]: reply slots are at most 1048576 on a core
+  --> tests/ui/native/replies-errors.ae:11:51
+   |
+11 |     channel lots: PerCore<Replies<UInt32, slots = 2_000_000>>
+   |                                                   ^^^^^^^^^ too many
+
+error[E0201]: expected `UInt32`, found `Bool`
+  --> tests/ui/native/replies-errors.ae:16:35
+   |
+16 |         let _ = answers.answer(t, true)
+   |                                   ^^^^ this is `Bool`
+
+error[E0201]: expected `UInt64`, found `{float}`
+  --> tests/ui/native/replies-errors.ae:17:32
+   |
+17 |         let _ = answers.answer(1.5, 3)
+   |                                ^^^ this is `{float}`
+
+error[E0209]: `wait(ticket)` on reply slots must be awaited
+  --> tests/ui/native/replies-errors.ae:18:17
+   |
+18 |         let _ = answers.wait(t)
+   |                 ^^^^^^^^^^^^^^^ not awaited
+   |
+help: write `.await` after the call, in an async function or task
+
+error[E0204]: `PerCore<Replies<UInt32, slots = 4>>` has no method `mine`
+  --> tests/ui/native/replies-errors.ae:19:25
+   |
+19 |         let _ = answers.mine()
+   |                         ^^^^ unknown method
+   |
+note: its methods are `reserve`, `answer`, `wait` and `count`

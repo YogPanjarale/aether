@@ -835,6 +835,19 @@ pub enum Builtin {
     /// `() -> Size`: this core's number, and how many there are.
     CoreId,
     CoreCount,
+    /// Reply slots (SPEC E.22), whose index in `System::replies` the id
+    /// gives. `() -> Option<UInt64>`: a ticket for one of this core's free
+    /// slots, if any.
+    ReplyReserve(ChannelId),
+    /// `(ticket: UInt64, value: T) -> Bool`: whether the answer went in,
+    /// on whichever core the ticket names.
+    ReplyAnswer(ChannelId),
+    /// `(ticket: UInt64) -> Bool`: whether the ticket is a reserved slot of
+    /// this core's, as `ReplyWait` needs.
+    ReplyOwns(ChannelId),
+    /// `(ticket: UInt64) -> Option<T>`: one try of `wait(ticket).await`,
+    /// which frees the slot once it has the answer.
+    ReplyWait(ChannelId),
     /// `ch.tx.try_send(x) -> Result<(), T>`.
     TrySend(ChannelId),
     /// `ch.rx.take() -> T`, in a task released by `ch`.
@@ -1019,6 +1032,9 @@ pub struct System {
     pub tasks: Vec<Task>,
     /// Its `PerCore` channels (SPEC E.21): each a channel for every core.
     pub core_channels: Vec<Channel>,
+    /// Its reply slots (SPEC E.22), each with `capacity` the slots a core
+    /// has, and `overflow` unused.
+    pub replies: Vec<Channel>,
     /// Its `ThreadPerCore` executor's cores (SPEC E.20): 0 for none,
     /// `u32::MAX` for `cores = all`.
     pub cores: u32,

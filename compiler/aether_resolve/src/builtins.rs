@@ -55,6 +55,7 @@ const TYPES: &[&str] = &[
     "HashMap",
     "TaskGroup",
     "PerCore",
+    "Replies",
     "Owned",
     "Box",
     "Slot",

@@ -64,6 +64,8 @@ mod net;
 #[cfg(feature = "os")]
 mod os;
 mod par;
+#[cfg(any(feature = "sim", feature = "os"))]
+mod replies;
 #[cfg(feature = "os")]
 mod spawn;
 
@@ -538,6 +540,52 @@ pub unsafe extern "C" fn aether_rt_core_recv(ch: *mut abi::Channel, out: *mut u8
         return u8::from(got);
     }
     unsafe { aether_rt_recv(ch, out) }
+}
+
+/// `answers.reserve()` on reply slots (SPEC E.22): a ticket, or 0 when
+/// every slot of this core's is out.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_reply_reserve(template: *const abi::Channel) -> u64 {
+    replies::reserve(template)
+}
+
+/// `answers.answer(ticket, value)`: 1 if the answer went in.
+///
+/// # Safety
+///
+/// `template` is reply slots' record; `value` points to an answer.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_reply_answer(
+    template: *const abi::Channel,
+    ticket: u64,
+    value: *const u8,
+) -> u8 {
+    u8::from(replies::answer(template, ticket, value))
+}
+
+/// 1 if `ticket` is a reserved slot of this core's, which
+/// `aether_rt_reply_wait` needs.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn aether_rt_reply_owns(template: *const abi::Channel, ticket: u64) -> u8 {
+    u8::from(replies::owns(template, ticket))
+}
+
+/// One try of `answers.wait(ticket).await`: 1 once the answer is in `out`.
+///
+/// # Safety
+///
+/// `template` is reply slots' record; `out` has room for an answer.
+#[cfg(any(feature = "os", feature = "sim"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn aether_rt_reply_wait(
+    template: *const abi::Channel,
+    ticket: u64,
+    out: *mut u8,
+) -> u8 {
+    u8::from(replies::wait(template, ticket, out))
 }
 
 /// `cores.id()`: this core's number, from 0.

@@ -549,6 +549,7 @@ fn shape(name: &str) -> Option<Shape> {
         "OutOfMemory" => s(1, 0, &[], "OutOfMemory<T>"),
         "Owned" => s(1, 0, &[], "Owned<T>"),
         "PerCore" => s(1, 0, &[], "PerCore<Channel<T, capacity = 16, overflow = reject>>"),
+        "Replies" => s(1, 0, &["slots"], "PerCore<Replies<T, slots = N>>"),
         "Vec" => s(1, 1, &[], "Vec<T, N>"),
         "Ring" => s(1, 1, &[], "Ring<T, N>"),
         "Pool" => s(1, 1, &[], "Pool<T, N>"),
@@ -1486,15 +1487,15 @@ impl Lower<'_> {
             "OutOfMemory" => Ty::OutOfMemory(next_ty()),
             "Owned" => Ty::Owned(next_ty()),
             "PerCore" => match *next_ty() {
-                t @ Ty::Channel { .. } => Ty::PerCore(Box::new(t)),
+                t @ (Ty::Channel { .. } | Ty::Replies(..)) => Ty::PerCore(Box::new(t)),
                 Ty::Error => Ty::Error,
                 _ => {
                     self.error(
                         file,
                         span,
                         "E0407",
-                        "`PerCore` takes a channel type: `PerCore<Channel<T, capacity = N, overflow = reject>>`".into(),
-                        "not a channel",
+                        "`PerCore` takes a channel type: `PerCore<Channel<T, capacity = N, overflow = reject>>`, or `PerCore<Replies<T, slots = N>>`".into(),
+                        "not a channel or reply slots",
                     );
                     Ty::Error
                 }
@@ -1541,6 +1542,10 @@ impl Lower<'_> {
                 }
             }
             "TaskGroup" => Ty::TaskGroup(self.constant(file, named["capacity"], SIZE)),
+            "Replies" => {
+                let elem = next_ty();
+                Ty::Replies(elem, self.constant(file, named["slots"], SIZE))
+            }
             "Channel" => {
                 let elem = next_ty();
                 let capacity = self.constant(file, named["capacity"], SIZE);

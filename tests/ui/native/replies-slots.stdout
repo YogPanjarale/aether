@@ -1,0 +1,6 @@
+[170 ns] info ask: two slots, then none: true
+[220 ns] info ask: answered: true, again: false
+[320 ns] info ask: got 5; after the wait: false
+[430 ns] info ask: a new ticket: true; the old one: false
+[2.001 ms] info later: answered true
+[2.001 ms] info ask: answered later: 42

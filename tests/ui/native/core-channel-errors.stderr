@@ -1,13 +1,29 @@
-error[E0407]: `PerCore` takes a channel type: `PerCore<Channel<T, capacity = N, overflow = reject>>`
- --> tests/ui/native/core-channel-errors.ae:8:18
+error[E0407]: `PerCore` takes a channel type: `PerCore<Channel<T, capacity = N, overflow = reject>>`, or `PerCore<Replies<T, slots = N>>`
+ --> tests/ui/native/core-channel-errors.ae:9:18
   |
-8 |     channel odd: PerCore<UInt32>
-  |                  ^^^^^^^^^^^^^^^ not a channel
+9 |     channel odd: PerCore<UInt32>
+  |                  ^^^^^^^^^^^^^^^ not a channel or reply slots
 
-error[E0407]: `ids` is a channel per core, but the system has no executor
-  --> tests/ui/native/core-channel-errors.ae:13:13
+error[E0407]: `bare` is reply slots, which each core has its own of
+  --> tests/ui/native/core-channel-errors.ae:10:19
    |
-13 |     channel ids: PerCore<Channel<UInt32, capacity = 4, overflow = reject>>
-   |             ^^^ a `PerCore` channel
+10 |     channel bare: Replies<UInt32, slots = 4>
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^ not inside `PerCore`
+   |
+help: write `PerCore<Replies<T, slots = N>>`
+
+error[E0407]: `ids` is per core, but the system has no executor
+  --> tests/ui/native/core-channel-errors.ae:15:13
+   |
+15 |     channel ids: PerCore<Channel<UInt32, capacity = 4, overflow = reject>>
+   |             ^^^ one for each core
    |
 help: declare one: `executor cores: ThreadPerCore<cores = all>`, or use a plain `Channel`
+
+error[E0407]: `answers` is per core, but the system has no executor
+  --> tests/ui/native/core-channel-errors.ae:16:13
+   |
+16 |     channel answers: PerCore<Replies<UInt32, slots = 4>>
+   |             ^^^^^^^ one for each core
+   |
+help: declare one: `executor cores: ThreadPerCore<cores = all>`

@@ -232,6 +232,42 @@ impl<'ctx> Fx<'_, 'ctx, '_> {
                 let h = self.b.build_ptr_to_int(p, ctx.i64_type(), "")?;
                 self.b.build_store(d.ptr, h)?;
             }
+            Builtin::ReplyReserve(c) => {
+                // A ticket is never 0, which stands for none.
+                let r = self.cg.replies[c];
+                let ticket = self.rt_int("aether_rt_reply_reserve", &[r.into()])?;
+                let p = self.cg.payload_field(&self.b, d.ptr, &d.ty, 1, 0)?;
+                self.b.build_store(p, ticket)?;
+                let some =
+                    self.b
+                        .build_int_compare(IntPredicate::NE, ticket, ctx.i64_type().const_zero(), "")?;
+                let tag = self.b.build_int_z_extend(some, ctx.i8_type(), "")?;
+                let et = self.cg.llty(&d.ty).into_struct_type();
+                let tp = self.b.build_struct_gep(et, d.ptr, 0, "")?;
+                self.b.build_store(tp, tag)?;
+            }
+            Builtin::ReplyAnswer(c) => {
+                let r = self.cg.replies[c];
+                let ticket = self.scalar(&args[0])?;
+                let value = self.operand_ptr(&args[1])?;
+                let ok = self.rt_int("aether_rt_reply_answer", &[r.into(), ticket.into(), value.into()])?;
+                self.b.build_store(d.ptr, ok)?;
+            }
+            Builtin::ReplyOwns(c) => {
+                let r = self.cg.replies[c];
+                let ticket = self.scalar(&args[0])?;
+                let ok = self.rt_int("aether_rt_reply_owns", &[r.into(), ticket.into()])?;
+                self.b.build_store(d.ptr, ok)?;
+            }
+            Builtin::ReplyWait(c) => {
+                let r = self.cg.replies[c];
+                let ticket = self.scalar(&args[0])?;
+                let p = self.cg.payload_field(&self.b, d.ptr, &d.ty, 1, 0)?;
+                let got = self.rt_int("aether_rt_reply_wait", &[r.into(), ticket.into(), p.into()])?;
+                let et = self.cg.llty(&d.ty).into_struct_type();
+                let tp = self.b.build_struct_gep(et, d.ptr, 0, "")?;
+                self.b.build_store(tp, got)?;
+            }
             Builtin::CoreId | Builtin::CoreCount => {
                 let f = if matches!(b, Builtin::CoreId) {
                     "aether_rt_core_id"

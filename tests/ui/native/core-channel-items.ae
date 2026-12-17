@@ -1,6 +1,7 @@
 //@ check-fail
 // A channel between cores carries plain data, since its items are copied
-// to another process, and doesn't block (SPEC E.21).
+// to another process, and doesn't block (SPEC E.21). Reply slots' answers
+// are plain data too (E.22).
 
 struct Job {
     id: UInt32
@@ -13,4 +14,5 @@ system Server {
     heap main: Heap<limit = 1 MiB, exhausted = raise>
     channel jobs: PerCore<Channel<Job, capacity = 4, overflow = reject>>
     channel waits: PerCore<Channel<UInt32, capacity = 4, overflow = block>>
+    channel names: PerCore<Replies<Text<in main>, slots = 4>>
 }

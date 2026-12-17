@@ -1,0 +1,21 @@
+//@ run-pass
+//@ run-exit: 1
+// Waiting on a ticket that isn't a reserved slot of this core's is a
+// `ContractFault` (SPEC E.22), which stops a program whose task has no
+// `on fault`.
+
+@profile(native)
+system Ticket {
+    executor cores: ThreadPerCore<cores = 1>
+    channel answers: PerCore<Replies<UInt32, slots = 2>>
+
+    @executor(cores)
+    async task ask {
+        let t = answers.reserve().unwrap_or(0)
+        let _ = answers.answer(t, 1)
+        let one = answers.wait(t).await
+        log.info("got {one}")
+        let again = answers.wait(t).await
+        log.info("not reached: {again}")
+    }
+}

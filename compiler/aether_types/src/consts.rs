@@ -1370,6 +1370,16 @@ impl Subst<'_> {
             }
             Ty::TaskGroup(n) => self.capacity(n),
             Ty::PerCore(t) => self.ty(t),
+            Ty::Replies(t, n) => {
+                self.ty(t);
+                // A ticket has 24 bits for the slot (SPEC E.22).
+                if let Some((v, at)) = self.value(n)
+                    && v > 1 << 20
+                {
+                    self.report(at, "reply slots are at most 1048576 on a core".into(), "too many");
+                }
+                self.capacity(n);
+            }
             Ty::Range {
                 lo, hi, inclusive, ..
             } => {

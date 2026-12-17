@@ -454,4 +454,6 @@ AIR stays in every case: every target depends on it.
   - **Left:** channels between cores, `core.id()`, `kv` at many connections, and executors in the memory report.
 - **Sitting 135 (channels between cores, asked for by the owner):** `PerCore<Channel<...>>` with `of(i)` and `mine()`, and `cores.id()` and `cores.count()` (SPEC E.21). Each core's copy lives in memory shared between the processes, under a lock, and an `eventfd` per core wakes the receiving loop. Items are plain data. Also fixed: a type ending in `>>` at the end of a line ran on into the next line.
   - **Left:** an awaited `send` for `overflow = block`, replies routed to the requesting task, and `kv` sharded across cores at many connections.
+- **Sitting 136 (reply slots, the next step the owner agreed to):** `PerCore<Replies<T, slots = N>>`, with `reserve`, `answer` and `wait` (SPEC E.22). A ticket is a `UInt64` naming the core, the slot and the reservation, so it travels in a request between cores, and the task that reserved it waits for the answer. Each slot is a one-item channel in shared memory, so the wake-ups of sitting 135 carry over.
+  - **Left:** freeing the slot of a task that ends before waiting, a wait with a time limit, and the sharded `kv` benchmark.
 

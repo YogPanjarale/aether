@@ -227,6 +227,13 @@ fn core_channel_name(m: &Module, c: ChannelId) -> String {
         .map_or("?".into(), |c| c.name.clone())
 }
 
+fn replies_name(m: &Module, c: ChannelId) -> String {
+    m.systems
+        .get(c.system as usize)
+        .and_then(|s| s.replies.get(c.index as usize))
+        .map_or("?".into(), |c| c.name.clone())
+}
+
 fn pool_name(m: &Module, p: PoolId) -> String {
     m.systems
         .get(p.system as usize)
@@ -577,6 +584,10 @@ pub fn builtin(m: &Module, b: &Builtin) -> String {
         Builtin::CoreRecv(c) => format!("core_recv[{}]", core_channel_name(m, *c)),
         Builtin::CoreId => "core_id".into(),
         Builtin::CoreCount => "core_count".into(),
+        Builtin::ReplyReserve(c) => format!("reply_reserve[{}]", replies_name(m, *c)),
+        Builtin::ReplyAnswer(c) => format!("reply_answer[{}]", replies_name(m, *c)),
+        Builtin::ReplyOwns(c) => format!("reply_owns[{}]", replies_name(m, *c)),
+        Builtin::ReplyWait(c) => format!("reply_wait[{}]", replies_name(m, *c)),
         Builtin::TrySend(c) => format!("try_send[{}]", channel_name(m, *c)),
         Builtin::Take(c) => format!("take[{}]", channel_name(m, *c)),
         Builtin::TryRecv(c) => format!("try_recv[{}]", channel_name(m, *c)),

@@ -1,14 +1,17 @@
 //@ check-fail
 // A channel between cores is a channel, one per core of the system's
-// executor (SPEC E.21). `core-channel-items.ae` has the rest.
+// executor (SPEC E.21), and reply slots are per core (E.22).
+// `core-channel-items.ae` has the rest.
 
 @profile(native)
 system Server {
     executor cores: ThreadPerCore<cores = all>
     channel odd: PerCore<UInt32>
+    channel bare: Replies<UInt32, slots = 4>
 }
 
 @profile(native)
 system Plain {
     channel ids: PerCore<Channel<UInt32, capacity = 4, overflow = reject>>
+    channel answers: PerCore<Replies<UInt32, slots = 4>>
 }

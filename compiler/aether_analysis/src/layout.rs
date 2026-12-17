@@ -166,6 +166,7 @@ impl<'a> Layouts<'a> {
             },
             Ty::Channel { .. }
             | Ty::PerCore(_)
+            | Ty::Replies(..)
             | Ty::Executor
             | Ty::Pool(..)
             | Ty::Heap { .. }

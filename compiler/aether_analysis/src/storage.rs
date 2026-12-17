@@ -253,13 +253,15 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
                     .help("use `overflow = reject`, and try again later when `send` gives the item back, or `overflow = drop_oldest`"),
             );
         } else if let Ty::PerCore(c) = t
-            && let Ty::Channel { elem, .. } = &**c
+            && let Ty::Channel { elem, .. } | Ty::Replies(elem, _) = &**c
             && let Some(what) = process_local(types, elem, 0)
         {
             let shown = elem.display(res);
-            let d = Diagnostic::error(format!(
-                "a channel between cores can't carry {what}, and its items are `{shown}`"
-            ))
+            let d = Diagnostic::error(if matches!(**c, Ty::Replies(..)) {
+                format!("a reply between cores can't carry {what}, and its answers are `{shown}`")
+            } else {
+                format!("a channel between cores can't carry {what}, and its items are `{shown}`")
+            })
             .with_code("E0407");
             let d = program
                 .file(local.file)

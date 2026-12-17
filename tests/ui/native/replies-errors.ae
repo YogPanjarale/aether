@@ -1,0 +1,21 @@
+//@ check-fail
+// Reply slots' methods (SPEC E.22): `wait` is awaited, a ticket is a
+// `UInt64`, and an answer has the slots' type. `mine` and `of` are for
+// channels. There is at least one slot, and at most 1048576.
+
+@profile(native)
+system Wrong {
+    executor cores: ThreadPerCore<cores = 1>
+    channel answers: PerCore<Replies<UInt32, slots = 4>>
+    channel none: PerCore<Replies<UInt32, slots = 0>>
+    channel lots: PerCore<Replies<UInt32, slots = 2_000_000>>
+
+    @executor(cores)
+    async task ask {
+        let t = answers.reserve().unwrap_or(0)
+        let _ = answers.answer(t, true)
+        let _ = answers.answer(1.5, 3)
+        let _ = answers.wait(t)
+        let _ = answers.mine()
+    }
+}

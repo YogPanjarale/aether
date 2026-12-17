@@ -825,6 +825,29 @@ impl Cx<'_> {
                     return t;
                 }
             }
+            // Reply slots (SPEC E.22): a ticket is a `UInt64`.
+            (Ty::PerCore(r), "reserve" | "answer" | "wait") if matches!(**r, Ty::Replies(..)) => {
+                let Ty::Replies(elem, _) = &**r else {
+                    unreachable!()
+                };
+                let elem = (**elem).clone();
+                let ticket = ("ticket".to_string(), Ty::Int(IntTy::U64));
+                return match name.name.as_str() {
+                    "reserve" => {
+                        self.arguments(span, "reserve", &[], args);
+                        Ty::Option(Box::new(Ty::Int(IntTy::U64)))
+                    }
+                    "answer" => {
+                        self.arguments(span, "answer", &[ticket, ("value".to_string(), elem)], args);
+                        Ty::Bool
+                    }
+                    _ => {
+                        self.awaited(span, "`wait(ticket)` on reply slots");
+                        self.arguments(span, "wait", &[ticket], args);
+                        elem
+                    }
+                };
+            }
             (Ty::Result(v, _) | Ty::Option(v), "or_raise") => {
                 let v = (**v).clone();
                 match args {
@@ -1252,8 +1275,12 @@ impl Builtins<'_> {
             (Ty::TaskGroup(_), "spawn") => method(Recv::RefVar, &[], Ty::Bool),
             (Ty::TaskGroup(_), "len") => method(Recv::Ref, &[], Ty::Int(IntTy::Size)),
             // A core's channel of a `PerCore` (SPEC E.21).
-            (Ty::PerCore(c), "mine") => method(Recv::Ref, &[], (**c).clone()),
-            (Ty::PerCore(c), "of") => method(Recv::Ref, &[("core", Ty::Int(IntTy::Size))], (**c).clone()),
+            (Ty::PerCore(c), "mine") if matches!(**c, Ty::Channel { .. }) => {
+                method(Recv::Ref, &[], (**c).clone())
+            }
+            (Ty::PerCore(c), "of") if matches!(**c, Ty::Channel { .. }) => {
+                method(Recv::Ref, &[("core", Ty::Int(IntTy::Size))], (**c).clone())
+            }
             (Ty::PerCore(_), "count") | (Ty::Executor, "count") | (Ty::Executor, "id") => {
                 method(Recv::Ref, &[], Ty::Int(IntTy::Size))
             }
@@ -1344,6 +1371,7 @@ impl Builtins<'_> {
             Ty::Text(_) => vec!["write", "push_str", "push", "len", "clear"],
             Ty::Map(..) => vec!["insert", "get", "contains_key", "remove", "len", "clear", "iter"],
             Ty::TaskGroup(_) => vec!["spawn", "len"],
+            Ty::PerCore(c) if matches!(**c, Ty::Replies(..)) => vec!["reserve", "answer", "wait", "count"],
             Ty::PerCore(_) => vec!["mine", "of", "count"],
             Ty::Executor => vec!["id", "count"],
             Ty::Ring(..) => vec!["push_overwrite", "len", "iter"],

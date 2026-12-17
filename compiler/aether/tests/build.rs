@@ -1721,6 +1721,52 @@ fn native_tcp_echoes_on_linux() {
     assert_eq!(status.code(), Some(130));
 }
 
+/// Reply slots between cores on Linux (SPEC E.22):
+/// `tests/ui/native/replies.ae` is a store sharded across three cores, each
+/// a process: every core's client gets the answers for keys every core
+/// owns.
+#[test]
+fn native_replies_join_cores() {
+    let Some(rt) = aether_tests::build_os_runtime() else {
+        panic!("the runtime for native programs didn't build");
+    };
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let dir = std::env::temp_dir().join(format!("aether-replies-{}", std::process::id()));
+    let r = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args([
+            "build",
+            "--out-dir",
+            dir.to_str().unwrap(),
+            "tests/ui/native/replies.ae",
+        ])
+        .env("AETHER_RT_OS_LIB", &rt)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let out = Command::new("timeout")
+        .args(["10", dir.join("replies").to_str().unwrap()])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut messages: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    messages.sort_unstable();
+    assert_eq!(
+        messages,
+        [
+            "info client: core 0: total 8555",
+            "info client: core 1: total 8555",
+            "info client: core 2: total 8555",
+        ],
+        "{text}"
+    );
+    assert_eq!(out.status.code(), Some(0), "{text}");
+}
+
 /// Channels between cores on Linux (SPEC E.21):
 /// `tests/ui/native/core-channels.ae` passes a message round a ring of
 /// three cores, each a process: each core gets the one its neighbour sent.

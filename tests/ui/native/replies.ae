@@ -1,0 +1,54 @@
+//@ run-pass
+//@ run-for: 10ms
+// Reply slots between cores (SPEC E.22): a store sharded across three
+// cores. Each core's `client` asks for 30 keys, each from the core that
+// owns it, and waits for the answers; each core's `shard` answers the asks
+// for its keys, from every core. Every client adds up the squares of 0 to
+// 29, 8555. The simulator runs one core, which owns every key;
+// `native_replies_join_cores` in `compiler/aether/tests/build.rs` runs it
+// on Linux.
+
+struct Ask {
+    key: Size
+    ticket: UInt64
+}
+
+@profile(native)
+system Shards {
+    executor cores: ThreadPerCore<cores = 3>
+    channel asks: PerCore<Channel<Ask, capacity = 64, overflow = reject>>
+    channel answers: PerCore<Replies<Size, slots = 16>>
+
+    @executor(cores)
+    async task shard {
+        let mine = 30 / cores.count()
+        var served: Size = 0
+        while served < mine * cores.count() {
+            let ask = asks.mine().rx.recv().await
+            let key = ask.key
+            if not answers.answer(ask.ticket, key * key) {
+                log.error("a ticket was refused")
+            }
+            served = served + 1
+        }
+    }
+
+    @executor(cores)
+    async task client {
+        let me = cores.id()
+        var total: Size = 0
+        var key: Size = 0
+        while key < 30 {
+            let owner = key % cores.count()
+            if let Some(ticket) = answers.reserve() {
+                let ask = Ask { key: key, ticket: ticket }
+                if let Err(_) = asks.of(owner).tx.send(ask) {
+                    log.error("core {owner} is busy")
+                }
+                total = total + answers.wait(ticket).await
+            }
+            key = key + 1
+        }
+        log.info("core {me}: total {total}")
+    }
+}

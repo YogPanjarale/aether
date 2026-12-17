@@ -759,6 +759,25 @@ impl Validator<'_> {
             }
             Builtin::CoreId => ("core_id", vec![], W::Int),
             Builtin::CoreCount => ("core_count", vec![], W::Int),
+            Builtin::ReplyReserve(c)
+            | Builtin::ReplyAnswer(c)
+            | Builtin::ReplyOwns(c)
+            | Builtin::ReplyWait(c) => {
+                let Some(e) = m
+                    .systems
+                    .get(c.system as usize)
+                    .and_then(|s| s.replies.get(c.index as usize))
+                    .map(|r| r.elem.clone())
+                else {
+                    return self.problem("an operation on missing reply slots");
+                };
+                match b {
+                    Builtin::ReplyReserve(_) => ("reply_reserve", vec![], W::Option(Box::new(handle()))),
+                    Builtin::ReplyAnswer(_) => ("reply_answer", vec![handle(), W::T(e)], W::T(Ty::Bool)),
+                    Builtin::ReplyOwns(_) => ("reply_owns", vec![handle()], W::T(Ty::Bool)),
+                    _ => ("reply_wait", vec![handle()], W::Option(t(e))),
+                }
+            }
             Builtin::TrySend(c) => {
                 let Some(e) = channel(c) else {
                     return self.problem("a send on a missing channel");
