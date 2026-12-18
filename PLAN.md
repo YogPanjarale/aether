@@ -469,4 +469,5 @@ AIR stays in every case: every target depends on it.
   - **What it does:** lays files out by lines and tokens, so it never changes what a program means; each result is lexed again to check. It has `--check` for CI and `--stdin` for editors, and VS Code 0.6.0 uses it for Format Document.
   - **Tested on:** all 280 parseable files in the repository, which it now leaves unchanged.
   - **Left:** wrapping long lines, find all references and rename, and signature help.
+- **Windows (planned, not started):** `WINDOWS.md` sets out how Aether programs will be built for Windows, and how the compiler will run there: a `sys` layer in the runtime with Linux behind it unchanged, an I/O completion port event loop, `lld-link` with the MSVC libraries, and processes for `ThreadPerCore`. About six sittings, W1 to W6.
 
