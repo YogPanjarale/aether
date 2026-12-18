@@ -475,5 +475,10 @@ AIR stays in every case: every target depends on it.
     - E0605 (a deadline past the period), which SPEC promised, is now checked.
     - The event loop held `&mut` to its state across calls into compiled code that take it again, which is undefined behaviour in Rust.
 - **Sitting 141 (Windows W1):** `aether build --target windows` builds a native program in WSL as a Windows `.exe`, linked with `lld-link` and the PC's Visual Studio and SDK libraries. The runtime's Linux calls have Windows stubs. Native examples without sockets print the same on both systems. Next is W2: sockets.
+- **Sitting 142 (bugs the course found):** six places where the compiler didn't do what SPEC says, all fixed with tests:
+  - `-128` as a literal faulted at run time;
+  - packet fields that aren't integers, and quantity scales in the wrong unit or missing, passed `check`;
+  - `{:?}` printed a Char without quotes and a slice as `()`;
+  - E0703 (device layouts) was never reported.
 - **Windows (planned):** `WINDOWS.md` sets out how Aether programs will be built for Windows, and how the compiler will run there: a `sys` layer in the runtime with Linux behind it unchanged, an I/O completion port event loop, `lld-link` with the MSVC libraries, and processes for `ThreadPerCore`. About six sittings, W1 to W6.
 
