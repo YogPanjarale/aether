@@ -2,7 +2,7 @@
 // fake compiler, to check the glue between them: run on save, show the
 // diagnostics, clear old ones, warn once when the compiler is missing, and
 // ask `aether query` for hovers, definitions, completion and the outline
-// with the editor's text.
+// with the editor's text, and `aether fmt` for Format Document.
 
 "use strict";
 
@@ -22,6 +22,13 @@ fs.writeFileSync(
   fake,
   `#!/usr/bin/env node
 const fs = require("fs");
+if (process.argv[2] === "fmt") {
+  // Upper case stands for the layout; a broken file fails.
+  const text = fs.readFileSync(0, "utf8");
+  if (text.includes("BROKEN")) process.exit(1);
+  process.stdout.write(text.toUpperCase());
+  process.exit(0);
+}
 if (process.argv[2] === "query") {
   // Echo what was asked: the kind, the byte offset and the text on stdin.
   const [kind, file, offset] = process.argv.slice(3, 6);
@@ -89,6 +96,7 @@ const vscode = {
       Object.assign(this, { name, detail, kind, range, selection, children: [] });
     }
   },
+  TextEdit: { replace: (range, text) => ({ range, text }) },
   SymbolKind: { Module: 1, Struct: 22, Field: 7, Event: 23, Variable: 12 },
   MarkdownString: class {
     constructor(value) {
@@ -116,6 +124,7 @@ const vscode = {
       state.triggers = triggers;
     },
     registerDocumentSymbolProvider: (_, p) => (state.symbols = p),
+    registerDocumentFormattingEditProvider: (_, p) => (state.format = p),
   },
   window: {
     createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
@@ -212,4 +221,16 @@ test("the outline turns the compiler's tree into symbols", async () => {
     ["Reading", 22, "", [["raw", 7, "Int32", []]]],
     ["Obc", 1, "", [["sample", 23, `--stdin ${fs.readFileSync(main, "utf8").length}`, []]]],
   ]);
+});
+
+test("Format Document replaces the text with the compiler's layout", async () => {
+  const text = fs.readFileSync(main, "utf8");
+  const edits = await state.format.provideDocumentFormattingEdits(doc);
+  assert.equal(edits.length, 1);
+  assert.equal(edits[0].text, text.toUpperCase());
+  const lines = text.split("\n");
+  assert.deepEqual(edits[0].range, new Range(0, 0, lines.length - 1, lines[lines.length - 1].length));
+
+  const broken = { ...doc, getText: () => "fn BROKEN(" };
+  assert.deepEqual(await state.format.provideDocumentFormattingEdits(broken), []);
 });

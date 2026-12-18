@@ -1037,6 +1037,25 @@ From sitting 128, for editors. `aether query hover <file.ae> <offset>`, `aether 
   - **`detail`:** a function's parameters and result (`(&self, n: Size) -> Bool`), a field's or member's type as written, or a task's release (`every 100 ms`, `on to_health.rx`, `async`).
   - **Broken files:** it only parses, so a file with type errors has its outline too, and an item the parser skipped is left out.
 
+
+### 12.6 `aether fmt`
+
+From sitting 139. `aether fmt <file.ae|folder>...` lays files out in one style and rewrites the ones that change, naming each. `--check` changes nothing: it names the files that would change and exits 1 if there are any, for CI. `aether fmt --stdin` prints the text on standard input laid out, for editors.
+
+- **What it keeps:** every token, every line break and every comment. Lines are neither joined nor split, so a layout can't change what a program means (2.6).
+- **What it changes:**
+  - **Indentation:** four spaces a level. One more inside each bracket, however many open on one line. One more for a line that carries on the line before, after a line ending in an operator, `=`, `=>`, `:`, `.` and the like (not `>`, which almost always ends a type). And one more for the lines of a task's or function's header before its `{`.
+  - **Spaces between tokens:**
+    - **None:** inside `( )` and `[ ]`; before `,`, `;`, `:` and `?`; around `.` after a value.
+    - **One:** after `,`, `;` and `:`; around `=`, `==`, `!=`, `<=`, `>=`, `=>`, `->`, `+`, `/`, `%`, `||` and the assignment operators; inside `{ }`, except an import's `a.{B, C}`.
+    - **As written:** where a token has two uses (`a - b` and `-b`, `Channel<T>` and `a < b`, `@derive` and `reg SR @ 0x00`, `a * b` and `*p`), a space stays if there was one.
+  - **Blank lines:** a run of them becomes one; none at the start or end of the file, or just inside `{ }`.
+  - **Comments:** a comment line takes the indentation of the code after it (one level in, before a `}`). A comment after code keeps its column, so lined-up comments stay lined up, unless the code now reaches it; then it and the comments lined up with it on the lines next to it move to one space after the longest line.
+  - **Line endings** become LF, and a byte-order mark goes.
+- **What it refuses:**
+  - **A file with syntax errors** is left as it is, with an error that says so (`aether check` shows them).
+  - **As a check,** the result is lexed again. Unless it has the same tokens and comments, the file is left alone with an error, which is a bug in `aether fmt`.
+- **Line length:** lines aren't wrapped; that's for a later sitting.
 ## 13. Differences from the guide in M1
 
 | Area | Guide | M1 |

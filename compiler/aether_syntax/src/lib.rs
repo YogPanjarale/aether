@@ -1,6 +1,7 @@
 //! Source files, spans, tokens, the lexer, the AST and the parser.
 
 pub mod ast;
+pub mod format;
 pub mod lexer;
 pub mod parser;
 pub mod print;

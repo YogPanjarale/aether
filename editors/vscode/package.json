@@ -1,8 +1,8 @@
 {
   "name": "aether-lang",
   "displayName": "Aether",
-  "description": "Syntax colouring, file icons, inline errors, hover, go to definition, completion, an outline and snippets for the Aether programming language",
-  "version": "0.5.0",
+  "description": "Syntax colouring, file icons, inline errors, hover, go to definition, completion, an outline, snippets and formatting for the Aether programming language",
+  "version": "0.6.0",
   "publisher": "aether-lang",
   "private": true,
   "engines": {

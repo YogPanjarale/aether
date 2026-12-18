@@ -71,6 +71,14 @@ Type a snippet's prefix and pick it from the completion list. Tab moves between 
 
 The snippets are `snippets/aether.json`. A Rust test (`compiler/aether_syntax/tests/snippets.rs`) fills each one's blanks with their defaults and checks that the result parses.
 
+## Formatting
+
+Format Document (Shift-Alt-F) lays the file out with `aether fmt` (SPEC 12.6): four-space indents and standard spacing, keeping every line break and comment. A file with syntax errors is left alone. To format on save:
+
+```json
+"[aether]": { "editor.formatOnSave": true }
+```
+
 ## Debugging
 
 A debug build of a native program (`aether build` without `--release`) carries debug information (SPEC E.17). gdb shows Aether lines, functions and variables, and VS Code can drive it. The extension lets you set breakpoints in `.ae` files. The debugger itself comes from Microsoft's C/C++ extension (`ms-vscode.cpptools`), with gdb installed in WSL. A `.vscode/launch.json` for `src/main.ae` built into `build/`:

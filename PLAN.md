@@ -465,4 +465,8 @@ AIR stays in every case: every target depends on it.
   - **An outline:** `aether query symbols` (SPEC 12.5) gives a file's outline, which the extension (0.5.0) shows in the Outline view, the breadcrumbs and Go to Symbol. It only parses, so files with errors have one too.
   - **Snippets:** 27 of them, each checked by a test that its defaults parse.
   - **Left:** a formatter, find all references and rename, and signature help.
+- **Sitting 139 (tooling): `aether fmt`** (SPEC 12.6).
+  - **What it does:** lays files out by lines and tokens, so it never changes what a program means; each result is lexed again to check. It has `--check` for CI and `--stdin` for editors, and VS Code 0.6.0 uses it for Format Document.
+  - **Tested on:** all 280 parseable files in the repository, which it now leaves unchanged.
+  - **Left:** wrapping long lines, find all references and rename, and signature help.
 

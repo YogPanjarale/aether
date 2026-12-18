@@ -35,6 +35,7 @@ function activate(context) {
     vscode.languages.registerDefinitionProvider("aether", { provideDefinition: definition }),
     vscode.languages.registerCompletionItemProvider("aether", { provideCompletionItems: complete }, "."),
     vscode.languages.registerDocumentSymbolProvider("aether", { provideDocumentSymbols: symbols }),
+    vscode.languages.registerDocumentFormattingEditProvider("aether", { provideDocumentFormattingEdits: format }),
     vscode.commands.registerCommand("aether.checkFile", () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (doc && doc.languageId === "aether") check(doc);
@@ -74,7 +75,9 @@ function query(kind, doc, position, token) {
 
 // Runs the compiler with `args`, giving it the editor's text on standard
 // input. Resolves to the parsed JSON it prints, or null.
-function run(args, doc, token) {
+// Runs the compiler on the editor's text, given on stdin: its answer as JSON
+// (or as text with `json` false), or null if it fails.
+function run(args, doc, token, json = true) {
   const text = doc.getText();
   const file = doc.uri.fsPath;
   return new Promise((resolve) => {
@@ -84,6 +87,7 @@ function run(args, doc, token) {
       { cwd: path.dirname(file), maxBuffer: 4 * 1024 * 1024, timeout: 10000 },
       (error, stdout) => {
         if (error) return resolve(null);
+        if (!json) return resolve(stdout);
         try {
           resolve(JSON.parse(stdout));
         } catch {
@@ -98,6 +102,18 @@ function run(args, doc, token) {
 
 function toRange(r) {
   return new vscode.Range(r.start[0] - 1, r.start[1] - 1, r.end[0] - 1, r.end[1] - 1);
+}
+
+// Format Document: `aether fmt --stdin`. A file with syntax errors is left
+// as it is.
+async function format(doc, _options, token) {
+  if (doc.uri.scheme !== "file") return [];
+  const text = doc.getText();
+  const out = await run(["fmt", "--stdin"], doc, token, false);
+  if (out === null || out === text) return [];
+  const lines = text.split("\n");
+  const all = new vscode.Range(0, 0, lines.length - 1, lines[lines.length - 1].length);
+  return [vscode.TextEdit.replace(all, out)];
 }
 
 async function hover(doc, position, token) {

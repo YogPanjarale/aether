@@ -19,6 +19,7 @@ use std::process::ExitCode;
 
 mod explain;
 mod flash;
+mod fmt;
 mod gzip;
 mod project;
 mod query;
@@ -42,6 +43,8 @@ Commands:
                                For editors: what's at a byte offset, as JSON
   query symbols <file.ae> [--stdin]
                                For editors: the file's outline, as JSON
+  fmt [--check] <file.ae|dir>... | --stdin
+                               Lay files out in the standard style
   report assumptions [file.ae] Check, then list what the program takes on trust
   report memory [file.ae]      Check, then print the memory report
   report schedule [file.ae]    Check, then print the schedule report
@@ -139,6 +142,7 @@ fn main() -> ExitCode {
             Err(code) => code,
         },
         ["check", file] => check(file, json),
+        ["fmt", rest @ ..] => fmt::run(rest),
         ["query", "symbols", file, rest @ ..] => {
             let text = match rest {
                 [] => match std::fs::read_to_string(file) {
