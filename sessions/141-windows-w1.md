@@ -37,6 +37,11 @@ The owner asked for as much of the Windows version as can be done from WSL. This
 - **Tests:** `compiler/aether/tests/windows.rs` builds a periodic program for Windows and runs it through WSL's interop. It counts the releases, and skips, saying why, without `lld-link` or WSL. It also checks that a real-time program is refused.
 - **Results:** full suite 592 passed; fmt and clippy are clean, including clippy on the runtime's Windows build.
 
+- **Native UI tests on both systems** (built for each, run on the real clock, outputs compared without timestamps):
+  - 16 of 24 print the same.
+  - 6 differ because of sockets or cores.
+  - `clear` and `hash-bound` (1 ms periods and deadlines) raise `TimingFault` on Windows. A timer-then-spin wait cleared it in one run of three and was reverted. The details are in `WINDOWS.md`.
+
 ## Left
 
 - **W2, sockets:** Winsock behind `net.rs`'s `sys`, with readiness through AFD polling on a completion port, which the waiter joins.

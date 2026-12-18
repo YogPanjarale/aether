@@ -20,6 +20,12 @@ Programs first: it's where the open questions are, and it can be built and teste
   - **The console** prints UTF-8.
   - **Elsewhere:** the Linux calls in `cores.rs` and `net.rs` have Windows stubs that fail, so a program runs on one core and `net.tcp` reports `Failed`.
 - **Checked:** the native examples without sockets (`hello`, `batcher`, `tally`, `store`) print the same on Windows as on Linux, and the tick test's releases are 20 ms apart, within about half a millisecond.
+- **Compared with Linux:** the 24 native UI test programs were built for both and run on the real clock, and their outputs compared without timestamps.
+  - 16 print the same.
+  - 6 differ because they use sockets or several cores (W2 and W5).
+  - `clear` and `hash-bound` have tasks every 1 ms with 1 ms deadlines. On Windows these raise `TimingFault` within the first activations, or later, as at 148 ms. This happened from WSL, with output thrown away, and from PowerShell writing to a file.
+    - **What was tried:** waiting on the timer until 1 ms before a release and then spinning removed it in one run of three. The late starts are partly slow first activations, not only late wakeups.
+    - **What follows:** Windows gives no real-time promises, and deadlines of a millisecond or two are beyond what it gives here. Ideas for later: a higher priority class for the process, a start-up warning for such tasks, and measuring the first console write.
 - **Not yet:**
   - sockets (W2);
   - trying Ctrl-C in a Windows terminal;
