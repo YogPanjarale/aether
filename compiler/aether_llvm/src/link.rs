@@ -13,6 +13,25 @@ use aether_air::backend;
 /// The file name of the runtime's static library.
 pub const RUNTIME_LIB: &str = "libaether_rt.a";
 
+/// A runtime in an installed release (DISTRIBUTION.md):
+/// `<bin>/../lib/aether/<name>/<file>`, beside the running `aether`.
+/// Looked for first, so an unpacked archive needs no Cargo build folder.
+fn bundled(name: &str, file: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let p = exe.parent()?.parent()?.join("lib/aether").join(name).join(file);
+    p.is_file().then_some(p)
+}
+
+/// The folder a release keeps a Rust target's runtime in.
+pub fn bundle_name(rust_target: &str) -> &'static str {
+    match rust_target {
+        t if t.contains("windows") => "windows-x86_64",
+        t if t.starts_with("wasm32") => "wasm32",
+        t if t.starts_with("thumbv6m") => "rp2040",
+        _ => "linux-x86_64",
+    }
+}
+
 /// Where the runtime library is: `AETHER_RT_LIB` if set, otherwise next
 /// to the running `aether` binary, as `cargo build` leaves it.
 pub fn runtime_library() -> Result<PathBuf, backend::Error> {
@@ -26,6 +45,9 @@ pub fn runtime_library() -> Result<PathBuf, backend::Error> {
                 p.display()
             )))
         };
+    }
+    if let Some(p) = bundled("sim", RUNTIME_LIB) {
+        return Ok(p);
     }
     let exe = std::env::current_exe().ok();
     // `target/debug/aether` or `target/debug/deps/<test>`.
@@ -282,18 +304,21 @@ fn cross_runtime_library(
             )))
         };
     }
+    // Windows names a static library `aether_rt.lib`.
+    let lib = if rust_target.contains("windows") {
+        "aether_rt.lib"
+    } else {
+        RUNTIME_LIB
+    };
+    if let Some(p) = bundled(bundle_name(rust_target), lib) {
+        return Ok(p);
+    }
     let exe = std::env::current_exe().ok();
     // `target/debug/aether` or `target/debug/deps/<test>`: the target
     // directory is two or three levels up.
     let roots = exe.iter().flat_map(|e| e.ancestors().skip(2).take(2));
     let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     for root in roots {
-        // Windows names a static library `aether_rt.lib`.
-        let lib = if rust_target.contains("windows") {
-            "aether_rt.lib"
-        } else {
-            RUNTIME_LIB
-        };
         let [release, debug] =
             ["release", "debug"].map(|profile| root.join(rust_target).join(profile).join(lib));
         let (release, debug) = (

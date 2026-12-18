@@ -60,7 +60,7 @@ What the Linux runtime uses (`runtime/aether_rt/src/{os,events,net,fs,cores,spaw
 
 **The shape of the change:** the Linux files keep their code, which has been benchmarked. The calls move behind a small `sys` interface: a poller, a waker, a timer, a socket, a signal hook, and core processes. `sys/linux.rs` holds what's there today; `sys/windows.rs` is new. The event loop in `events.rs` doesn't change.
 
-**One decision to make:** either write the AFD polling by hand, or depend on `mio` for Windows only. `mio` is well tested and also covers macOS, so it's the likely choice. The Linux build would keep its own `epoll` code.
+**Decided (2026-12-19):** use `mio` for Windows only. It's compiled into the prebuilt runtime, so users still need no Rust. The Linux build keeps its own `epoll` code. Distribution (DISTRIBUTION.md) comes first, and its D3 moves Windows linking to MinGW.
 
 ### Timing on Windows
 
@@ -118,7 +118,7 @@ About six sittings. W4 can move earlier if running the compiler on Windows matte
 
 ## Open questions
 
-1. **`mio` or our own AFD polling** for Windows' event loop. Probably `mio`.
+1. ~~**`mio` or our own AFD polling**~~: decided, `mio`.
 2. **Where the Windows libraries come from when building from WSL:** the PC's own Visual Studio and SDK through `/mnt/c` (no download), or `xwin` (a download of several hundred megabytes, and Microsoft's license accepted).
 3. **Which prebuilt LLVM 23 has the libraries `inkwell` needs on Windows,** for W4.
 4. **Whether `@profile(native)` picks the operating system from the build** (`aether build --target windows`) or from the program. The plan says from the build, so one program runs on both.
