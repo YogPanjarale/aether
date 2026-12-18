@@ -1,0 +1,35 @@
+error[E0703]: fields `eoc` and `flags` overlap
+  --> tests/ui/types/device-layout.ae:10:30
+   |
+10 |         field flags: UInt8 @ 0..4
+   |                              ^^^^ bits already used
+
+error[E0703]: field `start` is `read_write`, but its register `SR` is `read`
+  --> tests/ui/types/device-layout.ae:11:9
+   |
+11 |         field start: Bool @ 8 read_write
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ more access than its register
+
+error[E0703]: register `CR` at offset 0x6 isn't aligned to its size
+  --> tests/ui/types/device-layout.ae:13:14
+   |
+13 |     reg CR @ 0x06: UInt32 read_write
+   |              ^^^^ misaligned
+   |
+help: a 4-byte register's offset must be a multiple of 4
+
+error[E0703]: field `value` doesn't fit in register `DR`
+  --> tests/ui/types/device-layout.ae:15:31
+   |
+15 |         field value: UInt16 @ 4..20
+   |                               ^^^^^ outside the register
+   |
+help: `DR` has bits 0 to 15
+
+error[E0703]: registers `DR` and `TWIN` have the same offset
+  --> tests/ui/types/device-layout.ae:17:16
+   |
+17 |     reg TWIN @ 0x4C: UInt16 read
+   |                ^^^^ used twice
+   |
+help: each register needs its own offset

@@ -80,7 +80,13 @@ impl<'ctx> Codegen<'ctx, '_> {
         let p = fv.get_nth_param(0).unwrap().into_pointer_value();
         let b = &g.b;
         match t {
-            Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char => log_plain(self, b, p, t)?,
+            Ty::Int(_) | Ty::Float(_) | Ty::Bool => log_plain(self, b, p, t)?,
+            // `'A'`, as Rust's `{:?}` writes a character (SPEC 9.4).
+            Ty::Char => {
+                self.text(b, "'")?;
+                log_plain(self, b, p, t)?;
+                self.text(b, "'")?;
+            }
             Ty::Str => {
                 self.text(b, "\"")?;
                 log_plain(self, b, p, t)?;
@@ -143,6 +149,33 @@ impl<'ctx> Codegen<'ctx, '_> {
                     let at = bld.build_int_add(head, i, "")?;
                     let at = bld.build_int_unsigned_rem(at, cap, "")?;
                     let ep = unsafe { bld.build_in_bounds_gep(et, p, &[at], "")? };
+                    bld.build_call(f, &[ep.into()], "")?;
+                    Ok(())
+                })?;
+                self.text(b, "]")?;
+            }
+            // A slice: its pointer and length, then the elements.
+            Ty::Ref { inner, .. } | Ty::Box(inner, _) if matches!(**inner, Ty::Slice(_)) => {
+                let Ty::Slice(x) = &**inner else { unreachable!() };
+                let fat = self.fat();
+                let size = self.size_ty();
+                let base = b
+                    .build_load(self.ptr(), b.build_struct_gep(fat, p, 0, "")?, "")?
+                    .into_pointer_value();
+                let len = b
+                    .build_load(size, b.build_struct_gep(fat, p, 1, "")?, "")?
+                    .into_int_value();
+                let et = self.llty(x);
+                let f = self.debug_fn(x)?;
+                let sep = self.string(", ");
+                let text = self.runtime("aether_rt_log_text");
+                self.text(b, "[")?;
+                g.count_to(self, len, |bld, i| {
+                    let first = bld.build_int_compare(IntPredicate::EQ, i, size.const_zero(), "")?;
+                    let two = size.const_int(2, false);
+                    let n = bld.build_select(first, size.const_zero(), two, "")?;
+                    bld.build_call(text, &[sep.as_pointer_value().into(), n.into()], "")?;
+                    let ep = unsafe { bld.build_in_bounds_gep(et, base, &[i], "")? };
                     bld.build_call(f, &[ep.into()], "")?;
                     Ok(())
                 })?;

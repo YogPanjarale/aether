@@ -1,0 +1,23 @@
+//@ check-fail
+// A device's layout (SPEC 3.8, E0703): offsets unique and aligned to the
+// register's size, fields inside their register and apart, and no field
+// with more access than its register. None of these were checked before.
+// Found by the course.
+
+device Adc {
+    reg SR @ 0x00: UInt32 read {
+        field eoc: Bool @ 1
+        field flags: UInt8 @ 0..4
+        field start: Bool @ 8 read_write
+    }
+    reg CR @ 0x06: UInt32 read_write
+    reg DR @ 0x4C: UInt16 read {
+        field value: UInt16 @ 4..20
+    }
+    reg TWIN @ 0x4C: UInt16 read
+    reg OK @ 0x50: UInt32 read_write {
+        field low: UInt8 @ 0..8
+        field high: UInt8 @ 8..=15
+        field top: Bool @ 31 write_only
+    }
+}

@@ -711,6 +711,122 @@ impl Lower<'_> {
         self.diags.len() - 1
     }
 
+    /// A device's layout (SPEC 3.8, `E0703`): offsets unique and aligned to
+    /// the register's size, fields inside their register and apart, and no
+    /// field with more access than its register. Offsets and bits written
+    /// as literals are checked; the rare ones written with constants aren't.
+    fn device_layout(&mut self, file: FileId, regs: &[ast::Register]) {
+        fn int(e: &Expr) -> Option<u64> {
+            match &e.kind {
+                ExprKind::Number(aether_syntax::Number::Int(v)) => Some(*v),
+                ExprKind::Paren(x) => int(x),
+                _ => None,
+            }
+        }
+        // The bits a field covers, as `lo..hi`.
+        fn bits(e: &Expr) -> Option<(u64, u64)> {
+            match &e.kind {
+                ExprKind::Range {
+                    lo: Some(lo),
+                    hi: Some(hi),
+                    inclusive,
+                } => Some((int(lo)?, int(hi)? + u64::from(*inclusive))),
+                ExprKind::Paren(x) => bits(x),
+                _ => int(e).map(|b| (b, b + 1)),
+            }
+        }
+        let mut offsets: Vec<(u64, &str)> = Vec::new();
+        for r in regs {
+            let size = match self.ty(file, &r.ty) {
+                Ty::Int(i) => u64::from(i.bytes()),
+                _ => continue,
+            };
+            if let Some(off) = int(&r.offset) {
+                if let Some((_, other)) = offsets.iter().find(|(o, _)| *o == off) {
+                    let other = other.to_string();
+                    let i = self.error(
+                        file,
+                        r.offset.span,
+                        "E0703",
+                        format!("registers `{other}` and `{}` have the same offset", r.name.name),
+                        "used twice",
+                    );
+                    self.help(i, "each register needs its own offset".into());
+                } else if off % size != 0 {
+                    let i = self.error(
+                        file,
+                        r.offset.span,
+                        "E0703",
+                        format!(
+                            "register `{}` at offset {off:#x} isn't aligned to its size",
+                            r.name.name
+                        ),
+                        "misaligned",
+                    );
+                    self.help(
+                        i,
+                        format!("a {size}-byte register's offset must be a multiple of {size}"),
+                    );
+                }
+                offsets.push((off, &r.name.name));
+            }
+            let width = size * 8;
+            let mut taken: Vec<(u64, u64, &str)> = Vec::new();
+            for f in &r.fields {
+                if let Some(acc) = f.access {
+                    let more = match (r.access, acc) {
+                        (ast::Access::Read, a) => a != ast::Access::Read,
+                        (ast::Access::WriteOnly, a) => {
+                            matches!(a, ast::Access::Read | ast::Access::ReadWrite)
+                        }
+                        _ => false,
+                    };
+                    if more {
+                        self.error(
+                            file,
+                            f.span,
+                            "E0703",
+                            format!(
+                                "field `{}` is `{}`, but its register `{}` is `{}`",
+                                f.name.name,
+                                acc.as_str(),
+                                r.name.name,
+                                r.access.as_str()
+                            ),
+                            "more access than its register",
+                        );
+                    }
+                }
+                let Some((lo, hi)) = bits(&f.bits) else { continue };
+                if hi > width || lo >= hi {
+                    let i = self.error(
+                        file,
+                        f.bits.span,
+                        "E0703",
+                        format!(
+                            "field `{}` doesn't fit in register `{}`",
+                            f.name.name, r.name.name
+                        ),
+                        "outside the register",
+                    );
+                    self.help(i, format!("`{}` has bits 0 to {}", r.name.name, width - 1));
+                    continue;
+                }
+                if let Some((_, _, other)) = taken.iter().find(|(a, b, _)| lo < *b && *a < hi) {
+                    let other = other.to_string();
+                    self.error(
+                        file,
+                        f.bits.span,
+                        "E0703",
+                        format!("fields `{other}` and `{}` overlap", f.name.name),
+                        "bits already used",
+                    );
+                }
+                taken.push((lo, hi, &f.name.name));
+            }
+        }
+    }
+
     fn help(&mut self, index: usize, text: String) {
         let d = std::mem::replace(&mut self.diags[index], Diagnostic::error(""));
         self.diags[index] = d.help(text);
@@ -856,19 +972,22 @@ impl Lower<'_> {
                 }
                 ItemSig::Packet(sigs)
             }
-            ItemKind::Device { regs, .. } => ItemSig::Device(
-                regs.iter()
-                    .map(|r| RegisterSig {
-                        name: r.name.name.clone(),
-                        ty: self.ty(file, &r.ty),
-                        fields: r
-                            .fields
-                            .iter()
-                            .map(|f| (f.name.name.clone(), self.ty(file, &f.ty)))
-                            .collect(),
-                    })
-                    .collect(),
-            ),
+            ItemKind::Device { regs, .. } => {
+                self.device_layout(file, regs);
+                ItemSig::Device(
+                    regs.iter()
+                        .map(|r| RegisterSig {
+                            name: r.name.name.clone(),
+                            ty: self.ty(file, &r.ty),
+                            fields: r
+                                .fields
+                                .iter()
+                                .map(|f| (f.name.name.clone(), self.ty(file, &f.ty)))
+                                .collect(),
+                        })
+                        .collect(),
+                )
+            }
             ItemKind::Board { members, .. } => ItemSig::Board(
                 members
                     .iter()
