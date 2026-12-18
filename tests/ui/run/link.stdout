@@ -1,4 +1,4 @@
-[260 ns] info send: sent 18 bytes: Ok(())
+[240 ns] info send: sent 18 bytes: Ok(())
 [1.563 ms] ground uart1: Status seq=0 op_mode=Safe temp=-12.34 °C battery=3.95 V level=-3 count=1
 [100 ms] info send: sent 18 bytes: Ok(())
 [100 ms] info send: unknown APID: Ok(())

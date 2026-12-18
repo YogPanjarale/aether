@@ -774,16 +774,88 @@ impl Lower<'_> {
                     _ => None,
                 },
             }),
-            ItemKind::Packet { fields, .. } => ItemSig::Packet(
-                fields
+            ItemKind::Packet { fields, .. } => {
+                let sigs: Vec<PacketFieldSig> = fields
                     .iter()
                     .map(|f| PacketFieldSig {
                         name: f.name.name.clone(),
                         ty: self.ty(file, &f.ty),
                         wire: f.wire.as_ref().map(|w| self.ty(file, w)),
                     })
-                    .collect(),
-            ),
+                    .collect();
+                // Every field goes on the wire as an integer (SPEC 3.10):
+                // its `as` type, or without one, its own type.
+                for (f, sig) in fields.iter().zip(&sigs) {
+                    let (t, span) = match (&sig.wire, &f.wire) {
+                        (Some(w), Some(ast_w)) => (w, ast_w.span),
+                        _ => (&sig.ty, f.ty.span),
+                    };
+                    if !matches!(t, Ty::Int(_) | Ty::Range { .. } | Ty::Error) {
+                        let i = self.error(
+                            file,
+                            span,
+                            "E0203",
+                            format!("packet field `{}` needs an integer wire type", f.name.name),
+                            "not an integer",
+                        );
+                        let help = if f.wire.is_some() {
+                            "the type after `as` must be an integer type, from `UInt8` to `Int64`".to_string()
+                        } else {
+                            "write `as` and an integer type, such as `as UInt8` (and `per`, for a quantity)"
+                                .to_string()
+                        };
+                        self.help(i, help);
+                    }
+                    // A quantity is scaled to its integer: it needs `per`,
+                    // in a unit of its own kind.
+                    if let Ty::Quantity(kind) = &sig.ty
+                        && f.wire.is_some()
+                    {
+                        let base = aether_syntax::units::UNITS
+                            .iter()
+                            .find(|u| u.kind == *kind && u.scale == 1.0)
+                            .map_or("", |u| u.symbol);
+                        match f.per.as_ref().map(|p| (p, &p.kind)) {
+                            None => {
+                                let i = self.error(
+                                    file,
+                                    f.name.span,
+                                    "E0203",
+                                    format!(
+                                        "packet field `{}` is a quantity, so it needs `per`",
+                                        f.name.name
+                                    ),
+                                    "no scale",
+                                );
+                                self.help(
+                                    i,
+                                    format!(
+                                        "write the step one wire unit stands for, such as `per 1 {}`",
+                                        base
+                                    ),
+                                );
+                            }
+                            Some((p, ast::ExprKind::Quantity(_, unit))) if unit.kind != *kind => {
+                                let i = self.error(
+                                    file,
+                                    p.span,
+                                    "E0203",
+                                    format!(
+                                        "the scale of `{}` is in `{}`, but the field is a {}",
+                                        f.name.name,
+                                        unit.symbol,
+                                        kind.name()
+                                    ),
+                                    "a different dimension",
+                                );
+                                self.help(i, format!("use a unit of {}, such as `{}`", kind.name(), base));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                ItemSig::Packet(sigs)
+            }
             ItemKind::Device { regs, .. } => ItemSig::Device(
                 regs.iter()
                     .map(|r| RegisterSig {

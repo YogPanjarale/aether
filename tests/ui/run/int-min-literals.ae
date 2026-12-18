@@ -1,0 +1,16 @@
+//@ run-pass
+//@ run-for: 1ms
+// The most negative value of each signed type, written as a literal, is
+// one constant, not `0 - 128` (which would overflow an `Int8`). Found by
+// the course.
+
+@profile(realtime)
+system Minimum {
+    task t every 1 s {
+        let a: Int8 = -128
+        let b: Int32 = -2147483648
+        let c: Int64 = -9223372036854775808
+        let d: Int16 = -5
+        log.info("{a} {b} {c} {d}")
+    }
+}

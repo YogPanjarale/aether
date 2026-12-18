@@ -1,0 +1,15 @@
+//@ check-fail
+// Every packet field goes on the wire as an integer, and a quantity needs
+// `per` in a unit of its own dimension (SPEC 3.10). Each of these used to
+// pass `check`; the `Bool` one then crashed the build. Found by the course.
+
+@ccsds(apid = 0x042, kind = telemetry)
+packet Hk {
+    on: Bool
+    temp: Celsius
+    battery: Volt as UInt16
+    current: Volt as UInt16 per 1 mA
+    fine: Bool as UInt8
+    level: UInt8
+    scaled: Volt as UInt16 per 1 mV
+}

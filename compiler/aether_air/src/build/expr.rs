@@ -541,6 +541,16 @@ impl Fb<'_, '_> {
             ExprKind::Await(x) => self.expr_into(dest, x),
             ExprKind::Unary { op, expr } => {
                 let t = self.src(expr);
+                // `-128` is one constant: as `0 - 128`, the 128 alone would
+                // overflow an `Int8` (the checker allows the literal).
+                if *op == ast::UnOp::Neg
+                    && let ExprKind::Number(aether_syntax::Number::Int(v)) = &strip(expr).kind
+                    && let Ty::Int(i) = self.cx.ty(&t)
+                {
+                    let c = Operand::Const(Const::Int(-i128::from(*v), i));
+                    self.assign(dest, Rvalue::Use(c));
+                    return;
+                }
                 let x = self.operand(expr);
                 let rv = match op {
                     ast::UnOp::Not => Rvalue::Unary(UnOp::Not, x),

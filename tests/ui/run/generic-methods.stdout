@@ -1,2 +1,2 @@
-[660 ns] info main: Pair { first: 1, second: "uno" } Pair { first: "one", second: 1 } 1 (1, "uno", 2.5) true 4 -1 true
+[640 ns] info main: Pair { first: 1, second: "uno" } Pair { first: "one", second: 1 } 1 (1, "uno", 2.5) true 4 -1 true
 [1.001 ms] info main: boxed true 2.5

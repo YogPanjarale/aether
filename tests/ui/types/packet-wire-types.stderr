@@ -1,0 +1,31 @@
+error[E0203]: packet field `on` needs an integer wire type
+ --> tests/ui/types/packet-wire-types.ae:8:9
+  |
+8 |     on: Bool
+  |         ^^^^ not an integer
+  |
+help: write `as` and an integer type, such as `as UInt8` (and `per`, for a quantity)
+
+error[E0203]: packet field `temp` needs an integer wire type
+ --> tests/ui/types/packet-wire-types.ae:9:11
+  |
+9 |     temp: Celsius
+  |           ^^^^^^^ not an integer
+  |
+help: write `as` and an integer type, such as `as UInt8` (and `per`, for a quantity)
+
+error[E0203]: packet field `battery` is a quantity, so it needs `per`
+  --> tests/ui/types/packet-wire-types.ae:10:5
+   |
+10 |     battery: Volt as UInt16
+   |     ^^^^^^^ no scale
+   |
+help: write the step one wire unit stands for, such as `per 1 V`
+
+error[E0203]: the scale of `current` is in `mA`, but the field is a Volt
+  --> tests/ui/types/packet-wire-types.ae:11:33
+   |
+11 |     current: Volt as UInt16 per 1 mA
+   |                                 ^^^^ a different dimension
+   |
+help: use a unit of Volt, such as `V`

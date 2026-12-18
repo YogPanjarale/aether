@@ -6,4 +6,4 @@
 [2.27 us] info t: 10
 [2.39 us] info t: 105
 [3 us] info t: 10 7 21 49
-[3.1 us] fault t: CalcFault.Negative, ignored
+[3.08 us] fault t: CalcFault.Negative, ignored
