@@ -108,8 +108,8 @@ mod ty;
 pub mod uf2;
 
 pub use link::{
-    link, link_rp2040, link_wasm, os_runtime_library, rp2040_runtime_library, runtime_library,
-    wasm_runtime_library,
+    WINDOWS_RUST_TARGET, link, link_rp2040, link_wasm, link_windows, os_runtime_library,
+    rp2040_runtime_library, runtime_library, wasm_runtime_library, windows_runtime_library,
 };
 
 pub use inkwell;
@@ -225,7 +225,13 @@ impl Backend for LlvmBackend {
     }
 
     fn targets(&self) -> &[Target] {
-        &[Target::SimSat, Target::Host, Target::Rp2040, Target::Wasm32]
+        &[
+            Target::SimSat,
+            Target::Host,
+            Target::Windows,
+            Target::Rp2040,
+            Target::Wasm32,
+        ]
     }
 
     fn build(&mut self, request: &Request) -> Result<Output, backend::Error> {
@@ -273,6 +279,17 @@ impl Backend for LlvmBackend {
                 let exe = request.out_dir.join(request.name);
                 // A native program runs on the operating system's
                 // runtime; everything else here is the simulator's.
+                if request.target == Target::Windows {
+                    let exe = exe.with_extension("exe");
+                    let runtime = windows_runtime_library(request.opt == OptLevel::Release)?;
+                    link_windows(std::slice::from_ref(&object), &runtime, &exe)?;
+                    return Ok(Output {
+                        objects: vec![object],
+                        executable: Some(exe),
+                        stacks,
+                        frames,
+                    });
+                }
                 let runtime = if request.target == Target::Host {
                     os_runtime_library(request.opt == OptLevel::Release)?
                 } else {
@@ -415,7 +432,7 @@ fn optimised<'ctx>(
         // Native programs get O3, whose loop unswitching makes a copy of a
         // loop without ticks (`Builtin::Tick`) that can be vectorised; the
         // others keep O2's smaller code.
-        let pipeline = if target == Target::Host {
+        let pipeline = if matches!(target, Target::Host | Target::Windows) {
             "default<O3>"
         } else {
             "default<O2>"
@@ -482,6 +499,10 @@ pub fn machine(target: Target, opt: OptLevel) -> Result<TargetMachine, backend::
         Target::Wasm32 => {
             LlTarget::initialize_webassembly(&InitializationConfig::default());
             TargetTriple::create("wasm32-unknown-unknown")
+        }
+        Target::Windows => {
+            LlTarget::initialize_x86(&InitializationConfig::default());
+            TargetTriple::create(WINDOWS_RUST_TARGET)
         }
         Target::Rp2040 => {
             LlTarget::initialize_arm(&InitializationConfig::default());
@@ -566,7 +587,7 @@ pub fn codegen_for<'ctx>(
         frames: HashMap::new(),
         vtables: Vec::new(),
         threads: uses_par(air),
-        counts_cycles: target != Target::Host,
+        counts_cycles: !matches!(target, Target::Host | Target::Windows),
         target,
         dwarf: None,
     };

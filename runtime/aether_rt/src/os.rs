@@ -87,6 +87,7 @@ mod sys {
         pub const EMPTY: SigSet = SigSet([0; 16]);
     }
 
+    #[cfg(not(windows))]
     unsafe extern "C" {
         pub fn epoll_create1(flags: i32) -> i32;
         pub fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32;
@@ -98,6 +99,46 @@ mod sys {
         pub fn pthread_sigmask(how: i32, set: *const SigSet, old: *mut SigSet) -> i32;
         pub fn read(fd: i32, buf: *mut core::ffi::c_void, count: usize) -> isize;
     }
+    // Windows (WINDOWS.md, sitting W1): every call fails, and the code around it copes: the loop sleeps between releases instead of waiting on these, and stays on one core.
+    #[cfg(windows)]
+    #[allow(clippy::missing_safety_doc, unused_variables)]
+    mod win {
+        use super::*;
+        pub unsafe fn epoll_create1(flags: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32 {
+            -1
+        }
+        pub unsafe fn epoll_wait(epfd: i32, events: *mut EpollEvent, max: i32, timeout: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn timerfd_create(clock: i32, flags: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn timerfd_settime(
+            fd: i32,
+            flags: i32,
+            new: *const Itimerspec,
+            old: *mut Itimerspec,
+        ) -> i32 {
+            -1
+        }
+        pub unsafe fn signalfd(fd: i32, mask: *const SigSet, flags: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn sigaddset(set: *mut SigSet, signo: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn pthread_sigmask(how: i32, set: *const SigSet, old: *mut SigSet) -> i32 {
+            -1
+        }
+        pub unsafe fn read(fd: i32, buf: *mut core::ffi::c_void, count: usize) -> isize {
+            -1
+        }
+    }
+    #[cfg(windows)]
+    pub use win::*;
 }
 
 /// What the loop waits on: an `epoll` instance watching a `timerfd`, for

@@ -52,6 +52,8 @@ Commands:
                                or profile: a simulator program for SimSat, a
                                .uf2 file for the Shrike-Lite, a Linux program
                                for @profile(native), a .wasm module for a page
+                               (--target windows: a Windows .exe for a native
+                               program, linked from WSL; see WINDOWS.md)
   sim [file.ae]                Build a program and run it on the simulator
   flash [file.ae]              Build a Shrike-Lite program and copy it to the
                                board (restarting it into its boot loader, or
@@ -715,6 +717,13 @@ fn build(args: &[&str]) -> ExitCode {
             // For the simulator, as `aether sim` builds: a native program
             // runs on simulated time instead of the operating system's.
             "--sim" => mode = Mode::Sim,
+            "--target" => match args.get(i + 1) {
+                Some(&"windows") => {
+                    mode = Mode::Windows;
+                    i += 1;
+                }
+                _ => return usage("`--target` takes `windows`: a native program built for Windows"),
+            },
             "--out-dir" => match args.get(i + 1) {
                 Some(d) => {
                     out_dir = Some(std::path::PathBuf::from(d));
@@ -839,6 +848,8 @@ enum Mode {
     /// The host, as the ground station for a program on a real board: it
     /// only reads the program's packet table.
     Ground,
+    /// Windows, for a native program (`aether build --target windows`).
+    Windows,
 }
 
 /// `aether monitor [--for <duration>] [--from <file>] [file.ae]`: the
@@ -1042,6 +1053,15 @@ fn target_for(module: &aether_air::Module, mode: Mode) -> Result<aether_air::bac
     // The simulator runs native programs too, as it always has.
     if mode == Mode::Ground || (mode == Mode::Sim && target == aether_air::backend::Target::Host) {
         target = aether_air::backend::Target::SimSat;
+    }
+    if mode == Mode::Windows {
+        if target != aether_air::backend::Target::Host {
+            let d = Diagnostic::error("`--target windows` builds native programs; this one isn't one")
+                .note("a native program's system has `@profile(native)`");
+            eprint!("{}", d.render(None));
+            return Err(ExitCode::from(EXIT_USAGE));
+        }
+        target = aether_air::backend::Target::Windows;
     }
     if mode == Mode::Sim && target != aether_air::backend::Target::SimSat {
         let d = if target == aether_air::backend::Target::Wasm32 {

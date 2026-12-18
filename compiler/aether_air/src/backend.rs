@@ -23,6 +23,9 @@ pub enum Target {
     Wasm32,
     /// A native program for the host OS (M3).
     Host,
+    /// A native program for Windows (x86-64, the MSVC ABI), built from
+    /// Linux with `aether build --target windows` (WINDOWS.md).
+    Windows,
     /// The RP2040 microcontroller (Cortex-M0+), bare metal: the
     /// Shrike-Lite board.
     Rp2040,
@@ -34,6 +37,7 @@ impl Target {
             Target::SimSat => "simsat",
             Target::Wasm32 => "wasm32",
             Target::Host => "host",
+            Target::Windows => "windows",
             Target::Rp2040 => "rp2040",
         }
     }

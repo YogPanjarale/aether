@@ -474,5 +474,6 @@ AIR stays in every case: every target depends on it.
   - **Also fixed:**
     - E0605 (a deadline past the period), which SPEC promised, is now checked.
     - The event loop held `&mut` to its state across calls into compiled code that take it again, which is undefined behaviour in Rust.
-- **Windows (planned, not started):** `WINDOWS.md` sets out how Aether programs will be built for Windows, and how the compiler will run there: a `sys` layer in the runtime with Linux behind it unchanged, an I/O completion port event loop, `lld-link` with the MSVC libraries, and processes for `ThreadPerCore`. About six sittings, W1 to W6.
+- **Sitting 141 (Windows W1):** `aether build --target windows` builds a native program in WSL as a Windows `.exe`, linked with `lld-link` and the PC's Visual Studio and SDK libraries. The runtime's Linux calls have Windows stubs. Native examples without sockets print the same on both systems. Next is W2: sockets.
+- **Windows (planned):** `WINDOWS.md` sets out how Aether programs will be built for Windows, and how the compiler will run there: a `sys` layer in the runtime with Linux behind it unchanged, an I/O completion port event loop, `lld-link` with the MSVC libraries, and processes for `ThreadPerCore`. About six sittings, W1 to W6.
 

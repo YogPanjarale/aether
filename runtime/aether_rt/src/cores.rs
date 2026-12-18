@@ -43,6 +43,7 @@ mod sys {
     pub const MAP_ANONYMOUS: i32 = 0x20;
     pub const EFD_NONBLOCK: i32 = 0o4000;
 
+    #[cfg(not(windows))]
     unsafe extern "C" {
         pub fn fork() -> i32;
         pub fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32;
@@ -54,6 +55,40 @@ mod sys {
         pub fn eventfd(initval: u32, flags: i32) -> i32;
         pub fn write(fd: i32, buf: *const core::ffi::c_void, count: usize) -> isize;
     }
+    // Windows (WINDOWS.md, sitting W1): every call fails, and the code around it copes: the loop sleeps between releases instead of waiting on these, and stays on one core.
+    #[cfg(windows)]
+    #[allow(clippy::missing_safety_doc, unused_variables)]
+    mod win {
+        pub unsafe fn fork() -> i32 {
+            -1
+        }
+        pub unsafe fn prctl(option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> i32 {
+            -1
+        }
+        pub unsafe fn getppid() -> i32 {
+            -1
+        }
+        pub unsafe fn kill(pid: i32, sig: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn _exit(code: i32) -> ! {
+            std::process::exit(code)
+        }
+        pub unsafe fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8 {
+            core::ptr::null_mut::<u8>().wrapping_sub(1)
+        }
+        pub unsafe fn eventfd(initval: u32, flags: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn write(fd: i32, buf: *const core::ffi::c_void, count: usize) -> isize {
+            0
+        }
+    }
+    #[cfg(windows)]
+    pub use win::*;
 }
 
 /// This process's core: 0 for the process the program started as.
@@ -244,6 +279,10 @@ fn cores_of(program: &Program) -> u32 {
         return 1;
     }
     let system = unsafe { &*program.systems };
+    // One core on Windows until processes replace `fork` (WINDOWS.md, W5).
+    if cfg!(windows) {
+        return 1;
+    }
     match system.cores {
         0 => 1,
         CORES_ALL => std::thread::available_parallelism().map_or(1, |n| n.get() as u32),

@@ -84,6 +84,150 @@ pub fn rp2040_runtime_library() -> Result<PathBuf, backend::Error> {
     )
 }
 
+/// The Rust target the Windows runtime is built for (WINDOWS.md).
+pub const WINDOWS_RUST_TARGET: &str = "x86_64-pc-windows-msvc";
+
+/// Where the runtime for Windows programs is: `AETHER_RT_WINDOWS_LIB` if
+/// set, otherwise where `cargo build-windows` leaves it.
+pub fn windows_runtime_library(release: bool) -> Result<PathBuf, backend::Error> {
+    cross_runtime_library(
+        "AETHER_RT_WINDOWS_LIB",
+        WINDOWS_RUST_TARGET,
+        "Windows",
+        "cargo build-windows",
+        release,
+    )
+}
+
+/// What the Windows runtime needs from the system, as `rustc
+/// --print native-static-libs` lists it, and the C runtime.
+const WINDOWS_LIBS: &[&str] = &[
+    "kernel32.lib",
+    "ntdll.lib",
+    "userenv.lib",
+    "ws2_32.lib",
+    "dbghelp.lib",
+    "synchronization.lib",
+    "msvcrt.lib",
+    "ucrt.lib",
+    "vcruntime.lib",
+];
+
+/// The folders holding Microsoft's libraries (the C runtime from Visual
+/// Studio's build tools, and the Windows SDK's), seen from WSL through
+/// `/mnt/c`. `AETHER_WINDOWS_LIBS` names one folder holding them all
+/// instead.
+fn windows_lib_dirs() -> Result<Vec<PathBuf>, backend::Error> {
+    if let Some(d) = std::env::var_os("AETHER_WINDOWS_LIBS") {
+        return Ok(vec![PathBuf::from(d)]);
+    }
+    let newest = |dir: PathBuf| -> Option<PathBuf> {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        entries.pop()
+    };
+    let mut dirs = Vec::new();
+    for root in [
+        "/mnt/c/Program Files/Microsoft Visual Studio",
+        "/mnt/c/Program Files (x86)/Microsoft Visual Studio",
+    ] {
+        // `<year>/<edition>/VC/Tools/MSVC/<version>/lib/x64`.
+        let Ok(years) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for year in years.flatten() {
+            let Ok(editions) = std::fs::read_dir(year.path()) else {
+                continue;
+            };
+            for edition in editions.flatten() {
+                if let Some(v) = newest(edition.path().join("VC/Tools/MSVC")) {
+                    let lib = v.join("lib/x64");
+                    if lib.is_dir() && dirs.is_empty() {
+                        dirs.push(lib);
+                    }
+                }
+            }
+        }
+    }
+    let msvc_found = !dirs.is_empty();
+    if let Some(sdk) = newest(PathBuf::from("/mnt/c/Program Files (x86)/Windows Kits/10/Lib")) {
+        dirs.push(sdk.join("um/x64"));
+        dirs.push(sdk.join("ucrt/x64"));
+    }
+    if !msvc_found || dirs.len() < 3 {
+        return Err(backend::Error::new(
+            "can't find Microsoft's libraries for linking a Windows program: install Visual Studio's build \
+             tools with the Windows SDK, or set `AETHER_WINDOWS_LIBS` to a folder holding them",
+        ));
+    }
+    Ok(dirs)
+}
+
+/// One folder of links to Microsoft's libraries, by lower-case name:
+/// their files are named `kernel32.Lib` and `WS2_32.Lib`, and on Linux
+/// `lld-link` matches names exactly. Kept next to `runtime`.
+#[cfg(unix)]
+fn windows_lib_links(runtime: &Path) -> Result<PathBuf, backend::Error> {
+    let links = runtime.parent().unwrap_or(Path::new(".")).join("windows-libs");
+    let fail = |e: std::io::Error| {
+        backend::Error::new(format!(
+            "cannot link Microsoft's libraries into `{}`: {e}",
+            links.display()
+        ))
+    };
+    std::fs::create_dir_all(&links).map_err(fail)?;
+    for dir in windows_lib_dirs()? {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let link = links.join(e.file_name().to_string_lossy().to_lowercase());
+            if std::fs::symlink_metadata(&link).is_err() {
+                std::os::unix::fs::symlink(e.path(), &link).map_err(fail)?;
+            }
+        }
+    }
+    Ok(links)
+}
+
+/// Links object files and the Windows runtime into `out`, a `.exe`, with
+/// `lld-link` (`AETHER_LLD_LINK` to use another).
+#[cfg(unix)]
+pub fn link_windows(objects: &[PathBuf], runtime: &Path, out: &Path) -> Result<(), backend::Error> {
+    let libs = windows_lib_links(runtime)?;
+    let mut cmd = Command::new(std::env::var_os("AETHER_LLD_LINK").unwrap_or_else(|| "lld-link".into()));
+    cmd.args(["/nologo", "/subsystem:console"])
+        .arg(format!("/out:{}", out.display()))
+        .arg(format!("/libpath:{}", libs.display()))
+        .args(objects)
+        .arg(runtime)
+        .args(WINDOWS_LIBS);
+    let output = cmd
+        .output()
+        .map_err(|e| backend::Error::new(format!("cannot run the linker `lld-link`: {e}")))?;
+    if !output.status.success() {
+        let text = std::format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Err(backend::Error::new(format!(
+            "linking `{}` failed:\n{}",
+            out.display(),
+            text.trim_end()
+        )));
+    }
+    Ok(())
+}
+
+/// The compiler running on Windows itself comes in sitting W4.
+#[cfg(not(unix))]
+pub fn link_windows(_: &[PathBuf], _: &Path, _: &Path) -> Result<(), backend::Error> {
+    Err(backend::Error::new(
+        "building for Windows from Windows comes later (WINDOWS.md, W4)",
+    ))
+}
+
 /// The Rust target the operating-system runtime is built for: this
 /// machine's, named so that its build stays apart from the simulator's.
 pub const OS_RUST_TARGET: &str = "x86_64-unknown-linux-gnu";
@@ -144,8 +288,14 @@ fn cross_runtime_library(
     let roots = exe.iter().flat_map(|e| e.ancestors().skip(2).take(2));
     let modified = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     for root in roots {
+        // Windows names a static library `aether_rt.lib`.
+        let lib = if rust_target.contains("windows") {
+            "aether_rt.lib"
+        } else {
+            RUNTIME_LIB
+        };
         let [release, debug] =
-            ["release", "debug"].map(|profile| root.join(rust_target).join(profile).join(RUNTIME_LIB));
+            ["release", "debug"].map(|profile| root.join(rust_target).join(profile).join(lib));
         let (release, debug) = (
             release.is_file().then_some(release),
             debug.is_file().then_some(debug),

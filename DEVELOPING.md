@@ -40,6 +40,7 @@ cargo build-rp2040                       # the runtime for the Shrike-Lite board
 cargo build-browser                      # the runtime for web pages (wasm32)
 cargo build-os                           # the runtime for native programs on Linux
 cargo build-os --release                 # its release build, which `aether build --release` prefers
+cargo build-windows                      # the runtime for `aether build --target windows` (WINDOWS.md); first `rustup target add x86_64-pc-windows-msvc`
 cargo test                               # unit tests, .ae UI tests (run-pass too)
 cargo test --test ui                     # only the .ae tests
 cargo test --test ui -- check/           # .ae tests whose path contains "check/"

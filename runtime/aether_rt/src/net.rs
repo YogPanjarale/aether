@@ -89,6 +89,7 @@ pub mod os {
         data: u64,
     }
 
+    #[cfg(not(windows))]
     unsafe extern "C" {
         fn socket(domain: i32, ty: i32, protocol: i32) -> i32;
         fn setsockopt(fd: i32, level: i32, name: i32, value: *const c_void, len: u32) -> i32;
@@ -105,6 +106,59 @@ pub mod os {
         fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32;
         fn __errno_location() -> *mut i32;
     }
+    // Windows (WINDOWS.md, sitting W1): no sockets yet, so every call fails and `net.tcp` reports it; Winsock comes in W2.
+    #[cfg(windows)]
+    #[allow(clippy::missing_safety_doc, unused_variables)]
+    mod win {
+        use super::*;
+        pub unsafe fn socket(domain: i32, ty: i32, protocol: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn setsockopt(fd: i32, level: i32, name: i32, value: *const c_void, len: u32) -> i32 {
+            -1
+        }
+        pub unsafe fn bind(fd: i32, addr: *const SockAddrIn, len: u32) -> i32 {
+            -1
+        }
+        pub unsafe fn listen(fd: i32, backlog: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn accept4(fd: i32, addr: *mut SockAddrIn, len: *mut u32, flags: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn getsockname(fd: i32, addr: *mut SockAddrIn, len: *mut u32) -> i32 {
+            -1
+        }
+        pub unsafe fn getpeername(fd: i32, addr: *mut SockAddrIn, len: *mut u32) -> i32 {
+            -1
+        }
+        pub unsafe fn connect(fd: i32, addr: *const SockAddrIn, len: u32) -> i32 {
+            -1
+        }
+        pub unsafe fn getsockopt(fd: i32, level: i32, name: i32, value: *mut c_void, len: *mut u32) -> i32 {
+            -1
+        }
+        pub unsafe fn recv(fd: i32, buf: *mut c_void, len: usize, flags: i32) -> isize {
+            -1
+        }
+        pub unsafe fn send(fd: i32, buf: *const c_void, len: usize, flags: i32) -> isize {
+            -1
+        }
+        pub unsafe fn close(fd: i32) -> i32 {
+            -1
+        }
+        pub unsafe fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32 {
+            -1
+        }
+        pub unsafe fn __errno_location() -> *mut i32 {
+            core::ptr::addr_of_mut!(ERRNO)
+        }
+    }
+    #[cfg(windows)]
+    use win::*;
+    /// What the Windows stubs report: no such support.
+    #[cfg(windows)]
+    static mut ERRNO: i32 = 95;
 
     /// The loop's `epoll` instance, set by the OS platform at start; -1
     /// before then.

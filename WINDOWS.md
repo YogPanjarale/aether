@@ -9,6 +9,20 @@ There are two halves, and they can be done in either order:
 
 Programs first: it's where the open questions are, and it can be built and tested from WSL.
 
+## Where it stands
+
+**W1 is done (sitting 141).** `aether build --target windows` builds a native program in WSL as a Windows `.exe`. WSL runs it directly.
+- **How it's built:**
+  - LLVM emits a COFF object for `x86_64-pc-windows-msvc`.
+  - `lld-link` links it with the runtime built by `cargo build-windows`, and with the C runtime and system libraries from this PC's Visual Studio build tools and Windows SDK. They are reached through `/mnt/c`, by lower-case links kept next to the runtime.
+- **In the runtime:** the `os` platform's three blocks of Linux calls (`os.rs`, `cores.rs`, `net.rs`) have Windows stubs that fail. So the event loop sleeps between releases, a program runs on one core, and `net.tcp` reports `Failed`.
+- **Checked:** the native examples without sockets (`hello`, `batcher`, `tally`, `store`) print the same on Windows as on Linux, and the tick test's releases are 20 ms apart, within about half a millisecond.
+- **Not yet:**
+  - sockets (W2);
+  - Ctrl-C between steps (it ends the program at once);
+  - the stack size from the budget;
+  - the UI tests on Windows.
+
 ## What carries over unchanged
 
 - **The compiler's front end and AIR.** Nothing in them depends on the operating system.
