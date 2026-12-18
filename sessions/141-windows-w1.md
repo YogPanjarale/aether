@@ -24,6 +24,11 @@ The owner asked for as much of the Windows version as can be done from WSL. This
     - the loop sleeps between releases (its fallback when the waiter can't be made);
     - `net.tcp` calls return `Failed`;
     - the core count is held at 1.
+  - **A Windows waiter** in `os.rs`, added after the first commit:
+    - It waits on a high-resolution waitable timer (an ordinary one before Windows 10 1803), and on an event set by a console handler. Ctrl-C and Ctrl-Break count as SIGINT; closing the console, logging off and shutting down count as SIGTERM. The program stops between steps, with exit 130 or 143.
+    - The console is set to print UTF-8.
+    - Releases measured 20 ms apart within about half a millisecond with it.
+    - **Not tried:** WSL doesn't pass a SIGINT on as a console Ctrl-C, so the handler needs one run in a Windows terminal (`tick.exe`, then Ctrl-C: expect `stopped by SIGINT` and exit 130).
   - Linux builds are unchanged.
 - **Checked:**
   - `hello`, `batcher`, `tally` and `store` (which writes files) print the same on Windows as on Linux.
@@ -34,8 +39,10 @@ The owner asked for as much of the Windows version as can be done from WSL. This
 
 ## Left
 
-- **W2, sockets:** Winsock behind `net.rs`'s `sys`, and a waiter on a completion port with high-resolution timers. Until then the loop sleeps.
-- **Ctrl-C** should end the program between steps, with exit 130, through `SetConsoleCtrlHandler`. Today Windows ends it at once.
+- **W2, sockets:** Winsock behind `net.rs`'s `sys`, with readiness through AFD polling on a completion port, which the waiter joins.
+  - **The trap:** `WSAPoll` reports a socket as writable on every poll, where `epoll` reports it once per change. Copying `epoll`'s edge-triggered behaviour naively would make the loop spin.
+  - Socket handles are 64-bit on Windows, and the runtime's socket keys are 32-bit `fd`s.
+- **Ctrl-C:** try it in a Windows terminal.
 - **Smaller items:**
   - `/STACK` from the stack budget;
   - the UI tests' native cases on Windows;

@@ -45,7 +45,8 @@ use crate::fmt::{Line, duration};
 use crate::net::os as net;
 
 /// The Linux calls the loop needs (x86-64, glibc), declared here: the
-/// runtime has no dependencies.
+/// runtime has no dependencies. Windows uses only the signal numbers.
+#[cfg_attr(windows, allow(dead_code))]
 mod sys {
     pub const EPOLL_CLOEXEC: i32 = 0o2000000;
     pub const EPOLL_CTL_ADD: i32 = 1;
@@ -99,48 +100,9 @@ mod sys {
         pub fn pthread_sigmask(how: i32, set: *const SigSet, old: *mut SigSet) -> i32;
         pub fn read(fd: i32, buf: *mut core::ffi::c_void, count: usize) -> isize;
     }
-    // Windows (WINDOWS.md, sitting W1): every call fails, and the code around it copes: the loop sleeps between releases instead of waiting on these, and stays on one core.
-    #[cfg(windows)]
-    #[allow(clippy::missing_safety_doc, unused_variables)]
-    mod win {
-        use super::*;
-        pub unsafe fn epoll_create1(flags: i32) -> i32 {
-            -1
-        }
-        pub unsafe fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32 {
-            -1
-        }
-        pub unsafe fn epoll_wait(epfd: i32, events: *mut EpollEvent, max: i32, timeout: i32) -> i32 {
-            -1
-        }
-        pub unsafe fn timerfd_create(clock: i32, flags: i32) -> i32 {
-            -1
-        }
-        pub unsafe fn timerfd_settime(
-            fd: i32,
-            flags: i32,
-            new: *const Itimerspec,
-            old: *mut Itimerspec,
-        ) -> i32 {
-            -1
-        }
-        pub unsafe fn signalfd(fd: i32, mask: *const SigSet, flags: i32) -> i32 {
-            -1
-        }
-        pub unsafe fn sigaddset(set: *mut SigSet, signo: i32) -> i32 {
-            -1
-        }
-        pub unsafe fn pthread_sigmask(how: i32, set: *const SigSet, old: *mut SigSet) -> i32 {
-            -1
-        }
-        pub unsafe fn read(fd: i32, buf: *mut core::ffi::c_void, count: usize) -> isize {
-            -1
-        }
-    }
-    #[cfg(windows)]
-    pub use win::*;
 }
 
+#[cfg(not(windows))]
 /// What the loop waits on: an `epoll` instance watching a `timerfd`, for
 /// the next release, a `signalfd`, for SIGINT and SIGTERM, and the sockets
 /// `net.tcp` opens ([`crate::net`]), each under its key.
@@ -151,11 +113,15 @@ struct Waiter {
 }
 
 /// Each watched descriptor's token in `epoll`.
+#[cfg(not(windows))]
 const TIMER: u64 = 1;
+#[cfg(not(windows))]
 const SIGNALS: u64 = 2;
 /// This core's `eventfd`, when there are others ([`crate::cores`]).
+#[cfg(not(windows))]
 const CORES: u64 = 3;
 
+#[cfg(not(windows))]
 impl Waiter {
     /// Blocks SIGINT and SIGTERM, so that they arrive through the
     /// `signalfd`, and sets up the descriptors. `None` if Linux refuses.
@@ -259,6 +225,135 @@ impl Waiter {
                 return None;
             }
         }
+    }
+}
+
+/// Windows' calls for the loop's wait (WINDOWS.md).
+#[cfg(windows)]
+mod win32 {
+    use core::ffi::c_void;
+
+    pub type Handle = *mut c_void;
+    pub const CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: u32 = 0x2;
+    pub const TIMER_ALL_ACCESS: u32 = 0x1F_0003;
+    pub const INFINITE: u32 = 0xFFFF_FFFF;
+    pub const CP_UTF8: u32 = 65001;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn CreateEventW(attrs: *mut c_void, manual: i32, initial: i32, name: *const u16) -> Handle;
+        pub fn SetEvent(event: Handle) -> i32;
+        pub fn CreateWaitableTimerExW(
+            attrs: *mut c_void,
+            name: *const u16,
+            flags: u32,
+            access: u32,
+        ) -> Handle;
+        pub fn SetWaitableTimer(
+            timer: Handle,
+            due: *const i64,
+            period: i32,
+            routine: *mut c_void,
+            arg: *mut c_void,
+            resume: i32,
+        ) -> i32;
+        pub fn WaitForMultipleObjects(count: u32, handles: *const Handle, all: i32, ms: u32) -> u32;
+        pub fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32)
+        -> i32;
+        pub fn SetConsoleOutputCP(page: u32) -> i32;
+    }
+}
+
+/// The signal a console event stands for, until the loop takes it: SIGINT
+/// for Ctrl-C and Ctrl-Break, SIGTERM for closing the console, logging
+/// off or shutting down.
+#[cfg(windows)]
+static CONSOLE: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+/// The event the console handler sets, to wake the loop.
+#[cfg(windows)]
+static WAKE: core::sync::atomic::AtomicPtr<core::ffi::c_void> =
+    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+/// Runs on a thread of Windows' own: records the event for the loop, which
+/// stops between steps, as on Linux.
+#[cfg(windows)]
+unsafe extern "system" fn on_console(kind: u32) -> i32 {
+    let signo = if kind <= 1 { sys::SIGINT } else { sys::SIGTERM };
+    CONSOLE.store(signo, Ordering::SeqCst);
+    unsafe { win32::SetEvent(WAKE.load(Ordering::SeqCst)) };
+    1
+}
+
+/// What the loop waits on, on Windows: a high-resolution waitable timer
+/// for the next release, and an event the console handler sets. Sockets
+/// join it in W2 (WINDOWS.md).
+#[cfg(windows)]
+struct Waiter {
+    timer: win32::Handle,
+    event: win32::Handle,
+}
+
+#[cfg(windows)]
+impl Waiter {
+    /// Sets up the timer, the event and the console handler, and makes
+    /// the console print UTF-8. `None` if Windows refuses.
+    fn new() -> Option<Waiter> {
+        unsafe {
+            win32::SetConsoleOutputCP(win32::CP_UTF8);
+            let null = core::ptr::null_mut();
+            // High resolution from Windows 10 1803; an ordinary timer, at
+            // the system's tick, before that.
+            let mut timer = win32::CreateWaitableTimerExW(
+                null,
+                core::ptr::null(),
+                win32::CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                win32::TIMER_ALL_ACCESS,
+            );
+            if timer.is_null() {
+                timer = win32::CreateWaitableTimerExW(null, core::ptr::null(), 0, win32::TIMER_ALL_ACCESS);
+            }
+            let event = win32::CreateEventW(null, 0, 0, core::ptr::null());
+            if timer.is_null() || event.is_null() {
+                return None;
+            }
+            WAKE.store(event, Ordering::SeqCst);
+            if win32::SetConsoleCtrlHandler(Some(on_console), 1) == 0 {
+                return None;
+            }
+            Some(Waiter { timer, event })
+        }
+    }
+
+    /// Waits `ns` nanoseconds, or forever for `None`, unless a console
+    /// event comes first (its signal's number is returned).
+    fn wait(&self, ns: Option<i64>) -> Option<i32> {
+        let taken = || match CONSOLE.swap(0, Ordering::SeqCst) {
+            0 => None,
+            signo => Some(signo),
+        };
+        match ns {
+            Some(ns) if ns <= 0 => return taken(),
+            Some(ns) => {
+                // Relative times are negative, in units of 100 ns.
+                let due = -(ns / 100).max(1);
+                let handles = [self.event, self.timer];
+                unsafe {
+                    win32::SetWaitableTimer(
+                        self.timer,
+                        &due,
+                        0,
+                        core::ptr::null_mut(),
+                        core::ptr::null_mut(),
+                        0,
+                    );
+                    win32::WaitForMultipleObjects(2, handles.as_ptr(), 0, win32::INFINITE);
+                }
+            }
+            None => unsafe {
+                win32::WaitForMultipleObjects(1, &self.event, 0, win32::INFINITE);
+            },
+        }
+        taken()
     }
 }
 

@@ -15,11 +15,14 @@ Programs first: it's where the open questions are, and it can be built and teste
 - **How it's built:**
   - LLVM emits a COFF object for `x86_64-pc-windows-msvc`.
   - `lld-link` links it with the runtime built by `cargo build-windows`, and with the C runtime and system libraries from this PC's Visual Studio build tools and Windows SDK. They are reached through `/mnt/c`, by lower-case links kept next to the runtime.
-- **In the runtime:** the `os` platform's three blocks of Linux calls (`os.rs`, `cores.rs`, `net.rs`) have Windows stubs that fail. So the event loop sleeps between releases, a program runs on one core, and `net.tcp` reports `Failed`.
+- **In the runtime:**
+  - **The loop's waiter:** on Windows it waits on a high-resolution waitable timer and an event, which a console handler sets for Ctrl-C, Ctrl-Break and closing the console. The program stops between steps with `[t] stopped by SIGINT` and exit 130, as on Linux. The handler is written but not yet tried: WSL doesn't pass a Ctrl-C on to a Windows program, so it needs one run in a Windows terminal.
+  - **The console** prints UTF-8.
+  - **Elsewhere:** the Linux calls in `cores.rs` and `net.rs` have Windows stubs that fail, so a program runs on one core and `net.tcp` reports `Failed`.
 - **Checked:** the native examples without sockets (`hello`, `batcher`, `tally`, `store`) print the same on Windows as on Linux, and the tick test's releases are 20 ms apart, within about half a millisecond.
 - **Not yet:**
   - sockets (W2);
-  - Ctrl-C between steps (it ends the program at once);
+  - trying Ctrl-C in a Windows terminal;
   - the stack size from the budget;
   - the UI tests on Windows.
 

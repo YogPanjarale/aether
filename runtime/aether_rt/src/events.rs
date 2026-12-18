@@ -472,6 +472,8 @@ pub extern "C" fn aether_rt_wait_signal(key: u32) -> u8 {
 /// task waiting for it is polled at the next step. A task already woken by
 /// `key` counts it, so signals that come together aren't lost. Called
 /// between steps, never while a task runs.
+// Not called on Windows until sockets and cores come (WINDOWS.md).
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn signal(key: u32) {
     if key == 0 {
         return;

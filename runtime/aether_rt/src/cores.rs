@@ -130,6 +130,8 @@ pub fn count() -> u32 {
 }
 
 /// This core's `eventfd`, for the loop to watch, when there are others.
+// Not called on Windows until sockets and cores come (WINDOWS.md).
+#[cfg_attr(windows, allow(dead_code))]
 pub fn wake_fd() -> Option<i32> {
     WAKE.lock().unwrap().get(core() as usize).copied()
 }
@@ -269,6 +271,8 @@ pub fn recv(ch: *mut Channel, out: *mut u8) -> Option<bool> {
 }
 
 /// Whether this process has other cores to look after.
+// Not called on Windows until sockets and cores come (WINDOWS.md).
+#[cfg_attr(windows, allow(dead_code))]
 pub fn has_children() -> bool {
     !CHILDREN.lock().unwrap().0.is_empty()
 }
