@@ -1991,8 +1991,29 @@ impl Cx<'_> {
                     });
                     Ty::Error
                 }
+                // Not values, and nothing else will say so: without an
+                // error here, the `Ty::Error` would hide every mistake that
+                // uses it, and the program would reach code generation.
+                kind @ (DefKind::System | DefKind::Device | DefKind::Board) => {
+                    self.error(
+                        id.span,
+                        "E0201",
+                        format!("`{}` is a {}, not a value", id.name, kind.describe()),
+                        "not a value",
+                    );
+                    Ty::Error
+                }
                 _ => Ty::Error,
             },
+            Some(Res::Module(_)) => {
+                self.error(
+                    id.span,
+                    "E0201",
+                    format!("`{}` is a module, not a value", id.name),
+                    "a module",
+                );
+                Ty::Error
+            }
             _ => Ty::Error,
         }
     }

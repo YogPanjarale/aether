@@ -91,6 +91,13 @@ static SCHED: Shared = Shared(UnsafeCell::new(Sched {
     stopped: false,
 }));
 
+/// The loop's state.
+///
+/// Compiled code calls back into the runtime (`overdue`, `wait_signal`,
+/// channels), and those take this again. So no reference from it is held
+/// across a call into compiled code: a task's body, `poll`, `setup` or
+/// `init`. Take it again after the call instead. `tasks` is `'static`, so a
+/// task can be held across the call.
 #[allow(clippy::mut_from_ref)]
 pub(crate) fn sched() -> &'static mut Sched {
     unsafe { &mut *SCHED.0.get() }
@@ -116,8 +123,7 @@ pub fn now() -> i64 {
 ///
 /// `program` is the program's table, as the compiler emits it.
 pub unsafe fn start(program: *const Program) -> bool {
-    let sc = sched();
-    sc.start_ns = clock();
+    sched().start_ns = clock();
     let s = unsafe { state() };
     s.program = program;
     let program = unsafe { &*program };
@@ -126,25 +132,27 @@ pub unsafe fn start(program: *const Program) -> bool {
     }
     let system = unsafe { &*program.systems };
     let count = (system.task_count as usize).min(MAX_TASKS);
-    sc.tasks = unsafe { core::slice::from_raw_parts(system.tasks, count) };
-    for (i, task) in sc.tasks.iter().enumerate() {
+    let tasks: &'static [Task] = unsafe { core::slice::from_raw_parts(system.tasks, count) };
+    sched().tasks = tasks;
+    for (i, task) in tasks.iter().enumerate() {
         enter(task);
         if unsafe { (task.setup)(task.owns) } || unsafe { (task.init)(task.state) } {
             report(task, "at start; stopping");
-            sc.stopped = true;
+            sched().stopped = true;
             return false;
         }
         if task.release == abi::RELEASE_ASYNC {
-            start_async(sc, i);
+            start_async(i);
         }
     }
     true
 }
 
 /// Starts an async task's body, to be polled next.
-fn start_async(sc: &mut Sched, i: usize) {
-    let task = &sc.tasks[i];
+fn start_async(i: usize) {
+    let task: &'static Task = &sched().tasks[i];
     unsafe { (task.body)(task.owns, task.state) };
+    let sc = sched();
     sc.run[i] = Run::Ready;
     sc.fired[i] = (0, 0);
 }
@@ -182,9 +190,9 @@ pub fn step() -> Next {
             }
             break;
         };
-        let task = &sc.tasks[i];
+        let task: &'static Task = &sc.tasks[i];
         if task.release == abi::RELEASE_ASYNC {
-            if !poll(sc, i) {
+            if !poll(i) {
                 sched().stopped = true;
                 return Next::Stopped;
             }
@@ -315,16 +323,18 @@ pub(crate) fn wake(run: Run, t: i64) -> Option<i64> {
 }
 
 /// Polls async task `i` once. False when the program must stop.
-fn poll(sc: &mut Sched, i: usize) -> bool {
-    let task = &sc.tasks[i];
+fn poll(i: usize) -> bool {
+    let task: &'static Task = &sched().tasks[i];
     let Some(poll) = task.poll else {
-        sc.run[i] = Run::Done;
+        sched().run[i] = Run::Done;
         return true;
     };
     enter(task);
     let s = unsafe { state() };
     s.wait = Wait::NONE;
-    match unsafe { poll() } {
+    let result = unsafe { poll() };
+    let sc = sched();
+    match result {
         abi::POLL_READY => {
             sc.run[i] = Run::Done;
             true
@@ -343,7 +353,8 @@ fn poll(sc: &mut Sched, i: usize) -> bool {
             // program stops.
             let keep_going = after_fault(task);
             if keep_going {
-                start_async(sc, i);
+                start_async(i);
+                let sc = sched();
                 sc.run[i] = Run::Restarted(sc.steps);
             }
             keep_going

@@ -1,0 +1,21 @@
+//@ check-fail
+// A deadline longer than the period, or than the minimum interval of a
+// task released by a channel, is E0605 (SPEC 7.1).
+
+@profile(realtime)
+system S {
+    channel c: Channel<UInt8, capacity = 4, overflow = reject>
+
+    task fast every 10 ms deadline 15 ms {
+        let _ = c.tx.send(1)
+    }
+
+    task slow on c.rx min_interval 5 ms deadline 6 ms {
+        let x = c.rx.take()
+        log.info("{x}")
+    }
+
+    task fine every 10 ms deadline 10 ms {
+        log.info("ok")
+    }
+}

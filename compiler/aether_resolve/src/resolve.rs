@@ -1365,7 +1365,19 @@ impl<'c, 'p> Walker<'c, 'p> {
                 }
                 self.pop();
             }
-            ItemKind::Fn(decl) => self.function(decl, None, &[]),
+            ItemKind::Fn(decl) => {
+                // Only a method has a `self`: without this, `self` would
+                // have no type, which hides every error that uses it.
+                if decl.self_param.is_some() {
+                    self.error(
+                        decl.name.span,
+                        "E0111",
+                        "`self` is only available in methods".into(),
+                        "a function outside `extend`, `impl` and `trait` takes no `self`",
+                    );
+                }
+                self.function(decl, None, &[])
+            }
             ItemKind::Trait {
                 name,
                 generics,

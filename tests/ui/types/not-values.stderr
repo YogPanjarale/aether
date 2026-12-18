@@ -1,0 +1,19 @@
+error[E0201]: `tcp` is a module, not a value
+  --> tests/ui/types/not-values.ae:11:19
+   |
+11 |     var running = tcp
+   |                   ^^^ a module
+
+error[E0202]: `Frame` is not a variant
+  --> tests/ui/types/not-values.ae:16:9
+   |
+16 |     let Frame(var f) = x else { return 0 }
+   |         ^^^^^ not a variant
+   |
+help: name an enum's variant: `.Name(p)` or `Enum.Name(p)`
+
+error[E0201]: `Main` is a system, not a value
+  --> tests/ui/types/not-values.ae:23:17
+   |
+23 |         let s = Main
+   |                 ^^^^ not a value

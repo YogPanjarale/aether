@@ -1,0 +1,25 @@
+//@ check-fail
+// A module or a system isn't a value, and a struct isn't a variant. Each
+// used to give a silent error type that hid the mistake from `check`, and
+// the program crashed in code generation (found by fuzzing).
+
+import net.tcp
+
+struct Frame { id: UInt8 }
+
+fn module_value() -> Bool {
+    var running = tcp
+    running
+}
+
+fn struct_pattern(x: Option<Frame>) -> UInt8 {
+    let Frame(var f) = x else { return 0 }
+    1
+}
+
+@profile(native)
+system Main {
+    async task main {
+        let s = Main
+    }
+}

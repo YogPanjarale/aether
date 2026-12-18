@@ -504,6 +504,24 @@ impl Cx<'_> {
                     return P::Ctor(Ctor::Variant(0), vec![]);
                 }
                 _ => {
+                    // An unknown name was reported by the resolver; a known
+                    // one that isn't a variant, such as a struct, is
+                    // reported here.
+                    if self
+                        .res
+                        .get(self.file, name.span)
+                        .is_some_and(|r| r != Res::Error)
+                    {
+                        let i = self.error(
+                            name.span,
+                            "E0202",
+                            format!("`{}` is not a variant", name.name),
+                            "not a variant",
+                        );
+                        self.add(i, |d| {
+                            d.help("name an enum's variant: `.Name(p)` or `Enum.Name(p)`")
+                        });
+                    }
                     self.bind_unknown(p);
                     return P::Wild;
                 }

@@ -1,0 +1,11 @@
+error[E0111]: `self` is only available in methods
+ --> tests/ui/resolve/self-outside-methods.ae:6:4
+  |
+6 | fn twice(&var self) -> Int32 { self.read() * 2 }
+  |    ^^^^^ a function outside `extend`, `impl` and `trait` takes no `self`
+
+error[E0111]: `self` is only available in methods
+ --> tests/ui/resolve/self-outside-methods.ae:8:31
+  |
+8 | fn plain(x: Int32) -> Int32 { self }
+  |                               ^^^^ not inside a method

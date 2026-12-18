@@ -1,0 +1,8 @@
+//@ check-fail
+// Only a method has a `self`. A function outside `extend`, `impl` and
+// `trait` that takes one is an error, not a function whose `self` has no
+// type (found by fuzzing: it reached code generation and crashed there).
+
+fn twice(&var self) -> Int32 { self.read() * 2 }
+
+fn plain(x: Int32) -> Int32 { self }

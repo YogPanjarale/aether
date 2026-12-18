@@ -469,5 +469,10 @@ AIR stays in every case: every target depends on it.
   - **What it does:** lays files out by lines and tokens, so it never changes what a program means; each result is lexed again to check. It has `--check` for CI and `--stdin` for editors, and VS Code 0.6.0 uses it for Format Document.
   - **Tested on:** all 280 parseable files in the repository, which it now leaves unchanged.
   - **Left:** wrapping long lines, find all references and rename, and signature help.
+- **Sitting 140 (code health, asked for by the owner):**
+  - **Fuzzing:** mutated test programs, about 37,000 in all, went through the front end and, for those passing `check`, through code generation. It found three ways a program with no reported errors could crash the compiler: `self` on a free function, a struct name used as a variant in a pattern, and a module used as a value. All three are now errors.
+  - **Also fixed:**
+    - E0605 (a deadline past the period), which SPEC promised, is now checked.
+    - The event loop held `&mut` to its state across calls into compiled code that take it again, which is undefined behaviour in Rust.
 - **Windows (planned, not started):** `WINDOWS.md` sets out how Aether programs will be built for Windows, and how the compiler will run there: a `sys` layer in the runtime with Linux behind it unchanged, an I/O completion port event loop, `lld-link` with the MSVC libraries, and processes for `ThreadPerCore`. About six sittings, W1 to W6.
 

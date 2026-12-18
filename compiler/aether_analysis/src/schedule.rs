@@ -258,6 +258,27 @@ impl Schedules<'_> {
             let source = &program.file(sys.file).source;
             let at = |span: Span| format!("{}:{}", source.name, source.line_col(span.lo).0);
             for (i, t) in sys.tasks.iter().enumerate() {
+                // A deadline past the period (or the minimum interval):
+                // the next release could come while this one still runs
+                // (SPEC 7.1).
+                if t.decl.deadline.is_some() && t.deadline > t.period {
+                    let (span, label) = header_span(source, t);
+                    let what = if matches!(t.decl.release, Release::On { .. }) {
+                        "minimum interval"
+                    } else {
+                        "period"
+                    };
+                    let d = Diagnostic::error(format!(
+                        "task `{}`'s deadline is longer than its {what}",
+                        t.decl.name.name
+                    ))
+                    .with_code("E0605");
+                    let d = source
+                        .primary(d, span, label)
+                        .help(format!("make the deadline at most {}, the {what}", dur(t.period)));
+                    diags.push(d);
+                    continue;
+                }
                 // An estimate is no proof, so it never makes an error.
                 if sys.estimated(i) {
                     continue;

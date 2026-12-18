@@ -1,0 +1,15 @@
+error[E0605]: task `fast`'s deadline is longer than its period
+ --> tests/ui/m1/e0605-deadline-past-period.ae:9:27
+  |
+9 |     task fast every 10 ms deadline 15 ms {
+  |                           ^^^^^^^^^^^^^^ deadline 15 ms
+  |
+help: make the deadline at most 10 ms, the period
+
+error[E0605]: task `slow`'s deadline is longer than its minimum interval
+  --> tests/ui/m1/e0605-deadline-past-period.ae:13:41
+   |
+13 |     task slow on c.rx min_interval 5 ms deadline 6 ms {
+   |                                         ^^^^^^^^^^^^^ deadline 6 ms
+   |
+help: make the deadline at most 5 ms, the minimum interval
