@@ -1,6 +1,6 @@
 # Aether for VS Code
 
-Syntax colouring, a file icon, inline errors, hover, go to definition and completion for the Aether programming language (`.ae` files). It also colours `aether` code blocks in Markdown files.
+Syntax colouring, a file icon, inline errors, hover, go to definition, completion, an outline and snippets for the Aether programming language (`.ae` files). It also colours `aether` code blocks in Markdown files.
 
 ## What gets coloured
 
@@ -42,6 +42,34 @@ Hovering over a name shows its declaration, its `///` documentation, and for a l
 - **Files with errors:** they still get answers, from whatever the compiler could make of them.
 - **Standard modules:** `net.tcp` and the others are built into the compiler, so their functions hover but have nowhere to jump to.
 - **Completion as you type:** after a `.`, the fields and methods of what's before it, an enum's variants or a module's items. Elsewhere, the variables in scope (nearest first), then the file's functions and types, built-in names and keywords. Each comes with its type or signature and its `///` docs. Ctrl-Space asks for it anywhere.
+
+## Outline
+
+The **Outline** view, the breadcrumbs above the editor and **Go to Symbol in Editor** (Ctrl-Shift-O) list the file's items:
+- each item, with its parameters or type beside it;
+- a struct's fields and an enum's variants;
+- an `extend` or `impl` block's methods;
+- a system's channels, pools, heaps, executor and tasks, each task with its release (`every 100 ms`, `on to_health.rx`, `async`);
+- a device's registers and their fields, and a board's peripherals.
+
+The extension runs `aether query symbols` on the editor's text (SPEC 12.5). The command only parses, so a file with type errors still has its outline.
+
+## Snippets
+
+Type a snippet's prefix and pick it from the completion list. Tab moves between its blanks.
+
+| Prefix | Inserts |
+| --- | --- |
+| `fn`, `afn` | A function, an async function |
+| `struct`, `enum`, `const`, `trait` | An item |
+| `extend`, `impl` | Methods for a type, a trait's methods for a type |
+| `system`, `rtsystem`, `websystem` | A native program with an async task; a board program with a periodic task; a web page |
+| `task`, `taskon`, `atask` | A periodic task, a task on a channel, an async task |
+| `channel`, `pool`, `heap`, `executor`, `percore` | A system member |
+| `match`, `iflet`, `for`, `forin`, `while`, `loop`, `parfor` | A statement |
+| `log` | A log line |
+
+The snippets are `snippets/aether.json`. A Rust test (`compiler/aether_syntax/tests/snippets.rs`) fills each one's blanks with their defaults and checks that the result parses.
 
 ## Debugging
 

@@ -10,11 +10,16 @@
 //! - `aether query complete <file> <offset>` prints a list of
 //!   `{"label", "kind", "detail", "docs", "group"}`: what could be typed at
 //!   `offset` (in `complete`).
+//! - `aether query symbols <file>` prints the file's outline (in
+//!   `symbols`).
 //!
 //! A range is `{"start": [line, column], "end": [line, column]}`, 1-based,
 //! with columns in characters.
 
 mod complete;
+mod symbols;
+
+pub use symbols::symbols;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 

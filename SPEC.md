@@ -1024,6 +1024,18 @@ From sitting 128, for editors. `aether query hover <file.ae> <offset>`, `aether 
   - **Half-typed code:** when nothing has been typed at `offset`, a placeholder name is put there before checking, so `reading.` and `let y =` parse. After `.`, if that gives nothing, the name is tried as a method call, which types what's before it even when it can't be kept (an iterator).
   - **Comments and literals:** in a `//` comment or inside a string or character literal, the list is empty.
   - **`kind`** is one of `field`, `method`, `function`, `variable`, `constant`, `struct`, `enum`, `enumMember`, `interface`, `module`, `keyword`, `typeParameter` and `value`.
+- **`symbols`** (from sitting 138): `aether query symbols <file.ae> [--stdin]`, with no offset, gives the file's outline, for an editor's outline, breadcrumbs and "go to symbol".
+  - **What it is:** a list of `{"name", "kind", "detail", "range", "selection", "children"}`. `range` covers the declaration and `selection` its name.
+  - **The tree:**
+    - the file's items;
+    - a struct's or packet's fields, and an enum's variants;
+    - the methods of an `extend` or `impl` block (named `extend Reading` or `impl Shape for Square`) or a trait;
+    - a system's channels, pools, heaps, executor and tasks;
+    - a device's registers and their fields;
+    - a board's peripherals and settings.
+  - **`kind`** is one of `function`, `method`, `struct`, `field`, `enum`, `variant`, `constant`, `type`, `trait`, `extend`, `system`, `task`, `channel`, `pool`, `heap`, `executor`, `device`, `register`, `board`, `peripheral` and `packet`.
+  - **`detail`:** a function's parameters and result (`(&self, n: Size) -> Bool`), a field's or member's type as written, or a task's release (`every 100 ms`, `on to_health.rx`, `async`).
+  - **Broken files:** it only parses, so a file with type errors has its outline too, and an item the parser skipped is left out.
 
 ## 13. Differences from the guide in M1
 

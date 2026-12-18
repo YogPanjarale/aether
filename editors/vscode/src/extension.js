@@ -1,6 +1,7 @@
 // Runs `aether check` when an Aether file is opened or saved, and shows
-// the errors as squiggles and in the Problems panel. Hover and go to
-// definition ask `aether query` about the text as it is in the editor.
+// the errors as squiggles and in the Problems panel. Hover, go to
+// definition, completion and the outline ask `aether query` about the
+// text as it is in the editor.
 
 "use strict";
 
@@ -33,6 +34,7 @@ function activate(context) {
     vscode.languages.registerHoverProvider("aether", { provideHover: hover }),
     vscode.languages.registerDefinitionProvider("aether", { provideDefinition: definition }),
     vscode.languages.registerCompletionItemProvider("aether", { provideCompletionItems: complete }, "."),
+    vscode.languages.registerDocumentSymbolProvider("aether", { provideDocumentSymbols: symbols }),
     vscode.commands.registerCommand("aether.checkFile", () => {
       const doc = vscode.window.activeTextEditor?.document;
       if (doc && doc.languageId === "aether") check(doc);
@@ -67,11 +69,18 @@ function query(kind, doc, position, token) {
   const text = doc.getText();
   // The compiler counts in bytes of UTF-8.
   const offset = Buffer.byteLength(text.slice(0, doc.offsetAt(position)), "utf8");
+  return run(["query", kind, doc.uri.fsPath, String(offset), "--stdin"], doc, token);
+}
+
+// Runs the compiler with `args`, giving it the editor's text on standard
+// input. Resolves to the parsed JSON it prints, or null.
+function run(args, doc, token) {
+  const text = doc.getText();
   const file = doc.uri.fsPath;
   return new Promise((resolve) => {
     const child = cp.execFile(
       compilerPath(),
-      ["query", kind, file, String(offset), "--stdin"],
+      args,
       { cwd: path.dirname(file), maxBuffer: 4 * 1024 * 1024, timeout: 10000 },
       (error, stdout) => {
         if (error) return resolve(null);
@@ -132,6 +141,46 @@ async function complete(doc, position, token) {
     item.sortText = `${c.group}${c.label}`;
     return item;
   });
+}
+
+// `aether query symbols` kinds, as VS Code's.
+const SYMBOL_KINDS = {
+  function: "Function",
+  method: "Method",
+  struct: "Struct",
+  field: "Field",
+  enum: "Enum",
+  variant: "EnumMember",
+  constant: "Constant",
+  type: "Class",
+  trait: "Interface",
+  extend: "Namespace",
+  system: "Module",
+  task: "Event",
+  channel: "Variable",
+  pool: "Variable",
+  heap: "Variable",
+  executor: "Object",
+  device: "Class",
+  register: "Property",
+  board: "Module",
+  peripheral: "Property",
+  packet: "Struct",
+};
+
+function toSymbol(s) {
+  const kind = vscode.SymbolKind[SYMBOL_KINDS[s.kind] || "Variable"];
+  const symbol = new vscode.DocumentSymbol(s.name, s.detail, kind, toRange(s.range), toRange(s.selection));
+  symbol.children = s.children.map(toSymbol);
+  return symbol;
+}
+
+// The outline: the file's items, a system's members and tasks, a struct's
+// fields, an `extend` block's methods.
+async function symbols(doc, token) {
+  if (doc.uri.scheme !== "file") return [];
+  const answer = await run(["query", "symbols", doc.uri.fsPath, "--stdin"], doc, token);
+  return Array.isArray(answer) ? answer.map(toSymbol) : [];
 }
 
 function check(doc) {

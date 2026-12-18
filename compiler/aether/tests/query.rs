@@ -1,4 +1,4 @@
-//! `aether query` (SPEC 12.5): hovers and definitions for an editor, on
+//! `aether query` (SPEC 12.5): hovers, definitions and outlines for an editor, on
 //! saved files, unsaved text and files with errors.
 
 use std::io::Write;
@@ -359,5 +359,57 @@ system S {
     assert!(
         l.contains(&"map".to_string()) && l.contains(&"collect_bounded".to_string()),
         "{l:?}"
+    );
+}
+
+/// Runs `aether query symbols` on `text` given on stdin.
+fn symbols(text: &str) -> String {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aether"))
+        .args(["query", "symbols", "main.ae", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn symbols_outline_the_file() {
+    let s = symbols(PROGRAM);
+    assert!(
+        s.starts_with(r#"[{"name": "Reading", "kind": "struct", "detail": "", "range": {"start": [2, 1], "end": [3, 30]}, "selection": {"start": [3, 8], "end": [3, 15]}, "children": [{"name": "raw", "kind": "field", "detail": "Int32""#),
+        "{s}"
+    );
+    assert!(
+        s.contains(r#"{"name": "extend Reading", "kind": "extend""#)
+            && s.contains(r#"{"name": "twice", "kind": "method", "detail": "(&self) -> Int32""#),
+        "{s}"
+    );
+    assert!(
+        s.contains(r#"{"name": "double", "kind": "function", "detail": "(x: Int32) -> Int32""#),
+        "{s}"
+    );
+
+    // A system's members and tasks, with their releases.
+    let s = symbols(
+        "@profile(native)\nsystem S {\n    channel c: Channel<Int32, capacity = 4, overflow = reject>\n    heap main: Heap<limit = 1 MiB, exhausted = raise>\n    async task run { }\n}\n",
+    );
+    for want in [
+        r#"{"name": "S", "kind": "system""#,
+        r#"{"name": "c", "kind": "channel", "detail": "Channel<Int32, capacity = 4, overflow = reject>""#,
+        r#"{"name": "main", "kind": "heap""#,
+        r#"{"name": "run", "kind": "task", "detail": "async""#,
+    ] {
+        assert!(s.contains(want), "no {want} in {s}");
+    }
+
+    // A file the type checker rejects, and one cut off part-way.
+    let s = symbols("fn f() -> Int32 {\n    nothing + true\n}\nfn g(\n");
+    assert!(
+        s.contains(r#""name": "f""#) && s.contains(r#""name": "g""#),
+        "{s}"
     );
 }

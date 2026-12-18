@@ -1,0 +1,246 @@
+{
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2}) -> ${3:Int32} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A function"
+  },
+  "Async function": {
+    "prefix": "afn",
+    "body": [
+      "async fn ${1:name}(${2}) -> ${3:Int32} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "An async function, called with .await"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "\t${2:value}: ${3:Int32}",
+      "}"
+    ],
+    "description": "A struct"
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} {",
+      "\t${2:First}",
+      "\t${3:Second}",
+      "}"
+    ],
+    "description": "An enum"
+  },
+  "Extend": {
+    "prefix": "extend",
+    "body": [
+      "extend ${1:Type} {",
+      "\tfn ${2:name}(&self) -> ${3:Int32} {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Methods for a struct or enum"
+  },
+  "Implement a trait": {
+    "prefix": "impl",
+    "body": [
+      "impl ${1:Trait} for ${2:Type} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A trait's methods for a type"
+  },
+  "Trait": {
+    "prefix": "trait",
+    "body": [
+      "trait ${1:Name} {",
+      "\tfn ${2:name}(&self) -> ${3:Int32}",
+      "}"
+    ],
+    "description": "A trait"
+  },
+  "Constant": {
+    "prefix": "const",
+    "body": [
+      "const ${1:NAME}: ${2:Int32} = ${3:0}"
+    ],
+    "description": "A constant"
+  },
+  "Native system": {
+    "prefix": "system",
+    "body": [
+      "@profile(native)",
+      "system ${1:Main} {",
+      "\tasync task ${2:run} {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "A program for Linux, the server or the command line"
+  },
+  "Real-time system": {
+    "prefix": "rtsystem",
+    "body": [
+      "@profile(realtime)",
+      "system ${1:Main} {",
+      "\tboard = ${2:SimSat}.take()",
+      "",
+      "\ttask ${3:tick} every ${4:100 ms} deadline ${5:10 ms} {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "A program for a board, with a periodic task"
+  },
+  "Web page system": {
+    "prefix": "websystem",
+    "body": [
+      "@profile(wasm_browser)",
+      "system ${1:Page} {",
+      "\tasync task ${2:run} {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "A program for a web page"
+  },
+  "Periodic task": {
+    "prefix": "task",
+    "body": [
+      "task ${1:name} every ${2:100 ms} deadline ${3:10 ms} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A task released on a period"
+  },
+  "Task on a channel": {
+    "prefix": "taskon",
+    "body": [
+      "task ${1:name} on ${2:inbox}.rx min_interval ${3:100 ms} deadline ${4:10 ms} {",
+      "\tlet ${5:item} = $2.rx.take()",
+      "\t$0",
+      "}"
+    ],
+    "description": "A task released by a channel's messages"
+  },
+  "Async task": {
+    "prefix": "atask",
+    "body": [
+      "async task ${1:name} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A task that runs once and waits with .await"
+  },
+  "Channel": {
+    "prefix": "channel",
+    "body": [
+      "channel ${1:name}: Channel<${2:Int32}, capacity = ${3:16}, overflow = ${4|reject,drop_oldest,block|}>"
+    ],
+    "description": "A channel between tasks"
+  },
+  "Pool": {
+    "prefix": "pool",
+    "body": [
+      "pool ${1:name}: Pool<${2:Frame}, ${3:8}>"
+    ],
+    "description": "A pool of slots"
+  },
+  "Heap": {
+    "prefix": "heap",
+    "body": [
+      "heap ${1:main}: Heap<limit = ${2:64 MiB}, exhausted = ${3|raise,error|}>"
+    ],
+    "description": "A heap with a limit"
+  },
+  "Executor": {
+    "prefix": "executor",
+    "body": [
+      "executor ${1:cores}: ThreadPerCore<cores = ${2:all}>"
+    ],
+    "description": "A loop per core for async tasks"
+  },
+  "Channel per core": {
+    "prefix": "percore",
+    "body": [
+      "channel ${1:name}: PerCore<Channel<${2:Int32}, capacity = ${3:64}, overflow = reject>>"
+    ],
+    "description": "A channel on each core of the executor"
+  },
+  "Match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value} {",
+      "\t${2:pattern} => ${3:result}$0",
+      "}"
+    ],
+    "description": "A match"
+  },
+  "If let": {
+    "prefix": "iflet",
+    "body": [
+      "if let Some(${1:x}) = ${2:value} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Runs a block when an option has a value"
+  },
+  "For over a range": {
+    "prefix": "for",
+    "body": [
+      "for ${1:i} in ${2:0}..${3:n} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A loop over a range"
+  },
+  "For over a collection": {
+    "prefix": "forin",
+    "body": [
+      "for ${1:x} in &${2:xs} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A loop over an array, slice or list"
+  },
+  "While with a bound": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition} bound ${2:100} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A while loop, with at most bound iterations"
+  },
+  "Loop": {
+    "prefix": "loop",
+    "body": [
+      "loop {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A loop with no end"
+  },
+  "Parallel for": {
+    "prefix": "parfor",
+    "body": [
+      "par for ${1:i} in ${2:0}..${3:n} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "The body on every core at once"
+  },
+  "Log": {
+    "prefix": "log",
+    "body": [
+      "log.${1|info,warn,error|}(\"${2:message}\")"
+    ],
+    "description": "A log line"
+  }
+}

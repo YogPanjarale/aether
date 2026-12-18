@@ -1,7 +1,8 @@
 // Runs src/extension.js against a stand-in for the `vscode` module and a
 // fake compiler, to check the glue between them: run on save, show the
 // diagnostics, clear old ones, warn once when the compiler is missing, and
-// ask `aether query` for hovers and definitions with the editor's text.
+// ask `aether query` for hovers, definitions, completion and the outline
+// with the editor's text.
 
 "use strict";
 
@@ -27,6 +28,17 @@ if (process.argv[2] === "query") {
   const text = fs.readFileSync(0, "utf8");
   const range = { start: [1, 2], end: [1, 5] };
   if (kind === "hover") console.log(JSON.stringify({ contents: offset + ":" + text, range }));
+  else if (kind === "symbols") {
+    // No offset: \`--stdin\` follows the file.
+    const field = { name: "raw", kind: "field", detail: "Int32", range, selection: range, children: [] };
+    const task = { name: "sample", kind: "task", detail: offset + " " + text.length, range, selection: range, children: [] };
+    console.log(
+      JSON.stringify([
+        { name: "Reading", kind: "struct", detail: "", range, selection: range, children: [field] },
+        { name: "Obc", kind: "system", detail: "", range, selection: range, children: [task] },
+      ]),
+    );
+  }
   else if (kind === "complete")
     console.log(
       JSON.stringify([
@@ -72,6 +84,12 @@ const vscode = {
     }
   },
   CompletionItemKind: { Field: 5, Keyword: 14, Text: 1 },
+  DocumentSymbol: class {
+    constructor(name, detail, kind, range, selection) {
+      Object.assign(this, { name, detail, kind, range, selection, children: [] });
+    }
+  },
+  SymbolKind: { Module: 1, Struct: 22, Field: 7, Event: 23, Variable: 12 },
   MarkdownString: class {
     constructor(value) {
       this.value = value;
@@ -97,6 +115,7 @@ const vscode = {
       state.completion = p;
       state.triggers = triggers;
     },
+    registerDocumentSymbolProvider: (_, p) => (state.symbols = p),
   },
   window: {
     createOutputChannel: () => ({ appendLine() {}, dispose() {} }),
@@ -184,4 +203,13 @@ test("completion turns the compiler's list into items, triggered by a dot", asyn
       ["every", 14, undefined, undefined, "3every"],
     ],
   );
+});
+
+test("the outline turns the compiler's tree into symbols", async () => {
+  const symbols = await state.symbols.provideDocumentSymbols(doc);
+  const show = (s) => [s.name, s.kind, s.detail, s.children.map(show)];
+  assert.deepEqual(symbols.map(show), [
+    ["Reading", 22, "", [["raw", 7, "Int32", []]]],
+    ["Obc", 1, "", [["sample", 23, `--stdin ${fs.readFileSync(main, "utf8").length}`, []]]],
+  ]);
 });

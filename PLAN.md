@@ -461,4 +461,8 @@ AIR stays in every case: every target depends on it.
   - **Loop counters lose their overflow check.** A `var c = 0` counted up once an iteration of a `for` needs no check (SPEC 5.2), which lets LLVM vectorise `sieve`'s counting loop.
   - **Results:** `sieve` is now 1.1× C (from 1.5×), `hashmap` 0.7× Rust (from 1.3×) and `kv` 0.9× C (from 1.3×).
   - **Left:** wrapping arithmetic, and a full benchmark run for `RESULTS.md`.
+- **Sitting 138 (tooling, asked for by the owner):**
+  - **An outline:** `aether query symbols` (SPEC 12.5) gives a file's outline, which the extension (0.5.0) shows in the Outline view, the breadcrumbs and Go to Symbol. It only parses, so files with errors have one too.
+  - **Snippets:** 27 of them, each checked by a test that its defaults parse.
+  - **Left:** a formatter, find all references and rename, and signature help.
 
