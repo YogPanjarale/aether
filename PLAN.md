@@ -480,5 +480,6 @@ AIR stays in every case: every target depends on it.
   - packet fields that aren't integers, and quantity scales in the wrong unit or missing, passed `check`;
   - `{:?}` printed a Char without quotes and a slice as `()`;
   - E0703 (device layouts) was never reported.
+- **Distribution (planned, asked for by the owner):** `DISTRIBUTION.md`. One archive per platform, so users need no Rust, C compiler or Visual Studio, as with Zig: the runtimes next to the compiler, `lld` built in, Windows linked with bundled MinGW libraries. About four sittings, D1 to D4.
 - **Windows (planned):** `WINDOWS.md` sets out how Aether programs will be built for Windows, and how the compiler will run there: a `sys` layer in the runtime with Linux behind it unchanged, an I/O completion port event loop, `lld-link` with the MSVC libraries, and processes for `ThreadPerCore`. About six sittings, W1 to W6.
 
