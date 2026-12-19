@@ -3,12 +3,15 @@
 The first downloadable build of the Aether compiler: one archive for Linux x86-64 (WSL works too). It holds the compiler, with LLVM and its linker built in, and the runtimes for every target. You don't need Rust, a C compiler, Homebrew or Visual Studio.
 
 ```sh
-tar -xJf aether-0.0.1-linux-x86_64.tar.xz
-export PATH="$PWD/aether-0.0.1-linux-x86_64/bin:$PATH"
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz.sha256
+sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256
+mkdir -p ~/.local && tar -xJf aether-0.0.1-linux-x86_64.tar.xz -C ~/.local
+export PATH="$HOME/.local/aether-0.0.1-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
 aether --version
 ```
 
-`sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256` checks the download.
+On Windows, install WSL with Ubuntu 24.04 (`wsl --install -d Ubuntu-24.04`) and run these steps inside it.
 
 ## What it builds
 
@@ -25,7 +28,7 @@ aether --version
 ## Known limits
 
 - **Only a Linux x86-64 host.** There's no compiler for Windows or macOS yet, but WSL works.
-- **The compiler needs a few system libraries:** `libffi`, `libzstd`, `libz` and `libstdc++`. Most Linux systems have them. On a minimal one, install them, for example `apt install libffi8 libzstd1`.
+- **The compiler needs a recent Linux and a few system libraries:** it was built on Ubuntu 24.04, needs glibc 2.39 or later, and links `libffi`, `libzstd`, `libz`, `libstdc++` and `libxml2` with ICU 74, as Ubuntu 24.04 ships them. Ubuntu 24.04 (or WSL with it) is the system it was tried on; other distributions may lack that ICU version. `apt install libffi8 libzstd1 libxml2` installs them. The programs it builds are static and need none of these.
 - **Windows programs have no sockets yet:** `net.tcp` and `net.ws` calls fail with `Failed`. Tasks with deadlines of 1 ms or so can miss them on Windows. Files, timers, the console and Ctrl-C work. Tried on Windows 11.
 - **Native Linux programs use musl's allocator.** It's slower than glibc's: about 18% on the `hashmap` benchmark.
 - **The archive is 47 MB** (about 200 MB unpacked). The compiler carries all of LLVM's targets; that will shrink.

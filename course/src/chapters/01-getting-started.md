@@ -10,7 +10,22 @@
 
 ## Installing the compiler
 
-Aether's compiler is a Rust program in the repository's `compiler/` folder. `QUICKSTART.md` at the top of the repository has the steps, and `DEVELOPING.md` the exact versions. In short, on Linux or WSL you need Rust through `rustup` (the version is pinned in `rust-toolchain.toml`), LLVM 23 and `lld` from Homebrew, and a C compiler to drive the linker:
+The quickest way is a release: one archive from the [releases page](https://github.com/YogPanjarale/aether/releases) with the compiler and everything it links programs with. You need no Rust or C compiler:
+
+```text
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz.sha256
+sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256
+mkdir -p ~/.local && tar -xJf aether-0.0.1-linux-x86_64.tar.xz -C ~/.local
+export PATH="$HOME/.local/aether-0.0.1-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
+aether --version
+```
+
+It runs on **Ubuntu 24.04**, the system it was built and tried on, and on WSL with Ubuntu 24.04. It needs glibc 2.39 or later and a few system libraries; if one is missing, `sudo apt install libffi8 libzstd1 libxml2` installs them. Other distributions may lack the ICU version it links (74).
+
+**On Windows**, install WSL with Ubuntu 24.04 from PowerShell (`wsl --install -d Ubuntu-24.04`), then run the steps above inside it. From there `aether build --target windows app.ae` makes a `.exe` that runs on Windows with nothing installed. A compiler that runs on Windows itself is planned (`WINDOWS.md`).
+
+To build the compiler from source instead (it's a Rust program in the repository's `compiler/` folder), you need Rust through `rustup` (the version is pinned in `rust-toolchain.toml`), LLVM 23 and `lld` from Homebrew, and a C compiler to drive the linker. `QUICKSTART.md` has the steps and `DEVELOPING.md` the exact versions:
 
 ```text
 curl https://sh.rustup.rs -sSf | sh       # rustup installs the pinned Rust on first use
@@ -23,7 +38,7 @@ export PATH="$CARGO_TARGET_DIR/debug:$PATH"
 aether --version
 ```
 
-`cargo build` makes two things: the `aether` command, and `libaether_rt.a`, the runtime library that programs link with. `aether` looks for the runtime beside itself. The other targets have runtimes of their own, built once with `cargo build-os` (Linux programs), `cargo build-browser` (web pages) and `cargo build-rp2040` (the Shrike-Lite board).
+A source build makes two things: the `aether` command, and `libaether_rt.a`, the runtime library that programs link with. `aether` looks for the runtime beside itself. The other targets have runtimes of their own, built once with `cargo build-os` (Linux programs), `cargo build-browser` (web pages) and `cargo build-rp2040` (the Shrike-Lite board).
 
 Everything in this course was run with the debug build of the compiler at `~/.cache/aether-target/debug/aether`, which reports itself like this:
 

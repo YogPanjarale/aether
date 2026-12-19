@@ -4,15 +4,22 @@ This builds the compiler and runs a first program on the simulator: a program fo
 
 ## 1. Get the compiler
 
-**From a release archive (Linux x86-64).** One archive holds the compiler, with its linker built in, and the runtimes for every target. With it you need no Rust, C compiler or Homebrew:
+**From a release (Linux x86-64).** Download the archive from the [releases page](https://github.com/YogPanjarale/aether/releases). It holds the compiler, with its linker built in, and the runtimes for every target, so you need no Rust, C compiler or Homebrew:
 
 ```sh
-tar -xJf aether-0.0.1-linux-x86_64.tar.xz
-export PATH="$PWD/aether-0.0.1-linux-x86_64/bin:$PATH"
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz.sha256
+sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256
+mkdir -p ~/.local && tar -xJf aether-0.0.1-linux-x86_64.tar.xz -C ~/.local
+export PATH="$HOME/.local/aether-0.0.1-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
 aether --version
 ```
 
-No archive is published yet. `dist/build.sh` makes one from a source checkout (DEVELOPING.md, "Linking"). It builds programs for Linux, Windows (`--target windows`), web pages and the Shrike-Lite board, from Linux. The compiler itself needs `libffi` and `libzstd`, which most Linux systems have.
+It runs on **Ubuntu 24.04**, the system it was built and tried on, and on WSL with Ubuntu 24.04. It needs glibc 2.39 or later and a few system libraries; if one is missing, `sudo apt install libffi8 libzstd1 libxml2` installs them. Other distributions may lack the ICU version it links (74).
+
+**On Windows**, install WSL with Ubuntu 24.04 from PowerShell (`wsl --install -d Ubuntu-24.04`), then run the steps above inside it. From there `aether build --target windows app.ae` makes a `.exe` that runs on Windows with nothing installed. A compiler that runs on Windows itself is planned (`WINDOWS.md`).
+
+The archive builds programs for Linux, Windows (`--target windows`), web pages and the Shrike-Lite board. `dist/build.sh` makes the same archive from a source checkout (DEVELOPING.md, "Linking").
 
 **From source.** You need Rust (rustup), LLVM 23 and lld, and a C compiler to drive the linker. `DEVELOPING.md` has the exact versions and the commands. On Linux or WSL:
 

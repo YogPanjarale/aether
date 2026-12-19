@@ -3,22 +3,34 @@
 Aether ships as a single command-line tool, `aether`, in the spirit of `cargo`, `go` and `gleam`. It creates projects, builds them, runs the analyses, prints reports, runs tests and drives the simulator.
 
 :::planned Partly available
-Version 0.0.1 can be packed into one archive for Linux x86-64: the `aether` binary with its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. Unpack it, put its `bin/` on `PATH`, and you can build without Rust or a C compiler. Native Linux programs come out as single static executables, and `--target windows` makes Windows programs without Visual Studio. No archive is published yet: `dist/build.sh` in the repository makes one, and `QUICKSTART.md` also shows how to build from source. The install script and `aether target` commands below are still planned.
+Version 0.0.1 is released for Linux x86-64: one archive with the `aether` binary, its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. You can build without Rust or a C compiler. Native Linux programs come out as single static executables, and `--target windows` makes Windows programs without Visual Studio. The install script and the `aether target` commands further down are still planned.
 :::
 
 ## Installing
 
-The distribution is a single archive per host platform containing the `aether` binary, the standard library, an LLVM backend and a linker. Today that means Linux x86-64, unpacked by hand. The install script is planned:
+Download the archive from the [releases page](https://github.com/YogPanjarale/aether/releases), check it, unpack it and put its `bin/` on `PATH`:
+
+```sh
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz.sha256
+sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256
+mkdir -p ~/.local && tar -xJf aether-0.0.1-linux-x86_64.tar.xz -C ~/.local
+export PATH="$HOME/.local/aether-0.0.1-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
+aether --version
+```
+
+It runs on **Ubuntu 24.04**, the system it was built and tried on, and on WSL with Ubuntu 24.04. It needs glibc 2.39 or later and a few system libraries; if one is missing, `sudo apt install libffi8 libzstd1 libxml2` installs them. Other distributions may lack the ICU version it links (74).
+
+**On Windows**, install WSL with Ubuntu 24.04 from PowerShell (`wsl --install -d Ubuntu-24.04`), then run the steps above inside it. From there `aether build --target windows app.ae` makes a `.exe` that runs on Windows with nothing installed. A compiler that runs on Windows itself is planned (`WINDOWS.md`).
+
+To build the compiler from source instead, follow `QUICKSTART.md` in the repository.
+
+### Planned
+
+A single archive per host platform, installed by a script, with cross-compilation targets added separately because most projects only need one or two:
 
 ```sh
 $ curl -sSf https://aether-lang.example/install.sh | sh
-$ aether --version
-aether 0.1.0 (llvm 18, profiles: bare-metal realtime native wasm-browser)
-```
-
-Cross-compilation targets are installed separately, because most projects only need one or two:
-
-```sh
 $ aether target add thumbv7em    # ARM Cortex-M4/M7
 $ aether target add riscv32imac
 $ aether target list

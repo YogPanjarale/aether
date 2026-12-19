@@ -6,18 +6,38 @@ Aether is a systems programming language for machines that can't afford surprise
 
 - **Embedded:** programs run on a simulated satellite board (`aether sim`, with simulated timing, a ground link and scripted sensor inputs) and on the Shrike-Lite (RP2040) board (`aether flash`).
 - **Browser:** programs build for web pages, as WebAssembly with a JavaScript loader.
-- **Linux:** programs build as native executables.
+- **Linux:** programs build as native executables: static, linked against musl, so they run on any x86-64 Linux.
+- **Windows:** `aether build --target windows` makes a `.exe` from Linux or WSL, linked against MinGW-w64, that needs nothing installed on the Windows machine (`WINDOWS.md`).
+- **One download:** a release archive holds the compiler, with LLVM and lld inside, and every runtime, so you don't need Rust or a C compiler (`DISTRIBUTION.md`).
+- **Tools:** `aether fmt`, `aether query` and a VS Code extension with inline errors, an outline and snippets (`editors/vscode/`).
+- **Learning:** the guide and a ten-chapter course, on the [website](https://yogpanjarale.github.io/aether/).
 - **Language features:** generics, constant parameters, traits with default methods, generic traits (`trait Convert<T>`), bounds, `Default`, associated types, trait objects (`&dyn Trait`, `Box<dyn Trait, in heap>` on native programs and web pages, and `Slot<dyn Trait, N>` with no heap, for boards), closures and function types, iterator chains (`map`, `filter`, `sum`, ...), and scoped threads (`thread.scope` and `spawn`, on native programs).
 
 `SPEC.md` says exactly what the compiler accepts, rejects and prints. The guide (`docs/`) describes the whole language as designed, which is more than that.
 
 ## TODO
 
-The 0.0.x list (closures, iterator chains, scoped threads, default methods, `Default`, trait objects, generic traits and slots) is done. The rest of what the guide designs and the compiler doesn't build yet is listed under "Deferred until after M3" in `PLAN.md`.
+The 0.0.x list (closures, iterator chains, scoped threads, default methods, `Default`, trait objects, generic traits and slots) is done. Next:
+
+- **Distribution (D4):** test the archive on a clean machine, run the release workflow on GitHub (`.github/workflows/release.yml`), an install script, and a smaller compiler (it carries all of LLVM's targets).
+- **Windows (W2):** sockets (`net.tcp`, `net.ws`) through `mio`, smaller `.exe` files, the 1 ms deadlines Windows sometimes misses, and then the compiler running on Windows itself.
+- **Native speed:** a faster allocator than musl's for native programs, then the benchmarks below run again.
+- **The rest of the design:** what the guide describes and the compiler doesn't build yet is listed under "Deferred until after M3" in `PLAN.md`: among it flow-sensitive borrows, a Cranelift backend for fast debug builds, a REPL, MQTT and HTTP, and macOS.
 
 ## Try it
 
-`QUICKSTART.md` installs the compiler, from a release archive or from source, and runs a first program. A release needs no Rust toolchain (DISTRIBUTION.md). Then the satellite demo:
+Download the compiler from the [releases page](https://github.com/YogPanjarale/aether/releases): one archive for Linux x86-64, tried on Ubuntu 24.04 and on WSL with it, that needs no Rust toolchain. On Windows, use WSL.
+
+```sh
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz.sha256
+sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256
+mkdir -p ~/.local && tar -xJf aether-0.0.1-linux-x86_64.tar.xz -C ~/.local
+export PATH="$HOME/.local/aether-0.0.1-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
+aether --version
+```
+
+`QUICKSTART.md` has the details, building from source, and a first program. Then the satellite demo, from a clone of this repository:
 
 ```sh
 cd examples/obc
@@ -71,6 +91,7 @@ Peak memory of the whole process (for the servers, the server's):
 - **Many connections (`conns`):** Aether's server runs on every core with a `ThreadPerCore` executor (SPEC E.20): a process per core, each starting a task per connection. C's runs a thread per core with `epoll`, Go, Rust and Java a goroutine or thread per connection, and Node and Python one thread. Under WSL2 each socket read and write costs tens of microseconds, so the servers on one thread are over ten times as slow. Aether's 16 processes take 21.8 MiB together, against 1.9 MiB for C's threads.
 - **`appendlog`:** most of its time is the disk's, in the 200 `fsync` calls, so every language is close; under WSL2 the disk is a virtual one. Each insert or lookup is a call into the runtime, which hashes and compares the key through more calls.
 - **Noise:** under WSL2, runs of the same program vary by 10 to 30%, so read these as a rough guide.
+- **Before musl:** these were measured when native programs still linked glibc. They now link musl, whose allocator is slower: `hashmap` took about 18% longer in one check. The table will be measured again.
 - **What these show:** they're single-threaded loops in a native program, not real-time tasks, whose loops also check their deadlines. Each program is the plain way to write it in its language, not the fastest.
 
 ## What's in this repository
@@ -81,12 +102,18 @@ Peak memory of the whole process (for the servers, the server's):
 | `docs/` | The language guide: 62 pages in the style of the Rust Book, built into a static site |
 | `docs/art/` | Ori the mascot (`mascots.js` draws every image), earlier explorations in `archive/` and `concepts/` |
 | `design-system/` | The guide's design system: colour, type, spacing and radius tokens, brand book, component previews, logo and mascot files |
+| `course/` | The Aether course: ten chapters and three appendices, with every example program and its output |
 | `compiler/`, `tests/ui/` | The compiler (Rust, with LLVM) and its `.ae` tests: see `DEVELOPING.md` |
 | `runtime/` | The runtime compiled programs link with, including the simulator |
 | `SPEC.md`, `examples/obc/` | The M1 language specification and the demo program it targets |
+| `examples/web/`, `examples/native/`, `examples/shrike/` | Programs for web pages, native Linux and Windows, and the Shrike-Lite board |
+| `editors/vscode/` | The VS Code extension |
+| `bench/` | The benchmarks above, in seven languages, and their runner |
+| `dist/`, `DISTRIBUTION.md` | The release build (`dist/build.sh`, `dist/smoke.sh`), release notes, and the plan for one download per platform |
+| `WINDOWS.md` | Windows: building programs for it, what was tried on Windows 11, and what's next |
 | `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the demos and their scripts |
-| `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native), then a JIT and language features, in 114 working sessions; `sessions/` has one brief per session |
-| `REVIEW.md` | What to check before the first commit, and the open decisions |
+| `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native), then a JIT, language features, tooling, distribution and Windows, in 145 sittings so far; `sessions/` has one brief per sitting |
+| `REVIEW.md` | An early review checklist and the decisions that were open then |
 
 ## Building the guide
 
