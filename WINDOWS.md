@@ -21,6 +21,12 @@ Programs first: it's where the open questions are, and it can be built and teste
   - A real console Ctrl-C stopped a ticking program with `stopped by SIGINT` and exit 130. Its 500 ms ticks were within 1 ms.
   - `batcher` stopped with an unhandled `TimingFault` after about 0.5 s: the 1 ms deadline problem below.
   - `echo`, `kv`, `ws-echo` and `ground` reported "can't listen ...: Failed" (no sockets until W2). They exit 0, because the examples log the error and return.
+- **The MinGW builds tried on the same PC** (sitting 145, built by the 0.0.1 release compiler):
+  - Every program ran as before.
+  - **Imports:** only DLLs that come with Windows: `msvcrt`, `kernel32`, `ntdll`, `bcryptprimitives`, `userenv`, `ws2_32` and an `api-ms-win-core` set. There's no `VCRUNTIME140` or UCRT import.
+  - **Timing:** ticks were within about 0.1 ms. Ctrl-C gives exit 130.
+  - **Size:** about 1.35 MB each, against 0.36–0.47 MB with MSVC. The MinGW link doesn't use `--gc-sections` yet.
+  - **The 1 ms `TimingFault` is intermittent and comes with both builds.** Over 5 runs of 3 s each, `batcher` faulted once per build. `tally` faulted twice with MSVC and not at all with MinGW, but once in a 5 s run.
 - **In the runtime:**
   - **The loop's waiter:** on Windows it waits on a high-resolution waitable timer and an event, which a console handler sets for Ctrl-C, Ctrl-Break and closing the console. The program stops between steps with `[t] stopped by SIGINT` and exit 130, as on Linux. The handler is written but not yet tried: WSL doesn't pass a Ctrl-C on to a Windows program, so it needs one run in a Windows terminal.
   - **The console** prints UTF-8.
