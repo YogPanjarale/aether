@@ -1,0 +1,6 @@
+# The supply sags below 1.5 V at the pin, then recovers.
+at 0 s       adc1.ch0 = 2.0 V
+at 300 ms    adc1.ch0 ramp to 1.2 V over 300 ms
+at 700 ms    adc1.ch0 = 2.0 V
+expect by 600 ms   fault PowerFault.Brownout
+expect never       deadline_miss

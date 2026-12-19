@@ -1,0 +1,12 @@
+$ aether sim --for 700ms fault-log.ae
+[130 ns] info risky: read 2
+[170 ns] info watch: 0 faults so far
+[100 ms] fault risky: ContractFault, ignored
+[200 ms] info risky: read 1
+[250 ms] info watch: 1 faults so far
+[300 ms] info risky: read 2
+[400 ms] fault risky: ContractFault, ignored
+[500 ms] info risky: read 1
+[500 ms] info watch: 2 faults so far
+[600 ms] info risky: read 2
+[700 ms] finished · 0 deadline misses · 2 faults · 0 packets received · 0 writes refused as busy

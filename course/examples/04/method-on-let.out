@@ -1,0 +1,11 @@
+$ aether check method-on-let.ae
+error[E0305]: cannot call `bump`, which takes `&var self`, on `c`: it's a `let` binding
+  --> method-on-let.ae:16:9
+   |
+15 |         let c = Counter { count: 0 }
+   |             - declared here
+16 |         c.bump()
+   |         ^ not mutable
+   |
+help: declare it with `var c`
+(exit code 1)

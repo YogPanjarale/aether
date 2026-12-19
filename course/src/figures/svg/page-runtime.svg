@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="290" viewBox="0 0 760 290"><defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<marker id="arrs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<pattern id="hatch-a" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+<pattern id="hatch-b" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="0.8" fill="#5b6472" fill-opacity="0.55"/></pattern>
+<pattern id="hatch-c" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+</defs><rect width="100%" height="100%" fill="white"/>
+<text x="380.0" y="18" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="600" fill="#1f3a5f">aether build for a web page: a module, its loader, and their types</text>
+<rect x="20" y="50" width="170" height="50" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2"/>
+<text x="105.0" y="72.75" font-family="Cascadia Mono, Consolas, monospace" font-size="12" text-anchor="middle" font-weight="600" fill="#1d2430">clock.ae</text>
+<text x="105.0" y="84.15" font-family="Segoe UI, sans-serif" font-size="9.36" text-anchor="middle" font-weight="normal" fill="#5b6472">@profile(wasm_browser)</text>
+<line x1="190" y1="75" x2="238" y2="75" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<text x="214" y="66" font-family="Segoe UI, sans-serif" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#5b6472">build</text>
+<rect x="240" y="40" width="150" height="34" rx="3" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1.2"/>
+<text x="315.0" y="60.96" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">clock.wasm</text>
+<rect x="240" y="82" width="150" height="34" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2"/>
+<text x="315.0" y="102.96" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">clock.js (loader)</text>
+<rect x="240" y="124" width="150" height="34" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2" stroke-dasharray="4 2"/>
+<text x="315.0" y="144.96" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">clock.d.ts</text>
+<rect x="450" y="40" width="290" height="190" rx="3" fill="#ffffff" stroke="#1d2430" stroke-width="1"/>
+<text x="595" y="60" font-family="Segoe UI, sans-serif" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">in the page (or in Node)</text>
+<rect x="470" y="72" width="250" height="40" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2"/>
+<text x="595.0" y="89.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">start(options)</text>
+<text x="595.0" y="100.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">instantiate · call main</text>
+<rect x="470" y="126" width="250" height="40" rx="3" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1.2"/>
+<text x="595.0" y="143.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">aether_step()</text>
+<text x="595.0" y="154.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">run released tasks; ms to the next</text>
+<rect x="470" y="180" width="250" height="36" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2"/>
+<text x="595.0" y="201.96" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">setTimeout(step, ms)</text>
+<line x1="595" y1="112" x2="595" y2="124" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="595" y1="166" x2="595" y2="178" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<path d="M720,198 L735,198 L735,146 L722,146" stroke="#1d2430" stroke-width="1.2" fill="none" marker-end="url(#arr)"/>
+<line x1="390" y1="99" x2="468" y2="92" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<text x="380" y="262" font-family="Segoe UI, sans-serif" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#5b6472" font-style="italic">imports: aether.now(), aether.write(ptr, len), js.* functions   ·   exports: memory, main, aether_step, @export(js) functions</text>
+</svg>

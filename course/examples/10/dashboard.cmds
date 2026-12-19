@@ -1,0 +1,3 @@
+cd dashboard && aether check && echo "(no errors)"
+cd dashboard && aether build && ls target/wasm32/debug
+cd dashboard && aether report size

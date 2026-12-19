@@ -1,0 +1,8 @@
+$ aether build ex2-quantity.ae
+$ ls build
+ex2-quantity.d.ts
+ex2-quantity.js
+ex2-quantity.wasm
+$ node ex2-quantity.mjs
+show: 3300.0 mV
+show: 3300.0 mV

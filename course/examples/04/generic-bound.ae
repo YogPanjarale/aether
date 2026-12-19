@@ -1,0 +1,20 @@
+// A built-in bound gives the operations: `Ord` for `>`, `Copy` to copy.
+fn largest<T: Ord + Copy>(xs: &[T]) -> T {
+    var best = xs[0]
+    for x in xs {
+        if *x > best { best = *x }
+    }
+    best
+}
+
+@profile(realtime)
+system Generic {
+    task t every 1 s {
+        let ints = [3, 9, 2]
+        let volts = [3.3 V, 1.8 V, 5.0 V]
+        let a = largest(&ints)
+        let b = largest(&volts)
+        log.info("{a} {b}")
+    }
+}
+//! sim --for 1s

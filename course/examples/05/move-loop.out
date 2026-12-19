@@ -1,0 +1,9 @@
+$ aether check move-loop.ae
+error[E0301]: use of moved value `f`
+  --> move-loop.ae:11:29
+   |
+11 |             let n = consume(f)
+   |                             ^ value moved here, in the previous iteration of the loop
+   |
+help: `Frame` is not `Copy`; add `@derive(Copy)` to its declaration
+(exit code 1)

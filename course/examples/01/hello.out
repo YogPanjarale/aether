@@ -1,0 +1,6 @@
+$ aether check hello.ae
+$ aether sim --for 3s hello.ae
+[10 ns] info greet: hello from aether
+[1 s] info greet: hello from aether
+[2 s] info greet: hello from aether
+[3 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

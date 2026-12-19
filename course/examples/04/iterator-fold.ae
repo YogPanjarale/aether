@@ -1,0 +1,13 @@
+// `fold` carries a running value: here the mean of some temperatures,
+// summed as differences from 0 °C (absolute temperatures can't be added).
+@profile(realtime)
+system Fold {
+    task t every 1 s {
+        let temps = [20.5 degC, 22.0 degC, 21.0 degC, 23.5 degC]
+        let total = temps.iter().fold(0.0 K, |acc, t| acc + (t - 0.0 degC))
+        let mean = 0.0 degC + total / 4.0
+        let hottest = temps.iter().max()
+        log.info("mean {mean}, hottest {hottest:?}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,6 @@
+$ aether sim --for 1s --script ex3.sim ex3-brownout.ae
+[500.05 ms] fault watch: PowerFault.Brownout, ignored
+[600.05 ms] fault watch: PowerFault.Brownout, ignored
+[1 s] finished · 0 deadline misses · 2 faults · 0 packets received · 0 writes refused as busy
+expect line 5: met at 500.05 ms
+expect line 6: met

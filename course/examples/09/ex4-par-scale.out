@@ -1,0 +1,6 @@
+$ aether sim --for 1s ex4-par-scale.ae
+[1.51 us] info t: [300, 100, 400, 100, 500, 900, 200, 600] total 3100
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build ex4-par-scale.ae
+$ build/ex4-par-scale
+[7.056 ms] info t: [300, 100, 400, 100, 500, 900, 200, 600] total 3100

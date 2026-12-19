@@ -1,0 +1,14 @@
+// Budgets: a pool of 64 frames of 260 bytes doesn't fit 16 KiB.
+struct Frame { bytes: [UInt8; 256]; len: UInt32 }
+
+@profile(realtime)
+@budget(pool = 16 KiB, static = 2 KiB)
+system Budgets {
+    pool frames: Pool<Frame, 64>
+    channel log_lines: Channel<UInt32, capacity = 32, overflow = drop_oldest>
+
+    task t every 1 s {
+        log.info("tick")
+    }
+}
+//! check

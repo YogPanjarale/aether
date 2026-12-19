@@ -1,0 +1,7 @@
+// A system without a profile.
+system NoProfile {
+    task t every 1 s {
+        log.info("hi")
+    }
+}
+//! check

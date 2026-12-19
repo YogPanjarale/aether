@@ -1,0 +1,19 @@
+// An activation still running at its deadline raises TimingFault.
+fn busy(n: UInt32) -> UInt32 {
+    var x: UInt32 = 0
+    for i in 0..n {
+        x = (x + i) % 1000
+    }
+    x
+}
+
+@profile(realtime)
+system Late {
+    task work every 10 ms deadline 1 ms
+        on fault ignore
+    {
+        let x = busy(20000)
+        log.info("done {x}")
+    }
+}
+//! sim --for 25ms

@@ -1,0 +1,8 @@
+$ aether sim --for 600ms heap-exhausted.ae
+[990 ns] info fill: 10 elements
+[100.001 ms] info fill: 20 elements
+[200.001 ms] info fill: 30 elements
+[300 ms] fault fill: MemoryFault.Exhausted, restarting
+[400.001 ms] info fill: 10 elements
+[500.001 ms] info fill: 20 elements
+[600 ms] finished · 0 deadline misses · 1 fault · 0 packets received · 0 writes refused as busy

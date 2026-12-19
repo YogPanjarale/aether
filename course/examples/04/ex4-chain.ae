@@ -1,0 +1,12 @@
+// Exercise 4: readings over a limit, counted and summed with iterators.
+@profile(realtime)
+system Readings {
+    task t every 1 s {
+        let readings = [812, 1020, 990, 1500, 640, 1210]
+        let over = readings.iter().filter(|r| r > 1000).count()
+        let total = readings.iter().filter(|r| r > 1000).sum()
+        let first = readings.iter().position(|r| r > 1000)
+        log.info("{over} over 1000, summing {total}; first at {first:?}")
+    }
+}
+//! sim --for 1s

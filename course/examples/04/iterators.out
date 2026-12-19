@@ -1,0 +1,5 @@
+$ aether sim --for 1s iterators.ae
+[4.93 us] info t: 4 216 Some(42) 18 true Some(3)
+[5.58 us] info t: xs[4] = 23
+[5.73 us] info t: xs[5] = 42
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,9 @@
+// `@derive(Copy)` needs every field to be Copy; an OutputPin never is.
+import boards.SimSat
+
+@derive(Copy)
+struct Led {
+    pin: SimSat.OutputPin
+    on: Bool
+}
+//! check

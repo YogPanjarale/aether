@@ -1,0 +1,3 @@
+$ aether build tcp-client.ae
+$ build/tcp-client --for 500ms
+[689.465 us] warn t: connect: Refused

@@ -1,0 +1,9 @@
+$ aether check narrow.ae
+error[E0205]: `UInt16` can't be converted to `UInt8` with `as`
+ --> narrow.ae:6:17
+  |
+6 |         let a = b as UInt8
+  |                 ^^^^^^^^^^ this conversion could lose the value
+  |
+help: use `UInt8.try_from(x)` to convert with a check
+(exit code 1)

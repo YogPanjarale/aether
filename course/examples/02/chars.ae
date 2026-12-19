@@ -1,0 +1,14 @@
+// A Char is a Unicode scalar value, 4 bytes, written with escapes such
+// as '\n', '\t' and '\u{3A9}'. `as` gives its code in a type wide
+// enough for every code. `{a:?}` shows the character quoted.
+@profile(realtime)
+system Chars {
+    task t every 1 s {
+        let a = 'A'
+        let omega = '\u{3A9}'
+        let code = a as UInt32
+        let wcode = omega as UInt32
+        log.info("{a} {code} {omega} {wcode} {a:?}")
+    }
+}
+//! sim --for 1s

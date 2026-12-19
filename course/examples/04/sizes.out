@@ -1,0 +1,13 @@
+$ aether report memory sizes.ae
+Memory report · system Sizes · profile realtime
+
+  static   item      size
+  channel  c_u8      17 B
+  channel  c_mixed   28 B
+  channel  c_sorted  24 B
+  channel  c_opt     24 B
+  channel  c_cmd     32 B
+  channel  c_dur     24 B
+  channel  c_volt    20 B
+  channel  c_tuple   32 B
+  total              201 B

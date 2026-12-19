@@ -1,0 +1,13 @@
+// `T?` is `Option<T>`: Some(value) or None.
+@profile(realtime)
+system Options {
+    task t every 1 s {
+        let some: UInt8? = Some(7)
+        let none: UInt8? = None
+        let a = some.unwrap_or(0)
+        let b = none.unwrap_or(0)
+        let is = some.is_some()
+        log.info("{some:?} {none:?} {a} {b} {is}")
+    }
+}
+//! sim --for 1s

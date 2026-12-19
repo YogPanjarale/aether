@@ -1,0 +1,11 @@
+$ aether check move-call.ae
+error[E0301]: use of moved value `f`
+  --> move-call.ae:12:25
+   |
+11 |         let n = consume(f)
+   |                         - value moved here
+12 |         let m = consume(f)
+   |                         ^ value used after move
+   |
+help: `Frame` is not `Copy`; add `@derive(Copy)` to its declaration
+(exit code 1)

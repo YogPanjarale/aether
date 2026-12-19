@@ -1,0 +1,13 @@
+// A struct literal can't appear in a task header: the `{` would be read
+// as the start of the body.
+struct Frame { len: Size }
+
+@profile(realtime)
+system Keep {
+    task t every 100 ms
+        state frame: Frame = Frame { len: 0 }
+    {
+        frame.len += 1
+    }
+}
+//! check

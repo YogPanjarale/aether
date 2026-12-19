@@ -1,0 +1,5 @@
+$ aether sim --for 2500ms ex1-hello.ae
+[10 ns] info greet: hello from aether
+[1 s] info greet: hello from aether
+[2 s] info greet: hello from aether
+[2.5 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

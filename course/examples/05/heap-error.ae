@@ -1,0 +1,18 @@
+// With `exhausted = error`, `push` returns a Result and gives the value
+// back in OutOfMemory(x).
+@profile(native)
+system Small {
+    heap tiny: Heap<limit = 256 B, exhausted = error>
+
+    async task fill {
+        var xs: List<UInt64, in tiny> = List.new()
+        for i in 0..100 {
+            if let Err(OutOfMemory(x)) = xs.push(i) {
+                let n = xs.len()
+                log.warn("no room for {x} after {n} elements")
+                return
+            }
+        }
+    }
+}
+//! sim --for 1ms

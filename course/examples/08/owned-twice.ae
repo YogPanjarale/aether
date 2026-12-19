@@ -1,0 +1,20 @@
+// Two tasks can't own the same pin.
+import boards.SimSat
+
+@profile(realtime)
+system Blink {
+    board = SimSat.take()
+
+    task slow every 1 s
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+    }
+
+    task fast every 100 ms
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+    }
+}
+//! check

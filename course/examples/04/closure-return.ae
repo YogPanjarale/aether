@@ -1,0 +1,14 @@
+// A closure that borrows a local can't outlive it.
+fn adder(k: Int32) -> fn(Int32) -> Int32 {
+    |x| x + k
+}
+
+@profile(realtime)
+system Closures {
+    task t every 1 s {
+        let f = adder(3)
+        let y = f(4)
+        log.info("{y}")
+    }
+}
+//! check

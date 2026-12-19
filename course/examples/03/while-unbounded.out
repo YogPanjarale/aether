@@ -1,0 +1,11 @@
+$ aether check while-unbounded.ae
+error[E0504]: unbounded loop in real-time task `t`
+  --> while-unbounded.ae:15:17
+   |
+15 |         let a = steps_to_one(6)
+   |                 ^^^^^^^^^^^^^^^ `steps_to_one` has a loop with no bound
+   |
+note: the loop is the `while` at while-unbounded.ae:5, reached through `steps_to_one`
+note: real-time task bodies must finish before their deadline (1 s)
+help: give the loop a bound: `while cond bound N { ... }`
+(exit code 1)

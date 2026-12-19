@@ -1,0 +1,12 @@
+// Exercise 2: swapping two elements without two `&var` borrows at once.
+@profile(realtime)
+system Swap {
+    task t every 1 s {
+        var xs = [1, 2, 3]
+        let first = xs[0]
+        xs[0] = xs[2]
+        xs[2] = first
+        log.info("{xs:?}")
+    }
+}
+//! sim --for 1s

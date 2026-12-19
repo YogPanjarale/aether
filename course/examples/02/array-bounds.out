@@ -1,0 +1,7 @@
+$ aether sim --for 500ms array-bounds.ae
+[90 ns] info t: xs[2] = 30
+[100 ms] info t: xs[3] = 40
+[200 ms] fault t: ContractFault, ignored
+[300 ms] fault t: ContractFault, ignored
+[400 ms] fault t: ContractFault, ignored
+[500 ms] finished · 0 deadline misses · 3 faults · 0 packets received · 0 writes refused as busy

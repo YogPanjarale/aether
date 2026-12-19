@@ -1,0 +1,9 @@
+$ aether check char-narrow.ae
+error[E0205]: `Char` can't be converted to `UInt8` with `as`
+ --> char-narrow.ae:6:20
+  |
+6 |         let code = a as UInt8
+  |                    ^^^^^^^^^^ this conversion could lose the value
+  |
+help: a `Char` is up to `0x10FFFF`; convert to `UInt32`, then use `UInt8.try_from(x)`
+(exit code 1)

@@ -1,0 +1,12 @@
+// Cores share nothing, so a plain channel can't join them.
+@profile(native)
+system Bad {
+    executor cores: ThreadPerCore<cores = 2>
+    channel jobs: Channel<UInt32, capacity = 4, overflow = reject>
+
+    @executor(cores)
+    async task t {
+        let _ = jobs.tx.send(1)
+    }
+}
+//! check

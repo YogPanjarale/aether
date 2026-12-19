@@ -1,0 +1,13 @@
+// Durations are whole nanoseconds; Instant is a point in time.
+@profile(realtime)
+system Times {
+    task t every 1 s {
+        let start = clock.now()
+        let period = 100 ms
+        let ten = period * 10.0
+        let later = start + ten
+        let gap = later - start
+        log.info("{period} {ten} {gap}")
+    }
+}
+//! sim --for 1s

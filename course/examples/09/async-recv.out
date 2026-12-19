@@ -1,0 +1,12 @@
+$ aether sim --for 350ms async-recv.ae
+[180 ns] info work: job 1, total 1
+[100 ms] info work: job 2, total 3
+[200 ms] info work: job 3, total 6
+[300 ms] info work: job 4, total 10
+[350 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build async-recv.ae
+$ build/async-recv --for 350ms
+[349.654 us] info work: job 1, total 1
+[105.737 ms] info work: job 2, total 3
+[207.407 ms] info work: job 3, total 6
+[308.021 ms] info work: job 4, total 10

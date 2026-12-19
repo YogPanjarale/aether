@@ -1,0 +1,15 @@
+// Exercise 3: a page task that logs four ticks, 250 ms apart, then stops
+// logging.
+@profile(wasm_browser)
+system Ticker {
+    task tick every 250 ms
+        state n: UInt32 = 0
+    {
+        if n < 4 {
+            n += 1
+            log.info("tick {n}")
+        }
+    }
+}
+//! web
+//! $ node run-page.mjs build/ex3-ticker.js 1600

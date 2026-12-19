@@ -1,0 +1,11 @@
+$ aether check let-assign.ae
+error[E0305]: cannot assign to `x`: it's a `let` binding
+ --> let-assign.ae:6:9
+  |
+5 |         let x = 5
+  |             - declared here
+6 |         x = 6
+  |         ^ not mutable
+  |
+help: declare it with `var x`
+(exit code 1)

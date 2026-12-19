@@ -1,0 +1,11 @@
+$ aether check borrow-two-var.ae
+error[E0302]: cannot borrow `xs[2]` exclusively while it is borrowed
+  --> borrow-two-var.ae:13:31
+   |
+13 |         swap(&var xs[0], &var xs[2])
+   |              ---------- exclusive borrow starts here, lasts for the call
+   |                               ^^^^^ exclusive borrow needed here
+   |
+note: a borrow passed as an argument lasts for the whole call
+help: copy the value first, or split this into two calls
+(exit code 1)

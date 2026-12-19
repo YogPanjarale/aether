@@ -1,0 +1,10 @@
+// web.dom is for web pages.
+import web.dom
+
+@profile(native)
+system NotAPage {
+    async task t {
+        let b = dom.body()
+    }
+}
+//! check

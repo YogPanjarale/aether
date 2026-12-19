@@ -1,0 +1,12 @@
+$ aether check partial-move.ae
+error[E0301]: use of partly moved value `o`
+  --> partial-move.ae:13:21
+   |
+11 |         let x = take(o.inner)
+   |                      ------- value moved here
+12 |         log.info("{x} {o.tag}")
+13 |         let again = o
+   |                     ^ value used after move
+   |
+help: `Inner` is not `Copy`; add `@derive(Copy)` to its declaration
+(exit code 1)

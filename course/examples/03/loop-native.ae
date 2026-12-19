@@ -1,0 +1,15 @@
+// In an async task of a native program, `loop` is allowed if it waits
+// (`.await`) on its way round; `break value` gives the loop a value.
+@profile(native)
+system Loops {
+    async task t {
+        var n = 0
+        let found = loop {
+            sleep(10 ms).await
+            n += 1
+            if n * n > 50 { break n }
+        }
+        log.info("first square over 50: {found} * {found}")
+    }
+}
+//! sim --for 1s

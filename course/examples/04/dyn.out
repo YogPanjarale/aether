@@ -1,0 +1,4 @@
+$ aether sim --for 1s dyn.ae
+[180 ns] info t: square: 16
+[350 ns] info t: rect: 6
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

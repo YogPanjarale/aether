@@ -1,0 +1,29 @@
+@derive(Copy, Debug)
+pub struct Reading {
+    pub temp: Celsius
+    pub battery: Volt
+    pub taken_at: Instant
+}
+
+@repr(UInt8)
+@derive(Copy, Eq, Debug)
+pub enum Mode {
+    Nominal = 1
+    Safe = 2
+}
+
+@fault
+pub enum SensorFault {
+    ReadFailed
+    Implausible(Celsius)
+}
+
+@fault
+pub enum PowerFault {
+    LowBattery(Volt)
+}
+
+@fault
+pub enum TelemetryFault {
+    Encode
+}

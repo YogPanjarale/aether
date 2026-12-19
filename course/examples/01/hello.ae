@@ -1,0 +1,9 @@
+// The smallest program that runs: one task, released every second.
+@profile(realtime)
+system Hello {
+    task greet every 1 s {
+        log.info("hello from aether")
+    }
+}
+//! check
+//! sim --for 3s

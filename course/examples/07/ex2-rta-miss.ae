@@ -1,0 +1,19 @@
+// Exercise 2: the same tasks, with c given a 9 ms deadline.
+@profile(realtime)
+system Rta {
+    @wcet(2 ms)
+    task a every 10 ms priority 3 {
+        log.info("a")
+    }
+
+    @wcet(3 ms)
+    task b every 15 ms priority 2 {
+        log.info("b")
+    }
+
+    @wcet(5 ms)
+    task c every 30 ms deadline 9 ms priority 1 {
+        log.info("c")
+    }
+}
+//! check

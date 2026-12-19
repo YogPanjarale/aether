@@ -1,0 +1,9 @@
+$ aether check trait-bound-fail.ae
+error[E0212]: `Circle` doesn't implement `Shape`, which `T` of `total` needs
+  --> trait-bound-fail.ae:18:17
+   |
+18 |         let a = total(&circles)
+   |                 ^^^^^^^^^^^^^^^ `T` is `Circle` here
+   |
+help: implement it: `impl Shape for Circle { ... }`
+(exit code 1)

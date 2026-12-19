@@ -1,0 +1,21 @@
+// Exercise 1: a battery state from a voltage in millivolts, with match.
+fn state_of(mv: UInt16) -> Str {
+    match mv {
+        0..=3299 => "critical",
+        3300..=3599 => "low",
+        3600..=4200 => "good",
+        _ => "over",
+    }
+}
+
+@profile(realtime)
+system Battery {
+    task t every 1 s {
+        let a = state_of(3100)
+        let b = state_of(3450)
+        let c = state_of(3950)
+        let d = state_of(4300)
+        log.info("{a} {b} {c} {d}")
+    }
+}
+//! sim --for 1s

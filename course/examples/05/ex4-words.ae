@@ -1,0 +1,21 @@
+// Exercise 4: counting words in a HashMap keyed by their length.
+@default_alloc(main)
+
+@profile(native)
+system Words {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+
+    async task t {
+        let lengths = [3, 5, 3, 4, 5, 5]
+        var counts: HashMap<UInt32, UInt32> = HashMap.new()
+        for n in lengths {
+            let seen = counts.get(&n).unwrap_or(0)
+            let _ = counts.insert(n, seen + 1)
+        }
+        for entry in &counts {
+            let (len, times) = entry
+            log.info("length {len}: {times}")
+        }
+    }
+}
+//! sim --for 1s

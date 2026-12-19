@@ -1,0 +1,9 @@
+$ aether check generic-unbounded.ae
+error[E0201]: `>` needs `T` to be `Ord`
+ --> generic-unbounded.ae:3:10
+  |
+3 |     if a > b { a } else { b }
+  |          ^ `T` is not `Ord`
+  |
+help: add the bound to `T`: `T: Ord`
+(exit code 1)

@@ -1,0 +1,8 @@
+$ aether sim --for 1s two-tasks.ae
+[10 ns] info fast: tick
+[30 ns] warn slow: tock
+[250 ms] info fast: tick
+[500 ms] info fast: tick
+[500 ms] warn slow: tock
+[750 ms] info fast: tick
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

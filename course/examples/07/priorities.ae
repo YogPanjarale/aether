@@ -1,0 +1,17 @@
+// Higher number, higher priority. At time 0 all three are released; the
+// highest priority runs first.
+@profile(realtime)
+system Prio {
+    task low every 1 s priority 1 {
+        log.info("low")
+    }
+
+    task high every 1 s priority 3 {
+        log.info("high")
+    }
+
+    task mid every 1 s priority 2 {
+        log.info("mid")
+    }
+}
+//! sim --for 1s

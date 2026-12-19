@@ -1,0 +1,30 @@
+// Result<T, E> is Ok(value) or Err(error). `?` passes an Err up to the
+// caller, whose result has the same error type.
+@derive(Copy, Debug)
+enum ParseError {
+    Empty
+    NotADigit
+}
+
+fn digit(c: Char) -> Result<UInt8, ParseError> {
+    match c {
+        '0'..='9' => Ok(UInt8.clamp((c as UInt32) - 48)),
+        _ => Err(ParseError.NotADigit),
+    }
+}
+
+fn two_digits(a: Char, b: Char) -> Result<UInt8, ParseError> {
+    let tens = digit(a)?
+    let ones = digit(b)?
+    Ok(tens * 10 + ones)
+}
+
+@profile(realtime)
+system Parse {
+    task t every 1 s {
+        let good = two_digits('4', '2')
+        let bad = two_digits('4', 'x')
+        log.info("{good:?} {bad:?}")
+    }
+}
+//! sim --for 1s

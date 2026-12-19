@@ -1,0 +1,13 @@
+$ aether check deadline-miss.ae
+error[E0603]: task `slow` can miss its deadline
+  --> deadline-miss.ae:15:27
+   |
+15 |     task slow every 20 ms deadline 6 ms priority 1 {
+   |                           ^^^^^^^^^^^^^ deadline 6 ms
+   |
+note: worst-case response time is 8 ms:
+        own execution        4 ms  (@wcet, deadline-miss.ae:14)
+        interference fast    2 ms  (higher priority, 2 releases)
+        interference middle  2 ms  (higher priority, 1 release)
+help: relax the deadline to at least 8 ms, or reduce the execution time of `slow` or of higher-priority tasks
+(exit code 1)

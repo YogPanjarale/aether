@@ -1,0 +1,16 @@
+$ cd ground && aether check && echo "(no errors)"
+(no errors)
+$ cd ground && aether build 2>&1 && rm -f telemetry.ccsds && ((cd ../../08/obc && aether sim --for 5s --link 8091 > /dev/null 2>&1) & sleep 0.3; target/host/debug/ground --for 4500ms; wait) 2>&1 | grep -v "^\[.*\] ground"
+Built target/host/debug/ground
+[5.272 ms] info downlink: no link yet: Refused
+[1.012 s] info downlink: connected to the satellite's link
+[1.088 s] info downlink: packet 1: Nominal, 22.02 °C, 3.934 V, 0 faults
+[1.091 s] info downlink: packet 1 stored: the archive has 16 bytes on disk
+[2.094 s] info downlink: packet 2: Nominal, 22.18 °C, 3.933 V, 0 faults
+[2.105 s] info downlink: packet 2 stored: the archive has 32 bytes on disk
+[3.093 s] info downlink: packet 3: Nominal, 22.34 °C, 3.941 V, 0 faults
+[3.097 s] info downlink: packet 3 stored: the archive has 48 bytes on disk
+[4.094 s] info downlink: packet 4: Nominal, 21.99 °C, 3.933 V, 0 faults
+[4.105 s] info downlink: packet 4 stored: the archive has 64 bytes on disk
+$ cd ground && ls -l telemetry.ccsds | awk '{print $5, $9}'
+64 telemetry.ccsds

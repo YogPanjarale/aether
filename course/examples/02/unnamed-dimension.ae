@@ -1,0 +1,10 @@
+// A product with no named quantity (an area) isn't supported yet.
+@profile(realtime)
+system Area {
+    task t every 1 s {
+        let w = 2.0 m
+        let h = 3.0 m
+        let area = w * h
+    }
+}
+//! check

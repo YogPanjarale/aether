@@ -1,0 +1,9 @@
+$ aether check packet-bool.ae
+error[E0203]: packet field `on` needs an integer wire type
+ --> packet-bool.ae:5:9
+  |
+5 |     on: Bool
+  |         ^^^^ not an integer
+  |
+help: write `as` and an integer type, such as `as UInt8` (and `per`, for a quantity)
+(exit code 1)

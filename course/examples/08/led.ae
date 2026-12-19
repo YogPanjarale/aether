@@ -1,0 +1,18 @@
+// The SimSat board: `board = SimSat.take()` comes first, and each task
+// takes the peripherals it needs with `owns`.
+import boards.SimSat
+
+@profile(realtime)
+system Blink {
+    board = SimSat.take()
+
+    task heartbeat every 500 ms
+        owns led = board.pins.pa5.into_output()
+        state on: Bool = false
+    {
+        led.toggle()
+        on = not on
+        log.info("led on: {on}")
+    }
+}
+//! sim --for 2s

@@ -1,0 +1,30 @@
+// Commands from the ground arrive on uart2 as bytes; `decode` turns a
+// whole packet back into a value.
+import boards.SimSat
+
+@ccsds(apid = 0x060, kind = telecommand)
+packet Speed {
+    rpm: UInt16
+}
+
+@profile(realtime)
+system Uplink {
+    board = SimSat.take()
+
+    task listen every 100 ms
+        owns uart = board.uart2
+        state buf: [UInt8; 16] = [0; 16]
+        state have: Size = 0
+    {
+        let Ok(n) = uart.read(&var buf[have..16]) else { return }
+        have += n
+        if have >= Speed.WIRE_SIZE {
+            match Speed.decode(&buf[0..Speed.WIRE_SIZE]) {
+                Ok(cmd) => log.info("command: rpm {cmd.rpm}"),
+                Err(e) => log.warn("bad command: {e:?}"),
+            }
+            have = 0
+        }
+    }
+}
+//! sim --for 1s --script uplink.sim

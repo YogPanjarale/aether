@@ -1,0 +1,14 @@
+// Without Copy, assignment moves the value: the old name is finished.
+@derive(Debug)
+struct Frame { bytes: [UInt8; 4]; len: Size }
+
+@profile(realtime)
+system Moves {
+    task t every 1 s {
+        let a = Frame { bytes: [1, 2, 3, 4], len: 4 }
+        let b = a
+        log.info("{b:?}")
+        log.info("{a:?}")
+    }
+}
+//! check

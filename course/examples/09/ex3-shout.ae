@@ -1,0 +1,30 @@
+// Exercise 3: an echo server that answers in capitals.
+import net.tcp
+
+fn shout(b: UInt8) -> UInt8 {
+    if b >= 97 and b <= 122 { b - 32 } else { b }
+}
+
+@profile(native)
+system Shout {
+    async task serve {
+        let Ok(listener) = tcp.listen(17009) else {
+            log.error("can't listen")
+            return
+        }
+        var buf: [UInt8; 256] = [0; 256]
+        loop {
+            let Ok(conn) = listener.accept().await else { return }
+            loop {
+                let n = conn.read(&var buf).await.unwrap_or(0)
+                if n == 0 { break }
+                for b in &var buf[0..n] {
+                    *b = shout(*b)
+                }
+                let _ = conn.write_all(&buf[0..n]).await
+            }
+            conn.close()
+        }
+    }
+}
+//! $ aether build ex3-shout.ae && (build/ex3-shout --for 2s & sleep 0.5; printf 'hello, ground\n' | nc -q 1 127.0.0.1 17009; wait)

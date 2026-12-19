@@ -1,0 +1,9 @@
+$ aether check take-outside.ae
+error[E0604]: `alarms.rx.take()` is only allowed in a task released by `alarms`
+  --> take-outside.ae:11:17
+   |
+11 |         let a = alarms.rx.take()
+   |                 ^^^^^^^^^^^^^^^^ this task isn't released by `alarms`
+   |
+help: release the task with `on alarms.rx min_interval ...`, or use `try_recv()`
+(exit code 1)

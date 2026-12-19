@@ -1,0 +1,9 @@
+// `raise(F)` is an effect too: a public function that can raise declares it.
+@fault
+enum SensorFault { Implausible(Celsius) }
+
+pub fn checked(t: Celsius) -> Celsius {
+    if t > 120.0 degC { raise SensorFault.Implausible(t) }
+    t
+}
+//! check

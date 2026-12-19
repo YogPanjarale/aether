@@ -1,0 +1,24 @@
+// A sporadic task is released by a message, at most once per
+// min_interval. `take()` gives it the message that released it.
+@derive(Copy, Debug)
+struct Alarm { level: UInt8 }
+
+@profile(realtime)
+system Alarms {
+    channel alarms: Channel<Alarm, capacity = 8, overflow = drop_oldest>
+
+    task watch every 100 ms
+        state t: UInt8 = 0
+    {
+        t += 1
+        if t % 3 == 0 {
+            alarms.tx.send(Alarm { level: t })
+        }
+    }
+
+    task respond on alarms.rx min_interval 200 ms {
+        let a = alarms.rx.take()
+        log.warn("alarm {a.level}")
+    }
+}
+//! sim --for 1s

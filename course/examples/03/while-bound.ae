@@ -1,0 +1,22 @@
+// A real-time task's loops need a bound. `while c bound N` gives `true`
+// if the condition ended it, `false` if the bound did.
+fn steps_to_one(start: UInt32) -> (UInt32, Bool) {
+    var n = start
+    var steps: UInt32 = 0
+    let finished = while n != 1 bound 100 {
+        n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }
+        steps += 1
+    }
+    (steps, finished)
+}
+
+@profile(realtime)
+system Collatz {
+    task t every 1 s {
+        let (a, ok_a) = steps_to_one(6)
+        let (b, ok_b) = steps_to_one(27)
+        log.info("6: {a} steps, finished {ok_a}")
+        log.info("27: {b} steps, finished {ok_b}")
+    }
+}
+//! sim --for 1s

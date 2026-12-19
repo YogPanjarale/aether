@@ -1,0 +1,9 @@
+$ aether check derive-eq.ae
+error[E0201]: `==` needs `Point` to be `Eq`
+ --> derive-eq.ae:9:22
+  |
+9 |         let same = a == b
+  |                      ^^ `Point` is not `Eq`
+  |
+help: add `@derive(Eq)` to `Point`
+(exit code 1)

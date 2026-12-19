@@ -1,0 +1,22 @@
+// `--trace` shows the scheduler at work. `slow` is busy for a while;
+// `fast`, of higher priority, preempts it at a loop iteration.
+fn busy(n: UInt32) -> UInt32 {
+    var x: UInt32 = 0
+    for i in 0..n {
+        x = (x + i) % 1000
+    }
+    x
+}
+
+@profile(realtime)
+system Pre {
+    task fast every 2 ms priority 2 {
+        log.info("fast")
+    }
+
+    task slow every 10 ms priority 1 {
+        let x = busy(30000)
+        log.info("slow done {x}")
+    }
+}
+//! sim --for 6ms --trace

@@ -1,0 +1,11 @@
+// The name fixed: now the type checker runs, and finds the literal that
+// doesn't fit in a UInt8.
+@profile(realtime)
+system Two {
+    task a every 1 s {
+        let x: UInt8 = 300
+        let y = x + 1
+        log.info("{y}")
+    }
+}
+//! check

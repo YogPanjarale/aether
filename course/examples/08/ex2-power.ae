@@ -1,0 +1,24 @@
+// Exercise 2: a power packet, encoded and decoded again.
+@ccsds(apid = 0x051, kind = telemetry)
+packet Power {
+    rail: Volt as UInt16 per 1 mV
+    current: Ampere as UInt16 per 1 mA
+    heater_on: Bool as UInt8
+}
+
+@profile(realtime)
+system PowerReport {
+    task t every 1 s {
+        let p = Power { rail: 5.02 V, current: 0.35 A, heater_on: true }
+        var buf: [UInt8; 16] = [0; 16]
+        let Ok(n) = p.encode(&var buf) else {
+            log.warn("encode failed")
+            return
+        }
+        match Power.decode(&buf[0..n]) {
+            Ok(back) => log.info("{n} bytes: {back.rail}, {back.current}, heater {back.heater_on}"),
+            Err(e) => log.warn("decode failed: {e:?}"),
+        }
+    }
+}
+//! sim --for 1s

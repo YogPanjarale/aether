@@ -1,0 +1,36 @@
+// `&dyn Shape` is a borrow of any type that implements Shape: one
+// function serves them all, choosing the method at run time.
+trait Shape {
+    fn area(&self) -> Int32
+    fn name(&self) -> Str
+}
+
+struct Square { side: Int32 }
+struct Rect { w: Int32; h: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+    fn name(&self) -> Str { "square" }
+}
+
+impl Shape for Rect {
+    fn area(&self) -> Int32 { self.w * self.h }
+    fn name(&self) -> Str { "rect" }
+}
+
+fn describe(s: &dyn Shape) {
+    let a = s.area()
+    let n = s.name()
+    log.info("{n}: {a}")
+}
+
+@profile(realtime)
+system Shapes {
+    task t every 1 s {
+        let sq = Square { side: 4 }
+        let re = Rect { w: 2, h: 3 }
+        describe(&sq)
+        describe(&re)
+    }
+}
+//! sim --for 1s

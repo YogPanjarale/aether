@@ -1,0 +1,12 @@
+// A value from outside changed by every thread is a race: E1502.
+@profile(native)
+system Par {
+    async task t {
+        var sum: UInt64 = 0
+        par for i in 0..100 {
+            sum += i
+        }
+        log.info("{sum}")
+    }
+}
+//! check

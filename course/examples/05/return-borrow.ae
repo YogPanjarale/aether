@@ -1,0 +1,5 @@
+// A function can't return a borrow: nothing can point at a dead frame.
+fn first(xs: &[Int32]) -> &Int32 {
+    &xs[0]
+}
+//! check

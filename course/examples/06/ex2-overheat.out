@@ -1,0 +1,10 @@
+$ aether sim --for 600ms ex2-overheat.ae
+[60 ns] info heat: temp 60 °C
+[100 ns] info watch: 0 faults
+[100 ms] info heat: temp 70 °C
+[200 ms] fault heat: ThermalFault.Overheat, ignored
+[300 ms] fault heat: ThermalFault.Overheat, ignored
+[400 ms] fault heat: ThermalFault.Overheat, ignored
+[500 ms] fault heat: ThermalFault.Overheat, ignored
+[500 ms] info watch: 4 faults
+[600 ms] finished · 0 deadline misses · 4 faults · 0 packets received · 0 writes refused as busy

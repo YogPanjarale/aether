@@ -1,0 +1,12 @@
+$ aether check move.ae
+error[E0301]: use of moved value `a`
+  --> move.ae:11:20
+   |
+ 9 |         let b = a
+   |                 - value moved here
+10 |         log.info("{b:?}")
+11 |         log.info("{a:?}")
+   |                    ^ value used after move
+   |
+help: `Frame` is not `Copy`; add `@derive(Copy)` to its declaration
+(exit code 1)

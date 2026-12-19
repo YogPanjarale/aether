@@ -1,0 +1,8 @@
+// A page has no real-time tasks: priority, deadline and @wcet are E0406.
+@profile(wasm_browser)
+system Page {
+    task t every 1 s deadline 10 ms {
+        log.info("t")
+    }
+}
+//! check

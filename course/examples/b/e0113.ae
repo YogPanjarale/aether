@@ -1,0 +1,11 @@
+// E0113: two items with one name.
+const LIMIT: UInt8 = 10
+const LIMIT: UInt8 = 20
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        log.info("{LIMIT}")
+    }
+}
+//! check

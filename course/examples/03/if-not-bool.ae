@@ -1,0 +1,12 @@
+// The condition must be a Bool; there's no truthiness.
+@profile(realtime)
+system Ifs {
+    task t every 1 s
+        state count: Int32 = 3
+    {
+        if count {
+            log.info("nonzero")
+        }
+    }
+}
+//! check

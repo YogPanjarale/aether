@@ -1,0 +1,9 @@
+$ aether check placeholder.ae
+error[E0190]: the placeholder `{x + 1}` is not supported
+ --> placeholder.ae:6:19
+  |
+6 |         log.info("{x + 1}")
+  |                   ^^^^^^^ not `{name}` or `{name:?}`
+  |
+note: M1 formats a name or a field path: `{x}`, `{r.temp}` or `{e:?}`
+(exit code 1)

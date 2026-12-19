@@ -1,0 +1,9 @@
+// One below the minimum doesn't fit.
+@profile(realtime)
+system Minimum {
+    task t every 1 s {
+        let a: Int8 = -129
+        log.info("{a}")
+    }
+}
+//! check

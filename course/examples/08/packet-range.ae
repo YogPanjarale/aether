@@ -1,0 +1,18 @@
+// A value too large for its wire type is EncodeError.Range at run time.
+@ccsds(apid = 0x042, kind = telemetry)
+packet Power {
+    battery: Volt as UInt8 per 10 mV
+}
+
+@profile(realtime)
+system Encode {
+    task t every 1 s {
+        var buf: [UInt8; 16] = [0; 16]
+        let low = Power { battery: 2.0 V }.encode(&var buf)
+        let high = Power { battery: 3.3 V }.encode(&var buf)
+        var tiny: [UInt8; 4] = [0; 4]
+        let small = Power { battery: 2.0 V }.encode(&var tiny)
+        log.info("{low:?} {high:?} {small:?}")
+    }
+}
+//! sim --for 1s

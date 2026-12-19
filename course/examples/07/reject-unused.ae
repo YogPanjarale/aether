@@ -1,0 +1,14 @@
+// On a `reject` channel, `send` returns a Result that must be used.
+@profile(realtime)
+system Pipe {
+    channel nums: Channel<UInt32, capacity = 4, overflow = reject>
+
+    task produce every 100 ms {
+        nums.tx.send(1)
+    }
+
+    task consume every 300 ms {
+        for x in nums.rx.drain() { log.info("{x}") }
+    }
+}
+//! check

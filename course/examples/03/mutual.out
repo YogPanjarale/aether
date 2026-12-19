@@ -1,0 +1,10 @@
+$ aether check mutual.ae
+error[E0503]: `is_even` calls itself through other functions, so its stack has no bound
+ --> mutual.ae:7:32
+  |
+7 |     if n == 0 { false } else { is_even(n - 1) }
+  |                                ^^^^^^^^^^^^^^ this call closes the cycle
+  |
+note: the cycle: `is_even` → `is_odd` → `is_even`
+help: M1 has no `@recursion`; use a bounded `for` loop instead
+(exit code 1)

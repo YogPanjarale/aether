@@ -1,0 +1,10 @@
+// Only values of a @fault enum can be raised.
+enum Oops { Bad }
+
+@profile(realtime)
+system Faults {
+    task t every 1 s on fault ignore {
+        raise Oops.Bad
+    }
+}
+//! check

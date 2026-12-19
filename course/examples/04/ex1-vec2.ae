@@ -1,0 +1,30 @@
+// Exercise 1: a 2D vector with an associated function and methods.
+@derive(Copy, Debug)
+struct Vec2 {
+    x: Float32
+    y: Float32
+}
+
+extend Vec2 {
+    fn new(x: Float32, y: Float32) -> Vec2 {
+        Vec2 { x, y }
+    }
+    fn plus(self, other: Vec2) -> Vec2 {
+        Vec2 { x: self.x + other.x, y: self.y + other.y }
+    }
+    fn length(&self) -> Float32 {
+        (self.x * self.x + self.y * self.y).sqrt()
+    }
+}
+
+@profile(realtime)
+system Vectors {
+    task t every 1 s {
+        let a = Vec2.new(3.0, 0.0)
+        let b = Vec2.new(0.0, 4.0)
+        let c = a.plus(b)
+        let len = c.length()
+        log.info("{c:?} has length {len}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,63 @@
+"""Figures for chapter 3: newline rules, bounded while, call graphs and frames."""
+from svg import *
+
+# 1. How `while c bound N` ends -------------------------------------------
+s = Svg(760, 250)
+s.title("while c bound N: two ways out, and the loop says which")
+s.box(300, 40, 160, 40, "count < N ?", fill=F_NAVY, stroke=NAVY, mono=True)
+s.box(300, 110, 160, 40, "c ?", fill=F_NAVY, stroke=NAVY, mono=True)
+s.box(300, 180, 160, 40, "body; count += 1", fill=F_GREY, stroke=INK, mono=True, weight="normal", size=11)
+s.arrow(380, 80, 380, 108)
+s.text(390, 98, "yes", size=10, anchor="start", fill=MUTED)
+s.arrow(380, 150, 380, 178)
+s.text(390, 168, "true", size=10, anchor="start", fill=MUTED)
+s.path("M300,200 L250,200 L250,60 L298,60", arrow=True)
+s.path("M460,60 L560,60", arrow=True)
+s.text(510, 52, "no", size=10, fill=MUTED)
+s.box(562, 40, 180, 40, "value: false", sub="the bound stopped it", fill=F_RUST, stroke=RUST, mono=True, size=11)
+s.path("M460,130 L560,130", arrow=True)
+s.text(510, 122, "false", size=10, fill=MUTED)
+s.box(562, 110, 180, 40, "value: true", sub="the condition ended it", fill=F_GREEN, stroke=GREEN, mono=True, size=11)
+s.text(130, 130, "steps_to_one(6):\n8 steps, true", size=10.5, mono=True, fill=GREEN)
+s.text(130, 190, "steps_to_one(27):\n100 steps, false", size=10.5, mono=True, fill=RUST)
+s.save("while-bound")
+
+# 2. Call graph and the recursion rule ------------------------------------
+s = Svg(760, 230)
+s.title("Every call graph must be acyclic, so every stack has a size")
+def node(x, y, name, fill=F_NAVY, stroke=NAVY, dash=None):
+    s.rect(x, y, 120, 34, fill=fill, stroke=stroke, dash=dash)
+    s.text(x + 60, y + 22, name, size=11, mono=True)
+node(30, 50, "task t body")
+node(30, 140, "factorial (loop)")
+s.arrow(90, 84, 90, 138)
+s.text(110, 120, "frame sizes add up:\nbody + factorial", size=9.5, anchor="start", fill=MUTED)
+node(300, 50, "task t body")
+node(300, 140, "is_even", fill=F_RUST, stroke=RUST)
+node(500, 140, "is_odd", fill=F_RUST, stroke=RUST, dash="4 3")
+s.arrow(360, 84, 360, 138)
+s.path("M420,150 L498,150", arrow=True)
+s.path("M500,166 L422,166", arrow=True, stroke=RUST)
+s.text(460, 190, "cycle → E0503", size=11, mono=True, fill=RUST)
+s.text(640, 70, "depth unknown:\nno stack bound", size=10.5, fill=RUST)
+s.save("call-graph")
+
+# 3. Frames on the stack ---------------------------------------------------
+s = Svg(760, 260)
+s.title("A call pushes a frame; the stack a task needs is its deepest path")
+def frame(x, y, h, label, rows, fill):
+    s.rect(x, y, 170, h, fill=fill, stroke=INK)
+    s.text(x + 85, y + 16, label, size=11, weight="600", mono=True)
+    for i, r in enumerate(rows):
+        s.text(x + 10, y + 34 + i * 16, r, size=10, anchor="start", mono=True, fill=INK)
+frame(60, 40, 86, "task body", ["five, twelve", "temporaries"], F_NAVY)
+frame(60, 126, 30, "return address · 8 B", [], F_GREY)
+frame(60, 156, 80, "factorial(n)", ["n, f, i", "temporaries"], F_TEAL)
+s.text(265, 240, "grows ↓", size=10, fill=MUTED)
+s.text(330, 70, "aether report memory measures each function's frame\nfrom the code LLVM builds, then adds up the deepest path:", size=10.5, anchor="start")
+s.text(330, 120, "task stack = body frame", size=11, anchor="start", mono=True)
+s.text(330, 138, "           + 8 (return address)", size=11, anchor="start", mono=True)
+s.text(330, 156, "           + factorial's frame", size=11, anchor="start", mono=True)
+s.text(330, 194, "With recursion the depth would depend on n:", size=10.5, anchor="start")
+s.text(330, 212, "that is why E0503 exists.", size=10.5, anchor="start", fill=RUST)
+s.save("frames")

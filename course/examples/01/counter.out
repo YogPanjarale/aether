@@ -1,0 +1,6 @@
+$ aether sim --for 400ms counter.ae
+[50 ns] info count: activation 1
+[100 ms] info count: activation 2
+[200 ms] info count: activation 3
+[300 ms] info count: activation 4
+[400 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

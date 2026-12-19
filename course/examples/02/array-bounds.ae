@@ -1,0 +1,15 @@
+// An index the compiler can't prove in range gets a run-time check;
+// a failure is a ContractFault.
+@profile(realtime)
+system Bounds {
+    task t every 100 ms
+        state i: Size = 2
+        on fault ignore
+    {
+        let xs = [10, 20, 30, 40]
+        let x = xs[i]
+        log.info("xs[{i}] = {x}")
+        i += 1
+    }
+}
+//! sim --for 500ms

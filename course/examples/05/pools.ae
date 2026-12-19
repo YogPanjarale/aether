@@ -1,0 +1,18 @@
+// A pool has a fixed number of slots. `take` moves a value into a free
+// slot and gives an Owned<T>, or None when every slot is in use.
+// Dropping the Owned<T> gives the slot back.
+struct Frame { bytes: [UInt8; 64]; len: Size }
+
+@profile(realtime)
+system Pools {
+    pool frames: Pool<Frame, 2>
+
+    task t every 1 s {
+        let a = frames.take(Frame { bytes: [0; 64], len: 1 })
+        let b = frames.take(Frame { bytes: [0; 64], len: 2 })
+        let c = frames.take(Frame { bytes: [0; 64], len: 3 })
+        let (ha, hb, hc) = (a.is_some(), b.is_some(), c.is_some())
+        log.info("a {ha}, b {hb}, c {hc}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,17 @@
+// `send` on a `block` channel can wait without a bound: not in a
+// real-time task.
+@profile(realtime)
+system Blocking {
+    channel jobs: Channel<UInt32, capacity = 4, overflow = block>
+
+    task produce every 10 ms {
+        jobs.tx.send(1)
+    }
+
+    task consume every 100 ms {
+        for j in jobs.rx.drain() {
+            log.info("job {j}")
+        }
+    }
+}
+//! check

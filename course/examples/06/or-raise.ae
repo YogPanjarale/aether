@@ -1,0 +1,24 @@
+// `or_raise` turns an Err or a None into a fault.
+@fault
+enum ParseFault { Empty; Bad }
+
+fn parse(c: Char) -> Result<UInt8, ParseFault> {
+    if c >= '0' and c <= '9' { Ok(UInt8.clamp((c as UInt32) - 48)) } else { Err(ParseFault.Bad) }
+}
+
+@profile(realtime)
+system OrRaise {
+    task t every 100 ms
+        state i: Size = 0
+        on fault ignore
+    {
+        let input = ['7', 'x', '3']
+        let c = input[i % 3]
+        i += 1
+        let d = parse(c).or_raise(ParseFault.Bad)
+        let maybe: UInt8? = if d > 5 { Some(d) } else { None }
+        let big = maybe.or_raise(ParseFault.Empty)
+        log.info("{c} -> {big}")
+    }
+}
+//! sim --for 300ms

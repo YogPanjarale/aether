@@ -1,0 +1,32 @@
+// Async tasks in a page wait for messages or time; while they wait, the
+// page is free.
+async fn settle(d: Duration) -> Duration {
+    let start = clock.now()
+    sleep(d).await
+    clock.now() - start
+}
+
+@profile(wasm_browser)
+system Beacon {
+    channel pings: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    task source every 500 ms
+        state n: UInt32 = 0
+    {
+        n += 1
+        pings.tx.send(n)
+    }
+
+    async task listener {
+        var total: UInt32 = 0
+        for i in 0..3 {
+            let p = pings.rx.recv().await
+            total += p
+            log.info("ping {p}, total {total}")
+        }
+        let waited = settle(300 ms).await
+        log.info("done; settled for {waited}")
+    }
+}
+//! web
+//! $ node run-page.mjs build/web-async.js 2000

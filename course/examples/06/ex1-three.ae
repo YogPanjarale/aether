@@ -1,0 +1,15 @@
+// Exercise 1: an array of channel numbers keeps the range type.
+import boards.SimSat
+import boards.SimSat.{Adc, AdcError}
+
+type AdcChannel = UInt8 range 0..19
+
+pub fn sum3(adc: &var Adc) -> Result<UInt32, AdcError> uses hw, block(150 us) {
+    let channels: [AdcChannel; 3] = [0, 1, 2]
+    var total: UInt32 = 0
+    for ch in channels {
+        total += adc.read(ch)? as UInt32
+    }
+    Ok(total)
+}
+//! check

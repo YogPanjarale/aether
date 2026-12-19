@@ -1,0 +1,9 @@
+// `.0` doesn't parse.
+@profile(realtime)
+system Tuples {
+    task t every 1 s {
+        let pair = (1, 2)
+        let first = pair.0
+    }
+}
+//! check

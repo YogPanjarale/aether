@@ -1,0 +1,15 @@
+// Exercise 3: a pool of 4 frames of 100 bytes, under a 512 B pool budget.
+struct Frame { bytes: [UInt8; 100]; len: UInt32 }
+
+@profile(realtime)
+@budget(pool = 512 B)
+system Frames {
+    pool frames: Pool<Frame, 4>
+
+    task t every 1 s {
+        let a = frames.take(Frame { bytes: [0; 100], len: 1 })
+        let held = a.is_some()
+        log.info("took one: {held}")
+    }
+}
+//! report memory

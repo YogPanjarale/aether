@@ -1,0 +1,11 @@
+$ aether check units-mismatch.ae
+error[E0203]: cannot add `Volt` and `Ampere`
+ --> units-mismatch.ae:7:23
+  |
+7 |         let wrong = v + i
+  |                     - `Volt`
+  |                       ^
+  |                         - `Ampere`
+  |
+note: `Volt` is a voltage and `Ampere` is a current; adding needs the same kind of quantity
+(exit code 1)

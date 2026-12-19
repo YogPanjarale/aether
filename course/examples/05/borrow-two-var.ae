@@ -1,0 +1,16 @@
+// Two exclusive borrows of one array in one call conflict, even of
+// different elements: borrowing an element borrows the whole array.
+fn swap(a: &var Int32, b: &var Int32) {
+    let t = *a
+    *a = *b
+    *b = t
+}
+
+@profile(realtime)
+system Borrows {
+    task t every 1 s {
+        var xs = [1, 2, 3]
+        swap(&var xs[0], &var xs[2])
+    }
+}
+//! check

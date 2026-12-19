@@ -1,0 +1,9 @@
+$ aether check par-realtime.ae
+error[E1203]: `par` is for native programs, but the program's profile is `realtime`
+ --> par-realtime.ae:6:9
+  |
+6 |         par for x in &var xs {
+  |         ^^^ threads need an operating system
+  |
+help: use `@profile(native)` on the system
+(exit code 1)

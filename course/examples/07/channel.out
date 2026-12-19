@@ -1,0 +1,12 @@
+$ aether sim --for 700ms channel.ae
+[170 ns] info consume: got 1
+[220 ns] info consume: 1 this time
+[300 ms] info consume: got 2
+[300 ms] info consume: got 3
+[300 ms] info consume: got 4
+[300 ms] info consume: 3 this time
+[600 ms] info consume: got 5
+[600 ms] info consume: got 6
+[600 ms] info consume: got 7
+[600 ms] info consume: 3 this time
+[700 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

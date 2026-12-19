@@ -1,0 +1,13 @@
+// A task with a written deadline must not allocate: a heap's allocation
+// time has no bound.
+@profile(native)
+system Mix {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+
+    task mix every 10 ms deadline 5 ms
+        state voices: List<UInt32, in main> = List.new()
+    {
+        voices.push(1)
+    }
+}
+//! check

@@ -1,0 +1,10 @@
+$ aether check async-realtime.ae
+error[E0190]: async tasks are not supported in profile `realtime` yet
+ --> async-realtime.ae:4:16
+  |
+4 |     async task a {
+  |                ^ async task
+  |
+note: async tasks run in web pages and native programs, `@profile(wasm_browser)` and `@profile(native)`
+help: in a real-time system, use a periodic task at a low priority
+(exit code 1)

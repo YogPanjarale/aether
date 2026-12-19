@@ -1,0 +1,10 @@
+// E0112: a module that doesn't exist.
+import sensorz
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        log.info("t")
+    }
+}
+//! check

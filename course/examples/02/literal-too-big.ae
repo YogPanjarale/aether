@@ -1,0 +1,9 @@
+// With nothing else to go on, a literal is an Int32, and this one is too big.
+@profile(realtime)
+system Big {
+    task show every 1 s {
+        let big = 3_000_000_000
+        log.info("{big}")
+    }
+}
+//! check

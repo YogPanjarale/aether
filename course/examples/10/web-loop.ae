@@ -1,0 +1,11 @@
+// A loop that never awaits would freeze the page.
+@profile(wasm_browser)
+system Page {
+    async task spin {
+        var n: UInt64 = 0
+        loop {
+            n += 1
+        }
+    }
+}
+//! check

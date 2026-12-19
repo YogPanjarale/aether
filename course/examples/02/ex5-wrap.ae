@@ -1,0 +1,15 @@
+// Exercise 5: a counter that wraps by hand instead of overflowing.
+@profile(realtime)
+system Wrap {
+    task t every 100 ms
+        state n: UInt8 = 253
+    {
+        if n == 255 {
+            n = 0
+        } else {
+            n += 1
+        }
+        log.info("n = {n}")
+    }
+}
+//! sim --for 500ms

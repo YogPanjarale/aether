@@ -1,0 +1,15 @@
+// An async function can't await itself: its frame would contain itself.
+async fn countdown(n: UInt32) {
+    if n > 0 {
+        sleep(1 ms).await
+        countdown(n - 1).await
+    }
+}
+
+@profile(native)
+system Rec {
+    async task a {
+        countdown(3).await
+    }
+}
+//! check

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="280" viewBox="0 0 760 280"><defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<marker id="arrs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<pattern id="hatch-a" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+<pattern id="hatch-b" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="0.8" fill="#5b6472" fill-opacity="0.55"/></pattern>
+<pattern id="hatch-c" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+</defs><rect width="100%" height="100%" fill="white"/>
+<text x="380.0" y="18" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="600" fill="#1f3a5f">What crosses between Aether and JavaScript</text>
+<rect x="40" y="40" width="300" height="22" rx="0" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1"/>
+<text x="52" y="55" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">Int8 … Int32, UInt8 … UInt32</text>
+<line x1="342" y1="51" x2="418" y2="51" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="420" y="40" width="300" height="22" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="432" y="55" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">number</text>
+<rect x="40" y="66" width="300" height="22" rx="0" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1"/>
+<text x="52" y="81" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">Int64, UInt64</text>
+<line x1="342" y1="77" x2="418" y2="77" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="420" y="66" width="300" height="22" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="432" y="81" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">bigint</text>
+<rect x="40" y="92" width="300" height="22" rx="0" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1"/>
+<text x="52" y="107" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">Float32, Float64</text>
+<line x1="342" y1="103" x2="418" y2="103" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="420" y="92" width="300" height="22" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="432" y="107" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">number</text>
+<rect x="40" y="118" width="300" height="22" rx="0" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1"/>
+<text x="52" y="133" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">Bool</text>
+<line x1="342" y1="129" x2="418" y2="129" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="420" y="118" width="300" height="22" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="432" y="133" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">boolean</text>
+<rect x="40" y="144" width="300" height="22" rx="0" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1"/>
+<text x="52" y="159" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">Str</text>
+<line x1="342" y1="155" x2="418" y2="155" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="420" y="144" width="300" height="22" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="432" y="159" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">string (copied)</text>
+<rect x="40" y="170" width="300" height="22" rx="0" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1"/>
+<text x="52" y="185" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">&amp;[T] of numbers (parameter)</text>
+<line x1="342" y1="181" x2="418" y2="181" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="420" y="170" width="300" height="22" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="432" y="185" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">typed array</text>
+<rect x="40" y="196" width="300" height="22" rx="0" fill="#f7e4df" stroke="#a23b2a" stroke-width="1"/>
+<rect x="40" y="196" width="300" height="22" rx="0" fill="url(#hatch-a)" stroke="none"/>
+<text x="52" y="211" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">Volt and other quantities</text>
+<text x="380" y="212" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="normal" fill="#a23b2a">✗</text>
+<rect x="420" y="196" width="300" height="22" rx="0" fill="#ffffff" stroke="#a23b2a" stroke-width="1"/>
+<text x="432" y="211" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#a23b2a">E1201: pass x.value_in(mV)</text>
+<rect x="40" y="222" width="300" height="22" rx="0" fill="#f7e4df" stroke="#a23b2a" stroke-width="1"/>
+<rect x="40" y="222" width="300" height="22" rx="0" fill="url(#hatch-a)" stroke="none"/>
+<text x="52" y="237" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">&amp;var T, Owned&lt;T&gt;, Size</text>
+<text x="380" y="238" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="normal" fill="#a23b2a">✗</text>
+<rect x="420" y="222" width="300" height="22" rx="0" fill="#ffffff" stroke="#a23b2a" stroke-width="1"/>
+<text x="432" y="237" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#a23b2a">E1201</text>
+<rect x="40" y="248" width="300" height="22" rx="0" fill="#f7e4df" stroke="#a23b2a" stroke-width="1"/>
+<rect x="40" y="248" width="300" height="22" rx="0" fill="url(#hatch-a)" stroke="none"/>
+<text x="52" y="263" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">structs, enums, Option, tuples</text>
+<text x="380" y="264" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="normal" fill="#a23b2a">✗</text>
+<rect x="420" y="248" width="300" height="22" rx="0" fill="#ffffff" stroke="#a23b2a" stroke-width="1"/>
+<text x="432" y="263" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#a23b2a">E0190: not yet</text>
+<text x="190" y="30" font-family="Segoe UI, sans-serif" font-size="11" text-anchor="middle" font-weight="600" fill="#1f3a5f">Aether</text>
+<text x="570" y="30" font-family="Segoe UI, sans-serif" font-size="11" text-anchor="middle" font-weight="600" fill="#a66a12">JavaScript</text>
+</svg>

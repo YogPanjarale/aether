@@ -1,0 +1,21 @@
+// `?` doesn't convert errors: the function's error type must be the same.
+@derive(Copy, Debug)
+enum A { Bad }
+@derive(Copy, Debug)
+enum B { Worse }
+
+fn a() -> Result<UInt8, A> { Err(A.Bad) }
+
+fn b() -> Result<UInt8, B> {
+    let x = a()?
+    Ok(x)
+}
+
+@profile(realtime)
+system Q {
+    task t every 1 s {
+        let r = b()
+        log.info("{r:?}")
+    }
+}
+//! check

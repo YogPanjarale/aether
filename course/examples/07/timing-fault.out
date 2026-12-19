@@ -1,0 +1,5 @@
+$ aether sim --for 25ms timing-fault.ae
+[1 ms] fault work: TimingFault, ignored
+[11 ms] fault work: TimingFault, ignored
+[21 ms] fault work: TimingFault, ignored
+[25 ms] finished · 3 deadline misses · 3 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,9 @@
+// A placeholder names a value or a field path; it isn't an expression.
+@profile(realtime)
+system Fmt {
+    task t every 1 s {
+        let x = 4
+        log.info("{x + 1}")
+    }
+}
+//! check

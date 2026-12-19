@@ -356,3 +356,11 @@ article h2 { font-size: 28px; }
   :root:not([data-theme]) .theme-btn .moon { display: none; }
   :root:not([data-theme]) .theme-btn .sun { display: block; }
 }
+
+/* The course (docs/course.js) */
+.course-kicker { margin: 0 0 4px; font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--tip); }
+.callout.mistake { background: var(--warning-bg); } .callout.mistake .callout-title { color: var(--warning); }
+.callout.objectives { background: var(--tip-bg); } .callout.objectives .callout-title { color: var(--tip); }
+.course-fig { margin: 24px 0; text-align: center; }
+.course-fig img { max-width: 100%; height: auto; background: #fff; border-radius: 8px; padding: 8px; border: 1px solid var(--rule); }
+.course-fig figcaption { margin-top: 8px; font-size: 14px; color: var(--muted); text-align: left; }

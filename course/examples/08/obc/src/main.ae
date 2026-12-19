@@ -1,0 +1,119 @@
+import boards.SimSat
+import types.{Reading, Mode, SensorFault, PowerFault, TelemetryFault}
+import telemetry.{TelemetryFrame, summarise}
+import commands.{SetMode}
+import sensors
+
+@profile(realtime)
+@budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)
+system Obc {
+    board = SimSat.take()
+
+    channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>
+    channel to_health: Channel<Reading, capacity = 4, overflow = drop_oldest>
+    channel frames: Channel<Owned<TelemetryFrame>, capacity = 8, overflow = reject>
+    channel modes: Channel<Mode, capacity = 4, overflow = drop_oldest>
+    pool frame_pool: Pool<TelemetryFrame, 32>
+
+    @wcet(1 ms)
+    task sample every 100 ms deadline 20 ms priority 3
+        owns adc = board.adc1
+        on fault restart
+    {
+        let r = sensors.read(&var adc).or_raise(SensorFault.ReadFailed)
+        readings.tx.send(r)
+        to_health.tx.send(r)
+    }
+
+    @wcet(200 us)
+    task health_check on to_health.rx min_interval 100 ms deadline 50 ms priority 4
+        on fault ignore
+    {
+        let r = to_health.rx.take()
+        if r.temp > 120.0 degC or r.temp < -60.0 degC {
+            raise SensorFault.Implausible(r.temp)
+        }
+        if r.battery < 3.3 V {
+            raise PowerFault.LowBattery(r.battery)
+        }
+    }
+
+    @wcet(5 ms)
+    task build_telemetry every 1 s deadline 200 ms priority 2
+        state window: Ring<Reading, 10> = Ring.new()
+        state dropped: UInt32 = 0
+        state op_mode: Mode = Mode.Nominal
+        state quiet: UInt8 = 0
+        on fault restart
+    {
+        for r in readings.rx.drain() { window.push_overwrite(r) }
+        var changed = false
+        for m in modes.rx.drain() {
+            changed = changed or m != op_mode
+            op_mode = m
+        }
+        // Safe mode saves power: a packet every 5 s instead of every
+        // second, but the first one at once, so the ground sees the change.
+        if op_mode == Mode.Safe and not changed {
+            quiet += 1
+            if quiet < 5 { return }
+        }
+        quiet = 0
+        let Some(hk) = summarise(&window, op_mode, fault_log.count()) else { return }
+
+        let Some(var frame) = frame_pool.take(TelemetryFrame.empty()) else {
+            dropped += 1
+            return
+        }
+        frame.len = hk.encode(&var frame.bytes).or_raise(TelemetryFault.Encode)
+        if let Err(Full(_)) = frames.tx.send(frame) {
+            dropped += 1
+        }
+    }
+
+    @wcet(2 ms)
+    task downlink every 100 ms deadline 100 ms priority 1
+        owns uart = board.uart1
+    {
+        for frame in frames.rx.drain() {
+            if let Err(e) = uart.write(&frame.bytes[0..frame.len]) {
+                log.warn("downlink failed: {e:?}")
+            }
+        }   // each frame is dropped at the end of its iteration, returning its slot to frame_pool
+    }
+
+    // Commands from the ground: `SetMode` packets, one after another, on
+    // their own link. Bytes wait in `rx` until a whole packet has arrived.
+    @wcet(1 ms)
+    task uplink every 100 ms deadline 100 ms priority 1
+        owns uart = board.uart2
+        state rx: [UInt8; 32] = [0; 32]
+        state have: Size = 0
+    {
+        match uart.read(&var rx[have..32]) {
+            Ok(n) => { have += n }
+            Err(_) => return,   // the link is down; try again next time
+        }
+        while have >= SetMode.WIRE_SIZE bound 3 {
+            match SetMode.decode(&rx[0..SetMode.WIRE_SIZE]) {
+                Ok(command) => {
+                    modes.tx.send(command.op_mode)
+                    log.info("command: mode {command.op_mode:?}")
+                }
+                Err(e) => {
+                    // Damaged, or out of step: drop what's here and start
+                    // again with the next bytes.
+                    log.warn("uplink: dropped a command: {e:?}")
+                    have = 0
+                    return
+                }
+            }
+            var i: Size = 0
+            while i + SetMode.WIRE_SIZE < have bound 32 {
+                rx[i] = rx[i + SetMode.WIRE_SIZE]
+                i += 1
+            }
+            have -= SetMode.WIRE_SIZE
+        }
+    }
+}

@@ -1,0 +1,4 @@
+$ aether sim --for 1s collect.ae
+[1.42 us] info t: Ok([12, 7, 30, 18])
+[1.44 us] info t: Err(30)
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

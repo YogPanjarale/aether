@@ -1,0 +1,5 @@
+$ aether sim --for 1s enums.ae
+[210 ns] info t: Reset -> 0
+[390 ns] info t: SetRate(50) -> 50
+[620 ns] info t: Move(3, -1) -> 2
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

@@ -28,6 +28,7 @@ Open `book/index.html` in a browser. The site is fully static and works from `fi
 | `theme/` | `style.css`, `app.js` (search, theme, nav), `highlight.js` (build-time highlighting), logo |
 | `../editors/vscode/syntaxes/aether.tmLanguage.json` | The grammar `highlight.js` uses for `aether` blocks, shared with the VS Code extension. Change colours by changing scopes there, then the scope-to-class table in `highlight.js` |
 | `build.js` | The site generator |
+| `course.js` | Turns the course (`../course/`) into pages under `book/course/`, with the same template: its `@run`, `@fig` and `:::` lines become the guide's code blocks, figures and callouts |
 | `live/` | The live demos' pages, styles and the dashboard's recording; `.live/` is the build's cache of compiled programs |
 | `art/mascots.js` | Draws Ori, the mascot; `build.js` exports the SVGs into `book/assets/mascots/` |
 | `art/archive/`, `art/concepts/` | Earlier mascot explorations and concept screenshots; not used by the build |

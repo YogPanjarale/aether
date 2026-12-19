@@ -1,0 +1,9 @@
+$ aether check dom-realtime.ae
+error[E1202]: `web.dom` is for web pages, but the program is for profile `native`
+ --> dom-realtime.ae:2:8
+  |
+2 | import web.dom
+  |        ^^^^^^^ JavaScript runs only in a web page
+  |
+help: use `@profile(wasm_browser)` on the system, or move this to a program for a web page
+(exit code 1)

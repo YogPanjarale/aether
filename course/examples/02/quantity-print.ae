@@ -1,0 +1,13 @@
+// Quantities print in their base unit, up to 3 decimals.
+@profile(realtime)
+system Printing {
+    task t every 1 s {
+        let a = 1500 mV
+        let b = 2 min
+        let c = 250 us
+        let d = 1 KiB
+        let e = 90.0 deg
+        log.info("{a} | {b} | {c} | {d} | {e}")
+    }
+}
+//! sim --for 1s

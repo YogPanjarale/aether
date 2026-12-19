@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="230" viewBox="0 0 760 230"><defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<marker id="arrs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<pattern id="hatch-a" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+<pattern id="hatch-b" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="0.8" fill="#5b6472" fill-opacity="0.55"/></pattern>
+<pattern id="hatch-c" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+</defs><rect width="100%" height="100%" fill="white"/>
+<text x="380.0" y="18" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="600" fill="#1f3a5f">When the buffer is full and a 5th item arrives</text>
+<text x="120" y="48" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" text-anchor="start" font-weight="600" fill="#1d2430">drop_oldest</text>
+<rect x="140" y="58" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="158" y="79" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">2</text>
+<rect x="180" y="58" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="198" y="79" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">3</text>
+<rect x="220" y="58" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="238" y="79" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">4</text>
+<rect x="260" y="58" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="278" y="79" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">5</text>
+<text x="128" y="79" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="end" font-weight="normal" fill="#23727f">5 →</text>
+<text x="315" y="79" font-family="Segoe UI, sans-serif" font-size="10.5" text-anchor="start" font-weight="normal" fill="#23727f">1 is dropped; send gives ()</text>
+<text x="120" y="118" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" text-anchor="start" font-weight="600" fill="#1d2430">reject</text>
+<rect x="140" y="128" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="158" y="149" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">1</text>
+<rect x="180" y="128" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="198" y="149" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">2</text>
+<rect x="220" y="128" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="238" y="149" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">3</text>
+<rect x="260" y="128" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="278" y="149" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">4</text>
+<text x="128" y="149" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="end" font-weight="normal" fill="#a66a12">5 ✗</text>
+<text x="315" y="149" font-family="Segoe UI, sans-serif" font-size="10.5" text-anchor="start" font-weight="normal" fill="#a66a12">send gives Err(Full(5)): the item comes back</text>
+<text x="120" y="188" font-family="Cascadia Mono, Consolas, monospace" font-size="11.5" text-anchor="start" font-weight="600" fill="#1d2430">block</text>
+<rect x="140" y="198" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="158" y="219" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">1</text>
+<rect x="180" y="198" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="198" y="219" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">2</text>
+<rect x="220" y="198" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="238" y="219" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">3</text>
+<rect x="260" y="198" width="36" height="32" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="278" y="219" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="normal" fill="#1d2430">4</text>
+<text x="128" y="219" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="end" font-weight="normal" fill="#a23b2a">5 …</text>
+<text x="315" y="219" font-family="Segoe UI, sans-serif" font-size="10.5" text-anchor="start" font-weight="normal" fill="#a23b2a">send waits for room: effect `block` (E0402 in a task)</text>
+</svg>

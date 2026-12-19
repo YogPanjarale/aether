@@ -1,0 +1,18 @@
+$ aether sim --for 1100ms overflow-policies.ae
+[160 ns] info consume: newest 1
+[260 ns] info consume: oldest 1
+[500 ms] warn produce: rejected 6
+[600 ms] warn produce: rejected 7
+[700 ms] warn produce: rejected 8
+[800 ms] warn produce: rejected 9
+[900 ms] warn produce: rejected 10
+[1 s] warn produce: rejected 11
+[1 s] info consume: newest 8
+[1 s] info consume: newest 9
+[1 s] info consume: newest 10
+[1 s] info consume: newest 11
+[1 s] info consume: oldest 2
+[1 s] info consume: oldest 3
+[1 s] info consume: oldest 4
+[1 s] info consume: oldest 5
+[1.1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

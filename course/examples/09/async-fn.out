@@ -1,0 +1,6 @@
+$ aether sim --for 1s async-fn.ae
+[40 ms] info a: a: round 0 waited 40 ms
+[50 ms] info b: b: woke at 50 ms
+[80.001 ms] info a: a: round 1 waited 40 ms
+[120.001 ms] info a: a: round 2 waited 40 ms
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

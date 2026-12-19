@@ -1,0 +1,15 @@
+$ aether report schedule blocking-report.ae
+Schedule report · system Sampler · profile realtime
+
+  task    prio  period  deadline  wcet    blocking  response  slack
+  sample  auto  10 ms   10 ms     300 us  100 us    400 us    9.6 ms
+
+  utilisation 4.0 % · all deadlines met
+
+  assumptions (1):
+    sample  @wcet(300 us)  blocking-report.ae:16
+$ aether sim --for 25ms blocking-report.ae
+[100.22 us] info sample: sum 4445
+[10.1 ms] info sample: sum 4445
+[20.1 ms] info sample: sum 4445
+[25 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

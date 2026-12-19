@@ -1,0 +1,11 @@
+// E0116: constants that refer to each other.
+const A: UInt8 = B + 1
+const B: UInt8 = A + 1
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        log.info("{A}")
+    }
+}
+//! check

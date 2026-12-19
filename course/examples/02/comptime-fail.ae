@@ -1,0 +1,12 @@
+// A false `comptime assert` stops the build.
+const FRAME_BYTES: Size = 256
+const NEEDED: Size = 300
+comptime assert NEEDED <= FRAME_BYTES
+
+@profile(realtime)
+system Consts {
+    task t every 1 s {
+        log.info("{NEEDED}")
+    }
+}
+//! check

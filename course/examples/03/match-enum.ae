@@ -1,0 +1,19 @@
+// On an enum, `match` must name every variant (or use `_`).
+@derive(Copy, Debug)
+enum Light { Red; Amber; Green }
+
+fn next(l: Light) -> Light {
+    match l {
+        Light.Red => Light.Green,
+        Light.Green => Light.Amber,
+    }
+}
+
+@profile(realtime)
+system Lights {
+    task t every 1 s {
+        let n = next(Light.Red)
+        log.info("{n:?}")
+    }
+}
+//! check

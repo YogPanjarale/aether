@@ -1,0 +1,9 @@
+$ aether check wrong-message.ae
+error[E0602]: message type does not match channel `temps`
+ --> wrong-message.ae:7:23
+  |
+7 |         temps.tx.send(3.3 V)
+  |                       ^^^^^ expected `Celsius`, found `Volt`
+  |
+note: `temps` is declared as `Channel<Celsius, capacity = 4, overflow = drop_oldest>` at wrong-message.ae:4
+(exit code 1)

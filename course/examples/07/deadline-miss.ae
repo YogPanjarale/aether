@@ -1,0 +1,19 @@
+// The same tasks, with `slow` given a 6 ms deadline it can't meet.
+@profile(realtime)
+system Three {
+    @wcet(1 ms)
+    task fast every 5 ms priority 3 {
+        log.info("fast")
+    }
+
+    @wcet(2 ms)
+    task middle every 10 ms priority 2 {
+        log.info("middle")
+    }
+
+    @wcet(4 ms)
+    task slow every 20 ms deadline 6 ms priority 1 {
+        log.info("slow")
+    }
+}
+//! check

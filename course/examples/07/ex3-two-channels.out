@@ -1,0 +1,8 @@
+$ aether sim --for 300ms ex3-two-channels.ae
+[170 ns] info a: a 1
+[290 ns] info b: b 10
+[200 ms] info a: a 2
+[200 ms] info a: a 3
+[200 ms] info b: b 20
+[200 ms] info b: b 30
+[300 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

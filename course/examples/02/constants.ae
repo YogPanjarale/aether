@@ -1,0 +1,16 @@
+// Constants are evaluated by the compiler. `comptime assert` checks a
+// fact at compile time.
+const FRAME_BYTES: Size = 256
+const HEADER: Size = 6
+const PAYLOAD = FRAME_BYTES - HEADER - 2
+const GAINS: [UInt8; 4] = [1, 2, 4, 8]
+comptime assert PAYLOAD < FRAME_BYTES
+
+@profile(realtime)
+system Consts {
+    task t every 1 s {
+        let g = GAINS[2]
+        log.info("{PAYLOAD} {g}")
+    }
+}
+//! sim --for 1s

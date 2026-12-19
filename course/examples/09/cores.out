@@ -1,0 +1,7 @@
+$ aether sim --for 1s cores.ae
+[300 ns] info pass: core 0 got 0 from core 0
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build cores.ae && build/cores --for 500ms | sort
+[468.618 us] info pass: core 2 got 10 from core 1
+[491.411 us] info pass: core 0 got 20 from core 2
+[769.161 us] info pass: core 1 got 0 from core 0

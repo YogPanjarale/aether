@@ -1,0 +1,10 @@
+$ aether check par-channel.ae
+error[E1501]: `out` can't be used from the threads of `par`
+ --> par-channel.ae:8:13
+  |
+8 |             out.tx.send(i)
+  |             ^^^ a channel, which isn't `Share`
+  |
+note: `Share` values can be used from several threads at once: numbers, arrays, structs and borrows of them
+help: use it before or after `par`
+(exit code 1)

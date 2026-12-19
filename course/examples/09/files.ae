@@ -1,0 +1,25 @@
+// io.fs: open, write, read back, and the file's size.
+import io.fs
+
+@profile(native)
+system Files {
+    async task t {
+        let Ok(out) = fs.open("notes.txt", fs.Access.Write).await else { return }
+        let _ = out.write_str("pass 12 received\n").await
+        let _ = out.write_str("pass 13 received\n").await
+        out.close()
+        let Ok(f) = fs.open("notes.txt", fs.Access.Read).await else { return }
+        var buf: [UInt8; 64] = [0; 64]
+        let n = f.read(&var buf).await.unwrap_or(0)
+        let size = f.size().await.unwrap_or(0)
+        f.close()
+        let first = buf[0]
+        log.info("read {n} bytes of {size}; the first is {first}")
+        let missing = fs.open("nope.txt", fs.Access.Read).await
+        if let Err(e) = missing {
+            log.warn("nope.txt: {e:?}")
+        }
+    }
+}
+//! sim --for 1s
+//! $ cat notes.txt

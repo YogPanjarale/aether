@@ -1,0 +1,4 @@
+$ aether sim --for 1s ex1-borrow-block.ae
+[40 ns] info t: before [1, 2, 3]
+[80 ns] info t: after [10, 2, 3]
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,15 @@
+// A Copy type is copied on assignment: both names stay usable.
+@derive(Copy, Debug)
+struct Reading { temp: Celsius; battery: Volt }
+
+@profile(realtime)
+system Copies {
+    task t every 1 s {
+        let a = Reading { temp: 20.0 degC, battery: 3.9 V }
+        var b = a
+        b.battery = 3.7 V
+        log.info("{a:?}")
+        log.info("{b:?}")
+    }
+}
+//! sim --for 1s

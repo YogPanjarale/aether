@@ -1,0 +1,21 @@
+// web.dom: find elements, set text, wait for events. Needs a page with
+// a #ping button and a #pings element; here it's only built.
+import web.dom
+
+@fault
+enum PageFault { MissingElement }
+
+@profile(wasm_browser)
+system Panel {
+    async task counter on fault restart {
+        let button = dom.query("#ping").or_raise(PageFault.MissingElement)
+        let label = dom.query("#pings").or_raise(PageFault.MissingElement)
+        var pings: Int64 = 0
+        loop {
+            button.next_event(.Click).await
+            pings += 1
+            label.set_int(pings)
+        }
+    }
+}
+//! web

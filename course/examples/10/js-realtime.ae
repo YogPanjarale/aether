@@ -1,0 +1,12 @@
+// JavaScript functions need a web page.
+extern "js" {
+    fn show(x: Float64) uses io
+}
+
+@profile(realtime)
+system Sat {
+    task t every 1 s {
+        show(1.0)
+    }
+}
+//! check

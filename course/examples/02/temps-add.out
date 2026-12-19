@@ -1,0 +1,12 @@
+$ aether check temps-add.ae
+error[E0203]: cannot add two absolute temperatures
+ --> temps-add.ae:7:23
+  |
+7 |         let mean = (a + b) / 2.0
+  |                     - `Celsius`
+  |                       ^
+  |                         - `Celsius`
+  |
+note: a `Celsius` value is a point on a scale, so only differences between temperatures can be added
+help: average through the difference instead: `a + (b - a) / 2.0`
+(exit code 1)

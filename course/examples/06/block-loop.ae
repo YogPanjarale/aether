@@ -1,0 +1,15 @@
+// Blocking adds up, and a loop with a known bound multiplies it: eight
+// reads of 50 us are block(400 us), so declaring 300 us is too little.
+import boards.SimSat
+import boards.SimSat.{Adc, AdcError}
+
+pub fn average(adc: &var Adc, ch: UInt8 range 0..19) -> Result<UInt16, AdcError>
+    uses hw, block(300 us)
+{
+    var total: UInt32 = 0
+    for i in 0..8 {
+        total += adc.read(ch)? as UInt32
+    }
+    Ok(UInt16.clamp(total / 8))
+}
+//! check

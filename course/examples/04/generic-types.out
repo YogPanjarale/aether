@@ -1,0 +1,3 @@
+$ aether sim --for 1s generic-types.ae
+[90 ns] info t: Pair { first: 1, second: "one" } Pair { first: "one", second: 1 } Rect(2, 3.5)
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,13 @@
+// A byte string is an array of bytes: here a [UInt8; 4].
+const PING: [UInt8; 4] = b"PING"
+
+@profile(realtime)
+system Bytes {
+    task t every 1 s {
+        let crlf = b"\r\n"
+        let raw = b"\x00\xFF"
+        let first = PING[0]
+        log.info("{PING:?} {crlf:?} {raw:?} first={first}")
+    }
+}
+//! sim --for 1s

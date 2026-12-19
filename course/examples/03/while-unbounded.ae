@@ -1,0 +1,19 @@
+// The same loop without a bound: a real-time task could run forever.
+fn steps_to_one(start: UInt32) -> UInt32 {
+    var n = start
+    var steps: UInt32 = 0
+    while n != 1 {
+        n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 }
+        steps += 1
+    }
+    steps
+}
+
+@profile(realtime)
+system Collatz {
+    task t every 1 s {
+        let a = steps_to_one(6)
+        log.info("{a}")
+    }
+}
+//! check

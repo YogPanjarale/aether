@@ -1,0 +1,17 @@
+// Exercise 2: scope-race.ae fixed: each thread changes its own variable,
+// and the scope's caller adds them up afterwards.
+@profile(native)
+system Scope {
+    async task t {
+        var one: Int64 = 0
+        var two: Int64 = 0
+        thread.scope(|s| {
+            s.spawn(|| { one += 1 })
+            s.spawn(|| { two += 2 })
+        })
+        let count = one + two
+        log.info("{count}")
+    }
+}
+//! sim --for 1s
+//! native

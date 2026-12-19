@@ -1,0 +1,10 @@
+// A native program: built for Linux by `aether build`, or run on the
+// simulator by `aether sim`. Its one async task runs once.
+@profile(native)
+system Hello {
+    async task greet {
+        log.info("hello, world")
+    }
+}
+//! sim --for 1s
+//! native

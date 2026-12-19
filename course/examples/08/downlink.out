@@ -1,0 +1,6 @@
+$ aether sim --for 2s downlink.ae
+[1.266 ms] ground uart1: Beat seq=0 count=1 volts=1.966 V
+[501.266 ms] ground uart1: Beat seq=1 count=2 volts=1.97 V
+[1.001 s] ground uart1: Beat seq=2 count=3 volts=1.974 V
+[1.501 s] ground uart1: Beat seq=3 count=4 volts=1.978 V
+[2 s] finished · 0 deadline misses · 0 faults · 4 packets received · 0 writes refused as busy

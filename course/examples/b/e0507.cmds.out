@@ -1,0 +1,5 @@
+$ cd e0507 && aether build --release
+error[E0507]: download size 37.7 KiB exceeds the budget of 8.0 KiB
+note: largest parts of the module, before gzip: runtime 78.0 KiB, data 18.5 KiB, everything else 766 B
+note: `aether report size` shows every part
+(exit code 1)

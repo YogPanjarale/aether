@@ -1,0 +1,12 @@
+$ aether check trait-missing.ae
+error[E0211]: `Square` doesn't implement all of `Shape`: the method `perimeter`
+ --> trait-missing.ae:9:6
+  |
+4 |     fn perimeter(&self) -> Int32
+  |        --------- declared here
+...
+9 | impl Shape for Square {
+  |      ^^^^^ missing `perimeter`
+  |
+help: add `fn perimeter(&self) -> Int32 { ... }`
+(exit code 1)

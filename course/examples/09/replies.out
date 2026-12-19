@@ -1,0 +1,5 @@
+$ aether build replies.ae && build/replies --for 500ms | sort
+[27.058 us] info client: core 0: 2 squared is 4, from core 0
+[4.621 ms] info client: core 1: 2 squared is 4, from core 0
+[4.677 ms] info client: core 1: 3 squared is 9, from core 1
+[4.796 ms] info client: core 0: 3 squared is 9, from core 1

@@ -1,0 +1,18 @@
+// Sizes and layout, read off the memory report: a channel of capacity 1
+// takes size(T) + 16 bytes of static memory.
+struct Mixed { a: UInt8; b: UInt32; c: UInt8 }
+struct Sorted { b: UInt32; a: UInt8; c: UInt8 }
+enum Cmd { Stop; Go(UInt16); Turn(Float64) }
+
+@profile(realtime)
+system Sizes {
+    channel c_u8: Channel<UInt8, capacity = 1, overflow = drop_oldest>
+    channel c_mixed: Channel<Mixed, capacity = 1, overflow = drop_oldest>
+    channel c_sorted: Channel<Sorted, capacity = 1, overflow = drop_oldest>
+    channel c_opt: Channel<UInt32?, capacity = 1, overflow = drop_oldest>
+    channel c_cmd: Channel<Cmd, capacity = 1, overflow = drop_oldest>
+    channel c_dur: Channel<Duration, capacity = 1, overflow = drop_oldest>
+    channel c_volt: Channel<Volt, capacity = 1, overflow = drop_oldest>
+    channel c_tuple: Channel<(UInt8, UInt64), capacity = 1, overflow = drop_oldest>
+}
+//! report memory

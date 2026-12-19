@@ -1,0 +1,12 @@
+$ aether check blocking-task.ae
+error[E0402]: real-time task `produce` calls a function that may block
+ --> blocking-task.ae:8:9
+  |
+8 |         jobs.tx.send(1)
+  |         ^^^^^^^^^^^^^^^ `send` on channel `jobs` uses `block`
+  |
+note: `jobs` is declared with `overflow = block`, so `send` waits while it is full
+note: blocking inside a real-time task can make it miss its deadline (10 ms)
+help: use `jobs.tx.try_send(...)`, which returns immediately,
+      or declare the channel with `overflow = reject` or `overflow = drop_oldest`
+(exit code 1)

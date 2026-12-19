@@ -1,0 +1,12 @@
+$ aether check borrow-conflict.ae
+error[E0302]: cannot assign to `xs[0]` while it is borrowed
+ --> borrow-conflict.ae:8:9
+  |
+7 |         let view = &xs
+  |                    --- shared borrow starts here, lasts until the end of the block
+8 |         xs[0] = 10
+  |         ^^^^^ assigned here
+  |
+note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
+(exit code 1)

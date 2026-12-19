@@ -1,0 +1,11 @@
+// Exercise 4: the name is fixed; now the type checker speaks.
+@profile(realtime)
+system Typo {
+    task count every 1 s
+        state total: UInt32 = 0
+    {
+        total += "one"
+    }
+}
+//! check
+//! explain E0201

@@ -1,0 +1,9 @@
+$ aether check await-outside.ae
+error[E0208]: `.await` can only be used in an async function or task
+ --> await-outside.ae:3:5
+  |
+3 |     sleep(10 ms).await
+  |     ^^^^^^^^^^^^^^^^^^ not in async code
+  |
+help: declare the function with `async fn`, and call it with `.await`
+(exit code 1)

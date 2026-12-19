@@ -1,0 +1,13 @@
+// Two tasks at different rates. Each line starts with the simulated time
+// and the task's name.
+@profile(realtime)
+system Two {
+    task fast every 250 ms {
+        log.info("tick")
+    }
+
+    task slow every 500 ms {
+        log.warn("tock")
+    }
+}
+//! sim --for 1s

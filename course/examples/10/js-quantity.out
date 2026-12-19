@@ -1,0 +1,9 @@
+$ aether check js-quantity.ae
+error[E1201]: the quantity `Volt` can't cross to JavaScript without its unit
+ --> js-quantity.ae:3:16
+  |
+3 |     fn show(v: Volt) uses io
+  |                ^^^^ can't cross to JavaScript
+  |
+help: pass a number in a unit you name, such as `x.value_in(mV)` with a `Float64` parameter
+(exit code 1)

@@ -1,0 +1,5 @@
+$ aether sim --for 1s priorities.ae
+[10 ns] info high: high
+[30 ns] info mid: mid
+[50 ns] info low: low
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

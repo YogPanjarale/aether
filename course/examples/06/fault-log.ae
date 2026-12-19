@@ -1,0 +1,20 @@
+// Faults go to the fault log; `fault_log.count()` reads how many so far.
+// Runtime faults (here an out-of-range index) are handled the same way.
+@profile(realtime)
+system Counting {
+    task risky every 100 ms
+        state i: Size = 0
+        on fault ignore
+    {
+        let xs = [1, 2]
+        i += 1
+        let x = xs[i % 3]
+        log.info("read {x}")
+    }
+
+    task watch every 250 ms {
+        let n = fault_log.count()
+        log.info("{n} faults so far")
+    }
+}
+//! sim --for 700ms

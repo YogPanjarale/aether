@@ -1,0 +1,13 @@
+// `let` is immutable and `var` mutable. A new `let` may shadow an old one.
+@profile(realtime)
+system Bindings {
+    task t every 1 s {
+        let x = 5
+        var total = 0
+        total += x
+        let x = x * 2
+        total += x
+        log.info("x={x} total={total}")
+    }
+}
+//! sim --for 1s

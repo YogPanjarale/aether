@@ -1,0 +1,23 @@
+$ aether check device-bad.ae
+error[E0703]: fields `eoc` and `flags` overlap
+ --> device-bad.ae:7:30
+  |
+7 |         field flags: UInt8 @ 0..4
+  |                              ^^^^ bits already used
+
+error[E0703]: register `CR` at offset 0x6 isn't aligned to its size
+ --> device-bad.ae:9:14
+  |
+9 |     reg CR @ 0x06: UInt32 read_write
+  |              ^^^^ misaligned
+  |
+help: a 4-byte register's offset must be a multiple of 4
+
+error[E0703]: field `value` doesn't fit in register `DR`
+  --> device-bad.ae:11:31
+   |
+11 |         field value: UInt16 @ 4..20
+   |                               ^^^^^ outside the register
+   |
+help: `DR` has bits 0 to 15
+(exit code 1)

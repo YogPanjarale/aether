@@ -1,0 +1,13 @@
+// An async call without `.await` is an error: there are no future values.
+async fn settle(d: Duration) -> Duration {
+    sleep(d).await
+    d
+}
+
+@profile(native)
+system Waits {
+    async task a {
+        let f = settle(40 ms)
+    }
+}
+//! check

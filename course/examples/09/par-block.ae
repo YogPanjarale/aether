@@ -1,0 +1,22 @@
+// `par { }` runs each statement on a thread of its own.
+fn sum_range(lo: UInt64, hi: UInt64) -> UInt64 {
+    var s: UInt64 = 0
+    for i in lo..hi { s += i }
+    s
+}
+
+@profile(native)
+system Par {
+    async task t {
+        var low: UInt64 = 0
+        var high: UInt64 = 0
+        par {
+            low = sum_range(0, 500000)
+            high = sum_range(500000, 1000000)
+        }
+        let total = low + high
+        log.info("{total}")
+    }
+}
+//! sim --for 1s
+//! native

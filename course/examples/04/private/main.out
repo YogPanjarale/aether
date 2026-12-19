@@ -1,0 +1,9 @@
+$ aether check main.ae
+error[E0114]: function `helper` is private
+ --> main.ae:7:23
+  |
+7 |         let x = units.helper()
+  |                       ^^^^^^ private to module `units`
+  |
+help: mark it `pub` in `units` to use it from other modules
+(exit code 1)

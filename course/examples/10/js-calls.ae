@@ -1,0 +1,31 @@
+// Calling JavaScript, and being called by it. `draw` is looked up on
+// globalThis (or in `start({ js: { draw } })`); `fahrenheit` and `mean`
+// are exported to JavaScript under their own names.
+extern "js" {
+    fn draw(label: Str, celsius: Float64) uses io
+}
+
+@export(js)
+pub fn fahrenheit(celsius: Float64) -> Float64 {
+    celsius * 9.0 / 5.0 + 32.0
+}
+
+@export(js)
+pub fn mean(readings: &[Int32], count: Int32) -> Int32 {
+    var total: Int32 = 0
+    for r in readings { total += *r }
+    total / count
+}
+
+@profile(wasm_browser)
+system Gauge {
+    task sensor every 500 ms
+        state celsius: Float64 = 20.0
+    {
+        celsius += 0.5
+        draw("room", celsius)
+    }
+}
+//! web
+//! $ cat build/js-calls.d.ts
+//! $ node js-calls.mjs

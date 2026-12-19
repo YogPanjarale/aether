@@ -1,0 +1,8 @@
+# The Shrike-Lite programs are checked and built here, not flashed.
+cd shrike/blink && aether check && echo "(no errors)"
+cd shrike/thermometer && aether check && echo "(no errors)"
+cd shrike/preemption && aether check && echo "(no errors)"
+cd shrike/obc && aether check && echo "(no errors)"
+cd shrike/obc && aether report memory
+cd shrike/blink && aether build && ls target/rp2040/debug
+cd shrike/thermometer && aether sim

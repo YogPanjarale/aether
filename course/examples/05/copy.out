@@ -1,0 +1,4 @@
+$ aether sim --for 1s copy.ae
+[50 ns] info t: Reading { temp: 20 °C, battery: 3.9 V }
+[70 ns] info t: Reading { temp: 20 °C, battery: 3.7 V }
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

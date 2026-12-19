@@ -1,0 +1,3 @@
+cd obc && aether check && echo "(no errors)"
+cd obc && aether report memory
+cd obc && aether report schedule

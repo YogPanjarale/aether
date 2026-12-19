@@ -1,0 +1,14 @@
+// Exercise 1: a countdown in an async task, one step every 100 ms.
+@profile(native)
+system Countdown {
+    async task t {
+        for n in 0..3 {
+            let left = 3 - n
+            log.info("{left}")
+            sleep(100 ms).await
+        }
+        log.info("lift-off")
+    }
+}
+//! sim --for 1s
+//! native --for 500ms

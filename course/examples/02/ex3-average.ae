@@ -1,0 +1,11 @@
+// Exercise 3: the mean of two temperatures, through their difference.
+@profile(realtime)
+system Temps {
+    task t every 1 s {
+        let a = 18.5 degC
+        let b = 24.0 degC
+        let mean = a + (b - a) / 2.0
+        log.info("mean {mean}")
+    }
+}
+//! sim --for 1s

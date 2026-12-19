@@ -1,0 +1,11 @@
+// `par` is for native programs.
+@profile(realtime)
+system Rt {
+    task t every 1 s {
+        var xs: [UInt32; 4] = [0; 4]
+        par for x in &var xs {
+            *x = 1
+        }
+    }
+}
+//! check

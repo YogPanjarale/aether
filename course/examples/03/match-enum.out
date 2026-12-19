@@ -1,0 +1,9 @@
+$ aether check match-enum.ae
+error[E0207]: `match` does not cover every value of `Light`
+ --> match-enum.ae:6:11
+  |
+6 |     match l {
+  |           ^ pattern `.Amber` not covered
+  |
+help: add an arm: `.Amber => ...`
+(exit code 1)

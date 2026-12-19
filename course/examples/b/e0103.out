@@ -1,0 +1,32 @@
+$ aether check e0103.ae
+error[E0103]: unterminated string
+ --> e0103.ae:5:18
+  |
+5 |         log.info("unfinished)
+  |                  ^ this string has no closing `"`
+  |
+help: strings end on the line they start
+
+error[E0101]: expected `,` or `)`, found `}`
+ --> e0103.ae:6:5
+  |
+6 |     }
+  |     ^ expected `,` or `)`
+
+error[E0101]: expected `)`, found end of line
+ --> e0103.ae:6:6
+  |
+5 |         log.info("unfinished)
+  |                 - unclosed `(`
+6 |     }
+  |      ^ expected `)`
+
+error[E0101]: expected `}`, found end of file
+ --> e0103.ae:9:1
+  |
+3 | system S {
+  |          - unclosed `{`
+...
+9 |
+  | ^ expected `}`
+(exit code 1)

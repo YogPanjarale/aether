@@ -1,0 +1,14 @@
+$ aether report schedule ex1-rta.ae
+Schedule report · system Rta · profile realtime
+
+  task  prio  period  deadline  wcet  blocking  response  slack
+  a     3     10 ms   10 ms     2 ms  0         2 ms      8 ms
+  b     2     15 ms   15 ms     3 ms  0         5 ms      10 ms
+  c     1     30 ms   30 ms     5 ms  0         10 ms     20 ms
+
+  utilisation 56.7 % · all deadlines met
+
+  assumptions (3):
+    a  @wcet(2 ms)  ex1-rta.ae:4
+    b  @wcet(3 ms)  ex1-rta.ae:9
+    c  @wcet(5 ms)  ex1-rta.ae:14

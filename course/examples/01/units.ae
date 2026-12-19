@@ -1,0 +1,10 @@
+// A taste of what the compiler checks: volts can't be added to degrees.
+@profile(realtime)
+system Units {
+    task mix every 1 s {
+        let battery = 3.7 V
+        let temp = 21.5 degC
+        let nonsense = battery + temp
+    }
+}
+//! check

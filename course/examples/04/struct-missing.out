@@ -1,0 +1,7 @@
+$ aether check struct-missing.ae
+error[E0202]: missing field `battery` in `Reading`
+  --> struct-missing.ae:11:17
+   |
+11 |         let r = Reading { temp: 21.5 degC }
+   |                 ^^^^^^^ needs `battery`
+(exit code 1)

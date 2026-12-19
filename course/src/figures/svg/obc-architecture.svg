@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="400" viewBox="0 0 760 400"><defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<marker id="arrs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<pattern id="hatch-a" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+<pattern id="hatch-b" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="0.8" fill="#5b6472" fill-opacity="0.55"/></pattern>
+<pattern id="hatch-c" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+</defs><rect width="100%" height="100%" fill="white"/>
+<text x="380.0" y="18" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="600" fill="#1f3a5f">examples/obc: five tasks, four channels, one pool, three peripherals</text>
+<rect x="30" y="60" width="100" height="32" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2" stroke-dasharray="4 2"/>
+<text x="80.0" y="79.78" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">adc1</text>
+<rect x="170" y="50" width="150" height="50" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2"/>
+<text x="245.0" y="72.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">sample</text>
+<text x="245.0" y="83.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">100 ms · D 20 ms · p3</text>
+<line x1="130" y1="76" x2="168" y2="76" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="370" y="40" width="170" height="26" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="455.0" y="57" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">readings (16, drop_oldest)</text>
+<rect x="370" y="88" width="170" height="26" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="455.0" y="105" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">to_health (4, drop_oldest)</text>
+<line x1="320" y1="66" x2="368" y2="53" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="320" y1="84" x2="368" y2="101" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="590" y="80" width="160" height="50" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2"/>
+<text x="670.0" y="102.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">health_check</text>
+<text x="670.0" y="113.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">on to_health · D 50 ms · p4</text>
+<line x1="540" y1="101" x2="588" y2="105" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="370" y="160" width="170" height="50" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2"/>
+<text x="455.0" y="182.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">build_telemetry</text>
+<text x="455.0" y="193.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">1 s · D 200 ms · p2</text>
+<path d="M455,66 L560,66 L560,140 L470,140 L470,158" stroke="#1d2430" stroke-width="1.2" fill="none" marker-end="url(#arr)"/>
+<rect x="600" y="160" width="150" height="50" rx="3" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1.2"/>
+<text x="675.0" y="183.03125" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">frame_pool</text>
+<text x="675.0" y="193.00625" font-family="Segoe UI, sans-serif" font-size="8.19" text-anchor="middle" font-weight="normal" fill="#5b6472">Pool&lt;TelemetryFrame, 32&gt;</text>
+<line x1="598" y1="185" x2="542" y2="185" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<text x="570" y="178" font-family="Cascadia Mono, Consolas, monospace" font-size="9" text-anchor="middle" font-weight="normal" fill="#5b6472">take</text>
+<rect x="370" y="240" width="170" height="26" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="455.0" y="257" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">frames (8, reject): Owned&lt;…&gt;</text>
+<line x1="455" y1="210" x2="455" y2="238" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="370" y="300" width="170" height="50" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2"/>
+<text x="455.0" y="322.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">downlink</text>
+<text x="455.0" y="333.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">100 ms · p1</text>
+<line x1="455" y1="266" x2="455" y2="298" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="600" y="309" width="100" height="32" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2" stroke-dasharray="4 2"/>
+<text x="650.0" y="328.78" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">uart1</text>
+<line x1="540" y1="325" x2="598" y2="325" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="600" y="352" width="150" height="34" rx="3" fill="#ffffff" stroke="#1d2430" stroke-width="1.2"/>
+<text x="675.0" y="367.03125" font-family="Segoe UI, sans-serif" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">ground side</text>
+<text x="675.0" y="377.00625" font-family="Segoe UI, sans-serif" font-size="8.19" text-anchor="middle" font-weight="normal" fill="#5b6472">decodes packets</text>
+<line x1="650" y1="341" x2="650" y2="350" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="30" y="309" width="100" height="32" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2" stroke-dasharray="4 2"/>
+<text x="80.0" y="328.78" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">uart2</text>
+<rect x="170" y="300" width="150" height="50" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2"/>
+<text x="245.0" y="322.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">uplink</text>
+<text x="245.0" y="333.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">100 ms · p1</text>
+<line x1="130" y1="325" x2="168" y2="325" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="170" y="240" width="150" height="26" rx="0" fill="#f8eedb" stroke="#a66a12" stroke-width="1"/>
+<text x="245.0" y="257" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">modes (4)</text>
+<line x1="245" y1="298" x2="245" y2="268" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<path d="M320,253 L345,253 L345,185 L368,185" stroke="#1d2430" stroke-width="1.2" fill="none" marker-end="url(#arr)"/>
+<text x="80" y="365" font-family="Segoe UI, sans-serif" font-size="10" text-anchor="middle" font-weight="normal" fill="#5b6472">ground sends SetMode up uart2</text>
+</svg>

@@ -1,0 +1,26 @@
+// A slot comes back when its Owned<T> is dropped: here at the end of each
+// loop iteration, so the pool of 2 serves 4 frames.
+struct Frame { bytes: [UInt8; 64]; len: Size }
+
+@profile(realtime)
+system Pools {
+    pool frames: Pool<Frame, 2>
+
+    task t every 1 s {
+        for i in 0..4 {
+            let Some(var f) = frames.take(Frame { bytes: [0; 64], len: 0 }) else {
+                log.warn("pool empty at {i}")
+                return
+            }
+            f.len = i
+            f.bytes[0] = 42
+            log.info("frame {f.len} in a slot")
+        }
+        let a = frames.take(Frame { bytes: [0; 64], len: 9 })
+        let b = frames.take(Frame { bytes: [0; 64], len: 9 })
+        let c = frames.take(Frame { bytes: [0; 64], len: 9 })
+        let full = c.is_none()
+        log.info("third take while two are held: none = {full}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,12 @@
+$ aether check owned-parent.ae
+error[E0702]: peripheral `board.pins` is already partly owned
+  --> owned-parent.ae:15:20
+   |
+ 9 |         owns led = board.pins.pa5.into_output()
+   |                    -------------- `board.pins.pa5` taken by task `a`
+...
+15 |         owns all = board.pins
+   |                    ^^^^^^^^^^ taken whole by task `b`
+   |
+help: give the pins to one task, and send that task commands through a channel
+(exit code 1)

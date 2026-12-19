@@ -1,0 +1,9 @@
+$ aether explain E0703
+E0703: Malformed device declaration
+
+A `device` declaration isn't well formed; the message says which part.
+SPEC 3.8 describes device declarations.
+$ aether explain E0001
+error: there's no diagnostic code `E0001`
+note: run `aether --help` for usage
+(exit code 2)

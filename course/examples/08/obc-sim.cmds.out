@@ -1,0 +1,5 @@
+$ cd obc && aether sim --for 3s
+[1.491 ms] ground uart1: Housekeeping seq=0 op_mode=Nominal temp=21.58 °C battery=3.933 V samples=1 faults=0
+[1.001 s] ground uart1: Housekeeping seq=1 op_mode=Nominal temp=22.02 °C battery=3.934 V samples=10 faults=0
+[2.001 s] ground uart1: Housekeeping seq=2 op_mode=Nominal temp=22.18 °C battery=3.933 V samples=10 faults=0
+[3 s] finished · 0 deadline misses · 0 faults · 3 packets received · 0 writes refused as busy

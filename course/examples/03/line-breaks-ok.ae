@@ -1,0 +1,12 @@
+// Put the operator at the end of the line, and the expression continues.
+@profile(realtime)
+system Breaks {
+    task t every 1 s {
+        let a = 10
+        let b = 3
+        let c = a -
+            b
+        log.info("{c}")
+    }
+}
+//! sim --for 1s

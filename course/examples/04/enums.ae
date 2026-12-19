@@ -1,0 +1,28 @@
+// Enums: plain variants, and variants with payloads. `.Variant` works
+// where the type is known.
+@derive(Copy, Debug)
+enum Command {
+    Reset
+    SetRate(UInt16)
+    Move(Int32, Int32)
+}
+
+fn describe(c: Command) -> Int32 {
+    match c {
+        .Reset => 0,
+        .SetRate(hz) => hz as Int32,
+        .Move(dx, dy) => dx + dy,
+    }
+}
+
+@profile(realtime)
+system Enums {
+    task t every 1 s {
+        let cmds = [Command.Reset, Command.SetRate(50), Command.Move(3, -1)]
+        for c in cmds {
+            let d = describe(c)
+            log.info("{c:?} -> {d}")
+        }
+    }
+}
+//! sim --for 1s

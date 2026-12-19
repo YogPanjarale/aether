@@ -1,0 +1,9 @@
+$ aether check chained.ae
+error[E0101]: comparison operators cannot be chained
+ --> chained.ae:6:28
+  |
+6 |         let inside = 0 < x < 10
+  |                            ^ second comparison
+  |
+help: compare twice and combine the results: `a < b and b < c`
+(exit code 1)

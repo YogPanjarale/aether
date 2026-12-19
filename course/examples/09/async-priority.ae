@@ -1,0 +1,8 @@
+// An async task has no priority or deadline: it runs in the background.
+@profile(native)
+system Bg {
+    async task a priority 2 {
+        sleep(10 ms).await
+    }
+}
+//! check

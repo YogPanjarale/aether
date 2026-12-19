@@ -1,0 +1,6 @@
+$ aether sim --for 2s packet.ae
+[160 ns] info t: 16 bytes (8 of data, 16 on the wire)
+[180 ns] info t: [0, 66, 192, 0, 0, 9, 1, 8, 100, 15, 110, 10, 0, 0, 24, 54]
+[1 s] info t: 16 bytes (8 of data, 16 on the wire)
+[1 s] info t: [0, 66, 192, 1, 0, 9, 1, 8, 100, 15, 110, 10, 0, 0, 192, 127]
+[2 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

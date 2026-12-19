@@ -1,0 +1,16 @@
+// A constant parameter: the array's length is part of the type.
+fn sum<const N: Size>(xs: [Int32; N]) -> Int32 {
+    var total = 0
+    for i in 0..N { total += xs[i] }
+    total
+}
+
+@profile(realtime)
+system Consts {
+    task t every 1 s {
+        let a = sum([1, 2, 3])
+        let b = sum([10, 20, 30, 40, 50])
+        log.info("{a} {b}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,126 @@
+/* The course's print style: A4, Cambria body, Segoe UI headings, Cascadia Mono code. */
+@page {
+  size: A4;
+  margin: 20mm 20mm 20mm 20mm;
+  @bottom-center { content: counter(page); font: 8.5pt "Segoe UI", sans-serif; color: #555; }
+}
+@page :first { @bottom-center { content: none; } }
+
+:root {
+  --ink: #1d2430;
+  --muted: #5b6472;
+  --navy: #1f3a5f;
+  --teal: #23727f;
+  --ochre: #a66a12;
+  --rust: #a23b2a;
+  --rule: #d5dae1;
+  --codebg: #f5f6f8;
+  --outbg: #fbfaf4;
+}
+
+html { font-family: Cambria, Georgia, serif; font-size: 10.4pt; line-height: 1.45; color: var(--ink); }
+body { margin: 0; }
+p { margin: 0.45em 0 0.6em; orphans: 3; widows: 3; text-align: left; }
+a { color: var(--navy); text-decoration: none; }
+strong { color: #111; }
+
+h1, h2, h3, h4, .kicker, .boxtitle, figcaption, table th, .file, .otag, .toc1, .toc2 { font-family: "Segoe UI", sans-serif; }
+h1 { font-size: 24pt; font-weight: 600; color: var(--navy); margin: 0 0 0.6em; line-height: 1.15; }
+h2 { font-size: 14pt; font-weight: 600; color: var(--navy); margin: 1.3em 0 0.4em; break-after: avoid; position: relative; }
+h3 { font-size: 11.2pt; font-weight: 600; color: var(--ink); margin: 1.1em 0 0.3em; break-after: avoid; }
+h4 { font-size: 10.4pt; font-weight: 600; margin: 0.9em 0 0.2em; break-after: avoid; }
+h1 { position: relative; }
+.secnum { color: var(--teal); margin-right: 0.35em; }
+.marker { position: absolute; right: 0; top: 0; font-size: 2px; color: #fff; }
+
+section.chapter { break-before: page; }
+.kicker { font-size: 10pt; letter-spacing: 0.12em; text-transform: uppercase; color: var(--teal); margin-top: 18mm; border-top: 2.5pt solid var(--navy); padding-top: 3mm; }
+
+code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.86em; white-space: nowrap; background: #eef0f3; padding: 0.05em 0.25em; border-radius: 2px; }
+pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 7.9pt; line-height: 1.38; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre code { background: none; padding: 0; font-size: inherit; }
+
+.listing { margin: 0.6em 0 0.2em; border: 0.6pt solid var(--rule); border-left: 2.2pt solid var(--navy); background: var(--codebg); break-inside: avoid; }
+.listing .file { font-size: 7.2pt; color: var(--muted); padding: 2pt 6pt; border-bottom: 0.6pt solid var(--rule); background: #eceef2; break-after: avoid; }
+.listing pre { padding: 4pt 6pt 5pt 0; }
+.ln { display: inline-block; width: 2.6em; padding-right: 0.8em; text-align: right; color: #a3aab5; user-select: none; }
+pre.code.snippet { background: var(--codebg); border-left: 2.2pt solid var(--teal); padding: 4pt 8pt; margin: 0.5em 0 0.7em; break-inside: avoid; }
+pre.text { background: #f7f7f7; border-left: 2.2pt solid #9aa3ad; padding: 4pt 8pt; margin: 0.5em 0 0.7em; break-inside: avoid; }
+
+.output { margin: 0 0 0.9em; border: 0.6pt dashed #c9c3a8; background: var(--outbg); position: relative; }
+.output pre { padding: 4pt 8pt 5pt; font-size: 7.6pt; color: #26303c; }
+.otag { position: absolute; right: 4pt; top: 2pt; font-size: 6.4pt; text-transform: uppercase; letter-spacing: 0.08em; color: #9a8f63; }
+.listing + .output { margin-top: 0; border-top: none; }
+
+/* Code colours: not colour alone, keywords are also bold and comments italic. */
+.k { color: #1f4e8c; font-weight: 600; }
+.t { color: #2a6f55; }
+.n { color: #9a4a12; }
+.s { color: #7d3c98; }
+.c { color: #6b7280; font-style: italic; }
+.a { color: #a23b6a; font-weight: 600; }
+.de { color: var(--rust); font-weight: 700; }
+.dw { color: var(--ochre); font-weight: 700; }
+.dn { color: var(--teal); font-weight: 700; }
+.dp { color: #4b5563; font-weight: 700; }
+.dx { color: #8a6d1f; font-style: italic; }
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6pt; break-inside: avoid; }
+.pair .listing { margin-top: 0.4em; }
+.pair pre { font-size: 7.2pt; }
+
+figure { margin: 1em 0 1.1em; text-align: center; break-inside: avoid; }
+figure img { max-width: 100%; max-height: 200mm; }
+figcaption { font-size: 8.6pt; color: var(--muted); margin-top: 0.35em; text-align: left; padding: 0 4%; }
+figcaption b { color: var(--navy); }
+
+table { border-collapse: collapse; margin: 0.7em 0 0.9em; font-size: 9pt; width: 100%; break-inside: auto; }
+th { text-align: left; font-size: 8.4pt; font-weight: 600; color: var(--navy); border-bottom: 1pt solid var(--navy); padding: 3pt 5pt; }
+td { border-bottom: 0.5pt solid var(--rule); padding: 3pt 5pt; vertical-align: top; }
+tr { break-inside: avoid; }
+
+ul, ol { margin: 0.3em 0 0.6em; padding-left: 1.4em; }
+li { margin: 0.12em 0; }
+
+.box { border: 0.8pt solid var(--rule); border-radius: 3pt; padding: 5pt 9pt 3pt; margin: 0.9em 0; background: #fafbfc; break-inside: avoid; }
+.box .boxtitle { font-size: 8.4pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 2pt; }
+.box.objectives { border-left: 3pt solid var(--teal); background: #f2f8f8; }
+.box.objectives .boxtitle { color: var(--teal); }
+.box.note { border-left: 3pt solid var(--navy); }
+.box.note .boxtitle { color: var(--navy); }
+.box.tip { border-left: 3pt solid var(--teal); }
+.box.tip .boxtitle { color: var(--teal); }
+.box.mistake { border-left: 3pt solid var(--rust); background: #fdf7f5; break-inside: auto; }
+.box.mistake .boxtitle { color: var(--rust); }
+.box.mistake .boxtitle::before { content: "✗ "; }
+.box.planned { border-left: 3pt dashed var(--ochre); background: #fdfaf2; }
+.box.planned .boxtitle { color: var(--ochre); }
+.box.warning { border-left: 3pt solid var(--ochre); }
+.box.warning .boxtitle { color: var(--ochre); }
+
+/* Exercises and solutions */
+.exercise { margin: 0.5em 0; }
+h2 + h3 { margin-top: 0.4em; }
+
+/* Front matter */
+.cover { height: 250mm; display: flex; flex-direction: column; justify-content: center; }
+.cover .t1 { font-family: "Segoe UI", sans-serif; font-size: 40pt; font-weight: 600; color: var(--navy); line-height: 1.05; }
+.cover .t2 { font-family: "Segoe UI", sans-serif; font-size: 15pt; color: var(--teal); margin-top: 6mm; }
+.cover .t3 { font-size: 10.5pt; color: var(--muted); margin-top: 18mm; max-width: 125mm; }
+.cover .bar { width: 40mm; height: 3pt; background: var(--navy); margin: 8mm 0; }
+.toc { break-before: page; }
+.tochead { margin-top: 0; }
+.toc1, .toc2 { display: flex; align-items: baseline; }
+.toc1 { font-size: 10.5pt; font-weight: 600; color: var(--navy); margin-top: 6pt; }
+.toc2 { font-size: 8.8pt; color: var(--ink); margin-left: 7mm; }
+.toc .tl { width: 9mm; flex: none; color: var(--teal); }
+.toc .tt { flex: 1; border-bottom: 0.5pt dotted #b8bfc9; margin-right: 4pt; }
+.toc .tp { width: 9mm; text-align: right; flex: none; }
+.toc2 .tl { width: 10mm; }
+.preface { break-before: page; }
+
+/* Appendix C: the reference card, on one page in two columns. */
+.refcard { column-count: 2; column-gap: 12pt; font-size: 7.6pt; line-height: 1.32; }
+.refcard p { margin: 0 0 4.5pt; break-inside: avoid; }
+.refcard pre.code.snippet { font-size: 6.6pt; margin: 0 0 5pt; padding: 3pt 5pt; break-inside: avoid; }
+.refcard code { font-size: 0.9em; white-space: normal; }

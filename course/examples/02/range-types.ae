@@ -1,0 +1,17 @@
+// A range type is an integer type with bounds the compiler tracks.
+type Percent = UInt8 range 0..=100
+
+fn describe(p: Percent) -> UInt8 {
+    p / 10
+}
+
+@profile(realtime)
+system Ranges {
+    task t every 1 s {
+        let full: Percent = 100
+        let tenths = describe(full)
+        let half = describe(50)
+        log.info("{full} {tenths} {half}")
+    }
+}
+//! sim --for 1s

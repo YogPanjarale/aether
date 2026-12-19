@@ -1,0 +1,9 @@
+// A UInt8 can't hold every code.
+@profile(realtime)
+system Chars {
+    task t every 1 s {
+        let a = 'A'
+        let code = a as UInt8
+    }
+}
+//! check

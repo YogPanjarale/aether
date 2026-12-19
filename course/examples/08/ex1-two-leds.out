@@ -1,0 +1,7 @@
+$ aether sim --for 1s ex1-two-leds.ae
+[30 ns] info fast: pa6
+[70 ns] info slow: pa5
+[250 ms] info fast: pa6
+[500 ms] info fast: pa6
+[750 ms] info fast: pa6
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

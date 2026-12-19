@@ -1,0 +1,8 @@
+$ aether build ws-echo.ae && (build/ws-echo --for 2s & sleep 0.5; node client.mjs; wait)
+[146.485 us] info serve: listening on port 7008
+[931.42 ms] info serve: a client
+client got: hello
+[944.946 ms] info serve: text of 8 bytes
+client got: hi there
+[987.917 ms] info serve: closed
+client: closed

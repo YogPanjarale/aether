@@ -1,0 +1,17 @@
+// Passing the Pending write where a Durable one is needed is E1505.
+import io.fs
+
+fn acknowledge(d: fs.Durable) {
+    let end = d.end()
+    log.info("acknowledged up to byte {end}")
+}
+
+@profile(native)
+system Journal {
+    async task write {
+        let Ok(f) = fs.open("journal.log", fs.Access.Write).await else { return }
+        let Ok(p) = f.append_str("first\n").await else { return }
+        acknowledge(p)
+    }
+}
+//! check

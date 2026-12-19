@@ -1,0 +1,18 @@
+// Iterator chains: a source, adapters, and a consumer at the end.
+@profile(realtime)
+system Iters {
+    task t every 1 s {
+        let xs = [4, 8, 15, 16, 23, 42]
+        let big = xs.iter().filter(|x| x > 10).count()
+        let total = xs.iter().map(|x| x * 2).sum()
+        let top = xs.iter().max()
+        let threes = (0..20).filter(|i| i % 3 == 0).skip(1).take(3).sum()
+        let any_odd = xs.iter().any(|x| x % 2 == 1)
+        let first_big = xs.iter().position(|x| x > 15)
+        log.info("{big} {total} {top:?} {threes} {any_odd} {first_big:?}")
+        for (i, x) in xs.iter().enumerate().skip(4) {
+            log.info("xs[{i}] = {x}")
+        }
+    }
+}
+//! sim --for 1s

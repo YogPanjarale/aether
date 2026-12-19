@@ -1,0 +1,16 @@
+// A field that isn't an integer needs `as` and an integer wire type.
+// `on: Bool as UInt8` sends it as one byte.
+@ccsds(apid = 0x051, kind = telemetry)
+packet P {
+    on: Bool
+}
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        var buf: [UInt8; 16] = [0; 16]
+        let r = P { on: true }.encode(&var buf)
+        log.info("{r:?}")
+    }
+}
+//! check

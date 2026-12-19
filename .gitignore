@@ -11,3 +11,7 @@ Thumbs.db
 /hardware/shrike-backup/
 __pycache__/
 dist/out/
+
+# The course's PDFs and build files: made by course/src/build.py
+course/pdf/
+course/scratch/

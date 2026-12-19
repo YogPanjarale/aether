@@ -1,0 +1,10 @@
+// Str is a string literal: a pointer and a length. Escapes as in Char.
+@profile(realtime)
+system Strings {
+    task t every 1 s {
+        let name = "obc"
+        let quoted = "say \"hi\"\ttab"
+        log.info("{name} {name:?} {quoted}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,13 @@
+$ aether check header-struct.ae
+error[E0101]: expected end of line, found `:`
+ --> header-struct.ae:8:41
+  |
+8 |         state frame: Frame = Frame { len: 0 }
+  |                                         ^ expected end of line
+
+error[E0101]: expected a system item: `board`, `channel`, `pool`, `heap` or `task`, found `{`
+ --> header-struct.ae:9:5
+  |
+9 |     {
+  |     ^ expected a system item: `board`, `channel`, `pool`, `heap` or `task`
+(exit code 1)

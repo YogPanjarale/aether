@@ -1,0 +1,10 @@
+$ aether check slot-too-small.ae
+error[E0506]: `Big` is 32 bytes, more than `Slot<dyn Sensor, 16>` holds
+  --> slot-too-small.ae:15:48
+   |
+15 |         var s: Slot<dyn Sensor, 16> = Slot.new(Big { samples: [0; 8] })
+   |                                                ^^^^^^^^^^^^^^^^^^^^^^^ 32 bytes
+   |
+note: a slot keeps its value in place, so the value's type must fit in its 16 bytes
+help: make the slot bigger, as in `Slot<dyn Sensor, 32>`, or keep less in `Big`
+(exit code 1)

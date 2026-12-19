@@ -1,0 +1,6 @@
+$ aether sim --for 1s par-block.ae
+[100 ms] info t: 499999500000
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build par-block.ae
+$ build/par-block
+[8.235 ms] info t: 499999500000

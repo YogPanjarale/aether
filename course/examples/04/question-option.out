@@ -1,0 +1,3 @@
+$ aether sim --for 1s question-option.ae
+[730 ns] info t: Some(207) None
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

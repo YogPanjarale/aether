@@ -1,0 +1,14 @@
+// Exercise 2: js-quantity.ae fixed: a number in a unit we name.
+extern "js" {
+    fn show(millivolts: Float64) uses io
+}
+
+@profile(wasm_browser)
+system Page {
+    task t every 1 s {
+        let v = 3.3 V
+        show(v.value_in(mV) as Float64)
+    }
+}
+//! web
+//! $ node ex2-quantity.mjs

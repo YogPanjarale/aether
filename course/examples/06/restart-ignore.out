@@ -1,0 +1,16 @@
+$ aether sim --for 700ms restart-ignore.ae
+[120 ns] info keeps: n = 1
+[250 ns] info resets: n = 1
+[100 ms] info keeps: n = 2
+[100 ms] info resets: n = 2
+[200 ms] fault keeps: Tick.Third, ignored
+[200 ms] fault resets: Tick.Third, restarting
+[300 ms] info keeps: n = 4
+[300 ms] info resets: n = 1
+[400 ms] info keeps: n = 5
+[400 ms] info resets: n = 2
+[500 ms] fault keeps: Tick.Third, ignored
+[500 ms] fault resets: Tick.Third, restarting
+[600 ms] info keeps: n = 7
+[600 ms] info resets: n = 1
+[700 ms] finished · 0 deadline misses · 4 faults · 0 packets received · 0 writes refused as busy

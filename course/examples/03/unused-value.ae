@@ -1,0 +1,10 @@
+// A value that is computed and then ignored is E0206.
+fn double(x: Int32) -> Int32 { x * 2 }
+
+@profile(realtime)
+system Unused {
+    task t every 1 s {
+        double(21)
+    }
+}
+//! check

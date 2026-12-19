@@ -1,0 +1,22 @@
+// Exercise 1: two tasks, two pins: no conflict.
+import boards.SimSat
+
+@profile(realtime)
+system Blink {
+    board = SimSat.take()
+
+    task slow every 1 s
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+        log.info("pa5")
+    }
+
+    task fast every 250 ms
+        owns led = board.pins.pa6.into_output()
+    {
+        led.toggle()
+        log.info("pa6")
+    }
+}
+//! sim --for 1s

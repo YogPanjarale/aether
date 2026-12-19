@@ -1,0 +1,11 @@
+$ aether build web-async.ae
+$ ls build
+web-async.d.ts
+web-async.js
+web-async.wasm
+$ node run-page.mjs build/web-async.js 2000
+[1.923 ms] info listener: ping 1, total 1
+[537.951 ms] info listener: ping 2, total 3
+[1 s] info listener: ping 3, total 6
+[1.304 s] info listener: done; settled for 302.21 ms
+(stopped after 2000 ms)

@@ -1,0 +1,11 @@
+// The most negative value of each signed type can be written as a literal.
+@profile(realtime)
+system Minimum {
+    task t every 1 s {
+        let a: Int8 = -128
+        let b: Int16 = -32768
+        let c: Int32 = -2147483648
+        log.info("{a} {b} {c}")
+    }
+}
+//! sim --for 1s

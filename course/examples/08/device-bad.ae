@@ -1,0 +1,14 @@
+// Three layout mistakes in one device, each E0703: overlapping fields,
+// a register offset that isn't a multiple of its size, and a field past
+// the end of its register.
+device Adc {
+    reg SR @ 0x00: UInt32 read {
+        field eoc: Bool @ 1
+        field flags: UInt8 @ 0..4
+    }
+    reg CR @ 0x06: UInt32 read_write
+    reg DR @ 0x4C: UInt16 read {
+        field value: UInt16 @ 4..20
+    }
+}
+//! check

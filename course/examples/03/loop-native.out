@@ -1,0 +1,3 @@
+$ aether sim --for 1s loop-native.ae
+[80.001 ms] info t: first square over 50: 8 * 8
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

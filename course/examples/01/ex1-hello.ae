@@ -1,0 +1,8 @@
+// Exercise 1: hello.ae run for 2.5 s.
+@profile(realtime)
+system Hello {
+    task greet every 1 s {
+        log.info("hello from aether")
+    }
+}
+//! sim --for 2500ms

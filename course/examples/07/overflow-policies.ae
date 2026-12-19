@@ -1,0 +1,23 @@
+// Three overflow policies, with a consumer too slow for the producer:
+// drop_oldest keeps the newest four; reject hands the new item back.
+@profile(realtime)
+system Policies {
+    channel newest: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+    channel oldest: Channel<UInt32, capacity = 4, overflow = reject>
+
+    task produce every 100 ms
+        state n: UInt32 = 0
+    {
+        n += 1
+        newest.tx.send(n)
+        if let Err(Full(x)) = oldest.tx.send(n) {
+            log.warn("rejected {x}")
+        }
+    }
+
+    task consume every 1 s {
+        for x in newest.rx.drain() { log.info("newest {x}") }
+        for x in oldest.rx.drain() { log.info("oldest {x}") }
+    }
+}
+//! sim --for 1100ms

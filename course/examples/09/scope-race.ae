@@ -1,0 +1,13 @@
+// Two threads changing the same place race: E1502.
+@profile(native)
+system Scope {
+    async task t {
+        var count: Int64 = 0
+        thread.scope(|s| {
+            s.spawn(|| { count += 1 })
+            s.spawn(|| { count += 2 })
+        })
+        log.info("{count}")
+    }
+}
+//! check

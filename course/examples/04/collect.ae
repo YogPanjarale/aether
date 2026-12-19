@@ -1,0 +1,13 @@
+// `collect_bounded` gathers into a fixed-capacity Vec; `Err(Full(x))`
+// if an element doesn't fit.
+@profile(realtime)
+system Collect {
+    task t every 1 s {
+        let xs = [5, 12, 7, 30, 18, 2]
+        let big: Result<Vec<Int32, 4>, Full<Int32>> = xs.iter().filter(|x| x > 6).collect_bounded()
+        let tiny: Result<Vec<Int32, 2>, Full<Int32>> = xs.iter().filter(|x| x > 6).collect_bounded()
+        log.info("{big:?}")
+        log.info("{tiny:?}")
+    }
+}
+//! sim --for 1s

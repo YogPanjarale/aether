@@ -1,0 +1,9 @@
+$ aether check deadline-past-period.ae
+error[E0605]: task `t`'s deadline is longer than its period
+ --> deadline-past-period.ae:4:24
+  |
+4 |     task t every 10 ms deadline 20 ms {
+  |                        ^^^^^^^^^^^^^^ deadline 20 ms
+  |
+help: make the deadline at most 10 ms, the period
+(exit code 1)

@@ -1,0 +1,9 @@
+$ aether check effects.ae
+error[E0401]: public function `read_sum` performs effects not declared in its signature
+  --> effects.ae:12:8
+   |
+12 | pub fn read_sum(adc: &var Adc) -> Result<UInt16, AdcError> {
+   |        ^^^^^^^^ inferred: `uses hw, block(100 us)`
+   |
+help: add the effects to the signature: `pub fn read_sum(adc: &var Adc) -> Result<UInt16, AdcError> uses hw, block(100 us)`
+(exit code 1)

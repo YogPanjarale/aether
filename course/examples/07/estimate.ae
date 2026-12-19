@@ -1,0 +1,23 @@
+// A task without @wcet is estimated from a simulator run; the report
+// marks estimates with `~`.
+fn busy(n: UInt32) -> UInt32 {
+    var x: UInt32 = 0
+    for i in 0..n {
+        x = (x + i) % 1000
+    }
+    x
+}
+
+@profile(realtime)
+system Est {
+    @wcet(1 ms)
+    task known every 10 ms priority 2 {
+        log.info("known")
+    }
+
+    task guessed every 50 ms priority 1 {
+        let x = busy(300)
+        log.info("guessed {x}")
+    }
+}
+//! report schedule

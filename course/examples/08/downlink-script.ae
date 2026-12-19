@@ -1,0 +1,30 @@
+// The same program, run with a script: see script.sim.
+import boards.SimSat
+
+@ccsds(apid = 0x050, kind = telemetry)
+packet Beat {
+    count: UInt32
+    volts: Volt as UInt16 per 1 mV
+}
+
+@profile(realtime)
+system Downlink {
+    board = SimSat.take()
+
+    task send every 250 ms
+        owns uart = board.uart1
+        owns adc = board.adc1
+        state count: UInt32 = 0
+    {
+        count += 1
+        let raw = adc.read(0).unwrap_or(0)
+        let p = Beat { count, volts: Volt.from_counts(raw, full_scale: 3.3 V, bits: 12) }
+        var buf: [UInt8; 16] = [0; 16]
+        if let Ok(n) = p.encode(&var buf) {
+            if let Err(e) = uart.write(&buf[0..n]) {
+                log.warn("write failed: {e:?}")
+            }
+        }
+    }
+}
+//! sim --for 2s --script script.sim

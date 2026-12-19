@@ -1,0 +1,12 @@
+// Exercise 1: the power a 5 V rail draws at 120 mA, in milliwatts.
+@profile(realtime)
+system Rail {
+    task t every 1 s {
+        let v = 5 V
+        let i = 120 mA
+        let p = v * i
+        let mw = p.value_in(mW)
+        log.info("{p} = {mw} mW")
+    }
+}
+//! sim --for 1s

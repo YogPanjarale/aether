@@ -1,0 +1,153 @@
+// The ground dashboard: housekeeping packets from the simulated satellite,
+// over the simulator's WebSocket bridge (`aether sim --bridge 8090` in
+// `examples/obc`), decoded with the satellite's own `Housekeeping`
+// definition and shown on the page. It sends commands back the same way:
+// the satellite's own `SetMode`, which the bridge sends up its uplink. The
+// bridge also sends the satellite's log and fault lines, as text; the page
+// shows the last few, so a command's `command: mode Safe` confirms it.
+
+import net.ws
+import web.dom
+import obc.telemetry.{Housekeeping}
+import obc.commands.{SetMode}
+import obc.types.{Mode}
+
+@fault
+enum DashboardFault {
+    MissingElement
+}
+
+// The elements the packets fill in.
+struct Panel {
+    status: dom.Element
+    op_mode: dom.Element
+    temp: dom.Element
+    battery: dom.Element
+    samples: dom.Element
+    faults: dom.Element
+    packets: dom.Element
+    rejected: dom.Element
+    log: dom.Element
+}
+
+/// How many of the satellite's lines the page keeps.
+const LOG_LINES: Size = 5
+
+fn find(selector: Str) -> dom.Element {
+    dom.query(selector).or_raise(DashboardFault.MissingElement)
+}
+
+fn show(panel: &Panel, h: &Housekeeping) {
+    match h.op_mode {
+        Mode.Nominal => panel.op_mode.set_text("Nominal"),
+        Mode.Safe => panel.op_mode.set_text("Safe"),
+    }
+    panel.op_mode.set_class("safe", h.op_mode == Mode.Safe)
+    panel.temp.set_number(h.temp.value_in(degC) as Float64, 2)
+    panel.battery.set_number(h.battery.value_in(V) as Float64, 3)
+    panel.samples.set_int(h.samples as Int64)
+    panel.faults.set_int(h.faults as Int64)
+    panel.faults.set_class("bad", h.faults > 0)
+}
+
+@profile(wasm_browser)
+system Dashboard {
+    // Each new connection, for `commands` to send on.
+    channel sockets: Channel<ws.Socket, capacity = 1, overflow = drop_oldest>
+
+    async task ground on fault restart {
+        let panel = Panel {
+            status: find("#status"),
+            op_mode: find("#mode"),
+            temp: find("#temp"),
+            battery: find("#battery"),
+            samples: find("#samples"),
+            faults: find("#faults"),
+            packets: find("#packets"),
+            rejected: find("#rejected"),
+            log: find("#log"),
+        }
+        // Lines from the bridge are up to 256 bytes.
+        var buf: [UInt8; 256] = [0; 256]
+        // The lines shown, oldest replaced first.
+        var lines: [dom.Element?; LOG_LINES] = [None; LOG_LINES]
+        var next: Size = 0
+        var packets: Int64 = 0
+        var rejected: Int64 = 0
+        loop {
+            panel.status.set_text("connecting")
+            match ws.connect("ws://127.0.0.1:8090/").await {
+                Ok(socket) => {
+                    panel.status.set_text("connected")
+                    sockets.tx.send(socket)
+                    var open = true
+                    while open {
+                        match socket.recv(&var buf).await {
+                            .Binary(n) => {
+                                // Checks the header, the length and the CRC.
+                                match Housekeeping.decode(&buf[0..n as Size]) {
+                                    Ok(h) => {
+                                        show(&panel, &h)
+                                        packets += 1
+                                        panel.packets.set_int(packets)
+                                    }
+                                    Err(_) => {
+                                        rejected += 1
+                                        panel.rejected.set_int(rejected)
+                                    }
+                                }
+                            }
+                            .TooBig(_) => {
+                                rejected += 1
+                                panel.rejected.set_int(rejected)
+                            }
+                            .Text(n) => {
+                                let line = dom.create("li")
+                                line.set_text_utf8(&buf[0..n as Size])
+                                panel.log.append(line)
+                                if let Some(old) = lines[next] { old.remove() }
+                                lines[next] = Some(line)
+                                next = (next + 1) % LOG_LINES
+                            }
+                            .Closed => {
+                                open = false
+                            }
+                        }
+                    }
+                    panel.status.set_text("disconnected")
+                }
+                Err(_) => panel.status.set_text("no simulator")
+            }
+            sleep(1 s).await
+        }
+    }
+
+    // The Send button: encodes a `SetMode` with the chosen mode and sends
+    // it on the latest connection.
+    async task commands on fault restart {
+        let send = find("#send")
+        let choice = find("#command")
+        let sent = find("#sent")
+        var socket: ws.Socket? = None
+        var buf: [UInt8; 16] = [0; 16]
+        loop {
+            send.next_event(.Click).await
+            for s in sockets.rx.drain() { socket = Some(s) }
+            // The options' values are the modes' discriminants.
+            let op_mode = if choice.value_number() == 2.0 { Mode.Safe } else { Mode.Nominal }
+            let command = SetMode { op_mode }
+            let Ok(n) = command.encode(&var buf) else { continue }
+            let Some(s) = socket else {
+                sent.set_text("not sent: no simulator")
+                continue
+            }
+            match s.send_binary(&buf[0..n]) {
+                Ok(()) => match op_mode {
+                    Mode.Nominal => sent.set_text("sent: Nominal"),
+                    Mode.Safe => sent.set_text("sent: Safe"),
+                },
+                Err(_) => sent.set_text("not sent: no simulator"),
+            }
+        }
+    }
+}

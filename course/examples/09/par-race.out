@@ -1,0 +1,11 @@
+$ aether check par-race.ae
+error[E1502]: `sum` is mutated from several threads at once
+ --> par-race.ae:7:13
+  |
+6 |         par for i in 0..100 {
+  |         ------- body runs on many threads
+7 |             sum += i
+  |             ^^^ needs `&var sum`, which only one thread may hold
+  |
+help: go over `&var` of the collection to change one element per thread, or give each thread its own value and combine them after `par`
+(exit code 1)

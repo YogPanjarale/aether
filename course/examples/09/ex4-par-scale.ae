@@ -1,0 +1,15 @@
+// Exercise 4: scale readings on several threads, then sum them on one.
+@profile(native)
+system Scale {
+    async task t {
+        var readings: [UInt32; 8] = [3, 1, 4, 1, 5, 9, 2, 6]
+        par for r in &var readings {
+            *r = *r * 100
+        }
+        var total: UInt32 = 0
+        for r in readings { total += r }
+        log.info("{readings:?} total {total}")
+    }
+}
+//! sim --for 1s
+//! native

@@ -1,0 +1,14 @@
+// Exercise 1: borrow-conflict.ae fixed with an inner block.
+@profile(realtime)
+system Borrows {
+    task t every 1 s {
+        var xs = [1, 2, 3]
+        {
+            let view = &xs
+            log.info("before {view:?}")
+        }
+        xs[0] = 10
+        log.info("after {xs:?}")
+    }
+}
+//! sim --for 1s

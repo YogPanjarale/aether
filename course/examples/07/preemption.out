@@ -1,0 +1,18 @@
+$ aether sim --for 6ms --trace preemption.ae
+[0] trace fast: start
+[10 ns] info fast: fast
+[20 ns] trace fast: end, response 20 ns
+[20 ns] trace slow: start, 20 ns after its release
+[2 ms] trace slow: preempted
+[2 ms] trace fast: start
+[2 ms] info fast: fast
+[2 ms] trace fast: end, response 20 ns
+[2 ms] trace slow: resumed
+[4 ms] trace slow: preempted
+[4 ms] trace fast: start, 60 ns after its release
+[4 ms] info fast: fast
+[4 ms] trace fast: end, response 80 ns
+[4 ms] trace slow: resumed
+[4.2 ms] info slow: slow done 0
+[4.2 ms] trace slow: end, response 4.2 ms
+[6 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

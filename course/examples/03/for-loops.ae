@@ -1,0 +1,24 @@
+// `for` over ranges (`..` excludes the end, `..=` includes it), arrays,
+// and borrowed arrays; with `continue` and `break`.
+@profile(realtime)
+system Loops {
+    task t every 1 s {
+        var sum = 0
+        for i in 0..5 {
+            sum += i
+        }
+        var odd = 0
+        for i in 1..=9 {
+            if i % 2 == 0 { continue }
+            if i > 7 { break }
+            odd += i
+        }
+        let xs = [3, 1, 4, 1, 5]
+        var big = 0
+        for x in &xs {
+            if *x > 2 { big += 1 }
+        }
+        log.info("sum {sum}, odd {odd}, big {big}")
+    }
+}
+//! sim --for 1s

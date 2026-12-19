@@ -1,0 +1,12 @@
+// The memory report lists each heap with its limit and policy.
+@profile(native)
+system Heaps {
+    heap main: Heap<limit = 64 MiB, exhausted = raise>
+    heap cache: Heap<limit = 512 KiB, exhausted = error>
+    channel jobs: Channel<UInt32, capacity = 64, overflow = reject>
+
+    task t every 1 s {
+        log.info("tick")
+    }
+}
+//! report memory

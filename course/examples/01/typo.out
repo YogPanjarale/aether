@@ -1,0 +1,9 @@
+$ aether check typo.ae
+error[E0111]: cannot find `totl` in this scope
+ --> typo.ae:7:9
+  |
+7 |         totl += 1
+  |         ^^^^ not found
+  |
+help: a similar name exists: `total`
+(exit code 1)

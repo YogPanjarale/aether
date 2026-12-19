@@ -1,0 +1,23 @@
+// `match` on integers: literals, ranges, alternatives, guards, and `_`.
+fn classify(code: UInt16) -> Str {
+    match code {
+        0 => "ok",
+        1 | 2 | 3 => "retry",
+        100..=199 => "warning",
+        c if c >= 500 => "fatal",
+        _ => "other",
+    }
+}
+
+@profile(realtime)
+system Codes {
+    task t every 1 s {
+        let a = classify(0)
+        let b = classify(2)
+        let c = classify(150)
+        let d = classify(503)
+        let e = classify(42)
+        log.info("{a} {b} {c} {d} {e}")
+    }
+}
+//! sim --for 1s

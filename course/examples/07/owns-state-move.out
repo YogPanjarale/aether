@@ -1,0 +1,10 @@
+$ aether check owns-state-move.ae
+error[E0306]: cannot move `frame` out of the task
+  --> owns-state-move.ae:15:25
+   |
+15 |         let n = consume(frame)
+   |                         ^^^^^ moves a `Frame`
+   |
+note: `state` values stay with the task between activations
+help: borrow it with `&` or `&var` instead
+(exit code 1)

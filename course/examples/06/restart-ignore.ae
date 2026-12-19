@@ -1,0 +1,29 @@
+// `restart` resets the task's state; `ignore` keeps it.
+@fault
+enum Tick { Third }
+
+fn every_third(n: UInt32) uses raise(Tick) {
+    if n % 3 == 0 { raise Tick.Third }
+}
+
+@profile(realtime)
+system Policies {
+    task keeps every 100 ms
+        state n: UInt32 = 0
+        on fault ignore
+    {
+        n += 1
+        every_third(n)
+        log.info("n = {n}")
+    }
+
+    task resets every 100 ms
+        state n: UInt32 = 0
+        on fault restart
+    {
+        n += 1
+        every_third(n)
+        log.info("n = {n}")
+    }
+}
+//! sim --for 700ms

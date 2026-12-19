@@ -1,0 +1,10 @@
+// A misspelt name: E0111, with a suggestion.
+@profile(realtime)
+system Typo {
+    task count every 1 s
+        state total: UInt32 = 0
+    {
+        totl += 1
+    }
+}
+//! check

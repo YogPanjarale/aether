@@ -1,0 +1,15 @@
+// Exercise 2: a 12-bit ADC reading (0..=4095) as a Percent.
+type Percent = UInt8 range 0..=100
+
+@profile(realtime)
+system Fill {
+    task t every 1 s
+        state raw: UInt16 = 3000
+    {
+        let scaled = raw / 41
+        let p = Percent.clamp(scaled)
+        let exact = Percent.try_from(scaled)
+        log.info("{scaled} {p} {exact:?}")
+    }
+}
+//! sim --for 1s

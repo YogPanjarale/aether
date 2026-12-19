@@ -1,0 +1,7 @@
+$ aether sim --for 1s --script uplink.sim uplink.ae
+[300 ms] ground uart2: sent Speed seq=0 rpm=1200
+[400 ms] info listen: command: rpm 1200
+[700 ms] ground uart2: sent Speed seq=1 rpm=900
+[800 ms] info listen: command: rpm 900
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+expect line 4: met at 800 ms

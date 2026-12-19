@@ -1,0 +1,14 @@
+// `import units` loads units.ae beside this file; `import units.{X}`
+// brings items in by name.
+import units
+import units.{BOILING}
+
+@profile(realtime)
+system Modules {
+    task t every 1 s {
+        let f = units.to_fahrenheit(BOILING)
+        let body = units.to_fahrenheit(37.0 degC)
+        log.info("{f} {body}")
+    }
+}
+//! sim --for 1s

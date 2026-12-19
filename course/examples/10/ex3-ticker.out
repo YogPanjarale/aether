@@ -1,0 +1,11 @@
+$ aether build ex3-ticker.ae
+$ ls build
+ex3-ticker.d.ts
+ex3-ticker.js
+ex3-ticker.wasm
+$ node run-page.mjs build/ex3-ticker.js 1600
+[603.95 us] info tick: tick 1
+[251.638 ms] info tick: tick 2
+[511.244 ms] info tick: tick 3
+[773.785 ms] info tick: tick 4
+(stopped after 1600 ms)

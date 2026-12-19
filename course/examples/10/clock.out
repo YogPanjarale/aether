@@ -1,0 +1,13 @@
+$ aether build clock.ae
+$ ls build
+clock.d.ts
+clock.js
+clock.wasm
+$ node run-page.mjs build/clock.js 3500
+[952.183 us] info count: 1 s
+[1.017 s] info count: 2 s
+[1.018 s] info report: 2 ticks so far
+[2.016 s] info count: 3 s
+[3.016 s] info count: 4 s
+[3.017 s] info report: 4 ticks so far
+(stopped after 3500 ms)

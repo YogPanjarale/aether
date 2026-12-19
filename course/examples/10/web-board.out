@@ -1,0 +1,10 @@
+$ aether check web-board.ae
+error[E0110]: module `boards.SimSat` is not available in profile `wasm-browser`
+ --> web-board.ae:2:8
+  |
+2 | import boards.SimSat
+  |        ^^^^^^^^^^^^^ requires profile `realtime`
+  |
+note: a web page has no hardware
+help: share the portable code (types, packets, unit conversions) in a module both programs import
+(exit code 1)

@@ -1,0 +1,9 @@
+$ aether check undeclared-alloc.ae
+error[E0401]: public function `record` performs effects not declared in its signature
+ --> undeclared-alloc.ae:7:8
+  |
+7 | pub fn record(xs: &var List<UInt32, in main>, x: UInt32) {
+  |        ^^^^^^ inferred: `uses alloc(main)`
+  |
+help: add the effects to the signature: `pub fn record(xs: &var List<UInt32, in main>, x: UInt32) uses alloc(main)`
+(exit code 1)

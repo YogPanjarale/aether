@@ -1,0 +1,6 @@
+$ aether build spawn.ae && (build/spawn --for 2s & sleep 0.4; (printf 'one\n'; sleep 1.2) | nc -q 1 127.0.0.1 17008 & sleep 0.2; (printf 'two\n'; sleep 1) | nc -q 1 127.0.0.1 17008 & sleep 0.2; printf 'three\n' | nc -q 1 127.0.0.1 17008; wait)
+[395.733 ms] info serve: serving 1 connections
+one
+[605.421 ms] info serve: serving 2 connections
+two
+[820.208 ms] warn serve: too many connections; closing one

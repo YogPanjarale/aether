@@ -1,0 +1,9 @@
+$ aether check spawn-value.ae
+error[E0213]: a spawned call can't return a value, and this one returns `UInt32`
+  --> spawn-value.ae:12:29
+   |
+12 |         let _ = group.spawn(work(3))
+   |                             ^^^^^^^ returns a value
+   |
+note: nothing waits for a spawned task, so nothing could read its result
+(exit code 1)

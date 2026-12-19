@@ -1,0 +1,15 @@
+// Passing a non-Copy value to a function moves it into the function.
+@derive(Debug)
+struct Frame { bytes: [UInt8; 4]; len: Size }
+
+fn consume(f: Frame) -> Size { f.len }
+
+@profile(realtime)
+system Moves {
+    task t every 1 s {
+        let f = Frame { bytes: [1, 2, 3, 4], len: 4 }
+        let n = consume(f)
+        let m = consume(f)
+    }
+}
+//! check

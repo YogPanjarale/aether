@@ -1,0 +1,4 @@
+$ aether report assumptions assumptions-none.ae
+Assumptions · system Plain · profile realtime
+
+  none: nothing is taken on trust

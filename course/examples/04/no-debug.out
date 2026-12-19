@@ -1,0 +1,9 @@
+$ aether check no-debug.ae
+error[E0201]: `{r:?}` needs `Reading` to be `Debug`
+  --> no-debug.ae:11:20
+   |
+11 |         log.info("{r:?}")
+   |                    ^ `Reading` is not `Debug`
+   |
+help: add `@derive(Debug)` to `Reading`
+(exit code 1)

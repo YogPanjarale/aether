@@ -1,0 +1,31 @@
+// A CCSDS packet: fields with wire types and scales. `encode` writes the
+// header, the fields and a CRC.
+@repr(UInt8)
+@derive(Copy, Eq, Debug)
+enum Mode { Nominal = 1; Safe = 2 }
+
+@ccsds(apid = 0x042, kind = telemetry)
+packet Housekeeping {
+    op_mode: Mode as UInt8
+    temp: Celsius as Int16 per 0.01 degC
+    battery: Volt as UInt16 per 1 mV
+    samples: UInt8
+    faults: UInt16
+}
+
+@profile(realtime)
+system Packets {
+    task t every 1 s on fault ignore {
+        let hk = Housekeeping { op_mode: Mode.Nominal, temp: 21.48 degC, battery: 3.95 V, samples: 10, faults: 0 }
+        var buf: [UInt8; 16] = [0; 16]
+        let n = hk.encode(&var buf).or_raise(PacketFault.Encode)
+        let data = Housekeeping.DATA_SIZE
+        let wire = Housekeeping.WIRE_SIZE
+        log.info("{n} bytes ({data} of data, {wire} on the wire)")
+        log.info("{buf:?}")
+    }
+}
+
+@fault
+enum PacketFault { Encode }
+//! sim --for 2s

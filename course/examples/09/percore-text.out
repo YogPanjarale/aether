@@ -1,0 +1,10 @@
+$ aether check percore-text.ae
+error[E0407]: a channel between cores can't carry a `Text`, and its items are `Text<in main>`
+ --> percore-text.ae:6:13
+  |
+6 |     channel lines: PerCore<Channel<Text<in main>, capacity = 4, overflow = reject>>
+  |             ^^^^^ a `PerCore` channel
+  |
+note: each core is a process of its own: an item is copied to the other core, where an address in it would mean nothing
+help: send plain data: numbers, `Bool`s, arrays, and structs and enums of them
+(exit code 1)

@@ -1,0 +1,14 @@
+// More work than time: the response passes the period before settling.
+@profile(realtime)
+system Over {
+    @wcet(3 ms)
+    task a every 5 ms priority 2 {
+        log.info("a")
+    }
+
+    @wcet(3 ms)
+    task b every 6 ms priority 1 {
+        log.info("b")
+    }
+}
+//! check

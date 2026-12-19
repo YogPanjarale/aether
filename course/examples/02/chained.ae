@@ -1,0 +1,9 @@
+// Comparisons don't chain.
+@profile(realtime)
+system Chained {
+    task t every 1 s {
+        let x = 5
+        let inside = 0 < x < 10
+    }
+}
+//! check

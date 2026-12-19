@@ -1,0 +1,15 @@
+// Moving a value declared outside a loop fails on the second iteration.
+struct Frame { len: Size }
+
+fn consume(f: Frame) -> Size { f.len }
+
+@profile(realtime)
+system Moves {
+    task t every 1 s {
+        let f = Frame { len: 4 }
+        for i in 0..3 {
+            let n = consume(f)
+        }
+    }
+}
+//! check

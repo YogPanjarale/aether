@@ -1,0 +1,12 @@
+// A quantity can't cross to JavaScript: its unit would be lost.
+extern "js" {
+    fn show(v: Volt) uses io
+}
+
+@profile(wasm_browser)
+system Page {
+    task t every 1 s {
+        show(3.3 V)
+    }
+}
+//! check

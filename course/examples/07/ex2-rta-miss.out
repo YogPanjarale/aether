@@ -1,0 +1,13 @@
+$ aether check ex2-rta-miss.ae
+error[E0603]: task `c` can miss its deadline
+  --> ex2-rta-miss.ae:15:24
+   |
+15 |     task c every 30 ms deadline 9 ms priority 1 {
+   |                        ^^^^^^^^^^^^^ deadline 9 ms
+   |
+note: worst-case response time is 10 ms:
+        own execution   5 ms  (@wcet, ex2-rta-miss.ae:14)
+        interference a  2 ms  (higher priority, 1 release)
+        interference b  3 ms  (higher priority, 1 release)
+help: relax the deadline to at least 10 ms, or reduce the execution time of `c` or of higher-priority tasks
+(exit code 1)

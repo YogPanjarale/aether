@@ -1,0 +1,8 @@
+/// Conversions shared by the program. Only `pub` items can be imported.
+pub fn to_fahrenheit(c: Celsius) -> Float32 {
+    (c - 0.0 degC).value_in(K) * 1.8 + 32.0
+}
+
+pub const BOILING: Celsius = 100.0 degC
+
+fn helper() -> Int32 { 7 }

@@ -1,0 +1,26 @@
+// A borrow `&x` lends the value for the call; the caller keeps it.
+// `&var x` lends it to be changed.
+struct Frame { bytes: [UInt8; 4]; len: Size }
+
+fn total(f: &Frame) -> UInt32 {
+    var sum: UInt32 = 0
+    for i in 0..f.len { sum += f.bytes[i] as UInt32 }
+    sum
+}
+
+fn clear(f: &var Frame) {
+    f.len = 0
+}
+
+@profile(realtime)
+system Borrows {
+    task t every 1 s {
+        var f = Frame { bytes: [1, 2, 3, 4], len: 4 }
+        let a = total(&f)
+        let b = total(&f)
+        clear(&var f)
+        let c = total(&f)
+        log.info("{a} {b} {c}")
+    }
+}
+//! sim --for 1s

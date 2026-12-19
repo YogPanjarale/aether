@@ -1,0 +1,9 @@
+$ aether check unused-value.ae
+error[E0206]: unused value of type `Int32`
+ --> unused-value.ae:7:9
+  |
+7 |         double(21)
+  |         ^^^^^^^^^^ this value is never used
+  |
+help: use it, or discard it explicitly with `let _ = ...`
+(exit code 1)

@@ -1,0 +1,8 @@
+// Async tasks aren't part of the real-time profile.
+@profile(realtime)
+system Rt {
+    async task a {
+        sleep(10 ms).await
+    }
+}
+//! check

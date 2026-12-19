@@ -1,0 +1,16 @@
+// Integers are never fully covered by literals and ranges: add `_`.
+fn classify(code: UInt8) -> Str {
+    match code {
+        0 => "ok",
+        1..=255 => "error",
+    }
+}
+
+@profile(realtime)
+system Codes {
+    task t every 1 s {
+        let a = classify(0)
+        log.info("{a}")
+    }
+}
+//! check

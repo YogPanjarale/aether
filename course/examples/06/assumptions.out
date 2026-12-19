@@ -1,0 +1,11 @@
+$ aether report assumptions assumptions.ae
+Assumptions · system Journal · profile native
+
+  durability by policy (`fs.Durable.by_policy`): writes counted as durable without a sync
+    assumptions.ae:21:21  acknowledge(fs.Durable.by_policy(p2, fs.Policy.Expendable))
+
+  1 assumption
+$ aether sim --for 1s assumptions.ae
+[870 ns] info write: acknowledged up to byte 6, synced true
+[1.38 us] info write: acknowledged up to byte 13, synced false
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

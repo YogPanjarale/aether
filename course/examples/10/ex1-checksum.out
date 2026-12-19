@@ -1,0 +1,9 @@
+$ aether build ex1-checksum.ae
+$ ls build
+ex1-checksum.d.ts
+ex1-checksum.js
+ex1-checksum.wasm
+$ node ex1-checksum.mjs
+[544.886 us] info idle: ready
+checksum("hello") = 532
+checksum([255, 255, 2]) = 512

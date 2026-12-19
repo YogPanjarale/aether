@@ -1,0 +1,8 @@
+# Drive the ADC and the link, and check what happens.
+at 0 s       adc1.ch0 = 3.0 V
+at 600 ms    adc1.ch0 ramp to 1.0 V over 1 s
+at 1100 ms   uart1 disconnect
+at 1300 ms   uart1 reconnect
+expect by 1 s    frames 2
+expect never     fault
+expect by 2 s    log "write failed"

@@ -1,0 +1,27 @@
+// A web page's program: tasks run on the browser's event loop.
+@derive(Copy, Debug)
+struct Tick {
+    seconds: UInt32
+}
+
+@profile(wasm_browser)
+system Clock {
+    channel ticks: Channel<Tick, capacity = 4, overflow = drop_oldest>
+
+    task count every 1 s
+        state seconds: UInt32 = 0
+    {
+        seconds += 1
+        log.info("{seconds} s")
+        if seconds % 2 == 0 {
+            ticks.tx.send(Tick { seconds })
+        }
+    }
+
+    task report on ticks.rx min_interval 1 s {
+        let t = ticks.rx.take()
+        log.info("{t.seconds} ticks so far")
+    }
+}
+//! web
+//! $ node run-page.mjs build/clock.js 3500

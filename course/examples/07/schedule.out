@@ -1,0 +1,14 @@
+$ aether report schedule schedule.ae
+Schedule report · system Three · profile realtime
+
+  task    prio  period  deadline  wcet  blocking  response  slack
+  fast    3     5 ms    5 ms      1 ms  0         1 ms      4 ms
+  middle  2     10 ms   10 ms     2 ms  0         3 ms      7 ms
+  slow    1     20 ms   20 ms     4 ms  0         8 ms      12 ms
+
+  utilisation 60.0 % · all deadlines met
+
+  assumptions (3):
+    fast    @wcet(1 ms)  schedule.ae:5
+    middle  @wcet(2 ms)  schedule.ae:10
+    slow    @wcet(4 ms)  schedule.ae:15

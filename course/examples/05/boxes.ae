@@ -1,0 +1,35 @@
+// Box<dyn Trait, in h> owns a value of any type with the trait, in a
+// heap; a List of them holds different shapes.
+@default_alloc(main)
+
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Square { side: Int32 }
+struct Rect { w: Int32; h: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+}
+
+impl Shape for Rect {
+    fn area(&self) -> Int32 { self.w * self.h }
+}
+
+@profile(native)
+system Boxes {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+
+    async task t {
+        var all: List<Box<dyn Shape>> = List.new()
+        all.push(Box.new(Square { side: 3 }))
+        all.push(Box.new(Rect { w: 2, h: 5 }))
+        var total = 0
+        for s in &all {
+            total += s.area()
+        }
+        log.info("total area {total}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,25 @@
+import types.{Reading}
+import boards.SimSat.{Adc, AdcError}
+
+const THERMISTOR_CH: UInt8 = 1
+const BATTERY_CH: UInt8 = 0
+
+/// Reads one ADC channel and converts it to volts.
+fn read_volts(adc: &var Adc, ch: UInt8 range 0..19) -> Result<Volt, AdcError>
+    uses hw, block(50 us)
+{
+    let raw = adc.read(ch)?
+    Ok(Volt.from_counts(raw, full_scale: 3.3 V, bits: 12))
+}
+
+/// Converts the thermistor divider voltage to a temperature.
+fn to_celsius(v: Volt) -> Celsius {
+    // linearised around 25 °C for the demo thermistor
+    25.0 degC + (v - 1.65 V) / 0.01 V * 1.0 K
+}
+
+pub fn read(adc: &var Adc) -> Result<Reading, AdcError> uses hw, block(100 us) {
+    let t = read_volts(adc, THERMISTOR_CH)?
+    let b = read_volts(adc, BATTERY_CH)? * 2.0      // 1:2 divider on the battery line
+    Ok(Reading { temp: to_celsius(t), battery: b, taken_at: clock.now() })
+}

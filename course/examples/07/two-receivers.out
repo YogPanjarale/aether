@@ -1,0 +1,12 @@
+$ aether check two-receivers.ae
+error[E0601]: channel endpoint `nums.rx` is used by two tasks
+  --> two-receivers.ae:15:18
+   |
+11 |         for x in nums.rx.drain() { log.info("a {x}") }
+   |                  ------- used by task `a`
+...
+15 |         for x in nums.rx.drain() { log.info("b {x}") }
+   |                  ^^^^^^^ also used by task `b`
+   |
+help: only one task can receive from a channel; give each task its own channel
+(exit code 1)

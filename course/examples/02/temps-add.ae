@@ -1,0 +1,10 @@
+// Two absolute temperatures can't be added.
+@profile(realtime)
+system Temps {
+    task t every 1 s {
+        let a = 18.5 degC
+        let b = 24.0 degC
+        let mean = (a + b) / 2.0
+    }
+}
+//! check

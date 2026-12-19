@@ -1,0 +1,22 @@
+// A heap is declared in the system with a limit and a policy. A List
+// grows in it; `in main` says which heap.
+@profile(native)
+system Lists {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+
+    async task t {
+        var xs: List<UInt32, in main> = List.new()
+        for i in 0..10 {
+            xs.push(i * i)
+        }
+        let n = xs.len()
+        let last = xs.pop()
+        let third = xs.get(3)
+        xs[0] = 99
+        var sum: UInt32 = 0
+        for x in &xs { sum += *x }
+        log.info("len {n}, popped {last:?}, xs[3] {third:?}, sum {sum}")
+    }
+}
+//! sim --for 1s
+//! native --for 100ms

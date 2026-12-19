@@ -1,0 +1,67 @@
+// Preemption and deadlines on the board. Watch it with `aether monitor`.
+//
+// - `beat` runs every 10 ms at the highest priority and measures how late
+//   it starts. Every second it logs the worst lateness, and the LED
+//   changes.
+// - `crunch` keeps the processor busy for 300 ms of every second at the
+//   lowest priority. `beat` preempts it, so its lateness stays small.
+// - `overrun` is meant to run for 100 ms but its deadline is 50 ms: it
+//   raises `TimingFault` at the loop iteration after its deadline, and
+//   restarts.
+import boards.ShrikeLite
+
+@profile(realtime)
+system Preemption {
+    board = ShrikeLite.take()
+
+    task beat every 10 ms deadline 2 ms priority 3
+        owns led = board.pins.gpio4.into_output()
+        state count: UInt32 = 0
+        state first: Option<Instant> = None
+        state expected: Duration = 0 ms
+        state worst: Duration = 0 ms
+    {
+        // Lateness relative to the first activation, which is released at 0.
+        let now = clock.now()
+        let start = match first {
+            Some(t) => t,
+            None => {
+                first = Some(now)
+                now
+            }
+        }
+        let late = now - start - expected
+        expected += 10 ms
+        if late > worst {
+            worst = late
+        }
+        count += 1
+        if count % 100 == 0 {
+            led.toggle()
+            log.info("beat {count}: started at most {worst} after its release")
+            worst = 0 ms
+        }
+    }
+
+    task crunch every 1 s deadline 500 ms priority 1
+        state rounds: UInt32 = 0
+    {
+        let start = clock.now()
+        var spins: UInt32 = 0
+        while clock.now() - start < 300 ms bound 10000000 {
+            spins += 1
+        }
+        rounds += 1
+        let took = clock.now() - start
+        log.info("crunch {rounds}: {spins} loop iterations in {took}")
+    }
+
+    task overrun every 2 s deadline 50 ms priority 2
+        on fault restart
+    {
+        let start = clock.now()
+        while clock.now() - start < 100 ms bound 10000000 {
+        }
+        log.info("overrun finished in time, which it shouldn't")
+    }
+}

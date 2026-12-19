@@ -1,0 +1,10 @@
+// An iterator lives only in its chain: it can't be kept in a binding.
+@profile(realtime)
+system Iters {
+    task t every 1 s {
+        let xs = [1, 2, 3]
+        let evens = xs.iter().filter(|x| x % 2 == 0)
+        let n = evens.count()
+    }
+}
+//! check

@@ -1,0 +1,12 @@
+$ aether check owned-twice.ae
+error[E0702]: peripheral `board.pins.pa5` is already owned
+  --> owned-twice.ae:15:20
+   |
+ 9 |         owns led = board.pins.pa5.into_output()
+   |                    -------------- first taken by task `slow`
+...
+15 |         owns led = board.pins.pa5.into_output()
+   |                    ^^^^^^^^^^^^^^ taken again by task `fast`
+   |
+help: give the pin to one task, and send that task commands through a channel
+(exit code 1)

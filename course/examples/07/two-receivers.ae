@@ -1,0 +1,18 @@
+// Each endpoint belongs to one task: two tasks can't both receive.
+@profile(realtime)
+system Pipe {
+    channel nums: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    task produce every 100 ms {
+        nums.tx.send(1)
+    }
+
+    task a every 100 ms {
+        for x in nums.rx.drain() { log.info("a {x}") }
+    }
+
+    task b every 100 ms {
+        for x in nums.rx.drain() { log.info("b {x}") }
+    }
+}
+//! check

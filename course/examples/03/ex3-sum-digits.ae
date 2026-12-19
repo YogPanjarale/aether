@@ -1,0 +1,20 @@
+// Exercise 3: the sum of the digits of a UInt32, with `while ... bound`.
+fn digit_sum(n: UInt32) -> UInt32 {
+    var rest = n
+    var sum: UInt32 = 0
+    let _ = while rest > 0 bound 10 {
+        sum += rest % 10
+        rest /= 10
+    }
+    sum
+}
+
+@profile(realtime)
+system Digits {
+    task t every 1 s {
+        let a = digit_sum(4095)
+        let b = digit_sum(4294967295)
+        log.info("{a} {b}")
+    }
+}
+//! sim --for 1s

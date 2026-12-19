@@ -1,0 +1,21 @@
+// Circle has no `impl Shape`, so it can't be passed to `total`.
+trait Shape {
+    fn area(&self) -> Int32
+}
+
+struct Circle { r: Int32 }
+
+fn total<T: Shape>(xs: &[T]) -> Int32 {
+    var sum = 0
+    for x in xs { sum += x.area() }
+    sum
+}
+
+@profile(realtime)
+system Shapes {
+    task t every 1 s {
+        let circles = [Circle { r: 1 }]
+        let a = total(&circles)
+    }
+}
+//! check

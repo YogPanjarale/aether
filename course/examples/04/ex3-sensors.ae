@@ -1,0 +1,36 @@
+// Exercise 3: a trait with a default method, and a generic function
+// bounded by it.
+trait Sensor {
+    fn raw(&self) -> Int32
+    fn scaled(&self) -> Int32 { self.raw() * 10 }
+}
+
+struct Fixed { value: Int32 }
+struct Offset { value: Int32; offset: Int32 }
+
+impl Sensor for Fixed {
+    fn raw(&self) -> Int32 { self.value }
+}
+
+impl Sensor for Offset {
+    fn raw(&self) -> Int32 { self.value }
+    fn scaled(&self) -> Int32 { (self.value + self.offset) * 10 }
+}
+
+fn sum_scaled<T: Sensor>(xs: &[T]) -> Int32 {
+    var total = 0
+    for x in xs { total += x.scaled() }
+    total
+}
+
+@profile(realtime)
+system Sensors {
+    task t every 1 s {
+        let fixed = [Fixed { value: 1 }, Fixed { value: 2 }]
+        let offsets = [Offset { value: 1, offset: 5 }]
+        let a = sum_scaled(&fixed)
+        let b = sum_scaled(&offsets)
+        log.info("{a} {b}")
+    }
+}
+//! sim --for 1s

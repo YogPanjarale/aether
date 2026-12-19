@@ -1,0 +1,16 @@
+// Integer literals and arithmetic. `/` and `%` round toward zero.
+@profile(realtime)
+system Ints {
+    task show every 1 s {
+        let mask = 0x4001_2000
+        let bits = 0b1010
+        let million = 1_000_000
+        let q = 17 / 5
+        let r = 17 % 5
+        let nq = -17 / 5
+        let nr = -17 % 5
+        log.info("{mask} {bits} {million}")
+        log.info("17/5={q} 17%5={r} -17/5={nq} -17%5={nr}")
+    }
+}
+//! sim --for 1s

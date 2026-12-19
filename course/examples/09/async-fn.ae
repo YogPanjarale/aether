@@ -1,0 +1,22 @@
+// An async function can wait; calling it needs `.await`.
+async fn settle(d: Duration) -> Duration {
+    let start = clock.now()
+    sleep(d).await
+    clock.now() - start
+}
+
+@profile(native)
+system Waits {
+    async task a {
+        for i in 0..3 {
+            let waited = settle(40 ms).await
+            log.info("a: round {i} waited {waited}")
+        }
+    }
+
+    async task b {
+        sleep(50 ms).await
+        log.info("b: woke at 50 ms")
+    }
+}
+//! sim --for 1s

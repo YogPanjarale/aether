@@ -1,0 +1,7 @@
+// E0507: a page over its download budget, checked by a release build.
+@profile(wasm_browser)
+system Page {
+    task t every 1 s {
+        log.info("tick")
+    }
+}

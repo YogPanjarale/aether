@@ -1,0 +1,17 @@
+// A `for` variable doesn't keep its range: `i` is a plain Int32 here,
+// so it doesn't fit the range type even though 0..10 does.
+type Digit = Int32 range 0..=9
+
+fn show(d: Digit) {
+    log.info("{d}")
+}
+
+@profile(realtime)
+system Digits {
+    task t every 1 s {
+        for i in 0..10 {
+            show(i)
+        }
+    }
+}
+//! check

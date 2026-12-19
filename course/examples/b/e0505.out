@@ -1,0 +1,14 @@
+$ aether check e0505.ae
+error[E0505]: static memory of system `S` exceeds its budget
+ --> e0505.ae:6:13
+  |
+4 | @budget(static = 256 B)
+  | ----------------------- budget: 256 B static
+5 | system S {
+6 |     channel c: Channel<UInt32, capacity = 64, overflow = drop_oldest>
+  |             ^ `c` is the largest part: 272 B
+  |
+note: static memory is 272 B, over the budget of 256 B:
+        channel  c  272 B
+help: reduce a channel's capacity or a task's state, or raise `static` in `@budget`
+(exit code 1)

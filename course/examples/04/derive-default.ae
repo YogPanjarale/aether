@@ -1,0 +1,21 @@
+// `@derive(Default)` gives each field its default; `T.default()` makes one.
+@derive(Default, Debug)
+struct Limits {
+    max_temp: Celsius
+    retries: UInt8
+    enabled: Bool
+}
+
+fn fresh<T: Default>() -> T {
+    T.default()
+}
+
+@profile(realtime)
+system Defaults {
+    task t every 1 s {
+        let a = Limits.default()
+        let b: Int32 = fresh()
+        log.info("{a:?} {b}")
+    }
+}
+//! sim --for 1s

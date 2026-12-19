@@ -1,0 +1,25 @@
+// Exercise 4: a command handler released by each command, no more often
+// than every 50 ms.
+@derive(Copy, Debug)
+enum Command { Ping; SetRate(UInt16) }
+
+@profile(realtime)
+system Commands {
+    channel commands: Channel<Command, capacity = 4, overflow = reject>
+
+    task ground every 20 ms
+        state t: UInt32 = 0
+    {
+        t += 1
+        let c = if t % 2 == 0 { Command.Ping } else { Command.SetRate(10) }
+        if let Err(Full(x)) = commands.tx.send(c) {
+            log.warn("dropped {x:?}")
+        }
+    }
+
+    task handle on commands.rx min_interval 50 ms {
+        let c = commands.rx.take()
+        log.info("handling {c:?}")
+    }
+}
+//! sim --for 200ms

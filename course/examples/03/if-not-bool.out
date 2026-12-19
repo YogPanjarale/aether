@@ -1,0 +1,7 @@
+$ aether check if-not-bool.ae
+error[E0201]: expected `Bool`, found `Int32`
+ --> if-not-bool.ae:7:12
+  |
+7 |         if count {
+  |            ^^^^^ this is `Int32`
+(exit code 1)

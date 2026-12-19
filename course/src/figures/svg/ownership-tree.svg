@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="230" viewBox="0 0 760 230"><defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<marker id="arrs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<pattern id="hatch-a" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+<pattern id="hatch-b" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="0.8" fill="#5b6472" fill-opacity="0.55"/></pattern>
+<pattern id="hatch-c" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+</defs><rect width="100%" height="100%" fill="white"/>
+<text x="380.0" y="18" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="600" fill="#1f3a5f">board = SimSat.take(): every peripheral has one owner</text>
+<rect x="310" y="40" width="140" height="36" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2"/>
+<text x="380.0" y="61.96" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">board: SimSat</text>
+<rect x="40" y="110" width="140" height="34" rx="3" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1.2"/>
+<text x="110.0" y="130.78" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">adc1: Adc</text>
+<line x1="380" y1="76" x2="110" y2="108" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="220" y="110" width="140" height="34" rx="3" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1.2"/>
+<text x="290.0" y="130.78" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">uart1: Uart</text>
+<line x1="380" y1="76" x2="290" y2="108" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="400" y="110" width="140" height="34" rx="3" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1.2"/>
+<text x="470.0" y="130.78" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">uart2: Uart</text>
+<line x1="380" y1="76" x2="470" y2="108" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="580" y="110" width="140" height="34" rx="3" fill="#e6edf5" stroke="#1f3a5f" stroke-width="1.2"/>
+<text x="650.0" y="130.78" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="middle" font-weight="600" fill="#1d2430">pins: Gpio</text>
+<line x1="380" y1="76" x2="650" y2="108" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="560" y="170" width="34" height="24" rx="0" fill="#ffffff" stroke="#23727f" stroke-width="1"/>
+<text x="577" y="186" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">pa0</text>
+<rect x="598" y="170" width="34" height="24" rx="0" fill="#ffffff" stroke="#23727f" stroke-width="1"/>
+<text x="615" y="186" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">…</text>
+<rect x="636" y="170" width="34" height="24" rx="0" fill="#e1f0f1" stroke="#23727f" stroke-width="1"/>
+<text x="653" y="186" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">pa5</text>
+<rect x="674" y="170" width="34" height="24" rx="0" fill="#ffffff" stroke="#23727f" stroke-width="1"/>
+<text x="691" y="186" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">…</text>
+<rect x="712" y="170" width="34" height="24" rx="0" fill="#ffffff" stroke="#23727f" stroke-width="1"/>
+<text x="729" y="186" font-family="Cascadia Mono, Consolas, monospace" font-size="9.5" text-anchor="middle" font-weight="normal" fill="#1d2430">pb15</text>
+<line x1="650" y1="144" x2="650" y2="168" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<text x="40" y="175" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">owns adc = board.adc1   → task sample</text>
+<text x="40" y="195" font-family="Cascadia Mono, Consolas, monospace" font-size="10.5" text-anchor="start" font-weight="normal" fill="#1d2430">owns led = board.pins.pa5.into_output()</text>
+<text x="40" y="218" font-family="Segoe UI, sans-serif" font-size="10.5" text-anchor="start" font-weight="normal" fill="#a23b2a">a second owner of the same path, or of a parent, is E0702</text>
+</svg>

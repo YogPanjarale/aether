@@ -1,0 +1,7 @@
+$ aether check ex2-direct.ae
+error[E0201]: expected `UInt8 range 0..=100`, found `UInt16`
+ --> ex2-direct.ae:9:26
+  |
+9 |         let p: Percent = raw / 41
+  |                          ^^^^^^^^ this is `UInt16`
+(exit code 1)

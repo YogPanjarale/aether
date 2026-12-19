@@ -1,0 +1,23 @@
+// Exercise 4: the index of the first value over a limit, or None.
+fn first_over(xs: &[Int32], limit: Int32) -> Size? {
+    var i: Size = 0
+    for x in xs {
+        if *x > limit { return Some(i) }
+        i += 1
+    }
+    None
+}
+
+@profile(realtime)
+system Search {
+    task t every 1 s {
+        let temps = [21, 23, 48, 25, 61]
+        let Some(at) = first_over(&temps, 40) else {
+            log.info("none over 40")
+            return
+        }
+        let missing = first_over(&temps, 90)
+        log.info("first over 40 at {at}; over 90: {missing:?}")
+    }
+}
+//! sim --for 1s

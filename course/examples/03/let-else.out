@@ -1,0 +1,4 @@
+$ aether sim --for 1s let-else.ae
+[480 ns] info t: found 8
+[870 ns] info t: no even number in the first two
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

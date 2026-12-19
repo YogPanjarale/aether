@@ -1,0 +1,13 @@
+// Without the wait, the async task's loop never gives the others a turn.
+@profile(native)
+system Loops {
+    async task t {
+        var n = 0
+        let found = loop {
+            n += 1
+            if n * n > 50 { break n }
+        }
+        log.info("{found}")
+    }
+}
+//! check

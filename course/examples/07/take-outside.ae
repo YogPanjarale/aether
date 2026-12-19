@@ -1,0 +1,14 @@
+// `take()` belongs to the task the channel releases.
+@profile(realtime)
+system Alarms {
+    channel alarms: Channel<UInt8, capacity = 8, overflow = drop_oldest>
+
+    task watch every 100 ms {
+        alarms.tx.send(1)
+    }
+
+    task poll every 100 ms {
+        let a = alarms.rx.take()
+    }
+}
+//! check

@@ -1,0 +1,13 @@
+// Exercise 2: the division alone doesn't give a Percent: the type differs.
+type Percent = UInt8 range 0..=100
+
+@profile(realtime)
+system Fill {
+    task t every 1 s
+        state raw: UInt16 = 3000
+    {
+        let p: Percent = raw / 41
+        log.info("{p}")
+    }
+}
+//! check

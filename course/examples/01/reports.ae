@@ -1,0 +1,22 @@
+// Two tasks with declared execution times, a channel and a state.
+@profile(realtime)
+system Reports {
+    channel counts: Channel<UInt32, capacity = 8, overflow = drop_oldest>
+
+    @wcet(1 ms)
+    task produce every 10 ms
+        state n: UInt32 = 0
+    {
+        n += 1
+        counts.tx.send(n)
+    }
+
+    @wcet(2 ms)
+    task consume every 50 ms {
+        for c in counts.rx.drain() {
+            log.info("got {c}")
+        }
+    }
+}
+//! report memory
+//! report schedule

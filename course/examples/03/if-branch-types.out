@@ -1,0 +1,8 @@
+$ aether check if-branch-types.ae
+error[E0201]: `if` and `else` have different types: `{integer}` and `Str`
+ --> if-branch-types.ae:7:39
+  |
+7 |         let x = if n > 0 { 1 } else { "none" }
+  |                            - this is `{integer}`
+  |                                       ^^^^^^ this is `Str`
+(exit code 1)

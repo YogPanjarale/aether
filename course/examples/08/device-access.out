@@ -1,0 +1,7 @@
+$ aether check device-access.ae
+error[E0703]: field `done` is `read_write`, but its register `SR` is `read`
+ --> device-access.ae:5:9
+  |
+5 |         field done: Bool @ 0 read_write
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ more access than its register
+(exit code 1)

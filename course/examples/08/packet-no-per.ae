@@ -1,0 +1,13 @@
+// A quantity sent as an integer needs a scale: in what unit is the count?
+@ccsds(apid = 0x042, kind = telemetry)
+packet Bad {
+    battery: Volt as UInt16
+}
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        log.info("{Bad.WIRE_SIZE}")
+    }
+}
+//! check

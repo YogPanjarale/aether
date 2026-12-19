@@ -1,0 +1,33 @@
+<section class="cover">
+  <div class="t1">Aether</div>
+  <div class="t2">A course in the language, and how to use it<br>on satellites, boards, servers and web pages</div>
+  <div class="bar"></div>
+  <div class="t3">
+    Ten chapters and three appendices, written against the compiler as it is today:
+    <code>aether 0.0.1</code>, built from the repository in December 2026.
+    Every complete program in the course was checked and run with that compiler,
+    and every output and error message is copied from those runs.
+  </div>
+</section>
+<section class="preface">
+  <h1>Before you start</h1>
+  <p><strong>Who this is for.</strong> You know how to program, and you want to write Aether: first for real-time systems (a satellite's onboard computer, a robot's controller, a small board), then for native servers on Linux and for web pages. The course starts at "hello" and ends with the programs in the repository's <code>examples/</code> folder, explained line by line.</p>
+  <p><strong>How it was made.</strong> <code>SPEC.md</code> in the repository says what the compiler accepts, rejects and prints, and the course follows it. The language guide in <code>docs/</code> describes the whole language as designed; where the guide describes something the compiler doesn't do yet, the course says so in one line, marked <em>planned</em>. Every program in a listing with a file name (<code>examples/NN/name.ae</code>) is a complete program in the course's <code>examples/</code> folder. Its output box shows the exact command and what it printed. Short fragments without a file name are pieces of programs that were run.</p>
+  <p><strong>What the output boxes show.</strong> Simulator output is deterministic: run the same program and you get the same lines. Output from programs run on Linux, or in Node, contains wall-clock times that will differ on your machine. Times in the simulator come from a cost model of a 100 MHz processor, not from a real processor, so they say how the scheduler behaves, not how fast your hardware is.</p>
+  <p><strong>What the compiler doesn't promise.</strong> The checks are strong, and they are checks of what you declare. The schedule analysis rests on the execution times you write with <code>@wcet</code>; the stack check measures frames of the code LLVM builds, not the runtime's own; on Linux the analysis is advisory because the operating system can delay any task. Nothing here is a guarantee of safety or of hard real-time behaviour on real hardware.</p>
+  <p><strong>Issues found along the way.</strong> While the course was written, six places were found where the compiler didn't do what <code>SPEC.md</code> says. All six have been fixed in the compiler, and the course teaches the fixed behaviour; Appendix B lists them.</p>
+  <p><strong>Rebuilding.</strong> The sources are in <code>src/</code> beside the PDFs, with a README: one script runs every example again and records its output, and another rebuilds the PDFs.</p>
+  <table>
+    <tr><th>Chapter</th><th>You will be able to</th></tr>
+    <tr><td>1 Getting started</td><td>build and run a program, use every command, read a diagnostic</td></tr>
+    <tr><td>2 Values and types</td><td>use the numeric types, units and range types without fighting the checker</td></tr>
+    <tr><td>3 Control flow and functions</td><td>write bounded loops and functions, and know why there is no recursion</td></tr>
+    <tr><td>4 Data modelling</td><td>model data with structs, enums, generics, traits, closures and iterators</td></tr>
+    <tr><td>5 Ownership and memory</td><td>move, borrow and budget memory: stacks, static memory, pools and heaps</td></tr>
+    <tr><td>6 Errors and effects</td><td>choose between results and faults, and declare what functions do</td></tr>
+    <tr><td>7 Real-time systems</td><td>build systems of tasks and channels, and read the schedule analysis</td></tr>
+    <tr><td>8 Hardware and spacecraft</td><td>own peripherals, define CCSDS packets, and follow the OBC demo end to end</td></tr>
+    <tr><td>9 Native servers</td><td>write async servers, use threads safely, and spread work over cores</td></tr>
+    <tr><td>10 Web pages</td><td>build a page's program, call JavaScript, and connect to a server</td></tr>
+  </table>
+</section>

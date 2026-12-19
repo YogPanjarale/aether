@@ -1,0 +1,54 @@
+// Reads the RP2040's own temperature sensor (ADC channel 4) once a second,
+// logs it and sends it as a CCSDS packet over the board's USB serial port.
+// `aether monitor` shows both. The LED blinks to show it's alive.
+import boards.ShrikeLite
+
+/// The sensor's voltage at 27 °C, and how much it falls per kelvin
+/// (RP2040 datasheet, section 4.9.5).
+const SENSOR_AT_27C: Volt = 0.706 V
+const SENSOR_SLOPE: Volt = 0.001721 V
+
+@ccsds(apid = 0x050, kind = telemetry)
+packet ChipTemperature {
+    reading: UInt32
+    temp: Celsius as Int16 per 0.01 degC
+    raw: UInt16
+}
+
+fn chip_temperature(raw: UInt16) -> Celsius {
+    let v = Volt.from_counts(raw, full_scale: 3.3 V, bits: 12)
+    27.0 degC - (v - SENSOR_AT_27C) / SENSOR_SLOPE * 1.0 K
+}
+
+@profile(realtime)
+system Thermometer {
+    board = ShrikeLite.take()
+
+    task heartbeat every 500 ms deadline 10 ms priority 2
+        owns led = board.pins.gpio4.into_output()
+    {
+        led.toggle()
+    }
+
+    task measure every 1 s deadline 100 ms priority 1
+        owns adc = board.adc1
+        owns usb = board.usb
+        state count: UInt32 = 0
+    {
+        count += 1
+        match adc.read(4) {
+            Ok(raw) => {
+                let temp = chip_temperature(raw)
+                log.info("reading {count}: {temp}, raw {raw}")
+                let p = ChipTemperature { reading: count, temp: temp, raw: raw }
+                var bytes: [UInt8; 16] = [0; 16]
+                if let Ok(n) = p.encode(&var bytes) {
+                    if let Err(e) = usb.write(&bytes[0..n]) {
+                        log.warn("sending reading {count} failed: {e:?}")
+                    }
+                }
+            }
+            Err(e) => log.warn("reading {count}: the ADC failed: {e:?}"),
+        }
+    }
+}

@@ -1,0 +1,10 @@
+$ aether check async-priority.ae
+error[E0406]: `priority` is for real-time tasks; `a` is an async task
+ --> async-priority.ae:4:27
+  |
+4 |     async task a priority 2 {
+  |                           ^ not on an async task
+  |
+note: async tasks run in the background, when no real-time task is ready, so nothing can promise a deadline
+help: remove `priority`, or make the task periodic
+(exit code 1)

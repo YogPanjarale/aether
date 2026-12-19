@@ -1,0 +1,11 @@
+// A task's `state` lives between activations.
+@profile(realtime)
+system Counter {
+    task count every 100 ms
+        state n: UInt32 = 0
+    {
+        n += 1
+        log.info("activation {n}")
+    }
+}
+//! sim --for 400ms

@@ -1,0 +1,8 @@
+// E0103: a string that never ends.
+@profile(realtime)
+system S {
+    task t every 1 s {
+        log.info("unfinished)
+    }
+}
+//! check

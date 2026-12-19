@@ -1,0 +1,33 @@
+// A TaskGroup starts a task per connection, so a slow client doesn't
+// hold up the others. On the simulator `spawn` returns false.
+import net.tcp
+
+async fn echo(conn: tcp.Stream) {
+    var buf: [UInt8; 256] = [0; 256]
+    loop {
+        let n = conn.read(&var buf).await.unwrap_or(0)
+        if n == 0 { break }
+        let _ = conn.write_all(&buf[0..n]).await
+    }
+    conn.close()
+}
+
+@profile(native)
+system Server {
+    async task serve
+        state conns: TaskGroup<capacity = 2> = TaskGroup.new()
+    {
+        let Ok(listener) = tcp.listen(17008) else { return }
+        loop {
+            let Ok(conn) = listener.accept().await else { return }
+            if conns.spawn(echo(conn)) {
+                let n = conns.len()
+                log.info("serving {n} connections")
+            } else {
+                log.warn("too many connections; closing one")
+                conn.close()
+            }
+        }
+    }
+}
+//! $ aether build spawn.ae && (build/spawn --for 2s & sleep 0.4; (printf 'one\n'; sleep 1.2) | nc -q 1 127.0.0.1 17008 & sleep 0.2; (printf 'two\n'; sleep 1) | nc -q 1 127.0.0.1 17008 & sleep 0.2; printf 'three\n' | nc -q 1 127.0.0.1 17008; wait)

@@ -1,0 +1,3 @@
+$ aether sim --for 1s iterator-fold.ae
+[1.05 us] info t: mean 21.75 °C, hottest Some(23.5)
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,2 @@
+$ aether build ex3-shout.ae && (build/ex3-shout --for 2s & sleep 0.5; printf 'hello, ground\n' | nc -q 1 127.0.0.1 17009; wait)
+HELLO, GROUND

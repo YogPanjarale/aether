@@ -1,0 +1,15 @@
+// `board` must be the system's first item.
+import boards.SimSat
+
+@profile(realtime)
+system Late {
+    channel c: Channel<UInt8, capacity = 1, overflow = drop_oldest>
+    board = SimSat.take()
+
+    task t every 1 s
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+    }
+}
+//! check

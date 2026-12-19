@@ -1,0 +1,20 @@
+// Taking the whole of `pins` after one pin of it is taken.
+import boards.SimSat
+
+@profile(realtime)
+system Pins {
+    board = SimSat.take()
+
+    task a every 1 s
+        owns led = board.pins.pa5.into_output()
+    {
+        led.toggle()
+    }
+
+    task b every 1 s
+        owns all = board.pins
+    {
+        log.info("b")
+    }
+}
+//! check

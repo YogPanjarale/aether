@@ -1,0 +1,10 @@
+// `as` from float to integer is not allowed: say how to round.
+@profile(realtime)
+system Cast {
+    task t every 1 s {
+        let x = 2.7
+        let n = x as Int32
+        log.info("{n}")
+    }
+}
+//! check

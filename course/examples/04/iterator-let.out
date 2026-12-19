@@ -1,0 +1,10 @@
+$ aether check iterator-let.ae
+error[E0190]: an iterator can't be kept or passed on yet
+ --> iterator-let.ae:6:21
+  |
+6 |         let evens = xs.iter().filter(|x| x % 2 == 0)
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is `Iter<{integer}>`
+  |
+note: an iterator is used where it's made
+help: end the chain with a method that uses it up, such as `.count()`, `.sum()` or `.collect_bounded()`, or loop over it with `for`
+(exit code 1)

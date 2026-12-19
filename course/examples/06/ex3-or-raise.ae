@@ -1,0 +1,24 @@
+// Exercise 3: the first value over a limit, or a fault.
+@fault
+enum SearchFault { NotFound }
+
+fn first_over(xs: &[Int32], limit: Int32) -> Int32? {
+    for x in xs {
+        if *x > limit { return Some(*x) }
+    }
+    None
+}
+
+@profile(realtime)
+system Search {
+    task t every 100 ms
+        state limit: Int32 = 10
+        on fault restart
+    {
+        let xs = [5, 12, 30]
+        let found = first_over(&xs, limit).or_raise(SearchFault.NotFound)
+        log.info("over {limit}: {found}")
+        limit += 10
+    }
+}
+//! sim --for 400ms

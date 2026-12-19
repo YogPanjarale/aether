@@ -1,0 +1,17 @@
+// One way through: convert with a check. `Digit.clamp(i)` never changes
+// a value from 0..10.
+type Digit = Int32 range 0..=9
+
+fn show(d: Digit) {
+    log.info("{d}")
+}
+
+@profile(realtime)
+system Digits {
+    task t every 1 s {
+        for i in 0..3 {
+            show(Digit.clamp(i))
+        }
+    }
+}
+//! sim --for 1s

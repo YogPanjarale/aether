@@ -1,0 +1,14 @@
+// A block's last expression, with no newline-ended statement after it,
+// is the block's value.
+@profile(realtime)
+system Blocks {
+    task t every 1 s {
+        let area = {
+            let w = 4
+            let h = 3
+            w * h
+        }
+        log.info("area {area}")
+    }
+}
+//! sim --for 1s

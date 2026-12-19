@@ -1,0 +1,11 @@
+$ aether report memory ex3-pool.ae
+Memory report · system Frames · profile realtime
+
+  stack  size
+  t      352 B
+  total  352 B
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
+
+  pools   slots  slot size  bitmap  total
+  frames  4      104 B      8 B     424 B
+  total                             424 B of 512 B

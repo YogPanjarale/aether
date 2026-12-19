@@ -1,0 +1,11 @@
+// `as` widens: every UInt8 value fits in a UInt16.
+@profile(realtime)
+system Widen {
+    task t every 1 s {
+        let a: UInt8 = 200
+        let b: UInt16 = 1000
+        let c = (a as UInt16) + b
+        log.info("{c}")
+    }
+}
+//! sim --for 1s

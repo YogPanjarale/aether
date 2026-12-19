@@ -1,0 +1,44 @@
+$ cd obc && aether check && echo "(no errors)"
+(no errors)
+$ cd obc && aether report memory
+Memory report · system Obc · profile realtime
+
+  stack            size
+  sample           288 B
+  health_check     112 B
+  build_telemetry  960 B
+  downlink         192 B
+  uplink           416 B
+  total            1.9 KiB of 8.0 KiB
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
+
+  pools       slots  slot size  bitmap  total
+  frame_pool  32     264 B      8 B     8.3 KiB
+  total                                 8.3 KiB of 16.0 KiB
+
+  static      item             size
+  channel     readings         272 B
+  channel     to_health        80 B
+  channel     frames           80 B
+  channel     modes            20 B
+  task state  build_telemetry  176 B
+  task state  uplink           40 B
+  total                        668 B of 8.0 KiB
+$ cd obc && aether report schedule
+Schedule report · system Obc · profile realtime
+
+  task             prio  period    deadline  wcet    blocking  response  slack
+  health_check     4     ≥ 100 ms  50 ms     200 us  0         200 us    49.8 ms
+  sample           3     100 ms    20 ms     1 ms    100 us    1.3 ms    18.7 ms
+  build_telemetry  2     1 s       200 ms    5 ms    0         6.3 ms    193.7 ms
+  downlink         1     100 ms    100 ms    2 ms    0         9.3 ms    90.7 ms
+  uplink           1     100 ms    100 ms    1 ms    0         9.3 ms    90.7 ms
+
+  utilisation 4.8 % · all deadlines met
+
+  assumptions (5):
+    sample           @wcet(1 ms)    src/main.ae:18
+    health_check     @wcet(200 us)  src/main.ae:28
+    build_telemetry  @wcet(5 ms)    src/main.ae:41
+    downlink         @wcet(2 ms)    src/main.ae:74
+    uplink           @wcet(1 ms)    src/main.ae:87

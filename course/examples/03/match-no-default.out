@@ -1,0 +1,9 @@
+$ aether check match-no-default.ae
+error[E0207]: `match` does not cover every value of `UInt8`
+ --> match-no-default.ae:3:11
+  |
+3 |     match code {
+  |           ^^^^ pattern `_` not covered
+  |
+help: add an arm: `_ => ...`
+(exit code 1)

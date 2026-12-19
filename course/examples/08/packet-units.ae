@@ -1,0 +1,16 @@
+// A scale must be in a unit of the field's dimension: a volt field
+// can't be counted in milliamps.
+@ccsds(apid = 0x042, kind = telemetry)
+packet Bad {
+    battery: Volt as UInt16 per 1 mA
+}
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        var buf: [UInt8; 16] = [0; 16]
+        let r = Bad { battery: 3.3 V }.encode(&var buf)
+        log.info("{r:?} {buf:?}")
+    }
+}
+//! check

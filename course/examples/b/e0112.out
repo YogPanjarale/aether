@@ -1,0 +1,7 @@
+$ aether check e0112.ae
+error[E0112]: cannot find module `sensorz`
+ --> e0112.ae:2:8
+  |
+2 | import sensorz
+  |        ^^^^^^^ no file `sensorz.ae`
+(exit code 1)

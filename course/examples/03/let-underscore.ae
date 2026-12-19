@@ -1,0 +1,11 @@
+// `let _ =` throws a value away on purpose.
+fn double(x: Int32) -> Int32 { x * 2 }
+
+@profile(realtime)
+system Unused {
+    task t every 1 s {
+        let _ = double(21)
+        log.info("done")
+    }
+}
+//! sim --for 1s

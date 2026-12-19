@@ -1,0 +1,9 @@
+$ aether check line-breaks.ae
+error[E0206]: unused value of type `Int32`
+ --> line-breaks.ae:9:13
+  |
+9 |             - b
+  |             ^^^ this value is never used
+  |
+help: use it, or discard it explicitly with `let _ = ...`
+(exit code 1)

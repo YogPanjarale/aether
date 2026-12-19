@@ -1,0 +1,34 @@
+// Reply slots: a request carries a ticket; the core that answers puts the
+// answer in the asker's slot, and the asker awaits it.
+struct Ask {
+    key: Size
+    ticket: UInt64
+}
+
+@profile(native)
+system Shards {
+    executor cores: ThreadPerCore<cores = 2>
+    channel asks: PerCore<Channel<Ask, capacity = 16, overflow = reject>>
+    channel answers: PerCore<Replies<Size, slots = 4>>
+
+    @executor(cores)
+    async task shard {
+        loop {
+            let ask = asks.mine().rx.recv().await
+            let _ = answers.answer(ask.ticket, ask.key * ask.key)
+        }
+    }
+
+    @executor(cores)
+    async task client {
+        let me = cores.id()
+        for key in 2..4 {
+            let Some(ticket) = answers.reserve() else { return }
+            let owner = key % cores.count()
+            let _ = asks.of(owner).tx.send(Ask { key, ticket })
+            let square = answers.wait(ticket).await
+            log.info("core {me}: {key} squared is {square}, from core {owner}")
+        }
+    }
+}
+//! $ aether build replies.ae && build/replies --for 500ms | sort

@@ -1,0 +1,13 @@
+// Floats aren't Hash (NaN isn't equal to itself), so they can't be keys.
+@default_alloc(main)
+
+@profile(native)
+system Maps {
+    heap main: Heap<limit = 8 KiB, exhausted = raise>
+
+    async task t {
+        var m: HashMap<Float32, UInt32> = HashMap.new()
+        let _ = m.insert(1.5, 2)
+    }
+}
+//! check

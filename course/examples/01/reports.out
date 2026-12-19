@@ -1,0 +1,25 @@
+$ aether report memory reports.ae
+Memory report · system Reports · profile realtime
+
+  stack    size
+  produce  48 B
+  consume  64 B
+  total    112 B
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
+
+  static      item     size
+  channel     counts   48 B
+  task state  produce  4 B
+  total                52 B
+$ aether report schedule reports.ae
+Schedule report · system Reports · profile realtime
+
+  task     prio  period  deadline  wcet  blocking  response  slack
+  produce  auto  10 ms   10 ms     1 ms  0         1 ms      9 ms
+  consume  auto  50 ms   50 ms     2 ms  0         3 ms      47 ms
+
+  utilisation 14.0 % · all deadlines met
+
+  assumptions (2):
+    produce  @wcet(1 ms)  reports.ae:6
+    consume  @wcet(2 ms)  reports.ae:14

@@ -1,0 +1,21 @@
+// An `impl` must give every method without a default.
+trait Shape {
+    fn area(&self) -> Int32
+    fn perimeter(&self) -> Int32
+}
+
+struct Square { side: Int32 }
+
+impl Shape for Square {
+    fn area(&self) -> Int32 { self.side * self.side }
+}
+
+@profile(realtime)
+system Shapes {
+    task t every 1 s {
+        let s = Square { side: 3 }
+        let a = s.area()
+        log.info("{a}")
+    }
+}
+//! check

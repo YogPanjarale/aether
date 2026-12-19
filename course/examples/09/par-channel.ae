@@ -1,0 +1,12 @@
+// Channels aren't `Share`: threads of `par` can't use them.
+@profile(native)
+system Par {
+    channel out: Channel<UInt64, capacity = 8, overflow = drop_oldest>
+
+    async task t {
+        par for i in 0..4 {
+            out.tx.send(i)
+        }
+    }
+}
+//! check

@@ -1,0 +1,8 @@
+// A field can't promise more than its register: a read-only register
+// can't hold a writable field.
+device Timer {
+    reg SR @ 0x00: UInt32 read {
+        field done: Bool @ 0 read_write
+    }
+}
+//! check

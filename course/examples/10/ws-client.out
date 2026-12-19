@@ -1,0 +1,14 @@
+$ aether build ws-client.ae
+$ ls build
+ws-client.d.ts
+ws-client.js
+ws-client.wasm
+$ cp ../09/ws-echo/ws-echo.ae . && aether build ws-echo.ae > /dev/null && (build/ws-echo --for 3s > server.log & sleep 0.5; node run-page.mjs build/ws-client.js 1500; wait; echo "-- the server's log:"; cat server.log)
+[69.002 ms] info talk: text of 5 bytes
+[115.068 ms] info talk: binary of 17 bytes
+(stopped after 1500 ms)
+-- the server's log:
+[45.872 us] info serve: listening on port 7008
+[635.644 ms] info serve: a client
+[647.19 ms] info serve: text of 17 bytes
+[694.953 ms] info serve: closed

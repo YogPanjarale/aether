@@ -1,0 +1,11 @@
+$ aether check units.ae
+error[E0203]: cannot add `Volt` and `Celsius`
+ --> units.ae:7:32
+  |
+7 |         let nonsense = battery + temp
+  |                        ------- `Volt`
+  |                                ^
+  |                                  ---- `Celsius`
+  |
+note: `Volt` is a voltage and `Celsius` is a temperature; adding needs the same kind of quantity
+(exit code 1)

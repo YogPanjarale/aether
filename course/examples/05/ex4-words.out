@@ -1,0 +1,5 @@
+$ aether sim --for 1s ex4-words.ae
+[1.63 us] info t: length 3: 2
+[1.76 us] info t: length 5: 3
+[1.89 us] info t: length 4: 1
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

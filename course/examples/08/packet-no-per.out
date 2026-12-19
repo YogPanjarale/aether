@@ -1,0 +1,9 @@
+$ aether check packet-no-per.ae
+error[E0203]: packet field `battery` is a quantity, so it needs `per`
+ --> packet-no-per.ae:4:5
+  |
+4 |     battery: Volt as UInt16
+  |     ^^^^^^^ no scale
+  |
+help: write the step one wire unit stands for, such as `per 1 V`
+(exit code 1)

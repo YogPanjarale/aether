@@ -1,0 +1,14 @@
+// Recursion, direct or through other functions, is E0503: every stack
+// must have a size the compiler can work out.
+fn factorial(n: UInt32) -> UInt32 {
+    if n <= 1 { 1 } else { n * factorial(n - 1) }
+}
+
+@profile(realtime)
+system Rec {
+    task t every 1 s {
+        let f = factorial(5)
+        log.info("{f}")
+    }
+}
+//! check

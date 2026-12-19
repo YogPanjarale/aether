@@ -1,0 +1,14 @@
+// `loop` has no bound, so a real-time task can't use it, even one that
+// always ends.
+@profile(realtime)
+system Loops {
+    task t every 1 s {
+        var n = 0
+        let found = loop {
+            n += 1
+            if n * n > 50 { break n }
+        }
+        log.info("{found}")
+    }
+}
+//! check

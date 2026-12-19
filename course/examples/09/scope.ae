@@ -1,0 +1,28 @@
+// thread.scope: spawned threads may borrow what's outside the scope, and
+// copy what's inside it. The scope returns when every thread is done.
+fn stride_sum(start: Int64, step: Int64, n: Int64) -> Int64 {
+    var s: Int64 = 0
+    var i = start
+    while i < n bound 1000000 {
+        s += i
+        i += step
+    }
+    s
+}
+
+@profile(native)
+system Scope {
+    async task t {
+        let n: Int64 = 1000
+        var even: Int64 = 0
+        var odd: Int64 = 0
+        thread.scope(|s| {
+            s.spawn(|| { even = stride_sum(0, 2, n) })
+            s.spawn(|| { odd = stride_sum(1, 2, n) })
+        })
+        let total = even + odd
+        log.info("{even} + {odd} = {total}")
+    }
+}
+//! sim --for 1s
+//! native

@@ -1,0 +1,8 @@
+// A deadline can't be longer than the period.
+@profile(realtime)
+system Bad {
+    task t every 10 ms deadline 20 ms {
+        log.info("t")
+    }
+}
+//! check

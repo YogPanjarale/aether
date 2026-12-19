@@ -1,0 +1,20 @@
+// `@repr(UInt8)` fixes the tag's type and values, for wire formats.
+// Variants without a value count up from the one before.
+@repr(UInt8)
+@derive(Copy, Eq, Debug)
+enum Mode {
+    Boot = 1
+    Nominal
+    Safe = 10
+    Off
+}
+
+@profile(realtime)
+system Modes {
+    task t every 1 s {
+        let m = Mode.Off
+        let same = m == Mode.Off
+        log.info("{m:?} {same}")
+    }
+}
+//! sim --for 1s

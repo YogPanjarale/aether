@@ -1,0 +1,11 @@
+// `helper` isn't `pub`, so another module can't use it.
+import units
+
+@profile(realtime)
+system Modules {
+    task t every 1 s {
+        let x = units.helper()
+        log.info("{x}")
+    }
+}
+//! check

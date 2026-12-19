@@ -1,0 +1,14 @@
+// Every integer type has a fixed width. A literal takes the type its
+// context expects; with nothing to go on, it is an `Int` (`Int32`).
+@profile(realtime)
+system Widths {
+    task show every 1 s {
+        let small: UInt8 = 255
+        let signed: Int8 = -100
+        let wide: Int64 = 9_000_000_000
+        let index: Size = 3
+        let plain = 42
+        log.info("{small} {signed} {wide} {index} {plain}")
+    }
+}
+//! sim --for 1s

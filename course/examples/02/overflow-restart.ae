@@ -1,0 +1,13 @@
+// The same task with `on fault restart`: the fault is logged, `state`
+// goes back to its initial value, and the task runs again next period.
+@profile(realtime)
+system Overflow {
+    task grow every 100 ms
+        state level: UInt8 = 250
+        on fault restart
+    {
+        level += 2
+        log.info("level {level}")
+    }
+}
+//! sim --for 600ms

@@ -1,0 +1,4 @@
+$ aether sim --for 1s struct.ae
+[50 ns] info t: 21.5 °C 3.85 V
+[70 ns] info t: Reading { temp: 21.5 °C, battery: 3.85 V }
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

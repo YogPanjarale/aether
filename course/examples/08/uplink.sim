@@ -1,0 +1,4 @@
+# The ground sends two commands up uart2.
+at 300 ms   uart2 send Speed rpm=1200
+at 700 ms   uart2 send Speed rpm=900
+expect by 1 s   log "rpm 900"

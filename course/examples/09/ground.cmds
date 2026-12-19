@@ -1,0 +1,5 @@
+# The satellite on the simulator, its raw link on port 8091, and the ground
+# station built for Linux, both for a few seconds of wall time.
+cd ground && aether check && echo "(no errors)"
+cd ground && aether build 2>&1 && rm -f telemetry.ccsds && ((cd ../../08/obc && aether sim --for 5s --link 8091 > /dev/null 2>&1) & sleep 0.3; target/host/debug/ground --for 4500ms; wait) 2>&1 | grep -v "^\[.*\] ground"
+cd ground && ls -l telemetry.ccsds | awk '{print $5, $9}'

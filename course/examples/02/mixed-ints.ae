@@ -1,0 +1,11 @@
+// There are no implicit conversions between integer types.
+@profile(realtime)
+system Mixed {
+    task t every 1 s {
+        let a: UInt8 = 200
+        let b: UInt16 = 1000
+        let c = a + b
+        log.info("{c}")
+    }
+}
+//! check

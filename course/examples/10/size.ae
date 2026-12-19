@@ -1,0 +1,11 @@
+// `report size` builds the release module and says where its bytes go.
+@profile(wasm_browser)
+system Small {
+    task t every 1 s
+        state n: UInt32 = 0
+    {
+        n += 1
+        log.info("{n}")
+    }
+}
+//! report size

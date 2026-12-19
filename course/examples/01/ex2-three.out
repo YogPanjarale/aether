@@ -1,0 +1,9 @@
+$ aether sim --for 400ms ex2-three.ae
+[10 ns] info t100: t100
+[30 ns] info t200: t200
+[50 ns] info t400: t400
+[100 ms] info t100: t100
+[200 ms] info t100: t100
+[200 ms] info t200: t200
+[300 ms] info t100: t100
+[400 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

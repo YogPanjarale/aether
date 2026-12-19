@@ -1,0 +1,11 @@
+// Division by zero is an ArithmeticFault too.
+@profile(realtime)
+system Div {
+    task t every 1 s
+        state d: Int32 = 0
+    {
+        let x = 10 / d
+        log.info("{x}")
+    }
+}
+//! sim --for 1s

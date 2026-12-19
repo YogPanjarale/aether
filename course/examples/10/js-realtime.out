@@ -1,0 +1,9 @@
+$ aether check js-realtime.ae
+error[E1202]: `show` is an `extern "js"` function, but the program is for profile `realtime`
+ --> js-realtime.ae:3:8
+  |
+3 |     fn show(x: Float64) uses io
+  |        ^^^^ JavaScript runs only in a web page
+  |
+help: use `@profile(wasm_browser)` on the system, or move this to a program for a web page
+(exit code 1)

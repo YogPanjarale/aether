@@ -1,0 +1,11 @@
+// E0204: no such field.
+struct Reading { temp: Celsius }
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        let r = Reading { temp: 20.0 degC }
+        let v = r.voltage
+    }
+}
+//! check

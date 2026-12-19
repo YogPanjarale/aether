@@ -1,0 +1,38 @@
+$ cd shrike/blink && aether check && echo "(no errors)"
+(no errors)
+$ cd shrike/thermometer && aether check && echo "(no errors)"
+(no errors)
+$ cd shrike/preemption && aether check && echo "(no errors)"
+(no errors)
+$ cd shrike/obc && aether check && echo "(no errors)"
+(no errors)
+$ cd shrike/obc && aether report memory
+Memory report · system Obc · profile realtime
+
+  stack            size
+  sample           240 B
+  health_check     96 B
+  build_telemetry  880 B
+  downlink         192 B
+  total            1.4 KiB of 8.0 KiB
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
+
+  pools       slots  slot size  bitmap  total
+  frame_pool  32     264 B      8 B     8.3 KiB
+  total                                 8.3 KiB of 16.0 KiB
+
+  static      item             size
+  channel     readings         272 B
+  channel     to_health        80 B
+  channel     frames           80 B
+  task state  build_telemetry  176 B
+  total                        608 B of 8.0 KiB
+$ cd shrike/blink && aether build && ls target/rp2040/debug
+Built target/rp2040/debug/blink.uf2
+blink.elf
+blink.o
+blink.uf2
+$ cd shrike/thermometer && aether sim
+error: `aether sim` runs SimSat programs; this one is for the ShrikeLite board
+note: build it with `aether build` and copy the `.uf2` file to the board
+(exit code 2)

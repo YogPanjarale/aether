@@ -1,0 +1,10 @@
+// Boards don't exist in a browser.
+import boards.SimSat
+
+@profile(wasm_browser)
+system Page {
+    task t every 1 s {
+        log.info("t")
+    }
+}
+//! check

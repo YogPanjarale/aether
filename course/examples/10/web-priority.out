@@ -1,0 +1,10 @@
+$ aether check web-priority.ae
+error[E0406]: `deadline` is for real-time tasks, which profile `wasm-browser` doesn't have
+ --> web-priority.ae:4:31
+  |
+4 |     task t every 1 s deadline 10 ms {
+  |                               ^^^^^ not in a web page
+  |
+note: in a web page, tasks run one at a time on the browser's event loop, as soon as it gets to them; nothing can promise a deadline
+help: remove `deadline`
+(exit code 1)

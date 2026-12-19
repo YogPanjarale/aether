@@ -1,0 +1,14 @@
+// `type` gives a type another name; it's the same type.
+type Counts = UInt16
+type Celsius16 = Int16
+
+@profile(realtime)
+system Aliases {
+    task t every 1 s {
+        let c: Counts = 4095
+        let plain: UInt16 = c
+        let t: Celsius16 = -40
+        log.info("{plain} {t}")
+    }
+}
+//! sim --for 1s

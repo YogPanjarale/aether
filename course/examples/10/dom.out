@@ -1,0 +1,5 @@
+$ aether build dom.ae
+$ ls build
+dom.d.ts
+dom.js
+dom.wasm

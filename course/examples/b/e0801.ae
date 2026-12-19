@@ -1,0 +1,11 @@
+// E0801: a constant index past the end of an array constant.
+const GAINS: [UInt8; 4] = [1, 2, 4, 8]
+const TOO_FAR: UInt8 = GAINS[4]
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        log.info("{TOO_FAR}")
+    }
+}
+//! check

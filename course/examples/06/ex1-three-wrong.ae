@@ -1,0 +1,12 @@
+// Exercise 1, first try: the loop variable is a plain UInt8.
+import boards.SimSat
+import boards.SimSat.{Adc, AdcError}
+
+pub fn sum3(adc: &var Adc) -> Result<UInt32, AdcError> uses hw, block(150 us) {
+    var total: UInt32 = 0
+    for ch in 0..3 {
+        total += adc.read(ch)? as UInt32
+    }
+    Ok(total)
+}
+//! check

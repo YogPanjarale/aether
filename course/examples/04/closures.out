@@ -1,0 +1,3 @@
+$ aether sim --for 1s closures.ae
+[440 ns] info t: 21 12 -5
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

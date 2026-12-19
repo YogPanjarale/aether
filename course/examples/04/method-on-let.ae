@@ -1,0 +1,19 @@
+// A `&var self` method needs a `var`.
+struct Counter {
+    count: UInt32
+}
+
+extend Counter {
+    fn bump(&var self) {
+        self.count += 1
+    }
+}
+
+@profile(realtime)
+system Methods {
+    task t every 1 s {
+        let c = Counter { count: 0 }
+        c.bump()
+    }
+}
+//! check

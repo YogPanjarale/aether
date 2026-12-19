@@ -1,0 +1,12 @@
+// E1506: `return` can't leave a `par` body.
+@profile(native)
+system S {
+    async task t {
+        var xs: [UInt32; 4] = [0; 4]
+        par for x in &var xs {
+            if *x > 0 { return }
+            *x = 1
+        }
+    }
+}
+//! check

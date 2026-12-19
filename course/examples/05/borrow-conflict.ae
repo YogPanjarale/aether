@@ -1,0 +1,12 @@
+// One `&var` or any number of `&`, never both. A borrow bound with `let`
+// lasts to the end of its block.
+@profile(realtime)
+system Borrows {
+    task t every 1 s {
+        var xs = [1, 2, 3]
+        let view = &xs
+        xs[0] = 10
+        log.info("{view:?}")
+    }
+}
+//! check

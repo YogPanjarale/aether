@@ -1,0 +1,10 @@
+[package]
+name = "ground"
+version = "0.1.0"
+
+[target]
+profile = "native"
+
+# The satellite's project: `import obc.telemetry` is its src/telemetry.ae.
+[dependencies]
+obc = { path = "../../08/obc" }

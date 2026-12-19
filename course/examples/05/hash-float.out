@@ -1,0 +1,9 @@
+$ aether check hash-float.ae
+error[E0201]: a `HashMap` key needs `Float32` to be `Hash`
+  --> hash-float.ae:10:19
+   |
+10 |         let _ = m.insert(1.5, 2)
+   |                   ^^^^^^ `Float32` is not `Hash`
+   |
+note: `Float32` is never `Hash`
+(exit code 1)

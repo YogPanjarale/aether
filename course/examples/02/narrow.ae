@@ -1,0 +1,10 @@
+// `as` never loses a value, so narrowing is refused.
+@profile(realtime)
+system Narrow {
+    task t every 1 s {
+        let b: UInt16 = 1000
+        let a = b as UInt8
+        log.info("{a}")
+    }
+}
+//! check

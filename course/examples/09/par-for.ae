@@ -1,0 +1,20 @@
+// `par for` runs the body for each index, on several threads at once.
+// Each thread changes only its own element.
+@profile(native)
+system Par {
+    async task t {
+        var squares: [UInt64; 8] = [0; 8]
+        par for x in &var squares {
+            *x = 7
+        }
+        var xs: [UInt64; 8] = [0; 8]
+        for i in 0..8 { xs[i] = i as UInt64 }
+        par for x in &var xs {
+            *x = *x * *x
+        }
+        log.info("{squares:?}")
+        log.info("{xs:?}")
+    }
+}
+//! sim --for 1s
+//! native

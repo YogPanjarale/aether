@@ -1,0 +1,7 @@
+$ aether sim --for 500ms raise.ae
+[60 ns] info check: battery 3.4 V
+[100 ms] fault check: PowerFault.LowBattery, ignored
+[200 ms] fault check: PowerFault.LowBattery, ignored
+[300 ms] fault check: PowerFault.LowBattery, ignored
+[400 ms] fault check: PowerFault.LowBattery, ignored
+[500 ms] finished · 0 deadline misses · 4 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,15 @@
+// The four log levels, and placeholders: `{name}` prints a value,
+// `{name:?}` prints it in debug form.
+@profile(realtime)
+system Levels {
+    task show every 1 s {
+        let volts = 3.3 V
+        let ok = true
+        let pair = (1, "two")
+        log.debug("debug: {volts}")
+        log.info("info: {ok}")
+        log.warn("warn: {pair:?}")
+        log.error("error: braces are written {{ and }}")
+    }
+}
+//! sim --for 1s

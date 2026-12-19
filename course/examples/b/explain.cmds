@@ -1,0 +1,4 @@
+# `aether explain` for a code that a program shows in chapter 8, and for
+# E0001, which is no longer used.
+aether explain E0703
+aether explain E0001

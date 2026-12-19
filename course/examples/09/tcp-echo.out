@@ -1,0 +1,10 @@
+$ aether sim --for 1s tcp-echo.ae
+[230 ns] error serve: can't listen
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build tcp-echo.ae && (build/tcp-echo --for 3s & sleep 0.5; printf 'hello\n' | nc -q 1 127.0.0.1 17007; printf 'again\n' | nc -q 1 127.0.0.1 17007; wait)
+[489.255 ms] info serve: a connection
+hello
+[497.05 ms] info serve: closed
+[1.505 s] info serve: a connection
+again
+[1.505 s] info serve: closed

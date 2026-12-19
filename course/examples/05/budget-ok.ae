@@ -1,0 +1,17 @@
+// The same system with 32 frames fits, and the report shows how much.
+struct Frame { bytes: [UInt8; 256]; len: UInt32 }
+
+@profile(realtime)
+@budget(pool = 16 KiB, static = 2 KiB, stack = 1 KiB)
+system Budgets {
+    pool frames: Pool<Frame, 32>
+    channel log_lines: Channel<UInt32, capacity = 32, overflow = drop_oldest>
+
+    task t every 1 s
+        state count: UInt32 = 0
+    {
+        count += 1
+        log_lines.tx.send(count)
+    }
+}
+//! report memory

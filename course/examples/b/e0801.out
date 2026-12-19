@@ -1,0 +1,7 @@
+$ aether check e0801.ae
+error[E0801]: index 4 is out of bounds
+ --> e0801.ae:3:30
+  |
+3 | const TOO_FAR: UInt8 = GAINS[4]
+  |                              ^ the array has 4 values
+(exit code 1)

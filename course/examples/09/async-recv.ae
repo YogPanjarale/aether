@@ -1,0 +1,24 @@
+// A periodic task produces; an async task waits on the channel with
+// `recv().await`, so it runs only when there's something to do.
+@profile(native)
+system Pipe {
+    channel jobs: Channel<UInt32, capacity = 8, overflow = drop_oldest>
+
+    task produce every 100 ms
+        state n: UInt32 = 0
+    {
+        n += 1
+        jobs.tx.send(n)
+    }
+
+    async task work {
+        var total: UInt32 = 0
+        loop {
+            let j = jobs.rx.recv().await
+            total += j
+            log.info("job {j}, total {total}")
+        }
+    }
+}
+//! sim --for 350ms
+//! native --for 350ms

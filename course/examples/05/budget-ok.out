@@ -1,0 +1,16 @@
+$ aether report memory budget-ok.ae
+Memory report · system Budgets · profile realtime
+
+  stack  size
+  t      48 B
+  total  48 B of 1.0 KiB
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
+
+  pools   slots  slot size  bitmap  total
+  frames  32     260 B      8 B     8.1 KiB
+  total                             8.1 KiB of 16.0 KiB
+
+  static      item       size
+  channel     log_lines  144 B
+  task state  t          4 B
+  total                  148 B of 2.0 KiB

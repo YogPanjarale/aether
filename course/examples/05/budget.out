@@ -1,0 +1,14 @@
+$ aether check budget.ae
+error[E0502]: pool memory of system `Budgets` exceeds its budget
+ --> budget.ae:7:10
+  |
+5 | @budget(pool = 16 KiB, static = 2 KiB)
+  | -------------------------------------- budget: 16.0 KiB pool
+6 | system Budgets {
+7 |     pool frames: Pool<Frame, 64>
+  |          ^^^^^^ `frames` is the largest part: 16.3 KiB
+  |
+note: pool memory is 16.3 KiB, over the budget of 16.0 KiB:
+        frames  16.3 KiB
+help: use fewer or smaller slots, or raise `pool` in `@budget`
+(exit code 1)

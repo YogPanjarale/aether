@@ -1,0 +1,31 @@
+$ aether sim --for 1s kv.ae
+[280 ns] error serve: can't listen on port 6380: Unsupported
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build kv.ae && (build/kv --for 3s & sleep 0.5; redis-cli -p 6380 PING; redis-cli -p 6380 SET greeting hello; redis-cli -p 6380 GET greeting; redis-cli -p 6380 EXISTS greeting nope; redis-cli -p 6380 DBSIZE; redis-cli -p 6380 DEL greeting; redis-cli -p 6380 GET greeting; redis-cli -p 6380 FLY; wait)
+[649.48 us] info serve: listening on port 6380
+[501.87 ms] info serve: a client
+PONG
+[502.991 ms] info serve: client gone; 0 keys stored
+[506.008 ms] info serve: a client
+OK
+[507.173 ms] info serve: client gone; 1 keys stored
+[510.724 ms] info serve: a client
+hello
+[511.516 ms] info serve: client gone; 1 keys stored
+[514.374 ms] info serve: a client
+ERR wrong number of arguments
+
+[514.946 ms] info serve: client gone; 1 keys stored
+[518.626 ms] info serve: a client
+1
+[519.474 ms] info serve: client gone; 1 keys stored
+[523.846 ms] info serve: a client
+1
+[525.131 ms] info serve: client gone; 0 keys stored
+[528.22 ms] info serve: a client
+
+[529.093 ms] info serve: client gone; 0 keys stored
+[532.758 ms] info serve: a client
+ERR unknown command
+
+[533.585 ms] info serve: client gone; 0 keys stored

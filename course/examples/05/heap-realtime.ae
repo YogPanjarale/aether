@@ -1,0 +1,11 @@
+// Heaps are for native programs and web pages: a real-time program uses
+// pools and fixed-capacity collections.
+@profile(realtime)
+system NoHeap {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+
+    task t every 1 s {
+        log.info("tick")
+    }
+}
+//! check

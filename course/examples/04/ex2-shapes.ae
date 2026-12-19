@@ -1,0 +1,27 @@
+// Exercise 2: an enum of shapes, with the area from a match.
+@derive(Copy, Debug)
+enum Shape {
+    Square(Float32)
+    Rect(Float32, Float32)
+    Circle(Float32)
+}
+
+fn area(s: Shape) -> Float32 {
+    match s {
+        .Square(side) => side * side,
+        .Rect(w, h) => w * h,
+        .Circle(r) => 3.14159 * r * r,
+    }
+}
+
+@profile(realtime)
+system Shapes {
+    task t every 1 s {
+        let shapes = [Shape.Square(2.0), Shape.Rect(2.0, 3.0), Shape.Circle(1.0)]
+        for s in shapes {
+            let a = area(s)
+            log.info("{s:?}: {a}")
+        }
+    }
+}
+//! sim --for 1s

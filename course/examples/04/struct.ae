@@ -1,0 +1,17 @@
+// A struct groups named fields. `@derive(Debug)` lets `{x:?}` print it.
+@derive(Copy, Debug)
+struct Reading {
+    temp: Celsius
+    battery: Volt
+}
+
+@profile(realtime)
+system Structs {
+    task t every 1 s {
+        var r = Reading { temp: 21.5 degC, battery: 3.9 V }
+        r.battery = 3.85 V
+        log.info("{r.temp} {r.battery}")
+        log.info("{r:?}")
+    }
+}
+//! sim --for 1s

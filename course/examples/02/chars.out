@@ -1,0 +1,3 @@
+$ aether sim --for 1s chars.ae
+[100 ns] info t: A 65 Ω 937 'A'
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

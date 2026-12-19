@@ -1,0 +1,19 @@
+// With `exhausted = raise`, growing past the limit raises
+// MemoryFault.Exhausted. `on fault restart` drops the task's state, which
+// frees the list, and the task starts again with an empty one.
+@profile(native)
+system Small {
+    heap tiny: Heap<limit = 256 B, exhausted = raise>
+
+    task fill every 100 ms
+        state xs: List<UInt64, in tiny> = List.new()
+        on fault restart
+    {
+        for i in 0..10 {
+            xs.push(i)
+        }
+        let n = xs.len()
+        log.info("{n} elements")
+    }
+}
+//! sim --for 600ms

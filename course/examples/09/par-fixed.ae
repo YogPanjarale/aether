@@ -1,0 +1,21 @@
+// The fix: each thread writes only its own element, reached through
+// `&var parts`. Each element starts as its own index; the sum comes after.
+@profile(native)
+system Par {
+    async task t {
+        var parts: [Size; 4] = [0, 1, 2, 3]
+        par for p in &var parts {
+            let i = *p
+            var s: Size = 0
+            for k in 0..25 {
+                s += i * 25 + k
+            }
+            *p = s
+        }
+        var sum: Size = 0
+        for p in parts { sum += p }
+        log.info("parts {parts:?}, sum of 0..100 = {sum}")
+    }
+}
+//! sim --for 1s
+//! native

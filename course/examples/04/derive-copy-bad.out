@@ -1,0 +1,12 @@
+$ aether check derive-copy-bad.ae
+error[E0304]: `Led` derives `Copy`, but its field `pin` is `OutputPin`
+ --> derive-copy-bad.ae:6:10
+  |
+4 | @derive(Copy)
+  |         ---- `Copy` derived here
+5 | struct Led {
+6 |     pin: SimSat.OutputPin
+  |          ^^^^^^^^^^^^^^^^ `OutputPin` is not `Copy`
+  |
+note: every field of a type that derives `Copy` must be `Copy` too
+(exit code 1)

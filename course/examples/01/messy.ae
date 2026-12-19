@@ -1,0 +1,12 @@
+// aether fmt lays a file out; it never joins or splits lines.
+@profile(realtime)
+system Messy {
+  task t every 1 s
+  state n:UInt32=0
+  {
+      n+=1
+    log.info( "n is {n}" )
+  }
+}
+//! $ aether fmt --check messy.ae
+//! $ aether fmt messy.ae && cat messy.ae

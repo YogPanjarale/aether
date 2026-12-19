@@ -1,0 +1,7 @@
+$ aether check e0116.ae
+error[E0116]: the constant `A` refers to itself
+ --> e0116.ae:3:18
+  |
+3 | const B: UInt8 = A + 1
+  |                  ^ used inside its own definition
+(exit code 1)

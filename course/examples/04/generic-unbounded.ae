@@ -1,0 +1,13 @@
+// An unbounded type parameter promises nothing: no `>`, no copying.
+fn larger<T>(a: T, b: T) -> T {
+    if a > b { a } else { b }
+}
+
+@profile(realtime)
+system Generic {
+    task t every 1 s {
+        let n = larger(3, 4)
+        log.info("{n}")
+    }
+}
+//! check

@@ -1,0 +1,9 @@
+$ aether check range-no-narrowing.ae
+error[E0802]: this `UInt8` might be outside `UInt8 range 0..=100`
+  --> range-no-narrowing.ae:11:30
+   |
+11 |             let p: Percent = raw
+   |                              ^^^ can be from 0 to 255
+   |
+help: convert it with a runtime check, using `try_from` or `clamp` on the range type
+(exit code 1)

@@ -1,0 +1,22 @@
+// A channel joins two tasks: one sends, the other drains what's waiting.
+@profile(realtime)
+system Pipe {
+    channel nums: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    task produce every 100 ms
+        state n: UInt32 = 0
+    {
+        n += 1
+        nums.tx.send(n)
+    }
+
+    task consume every 300 ms {
+        var got = 0
+        for x in nums.rx.drain() {
+            got += 1
+            log.info("got {x}")
+        }
+        log.info("{got} this time")
+    }
+}
+//! sim --for 700ms

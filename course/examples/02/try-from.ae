@@ -1,0 +1,14 @@
+// Narrowing at run time: `try_from` checks, `clamp` saturates.
+@profile(realtime)
+system Narrow {
+    task t every 1 s {
+        let small: UInt16 = 200
+        let large: UInt16 = 1000
+        let a = UInt8.try_from(small)
+        let b = UInt8.try_from(large)
+        let c = UInt8.clamp(large)
+        let d = Int8.clamp(-1000)
+        log.info("{a:?} {b:?} {c} {d}")
+    }
+}
+//! sim --for 1s

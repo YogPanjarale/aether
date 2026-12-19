@@ -1,0 +1,10 @@
+// A `par` body can't wait, block, allocate or use hardware.
+@profile(native)
+system Par {
+    async task t {
+        par for i in 0..4 {
+            sleep(1 ms).await
+        }
+    }
+}
+//! check

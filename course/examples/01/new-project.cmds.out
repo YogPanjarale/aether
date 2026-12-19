@@ -1,0 +1,32 @@
+$ rm -rf hello_sat
+$ aether new hello_sat
+Created project `hello_sat`: hello_sat/aether.toml and hello_sat/src/main.ae
+$ cat hello_sat/aether.toml
+[package]
+name = "hello_sat"
+version = "0.1.0"
+
+[target]
+profile = "realtime"
+arch = "host"
+board = "SimSat"
+$ cat hello_sat/src/main.ae
+import boards.SimSat
+
+@profile(realtime)
+system HelloSat {
+    board = SimSat.take()
+
+    task heartbeat every 1 s deadline 100 ms priority 1
+        owns led = board.pins.pa5.into_output()
+        state beats: UInt32 = 0
+    {
+        led.toggle()
+        beats += 1
+        log.info("heartbeat {beats}")
+    }
+}
+$ cd hello_sat && aether sim --for 2s
+[70 ns] info heartbeat: heartbeat 1
+[1 s] info heartbeat: heartbeat 2
+[2 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,10 @@
+$ aether check ex1-three-less.ae
+error[E0401]: public function `sum3` performs effects not declared in its signature
+ --> ex1-three-less.ae:7:8
+  |
+7 | pub fn sum3(adc: &var Adc) -> Result<UInt32, AdcError> uses hw, block(100 us) {
+  |        ^^^^ inferred: `uses hw, block(150 us)`
+  |
+note: the body can block for up to 150 us, but the signature declares `block(100 us)`
+help: change the clause to `uses hw, block(150 us)`
+(exit code 1)

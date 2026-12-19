@@ -1,0 +1,19 @@
+// When a local has the field's name, `Reading { temp, battery }` is short
+// for `Reading { temp: temp, battery: battery }`.
+@derive(Copy, Debug)
+struct Reading {
+    temp: Celsius
+    battery: Volt
+}
+
+@profile(realtime)
+system Structs {
+    task t every 1 s {
+        let temp = 19.0 degC
+        let battery = 4.1 V
+        let r = Reading { temp, battery }
+        let Reading { temp: t, .. } = r
+        log.info("{r:?} {t}")
+    }
+}
+//! sim --for 1s

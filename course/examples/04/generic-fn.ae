@@ -1,0 +1,16 @@
+// A generic function: the type parameter comes from the arguments, or
+// from the type wanted.
+fn pick<T>(left: Bool, a: T, b: T) -> T {
+    if left { a } else { b }
+}
+
+@profile(realtime)
+system Generic {
+    task t every 1 s {
+        let n: UInt8 = pick(false, 3, 4)
+        let s = pick(true, "left", "right")
+        let v = pick(true, 3.3 V, 5.0 V)
+        log.info("{n} {s} {v}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,5 @@
+$ aether explain E0111
+E0111: Unresolved name
+
+Nothing with this name is in scope. Check the spelling, or import it
+from the module that declares it.

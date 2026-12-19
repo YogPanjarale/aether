@@ -1,0 +1,7 @@
+$ aether check two-errors.ae
+error[E0111]: cannot find `undefined_name` in this scope
+ --> two-errors.ae:6:21
+  |
+6 |         let y = x + undefined_name
+  |                     ^^^^^^^^^^^^^^ not found
+(exit code 1)

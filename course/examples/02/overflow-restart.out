@@ -1,0 +1,8 @@
+$ aether sim --for 600ms overflow-restart.ae
+[50 ns] info grow: level 252
+[100 ms] info grow: level 254
+[200 ms] fault grow: ArithmeticFault, restarting
+[300 ms] info grow: level 252
+[400 ms] info grow: level 254
+[500 ms] fault grow: ArithmeticFault, restarting
+[600 ms] finished · 0 deadline misses · 2 faults · 0 packets received · 0 writes refused as busy

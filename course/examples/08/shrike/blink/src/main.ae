@@ -1,0 +1,21 @@
+// The first Aether program on real hardware: the Shrike-Lite's LED, on
+// GPIO 4, gives two short flashes every second, like a heartbeat.
+import boards.ShrikeLite
+
+@profile(realtime)
+system Blink {
+    board = ShrikeLite.take()
+
+    task heartbeat every 100 ms deadline 10 ms priority 1
+        owns led = board.pins.gpio4.into_output()
+        state step: UInt8 = 0
+    {
+        // On at steps 0 and 2 of every 10: two flashes of 100 ms.
+        if step == 0 or step == 2 {
+            led.set_high()
+        } else {
+            led.set_low()
+        }
+        step = (step + 1) % 10
+    }
+}

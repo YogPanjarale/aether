@@ -1,0 +1,9 @@
+$ aether check e0131.ae
+error[E0131]: this is not a constant expression
+ --> e0131.ae:3:18
+  |
+3 | const N: UInt8 = three()
+  |                  ^^^^^^^ not allowed in a constant
+  |
+note: constants can use literals, other constants, arithmetic, comparisons, `and`, `or`, `not`, numeric `as`, a packet's `WIRE_SIZE` and `DATA_SIZE`, and arrays and indexes of these
+(exit code 1)

@@ -1,0 +1,16 @@
+// The compiler doesn't narrow on tests: inside the `if`, `raw` is still
+// any UInt8 as far as the range check knows.
+type Percent = UInt8 range 0..=100
+
+@profile(realtime)
+system Ranges {
+    task t every 1 s
+        state raw: UInt8 = 42
+    {
+        if raw <= 100 {
+            let p: Percent = raw
+            log.info("{p}")
+        }
+    }
+}
+//! check

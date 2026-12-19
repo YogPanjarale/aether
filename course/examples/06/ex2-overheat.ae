@@ -1,0 +1,24 @@
+// Exercise 2: a fault when the temperature passes a limit, counted by a
+// second task.
+@fault
+enum ThermalFault { Overheat(Celsius) }
+
+@profile(realtime)
+system Thermal {
+    task heat every 100 ms
+        state temp: Celsius = 50.0 degC
+        on fault ignore
+    {
+        temp = temp + 10.0 K
+        if temp > 75.0 degC {
+            raise ThermalFault.Overheat(temp)
+        }
+        log.info("temp {temp}")
+    }
+
+    task watch every 500 ms {
+        let n = fault_log.count()
+        log.info("{n} faults")
+    }
+}
+//! sim --for 600ms

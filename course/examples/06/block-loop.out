@@ -1,0 +1,10 @@
+$ aether check block-loop.ae
+error[E0401]: public function `average` performs effects not declared in its signature
+ --> block-loop.ae:6:8
+  |
+6 | pub fn average(adc: &var Adc, ch: UInt8 range 0..19) -> Result<UInt16, AdcError>
+  |        ^^^^^^^ inferred: `uses hw, block(400 us)`
+  |
+note: the body can block for up to 400 us, but the signature declares `block(300 us)`
+help: change the clause to `uses hw, block(400 us)`
+(exit code 1)

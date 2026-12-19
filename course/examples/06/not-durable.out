@@ -1,0 +1,10 @@
+$ aether check not-durable.ae
+error[E1505]: cannot acknowledge a write that is not yet durable
+  --> not-durable.ae:14:21
+   |
+14 |         acknowledge(p)
+   |                     ^ `Pending`: written, but maybe only to the operating system's cache
+   |
+note: only a sync gives a `Durable`: until then a power cut can lose the write
+help: call `.sync().await` on it first, or write the trade-off down with `fs.Durable.by_policy(pending, policy)`
+(exit code 1)

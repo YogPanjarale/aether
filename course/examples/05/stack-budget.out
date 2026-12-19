@@ -1,0 +1,15 @@
+$ aether check stack-budget.ae
+$ aether report memory stack-budget.ae
+error[E0501]: stack memory of system `Stacks` exceeds its budget
+  --> stack-budget.ae:12:10
+   |
+10 | @budget(stack = 1 KiB)
+   | ---------------------- budget: 1.0 KiB stack
+11 | system Stacks {
+12 |     task t every 1 s {
+   |          ^ `t` is the largest part: 2.1 KiB
+   |
+note: stack memory is 2.1 KiB, over the budget of 1.0 KiB:
+        t  2.1 KiB
+help: make the deepest task's locals smaller or its calls shallower, or raise `stack` in `@budget`
+(exit code 1)

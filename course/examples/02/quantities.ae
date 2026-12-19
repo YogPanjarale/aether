@@ -1,0 +1,16 @@
+// Quantity literals: a number and a unit, one token. Products and
+// quotients have the dimension you'd expect.
+@profile(realtime)
+system Physics {
+    task t every 1 s {
+        let v = 3.3 V
+        let i = 250 mA
+        let p = v * i
+        let d = 7.66 km
+        let speed = d / 1 s
+        let period = 1.0 / 10 Hz
+        let mv = v.value_in(mV)
+        log.info("{p} {speed} {period} {mv}")
+    }
+}
+//! sim --for 1s

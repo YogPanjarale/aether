@@ -1,0 +1,26 @@
+// Durability as a type: `append` gives a Pending write; only `sync` (or
+// a stated policy) makes a Durable one. `report assumptions` lists each
+// write counted as durable by policy.
+import io.fs
+
+fn acknowledge(d: fs.Durable) {
+    let end = d.end()
+    let synced = d.synced()
+    log.info("acknowledged up to byte {end}, synced {synced}")
+}
+
+@profile(native)
+system Journal {
+    async task write {
+        let Ok(f) = fs.open("journal.log", fs.Access.Write).await else { return }
+        let Ok(p1) = f.append_str("first\n").await else { return }
+        if let Ok(d) = p1.sync().await {
+            acknowledge(d)
+        }
+        let Ok(p2) = f.append_str("second\n").await else { return }
+        acknowledge(fs.Durable.by_policy(p2, fs.Policy.Expendable))
+        f.close()
+    }
+}
+//! report assumptions
+//! sim --for 1s

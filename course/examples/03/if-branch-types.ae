@@ -1,0 +1,10 @@
+// Both branches of an `if` used as a value need the same type.
+@profile(realtime)
+system Ifs {
+    task t every 1 s
+        state n: Int32 = 3
+    {
+        let x = if n > 0 { 1 } else { "none" }
+    }
+}
+//! check

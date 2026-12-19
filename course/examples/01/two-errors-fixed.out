@@ -1,0 +1,7 @@
+$ aether check two-errors-fixed.ae
+error[E0102]: 300 doesn't fit `UInt8`
+ --> two-errors-fixed.ae:6:24
+  |
+6 |         let x: UInt8 = 300
+  |                        ^^^ `UInt8` holds 0 to 255
+(exit code 1)

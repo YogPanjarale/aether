@@ -1,0 +1,26 @@
+// A loop per core: ThreadPerCore runs each @executor task on every core,
+// each core with its own copy. PerCore channels pass messages between them.
+struct Hop {
+    sender: Size
+    value: Size
+}
+
+@profile(native)
+system Ring {
+    executor cores: ThreadPerCore<cores = 3>
+    channel hops: PerCore<Channel<Hop, capacity = 4, overflow = reject>>
+
+    @executor(cores)
+    async task pass {
+        let me = cores.id()
+        let next = (me + 1) % cores.count()
+        let hop = Hop { sender: me, value: me * 10 }
+        if let Err(_) = hops.of(next).tx.send(hop) {
+            log.error("full")
+        }
+        let got = hops.mine().rx.recv().await
+        log.info("core {me} got {got.value} from core {got.sender}")
+    }
+}
+//! sim --for 1s
+//! $ aether build cores.ae && build/cores --for 500ms | sort

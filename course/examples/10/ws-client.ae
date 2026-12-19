@@ -1,0 +1,26 @@
+// A WebSocket client in a page (net.ws). Run in Node against the native
+// echo server of chapter 9 (`ws-echo`, port 7008).
+import net.ws
+
+@profile(wasm_browser)
+system Client {
+    async task talk {
+        let Ok(socket) = ws.connect("ws://127.0.0.1:7008").await else {
+            log.error("no server")
+            return
+        }
+        var buf: [UInt8; 64] = [0; 64]
+        let _ = socket.send_text("hello from a page")
+        for i in 0..2 {
+            match socket.recv(&var buf).await {
+                .Text(n) => log.info("text of {n} bytes"),
+                .Binary(n) => log.info("binary of {n} bytes"),
+                .TooBig(n) => log.warn("too big: {n}"),
+                .Closed => log.warn("closed"),
+            }
+        }
+        socket.close()
+    }
+}
+//! web
+//! $ cp ../09/ws-echo/ws-echo.ae . && aether build ws-echo.ae > /dev/null && (build/ws-echo --for 3s > server.log & sleep 0.5; node run-page.mjs build/ws-client.js 1500; wait; echo "-- the server's log:"; cat server.log)

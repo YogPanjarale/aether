@@ -1,0 +1,17 @@
+// Floats: Float32 (`Float`) and Float64. Float to integer goes through
+// round, floor or ceil, which give an Int and saturate.
+@profile(realtime)
+system Floats {
+    task t every 1 s {
+        let x = 2.0
+        let root = x.sqrt()
+        let y: Float64 = 1.0e-3
+        let r = 2.5.round()
+        let f = (0.0 - 2.5).floor()
+        let c = 2.1.ceil()
+        let nan = (0.0 - 1.0).sqrt()
+        let inf = 1.0 / 0.0
+        log.info("{root} {y} {r} {f} {c} {nan} {inf}")
+    }
+}
+//! sim --for 1s

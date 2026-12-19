@@ -1,0 +1,11 @@
+$ aether check alloc-deadline.ae
+error[E0405]: real-time task `mix` allocates from `main`, which has no time bound
+  --> alloc-deadline.ae:10:9
+   |
+10 |         voices.push(1)
+   |         ^^^^^^^^^^^^^^ this uses alloc(main)
+   |
+note: `main` is a general-purpose `Heap`; allocation time is unbounded
+note: a slow allocation can make the task miss its deadline (5 ms)
+help: allocate in a task without a written `deadline`, or use a fixed-size `Vec` or a `pool`
+(exit code 1)

@@ -1,0 +1,20 @@
+// Closures: `|x| expr`. A closure that uses a local borrows it; one that
+// uses nothing from around it is a plain `fn` value.
+fn twice(f: &fn(Int32) -> Int32, x: Int32) -> Int32 {
+    f(f(x))
+}
+
+fn double(x: Int32) -> Int32 { x * 2 }
+
+@profile(realtime)
+system Closures {
+    task t every 1 s {
+        let k = 10
+        let a = twice(|x| x + k, 1)
+        let b = twice(double, 3)
+        let negate: fn(Int32) -> Int32 = |x| 0 - x
+        let c = negate(5)
+        log.info("{a} {b} {c}")
+    }
+}
+//! sim --for 1s

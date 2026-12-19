@@ -1,0 +1,7 @@
+$ aether sim --for 1s pools-drop.ae
+[290 ns] info t: frame 0 in a slot
+[540 ns] info t: frame 1 in a slot
+[790 ns] info t: frame 2 in a slot
+[1.04 us] info t: frame 3 in a slot
+[1.29 us] info t: third take while two are held: none = true
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

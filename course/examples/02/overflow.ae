@@ -1,0 +1,12 @@
+// Arithmetic is checked at run time: overflow raises ArithmeticFault.
+// This task has no `on fault` clause, so the fault stops the simulation.
+@profile(realtime)
+system Overflow {
+    task grow every 100 ms
+        state level: UInt8 = 250
+    {
+        level += 2
+        log.info("level {level}")
+    }
+}
+//! sim --for 1s

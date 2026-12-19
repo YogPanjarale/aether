@@ -1,0 +1,21 @@
+$ aether check fn-args.ae
+error[E0202]: missing argument `high` in the call to `clamp_to`
+ --> fn-args.ae:9:17
+  |
+9 |         let a = clamp_to(150, 0)
+  |                 ^^^^^^^^^^^^^^^^ needs `high`
+
+error[E0202]: missing argument `high` in the call to `clamp_to`
+  --> fn-args.ae:10:17
+   |
+10 |         let b = clamp_to(150, 0, top: 100)
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^ needs `high`
+
+error[E0202]: `clamp_to` has no parameter named `top`
+  --> fn-args.ae:10:34
+   |
+10 |         let b = clamp_to(150, 0, top: 100)
+   |                                  ^^^ unknown parameter
+   |
+note: its parameters are `x`, `low` and `high`
+(exit code 1)

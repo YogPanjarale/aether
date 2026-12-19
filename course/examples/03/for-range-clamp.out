@@ -1,0 +1,5 @@
+$ aether sim --for 1s for-range-clamp.ae
+[110 ns] info t: 0
+[220 ns] info t: 1
+[330 ns] info t: 2
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

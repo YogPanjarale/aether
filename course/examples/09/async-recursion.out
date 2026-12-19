@@ -1,0 +1,11 @@
+$ aether check async-recursion.ae
+error[E0210]: the async function `countdown` awaits itself
+ --> async-recursion.ae:5:9
+  |
+5 |         countdown(n - 1).await
+  |         ^^^^^^^^^^^^^^^^ awaits `countdown`
+  |
+note: the awaits go `countdown` → `countdown`
+note: an awaited call keeps its state inside its caller's, so an async function can't await itself
+help: write the repetition as a loop, or make the inner function an ordinary `fn`
+(exit code 1)

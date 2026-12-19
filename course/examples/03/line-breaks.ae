@@ -1,0 +1,13 @@
+// A newline ends a statement. An operator at the start of the next line
+// begins a new statement: here `- b`, whose value is unused.
+@profile(realtime)
+system Breaks {
+    task t every 1 s {
+        let a = 10
+        let b = 3
+        let c = a
+            - b
+        log.info("{c}")
+    }
+}
+//! check

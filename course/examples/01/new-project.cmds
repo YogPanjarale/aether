@@ -1,0 +1,6 @@
+# `aether new` makes a project; inside it, commands need no file name.
+rm -rf hello_sat
+aether new hello_sat
+cat hello_sat/aether.toml
+cat hello_sat/src/main.ae
+cd hello_sat && aether sim --for 2s

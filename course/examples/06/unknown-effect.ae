@@ -1,0 +1,4 @@
+// Effects have names the compiler knows.
+pub fn f() uses network {
+}
+//! check

@@ -1,0 +1,20 @@
+$ cd obc && aether sim --script test/eclipse.sim | grep -v 'LowBattery, ignored'
+[1.491 ms] ground uart1: Housekeeping seq=0 op_mode=Nominal temp=21.98 °C battery=3.95 V samples=1 faults=0
+[1.001 s] ground uart1: Housekeeping seq=1 op_mode=Nominal temp=22.42 °C battery=3.952 V samples=10 faults=0
+[2.001 s] ground uart1: Housekeeping seq=2 op_mode=Nominal temp=22.58 °C battery=3.95 V samples=10 faults=0
+[3.001 s] ground uart1: Housekeeping seq=3 op_mode=Nominal temp=22.74 °C battery=3.784 V samples=10 faults=0
+[4.001 s] ground uart1: Housekeeping seq=4 op_mode=Nominal temp=22.39 °C battery=3.588 V samples=10 faults=0
+[5 s] warn downlink: downlink failed: Disconnected
+[6.001 s] ground uart1: Housekeeping seq=6 op_mode=Nominal temp=22.58 °C battery=3.219 V samples=10 faults=5
+[7 s] fault sample: SensorFault.ReadFailed, restarting
+[7.001 s] ground uart1: Housekeeping seq=7 op_mode=Nominal temp=22.53 °C battery=3.199 V samples=10 faults=15
+[7.1 s] fault sample: SensorFault.ReadFailed, restarting
+[7.2 s] fault sample: SensorFault.ReadFailed, restarting
+[8.001 s] ground uart1: Housekeeping seq=8 op_mode=Nominal temp=22.73 °C battery=3.199 V samples=10 faults=25
+[9.001 s] ground uart1: Housekeeping seq=9 op_mode=Nominal temp=22.42 °C battery=3.201 V samples=10 faults=35
+[10 s] finished · 0 deadline misses · 44 faults · 9 packets received · 0 writes refused as busy
+expect line 15: met at 1.001 s
+expect line 16: met at 5.6 s
+expect line 17: met at 7 s
+expect line 18: met
+expect line 19: met

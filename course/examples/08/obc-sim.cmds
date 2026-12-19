@@ -1,0 +1,1 @@
+cd obc && aether sim --for 3s

@@ -1,0 +1,9 @@
+$ aether check no-profile.ae
+error[E0115]: the system `NoProfile` needs `@profile(realtime)`
+ --> no-profile.ae:2:8
+  |
+2 | system NoProfile {
+  |        ^^^^^^^^^ no profile
+  |
+help: write `@profile(realtime)` on the line before `system`
+(exit code 1)

@@ -1,0 +1,16 @@
+// Exercise 2: three tasks at 100, 200 and 400 ms.
+@profile(realtime)
+system Three {
+    task t100 every 100 ms {
+        log.info("t100")
+    }
+
+    task t200 every 200 ms {
+        log.info("t200")
+    }
+
+    task t400 every 400 ms {
+        log.info("t400")
+    }
+}
+//! sim --for 400ms

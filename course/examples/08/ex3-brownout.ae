@@ -1,0 +1,22 @@
+// Exercise 3: a brown-out detector, tested with a script (ex3.sim).
+import boards.SimSat
+
+@fault
+enum PowerFault { Brownout(Volt) }
+
+@profile(realtime)
+system Brownout {
+    board = SimSat.take()
+
+    task watch every 100 ms
+        owns adc = board.adc1
+        on fault ignore
+    {
+        let raw = adc.read(0).unwrap_or(0)
+        let v = Volt.from_counts(raw, full_scale: 3.3 V, bits: 12)
+        if v < 1.5 V {
+            raise PowerFault.Brownout(v)
+        }
+    }
+}
+//! sim --for 1s --script ex3.sim

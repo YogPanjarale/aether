@@ -1,0 +1,7 @@
+$ aether check literal-too-big.ae
+error[E0102]: 3000000000 doesn't fit `Int32`
+ --> literal-too-big.ae:5:19
+  |
+5 |         let big = 3_000_000_000
+  |                   ^^^^^^^^^^^^^ `Int32` holds -2147483648 to 2147483647
+(exit code 1)

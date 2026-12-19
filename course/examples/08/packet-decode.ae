@@ -1,0 +1,37 @@
+// `decode` checks the length, the header, the CRC and each field's range.
+@repr(UInt8)
+@derive(Copy, Eq, Debug)
+enum Mode { Nominal = 1; Safe = 2 }
+
+@ccsds(apid = 0x043, kind = telecommand)
+packet SetMode {
+    op_mode: Mode as UInt8
+}
+
+@profile(realtime)
+system Decode {
+    task t every 1 s on fault ignore {
+        let cmd = SetMode { op_mode: Mode.Safe }
+        var buf: [UInt8; 9] = [0; 9]
+        let _ = cmd.encode(&var buf)
+        let good = SetMode.decode(&buf)
+        buf[6] = 7
+        let changed = SetMode.decode(&buf)
+        buf[6] = 2
+        buf[8] = buf[8] ^ 1
+        let bad_crc = SetMode.decode(&buf)
+        let short = SetMode.decode(&buf[0..5])
+        show(good)
+        show(changed)
+        show(bad_crc)
+        show(short)
+    }
+}
+
+fn show(r: Result<SetMode, DecodeError>) {
+    match r {
+        Ok(cmd) => log.info("decoded: mode {cmd.op_mode:?}"),
+        Err(e) => log.warn("rejected: {e:?}"),
+    }
+}
+//! sim --for 1s

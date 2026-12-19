@@ -1,0 +1,20 @@
+// A value bigger than its Slot is E0506.
+trait Sensor {
+    fn read(&var self) -> Int32
+}
+
+struct Big { samples: [Int32; 8] }
+
+impl Sensor for Big {
+    fn read(&var self) -> Int32 { self.samples[0] }
+}
+
+@profile(realtime)
+system Sensors {
+    task t every 1 s {
+        var s: Slot<dyn Sensor, 16> = Slot.new(Big { samples: [0; 8] })
+        let x = s.read()
+        log.info("{x}")
+    }
+}
+//! check

@@ -1,0 +1,13 @@
+// Temperatures are affine: a difference of two is a TempDelta (K), and
+// a Celsius plus a TempDelta is a Celsius.
+@profile(realtime)
+system Temps {
+    task t every 1 s {
+        let morning = 18.5 degC
+        let noon = 24.0 degC
+        let rise = noon - morning
+        let evening = noon - 3.5 K
+        log.info("rise {rise}, evening {evening}")
+    }
+}
+//! sim --for 1s

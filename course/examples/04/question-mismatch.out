@@ -1,0 +1,9 @@
+$ aether check question-mismatch.ae
+error[E0201]: `?` passes on errors of type `A`, but `b` returns errors of type `B`
+  --> question-mismatch.ae:10:16
+   |
+10 |     let x = a()?
+   |                ^ the error here is `A`
+   |
+note: `?` doesn't convert errors; handle this one with `match`
+(exit code 1)

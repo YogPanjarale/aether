@@ -1,0 +1,18 @@
+// An async task's frame is static memory, measured when it's built.
+async fn settle(d: Duration) -> Duration {
+    let start = clock.now()
+    sleep(d).await
+    clock.now() - start
+}
+
+@profile(native)
+system Waits {
+    async task a {
+        var buf: [UInt8; 100] = [0; 100]
+        let w = settle(40 ms).await
+        buf[0] = 1
+        let b = buf[0]
+        log.info("{w} {b}")
+    }
+}
+//! report memory

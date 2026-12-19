@@ -1,0 +1,21 @@
+// Exercise 2: Euclid's algorithm with a bounded loop, no recursion.
+fn gcd(a: UInt32, b: UInt32) -> UInt32? {
+    var x = a
+    var y = b
+    let done = while y != 0 bound 64 {
+        let r = x % y
+        x = y
+        y = r
+    }
+    if done { Some(x) } else { None }
+}
+
+@profile(realtime)
+system Euclid {
+    task t every 1 s {
+        let a = gcd(1071, 462)
+        let b = gcd(17, 5)
+        log.info("{a:?} {b:?}")
+    }
+}
+//! sim --for 1s

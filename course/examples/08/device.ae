@@ -1,0 +1,14 @@
+// A device declares a peripheral's registers and their bit fields. The
+// compiler checks the layout; register access is planned.
+device Adc {
+    reg SR @ 0x00: UInt32 read {
+        field eoc: Bool @ 1
+        field ovr: Bool @ 5
+    }
+    reg CR @ 0x04: UInt32 read_write {
+        field chan: UInt8 @ 0..5
+        field start: Bool @ 30 write_only
+    }
+    reg DR @ 0x4C: UInt16 read
+}
+//! check

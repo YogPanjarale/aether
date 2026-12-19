@@ -1,0 +1,9 @@
+// Two mistakes in one file: both are reported, in source order.
+@profile(realtime)
+system Two {
+    task a every 1 s {
+        let x: UInt8 = 300
+        let y = x + undefined_name
+    }
+}
+//! check

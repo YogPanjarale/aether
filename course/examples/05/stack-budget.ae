@@ -1,0 +1,18 @@
+// The stack budget is checked from the frames LLVM builds, so it shows
+// up in `report memory` and `build`, not in `check`.
+fn big() -> UInt32 {
+    var buf: [UInt32; 512] = [0; 512]
+    for i in 0..512 { buf[i] = 7 }
+    buf[511]
+}
+
+@profile(realtime)
+@budget(stack = 1 KiB)
+system Stacks {
+    task t every 1 s {
+        let x = big()
+        log.info("{x}")
+    }
+}
+//! check
+//! report memory

@@ -1,0 +1,13 @@
+$ aether sim --for 2s --script script.sim downlink-script.ae
+[1.266 ms] ground uart1: Beat seq=0 count=1 volts=3 V
+[251.266 ms] ground uart1: Beat seq=1 count=2 volts=3.002 V
+[501.266 ms] ground uart1: Beat seq=2 count=3 volts=3.004 V
+[751.266 ms] ground uart1: Beat seq=3 count=4 volts=2.705 V
+[1.001 s] ground uart1: Beat seq=4 count=5 volts=2.208 V
+[1.25 s] warn send: write failed: Disconnected
+[1.501 s] ground uart1: Beat seq=6 count=7 volts=1.212 V
+[1.751 s] ground uart1: Beat seq=7 count=8 volts=1.001 V
+[2 s] finished · 0 deadline misses · 0 faults · 7 packets received · 0 writes refused as busy
+expect line 6: met at 251.266 ms
+expect line 7: met
+expect line 8: met at 1.25 s

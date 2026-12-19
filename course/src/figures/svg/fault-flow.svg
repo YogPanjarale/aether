@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="270" viewBox="0 0 760 270"><defs>
+<marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<marker id="arrs" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d2430"/></marker>
+<pattern id="hatch-a" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+<pattern id="hatch-b" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="0.8" fill="#5b6472" fill-opacity="0.55"/></pattern>
+<pattern id="hatch-c" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#5b6472" stroke-width="1" stroke-opacity="0.45"/></pattern>
+</defs><rect width="100%" height="100%" fill="white"/>
+<text x="380.0" y="18" font-family="Segoe UI, sans-serif" font-size="13" text-anchor="middle" font-weight="600" fill="#1f3a5f">A fault ends the activation; the task&#x27;s policy decides what&#x27;s next</text>
+<rect x="20" y="50" width="170" height="44" rx="3" fill="#f7e4df" stroke="#a23b2a" stroke-width="1.2"/>
+<text x="105.0" y="69.75" font-family="Cascadia Mono, Consolas, monospace" font-size="12" text-anchor="middle" font-weight="600" fill="#1d2430">raise F.X</text>
+<text x="105.0" y="81.15" font-family="Segoe UI, sans-serif" font-size="9.36" text-anchor="middle" font-weight="normal" fill="#5b6472">or a runtime fault</text>
+<rect x="240" y="50" width="220" height="44" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2"/>
+<text x="350.0" y="69.75" font-family="Segoe UI, sans-serif" font-size="12" text-anchor="middle" font-weight="600" fill="#1d2430">activation ends</text>
+<text x="350.0" y="81.15" font-family="Segoe UI, sans-serif" font-size="9.36" text-anchor="middle" font-weight="normal" fill="#5b6472">its own values are dropped</text>
+<line x1="190" y1="72" x2="238" y2="72" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<rect x="510" y="50" width="230" height="44" rx="3" fill="#f0f1f3" stroke="#1d2430" stroke-width="1.2"/>
+<text x="625.0" y="69.75" font-family="Segoe UI, sans-serif" font-size="12" text-anchor="middle" font-weight="600" fill="#1d2430">recorded in fault_log</text>
+<text x="625.0" y="81.15" font-family="Segoe UI, sans-serif" font-size="9.36" text-anchor="middle" font-weight="normal" fill="#5b6472">a `fault` line is printed</text>
+<line x1="460" y1="72" x2="508" y2="72" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<line x1="625" y1="94" x2="625" y2="120" stroke="#1d2430" stroke-width="1.2" marker-end="url(#arr)"/>
+<path d="M625,120 L150,120 L150,140" stroke="#1d2430" stroke-width="1.2" fill="none" marker-end="url(#arr)"/>
+<path d="M625,120 L400,120 L400,140" stroke="#1d2430" stroke-width="1.2" fill="none" marker-end="url(#arr)"/>
+<path d="M625,120 L650,120 L650,140" stroke="#1d2430" stroke-width="1.2" fill="none" marker-end="url(#arr)"/>
+<rect x="60" y="142" width="180" height="62" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2"/>
+<text x="150.0" y="170.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">on fault restart</text>
+<text x="150.0" y="181.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">state reset to initial values</text>
+<rect x="310" y="142" width="180" height="62" rx="3" fill="#e1f0f1" stroke="#23727f" stroke-width="1.2" stroke-dasharray="4 2"/>
+<text x="400.0" y="170.9375" font-family="Cascadia Mono, Consolas, monospace" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">on fault ignore</text>
+<text x="400.0" y="181.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">state kept</text>
+<rect x="560" y="142" width="180" height="62" rx="3" fill="#f7e4df" stroke="#a23b2a" stroke-width="1.2"/>
+<rect x="560" y="142" width="180" height="62" rx="3" fill="url(#hatch-a)" stroke="none"/>
+<text x="650.0" y="170.9375" font-family="Segoe UI, sans-serif" font-size="11" text-anchor="middle" font-weight="600" fill="#1d2430">no clause</text>
+<text x="650.0" y="181.3875" font-family="Segoe UI, sans-serif" font-size="8.58" text-anchor="middle" font-weight="normal" fill="#5b6472">the program stops</text>
+<text x="150" y="228" font-family="Segoe UI, sans-serif" font-size="10" text-anchor="middle" font-weight="normal" fill="#5b6472">next release runs fresh</text>
+<text x="400" y="228" font-family="Segoe UI, sans-serif" font-size="10" text-anchor="middle" font-weight="normal" fill="#5b6472">next release carries on</text>
+<text x="650" y="221.75" font-family="Segoe UI, sans-serif" font-size="10" text-anchor="middle" font-weight="normal" fill="#5b6472">user faults: E0901 at check;</text>
+<text x="650" y="234.25" font-family="Segoe UI, sans-serif" font-size="10" text-anchor="middle" font-weight="normal" fill="#5b6472">runtime faults: exit code 1</text>
+</svg>

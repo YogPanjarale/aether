@@ -1,0 +1,10 @@
+// Exercise 3: a local in the body starts again every activation.
+@profile(realtime)
+system Counter {
+    task count every 100 ms {
+        var n: UInt32 = 0
+        n += 1
+        log.info("activation {n}")
+    }
+}
+//! sim --for 400ms

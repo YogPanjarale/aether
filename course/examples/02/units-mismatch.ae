@@ -1,0 +1,10 @@
+// Adding a voltage to a current is a dimension error.
+@profile(realtime)
+system Physics {
+    task t every 1 s {
+        let v = 3.3 V
+        let i = 250 mA
+        let wrong = v + i
+    }
+}
+//! check

@@ -1,0 +1,6 @@
+$ aether sim --for 1s hashmap.ae
+[1.41 us] info t: samples Some(3), boot true
+[1.56 us] info t: Boot = 1
+[1.69 us] info t: Sample = 3
+[1.82 us] info t: Error = 1
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

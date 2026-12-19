@@ -1,0 +1,23 @@
+// `?` works on options too, in a function that returns an option.
+fn first(xs: &[UInt8]) -> UInt8? {
+    if xs.len() == 0 { return None }
+    Some(xs[0])
+}
+
+fn sum_firsts(a: &[UInt8], b: &[UInt8]) -> UInt16? {
+    let x = first(a)?
+    let y = first(b)?
+    Some((x as UInt16) + (y as UInt16))
+}
+
+@profile(realtime)
+system Opt {
+    task t every 1 s {
+        let xs = [7, 8]
+        let ys = [200]
+        let both = sum_firsts(&xs, &ys)
+        let none = sum_firsts(&xs, &ys[0..0])
+        log.info("{both:?} {none:?}")
+    }
+}
+//! sim --for 1s

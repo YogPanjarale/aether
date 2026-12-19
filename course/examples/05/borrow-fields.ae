@@ -1,0 +1,16 @@
+// Borrows of different fields of a struct don't conflict.
+struct Pair { a: Int32; b: Int32 }
+
+fn add_into(dst: &var Int32, src: &Int32) {
+    *dst += *src
+}
+
+@profile(realtime)
+system Borrows {
+    task t every 1 s {
+        var p = Pair { a: 1, b: 10 }
+        add_into(&var p.a, &p.b)
+        log.info("{p.a} {p.b}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,13 @@
+// Items between cores are plain data: no heap values.
+@profile(native)
+system Bad {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+    executor cores: ThreadPerCore<cores = 2>
+    channel lines: PerCore<Channel<Text<in main>, capacity = 4, overflow = reject>>
+
+    @executor(cores)
+    async task t {
+        sleep(1 ms).await
+    }
+}
+//! check

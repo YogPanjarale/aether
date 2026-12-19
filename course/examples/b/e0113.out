@@ -1,0 +1,9 @@
+$ aether check e0113.ae
+error[E0113]: the name `LIMIT` is defined more than once
+ --> e0113.ae:3:7
+  |
+2 | const LIMIT: UInt8 = 10
+  |       ----- first defined here
+3 | const LIMIT: UInt8 = 20
+  |       ^^^^^ defined again here
+(exit code 1)

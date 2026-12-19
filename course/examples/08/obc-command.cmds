@@ -1,0 +1,1 @@
+cd obc && aether sim --for 7s --script test/command.sim

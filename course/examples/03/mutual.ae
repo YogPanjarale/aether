@@ -1,0 +1,17 @@
+// Mutual recursion is a cycle in the call graph too.
+fn is_even(n: UInt32) -> Bool {
+    if n == 0 { true } else { is_odd(n - 1) }
+}
+
+fn is_odd(n: UInt32) -> Bool {
+    if n == 0 { false } else { is_even(n - 1) }
+}
+
+@profile(realtime)
+system Rec {
+    task t every 1 s {
+        let e = is_even(10)
+        log.info("{e}")
+    }
+}
+//! check

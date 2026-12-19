@@ -1,0 +1,7 @@
+$ aether check tuple-field.ae
+error[E0101]: expected a field or method name, found a number
+ --> tuple-field.ae:6:26
+  |
+6 |         let first = pair.0
+  |                          ^ expected a field or method name
+(exit code 1)

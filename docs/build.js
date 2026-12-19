@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { Marked } = require("marked");
 const { highlight, init: initHighlight } = require("./theme/highlight");
+const { buildCourse, COURSE } = require("./course");
 
 const ROOT = __dirname;
 const SRC = path.join(ROOT, "src");
@@ -232,7 +233,7 @@ function navHtml(sections, current, rel) {
     .join("");
 }
 
-function page({ sections, flat, p, body, toc, title }) {
+function page({ sections, flat, p, body, toc, title, trail, foot }) {
   const depth = p.file.split("/").length - 1;
   const rel = depth ? "../".repeat(depth) : "./";
   const prev = flat[p.index - 1];
@@ -272,6 +273,7 @@ function page({ sections, flat, p, body, toc, title }) {
   </div>
   <nav class="quick-links" aria-label="Quick links">
     <a href="${rel}tour.html">Language tour</a>
+    <a href="${rel}course/index.html">Course</a>
     <a href="${rel}getting-started/in-the-browser.html">Browser demos <span aria-hidden="true">↗</span></a>
   </nav>
   <button class="theme-btn" id="theme-btn" aria-label="Toggle dark mode">
@@ -282,10 +284,10 @@ function page({ sections, flat, p, body, toc, title }) {
 <div class="layout">
   <nav class="sidebar" aria-label="Chapters">${navHtml(sections, p, rel)}</nav>
   <main class="content" id="main">
-    ${p.file === "index.md" ? "" : `<div class="trail"><a href="${rel}index.html">Guide</a> / ${esc(sections.find(s => s.pages.includes(p))?.title || p.title)}</div>`}
+    ${p.file === "index.md" ? "" : `<div class="trail"><a href="${rel}${trail ? trail[1] : "index.html"}">${trail ? trail[0] : "Guide"}</a> / ${esc(sections.find(s => s.pages.includes(p))?.title || p.title)}</div>`}
     <article>${decorate(body, p, rel)}</article>
     <nav class="pager">${link(prev, "prev")}${link(next, "next")}</nav>
-    <footer class="foot">${SITE_TITLE} · design draft. Syntax, diagnostics and outputs are illustrative and may change.<img class="mascot-peek" src="${rel}assets/mascots/ori-happy.svg" alt="" width="60" height="60" loading="lazy"></footer>
+    <footer class="foot">${foot || `${SITE_TITLE} · design draft. Syntax, diagnostics and outputs are illustrative and may change.`}<img class="mascot-peek" src="${rel}assets/mascots/ori-happy.svg" alt="" width="60" height="60" loading="lazy"></footer>
   </main>
   ${tocHtml}
 </div>
@@ -328,6 +330,9 @@ function build() {
   writeMascots(path.join(OUT, "assets", "mascots"));
   fs.mkdirSync(path.join(OUT, "live"), { recursive: true });
   buildLive();
+  // The course (course/ in the repository), with the same template.
+  const courseIndex = buildCourse({ out: OUT, render: renderMarkdown, page });
+  index.push(...courseIndex);
   // 404 page for static hosts (GitHub Pages, Netlify). Uses root-relative paths, since it is served at any depth.
   const lost = { file: "404.md", index: -100, title: "Page not found" };
   const lostBody = `<h1>This page drifted out of orbit</h1>
@@ -335,6 +340,7 @@ function build() {
 <p>The page you asked for isn't in the guide. It may have moved when the chapters were reorganised. Try the search box above, or start again from the <a href="/index.html">introduction</a>.</p>`;
   fs.writeFileSync(path.join(OUT, "404.html"), page({ sections, flat, p: lost, body: lostBody, toc: [], title: lost.title }).replace(/(href|src)="\.\/(?!\/)/g, '$1="/').replace('window.AETHER_ROOT="./"', 'window.AETHER_ROOT="/"'));
   fs.writeFileSync(path.join(OUT, "assets", "search-index.js"), "window.AETHER_SEARCH=" + JSON.stringify(index) + ";");
+  if (courseIndex.length) console.log(`course: ${courseIndex.length} pages`);
   console.log(`built ${index.length} pages into ${path.relative(process.cwd(), OUT) || OUT} in ${Date.now() - t0} ms`);
 }
 
@@ -342,7 +348,7 @@ initHighlight().then(() => {
   build();
   if (process.argv.includes("--watch")) {
     let timer = null;
-    for (const dir of [SRC, THEME, ART, LIVE]) {
+    for (const dir of [SRC, THEME, ART, LIVE, COURSE]) {
       fs.watch(dir, { recursive: true }, () => {
         clearTimeout(timer);
         timer = setTimeout(() => {

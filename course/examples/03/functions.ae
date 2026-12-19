@@ -1,0 +1,22 @@
+// Functions: typed parameters, a result after `->`, the last expression
+// as the result, `return` to leave early, and named arguments.
+fn clamp_to(x: Int32, low: Int32, high: Int32) -> Int32 {
+    if x < low { return low }
+    if x > high { return high }
+    x
+}
+
+fn report(label: Str, value: Int32) {
+    log.info("{label} = {value}")
+}
+
+@profile(realtime)
+system Fns {
+    task t every 1 s {
+        let a = clamp_to(150, 0, 100)
+        let b = clamp_to(-5, low: 0, high: 100)
+        report("a", a)
+        report(value: b, label: "b")
+    }
+}
+//! sim --for 1s

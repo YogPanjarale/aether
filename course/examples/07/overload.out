@@ -1,0 +1,12 @@
+$ aether check overload.ae
+error[E0603]: task `b` can miss its deadline
+  --> overload.ae:10:12
+   |
+10 |     task b every 6 ms priority 1 {
+   |            ^^^^^^^^^^ deadline 6 ms (the period)
+   |
+note: worst-case response time is more than 6 ms:
+        own execution   3 ms  (@wcet, overload.ae:9)
+        interference a  6 ms  (higher priority, 2 releases)
+help: reduce the execution time of `b` or of higher-priority tasks; at this load it can't finish within its period
+(exit code 1)

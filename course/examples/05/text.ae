@@ -1,0 +1,19 @@
+// Text is UTF-8 text in a heap; `write` takes the same placeholders as log.
+@default_alloc(main)
+
+@profile(native)
+system Texts {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+
+    async task t {
+        var line: Text = Text.new()
+        let id = 17
+        let volts = 3.3 V
+        line.write("order {id}: {volts}")
+        line.push_str(", paid")
+        line.push('!')
+        let n = line.len()
+        log.info("{line} ({n} bytes)")
+    }
+}
+//! sim --for 1s

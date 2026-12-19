@@ -1,0 +1,11 @@
+$ aether report memory async-memory.ae
+Memory report · system Waits · profile native
+
+  stack  size
+  a      272 B
+  total  272 B
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
+
+  static       item  size
+  async frame  a     184 B
+  total              184 B

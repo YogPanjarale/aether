@@ -1,0 +1,12 @@
+// `.await` only works in an async function or task.
+fn wait_a_bit() {
+    sleep(10 ms).await
+}
+
+@profile(native)
+system Waits {
+    async task a {
+        wait_a_bit()
+    }
+}
+//! check

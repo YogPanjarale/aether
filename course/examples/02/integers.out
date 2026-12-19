@@ -1,0 +1,4 @@
+$ aether sim --for 1s integers.ae
+[210 ns] info show: 1073815552 10 1000000
+[260 ns] info show: 17/5=3 17%5=2 -17/5=-3 -17%5=-2
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,11 @@
+$ aether check mixed-ints.ae
+error[E0201]: `+` needs operands of the same type, found `UInt8` and `UInt16`
+ --> mixed-ints.ae:7:19
+  |
+7 |         let c = a + b
+  |                 - `UInt8`
+  |                   ^
+  |                     - `UInt16`
+  |
+note: there are no implicit conversions; convert one side with `as`
+(exit code 1)

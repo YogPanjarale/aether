@@ -1,0 +1,10 @@
+$ aether check par-await.ae
+error[E1507]: a `par` body can't wait
+ --> par-await.ae:6:13
+  |
+6 |             sleep(1 ms).await
+  |             ^^^^^^^^^^^^^^^^^ waits here
+  |
+note: the threads of a `par` run to the end without giving way
+help: wait before or after `par`, and pass the threads what they need
+(exit code 1)

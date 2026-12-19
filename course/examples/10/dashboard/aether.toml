@@ -1,0 +1,16 @@
+[package]
+name = "dashboard"
+version = "0.1.0"
+
+[target]
+profile = "wasm-browser"
+arch = "wasm32"
+
+# The page's files after gzip, checked by `aether build --release`;
+# `aether report size` shows where the bytes go.
+[budget]
+download = "64 KiB"
+
+# The satellite's project: `import obc.telemetry` is its src/telemetry.ae.
+[dependencies]
+obc = { path = "../../08/obc" }

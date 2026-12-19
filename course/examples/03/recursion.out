@@ -1,0 +1,10 @@
+$ aether check recursion.ae
+error[E0503]: `factorial` calls itself, so its stack has no bound
+ --> recursion.ae:4:32
+  |
+4 |     if n <= 1 { 1 } else { n * factorial(n - 1) }
+  |                                ^^^^^^^^^^^^^^^^ this call closes the cycle
+  |
+note: the cycle: `factorial` → `factorial`
+help: M1 has no `@recursion`; use a bounded `for` loop instead
+(exit code 1)

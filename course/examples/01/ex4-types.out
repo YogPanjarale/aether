@@ -1,0 +1,15 @@
+$ aether check ex4-types.ae
+error[E0201]: `+` can't be applied to `Str`
+ --> ex4-types.ae:7:15
+  |
+7 |         total += "one"
+  |         ----- `UInt32`
+  |               ^
+  |                  ----- `Str`
+(exit code 1)
+$ aether explain E0201
+E0201: Mismatched types
+
+A value has a different type from the one expected. There are no
+implicit conversions: convert numbers with `as`, or with `try_from` when
+the value might not fit.

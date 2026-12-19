@@ -1,0 +1,17 @@
+// A client: connect, send, read the answer. Nothing listens on 17999,
+// so the connection is refused.
+import net.tcp
+
+@profile(native)
+system Client {
+    async task t {
+        match tcp.connect("127.0.0.1", 17999).await {
+            Ok(s) => {
+                let _ = s.write_str("ping").await
+                s.close()
+            }
+            Err(e) => log.warn("connect: {e:?}"),
+        }
+    }
+}
+//! native --for 500ms

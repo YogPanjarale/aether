@@ -1,0 +1,6 @@
+$ aether sim --for 400ms ex3-or-raise.ae
+[310 ns] info t: over 10: 12
+[100 ms] info t: over 20: 30
+[200 ms] fault t: SearchFault.NotFound, restarting
+[300 ms] info t: over 10: 12
+[400 ms] finished · 0 deadline misses · 1 fault · 0 packets received · 0 writes refused as busy

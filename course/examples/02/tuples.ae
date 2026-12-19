@@ -1,0 +1,11 @@
+// Tuples group values of different types. Take them apart with a
+// pattern; there is no `.0` field syntax.
+@profile(realtime)
+system Tuples {
+    task t every 1 s {
+        let reading = (3, 21.5 degC, true)
+        let (ch, temp, ok) = reading
+        log.info("{ch} {temp} {ok} {reading:?}")
+    }
+}
+//! sim --for 1s

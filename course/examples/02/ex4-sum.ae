@@ -1,0 +1,12 @@
+// Exercise 4: add a UInt8 and a UInt16 by widening the smaller one.
+@profile(realtime)
+system Mixed {
+    task t every 1 s {
+        let a: UInt8 = 200
+        let b: UInt16 = 1000
+        let c = (a as UInt16) + b
+        let d = UInt8.try_from(c)
+        log.info("{c} {d:?}")
+    }
+}
+//! sim --for 1s

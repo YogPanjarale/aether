@@ -1,0 +1,8 @@
+$ aether sim --for 1s par-for.ae
+[2.03 us] info t: [7, 7, 7, 7, 7, 7, 7, 7]
+[2.05 us] info t: [0, 1, 4, 9, 16, 25, 36, 49]
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build par-for.ae
+$ build/par-for
+[8.005 ms] info t: [7, 7, 7, 7, 7, 7, 7, 7]
+[8.962 ms] info t: [0, 1, 4, 9, 16, 25, 36, 49]

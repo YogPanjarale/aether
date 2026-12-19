@@ -1,0 +1,9 @@
+$ aether check raise-effect.ae
+error[E0401]: public function `checked` performs effects not declared in its signature
+ --> raise-effect.ae:5:8
+  |
+5 | pub fn checked(t: Celsius) -> Celsius {
+  |        ^^^^^^^ inferred: `uses raise(SensorFault)`
+  |
+help: add the effects to the signature: `pub fn checked(t: Celsius) -> Celsius uses raise(SensorFault)`
+(exit code 1)

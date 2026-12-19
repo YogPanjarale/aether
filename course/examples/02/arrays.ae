@@ -1,0 +1,17 @@
+// Arrays have a length fixed at compile time. Indices are Size.
+@profile(realtime)
+system Arrays {
+    task t every 1 s {
+        let primes = [2, 3, 5, 7, 11]
+        var zeros: [UInt8; 4] = [0; 4]
+        zeros[1] = 9
+        let n = primes.len()
+        let third = primes[2]
+        var sum = 0
+        for p in &primes[1..4] {
+            sum += *p
+        }
+        log.info("{n} {third} {zeros:?} {sum}")
+    }
+}
+//! sim --for 1s

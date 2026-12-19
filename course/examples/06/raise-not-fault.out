@@ -1,0 +1,9 @@
+$ aether check raise-not-fault.ae
+error[E0201]: `raise` needs a fault value, found `Oops`
+ --> raise-not-fault.ae:7:15
+  |
+7 |         raise Oops.Bad
+  |               ^^^^^^^^ this is `Oops`
+  |
+help: mark `Oops` with `@fault` to raise its values
+(exit code 1)

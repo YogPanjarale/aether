@@ -1,0 +1,10 @@
+// A public function that allocates declares it: `uses alloc(main)`.
+@profile(native)
+system Lists {
+    heap main: Heap<limit = 4 KiB, exhausted = raise>
+}
+
+pub fn record(xs: &var List<UInt32, in main>, x: UInt32) {
+    xs.push(x)
+}
+//! check

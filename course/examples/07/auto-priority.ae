@@ -1,0 +1,20 @@
+// Without `priority`, tasks get deadline-monotonic priorities: the
+// shorter the deadline, the higher.
+@profile(realtime)
+system Auto {
+    @wcet(1 ms)
+    task telemetry every 1 s deadline 200 ms {
+        log.info("telemetry")
+    }
+
+    @wcet(200 us)
+    task control every 10 ms {
+        log.info("control")
+    }
+
+    @wcet(2 ms)
+    task housekeeping every 100 ms {
+        log.info("housekeeping")
+    }
+}
+//! report schedule

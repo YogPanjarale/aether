@@ -1,0 +1,9 @@
+// Assigning to a `let` binding is E0305.
+@profile(realtime)
+system Bindings {
+    task t every 1 s {
+        let x = 5
+        x = 6
+    }
+}
+//! check

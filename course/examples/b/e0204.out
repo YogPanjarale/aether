@@ -1,0 +1,9 @@
+$ aether check e0204.ae
+error[E0204]: `Reading` has no field `voltage`
+ --> e0204.ae:8:19
+  |
+8 |         let v = r.voltage
+  |                   ^^^^^^^ unknown field
+  |
+note: its fields are `temp`
+(exit code 1)

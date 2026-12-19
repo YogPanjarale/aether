@@ -1,0 +1,10 @@
+$ aether check closure-return.ae
+error[E0201]: expected `fn(Int32) -> Int32`, found `&fn(Int32) -> Int32`
+ --> closure-return.ae:3:5
+  |
+3 |     |x| x + k
+  |     ^^^^^^^^^ this is `&fn(Int32) -> Int32`
+  |
+note: the closure uses `k` from around it, so it borrows it
+help: `fn(...)` is for functions and closures that use nothing from around them; a parameter that takes any closure is `&fn(...)`
+(exit code 1)

@@ -1,0 +1,9 @@
+$ aether check comptime-fail.ae
+error[E0130]: `comptime assert` failed
+ --> comptime-fail.ae:4:17
+  |
+4 | comptime assert NEEDED <= FRAME_BYTES
+  |                 ^^^^^^^^^^^^^^^^^^^^^ this is false
+  |
+note: it compares 300 <= 256
+(exit code 1)

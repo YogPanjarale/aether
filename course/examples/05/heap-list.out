@@ -1,0 +1,6 @@
+$ aether sim --for 1s heap-list.ae
+[2.63 us] info t: len 10, popped Some(81), xs[3] Some(9), sum 303
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build heap-list.ae
+$ build/heap-list --for 100ms
+[7.407 us] info t: len 10, popped Some(81), xs[3] Some(9), sum 303

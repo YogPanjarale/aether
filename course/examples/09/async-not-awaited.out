@@ -1,0 +1,9 @@
+$ aether check async-not-awaited.ae
+error[E0209]: `settle` is an async function, so a call of it must be awaited
+  --> async-not-awaited.ae:10:17
+   |
+10 |         let f = settle(40 ms)
+   |                 ^^^^^^^^^^^^^ not awaited
+   |
+help: write `.await` after the call, in an async function or task
+(exit code 1)

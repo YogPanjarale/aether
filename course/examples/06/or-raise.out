@@ -1,0 +1,5 @@
+$ aether sim --for 300ms or-raise.ae
+[380 ns] info t: 7 -> 7
+[100 ms] fault t: ParseFault.Bad, ignored
+[200 ms] fault t: ParseFault.Empty, ignored
+[300 ms] finished · 0 deadline misses · 2 faults · 0 packets received · 0 writes refused as busy

@@ -1,0 +1,12 @@
+$ aether sim --for 1s ex1-countdown.ae
+[120 ns] info t: 3
+[100 ms] info t: 2
+[200 ms] info t: 1
+[300 ms] info t: lift-off
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ aether build ex1-countdown.ae
+$ build/ex1-countdown --for 500ms
+[364.643 us] info t: 3
+[107.229 ms] info t: 2
+[213.721 ms] info t: 1
+[314.071 ms] info t: lift-off

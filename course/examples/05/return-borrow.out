@@ -1,0 +1,10 @@
+$ aether check return-borrow.ae
+error[E0190]: `first` can't return a borrow in M1
+ --> return-borrow.ae:2:27
+  |
+2 | fn first(xs: &[Int32]) -> &Int32 {
+  |                           ^^^^^^ `&Int32` holds a borrow
+  |
+note: returning borrows, and keeping them in structs, enums, tuples and collections, come after M1
+help: return the value itself, or take a `&var` parameter and write the result into it
+(exit code 1)

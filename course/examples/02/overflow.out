@@ -1,0 +1,6 @@
+$ aether sim --for 1s overflow.ae
+[50 ns] info grow: level 252
+[100 ms] info grow: level 254
+[200 ms] fault grow: ArithmeticFault, no handler; stopping
+[200 ms] stopped early · 0 deadline misses · 1 fault · 0 packets received · 0 writes refused as busy
+(exit code 1)

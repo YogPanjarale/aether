@@ -1,0 +1,18 @@
+// A task's state stays with the task: it can be borrowed, not moved out.
+struct Frame { len: Size }
+
+extend Frame {
+    fn empty() -> Frame { Frame { len: 0 } }
+}
+
+fn consume(f: Frame) -> Size { f.len }
+
+@profile(realtime)
+system Keep {
+    task t every 100 ms
+        state frame: Frame = Frame.empty()
+    {
+        let n = consume(frame)
+    }
+}
+//! check

@@ -1,0 +1,20 @@
+// Reading the ADC: a 12-bit count, converted to volts.
+import boards.SimSat
+
+@profile(realtime)
+system Volts {
+    board = SimSat.take()
+
+    task sample every 1 s
+        owns adc = board.adc1
+        on fault ignore
+    {
+        let raw = adc.read(0).or_raise(SampleFault.Failed)
+        let v = Volt.from_counts(raw, full_scale: 3.3 V, bits: 12)
+        log.info("ch0: {raw} counts = {v}")
+    }
+}
+
+@fault
+enum SampleFault { Failed }
+//! sim --for 3s

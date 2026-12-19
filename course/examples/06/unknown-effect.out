@@ -1,0 +1,9 @@
+$ aether check unknown-effect.ae
+error[E0111]: there is no effect `network`
+ --> unknown-effect.ae:2:17
+  |
+2 | pub fn f() uses network {
+  |                 ^^^^^^^ unknown effect
+  |
+help: the effects are `hw`, `block`, `block(t)`, `alloc(h)` and `raise(F)`
+(exit code 1)

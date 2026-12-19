@@ -1,0 +1,14 @@
+// Without `@derive(Debug)`, `{r:?}` is an error with a helpful hint.
+struct Reading {
+    temp: Celsius
+    battery: Volt
+}
+
+@profile(realtime)
+system Structs {
+    task t every 1 s {
+        let r = Reading { temp: 21.5 degC, battery: 3.9 V }
+        log.info("{r:?}")
+    }
+}
+//! check

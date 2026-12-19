@@ -1,0 +1,4 @@
+$ aether sim --for 1s while-bound.ae
+[24.23 us] info t: 6: 8 steps, finished true
+[24.26 us] info t: 27: 100 steps, finished false
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

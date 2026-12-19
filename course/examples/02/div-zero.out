@@ -1,0 +1,4 @@
+$ aether sim --for 1s div-zero.ae
+[20 ns] fault t: ArithmeticFault, no handler; stopping
+[20 ns] stopped early · 0 deadline misses · 1 fault · 0 packets received · 0 writes refused as busy
+(exit code 1)

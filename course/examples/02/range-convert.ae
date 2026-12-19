@@ -1,0 +1,15 @@
+// The three ways in: arithmetic that proves the bound, try_from, clamp.
+type Percent = UInt8 range 0..=100
+
+@profile(realtime)
+system Ranges {
+    task t every 1 s
+        state raw: UInt8 = 142
+    {
+        let a: Percent = raw % 101
+        let b = Percent.try_from(raw)
+        let c = Percent.clamp(raw)
+        log.info("{a} {b:?} {c}")
+    }
+}
+//! sim --for 1s

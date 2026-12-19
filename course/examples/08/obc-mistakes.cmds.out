@@ -1,0 +1,71 @@
+$ rm -rf m1 && cp -r obc m1 && sed -i 's/^        on fault ignore$/        owns adc = board.adc1\n        on fault ignore/' m1/src/main.ae && cd m1 && aether check
+error[E0702]: peripheral `board.adc1` is already owned
+  --> src/main.ae:30:20
+   |
+20 |         owns adc = board.adc1
+   |                    ---------- first taken by task `sample`
+...
+30 |         owns adc = board.adc1
+   |                    ^^^^^^^^^^ taken again by task `health_check`
+   |
+help: give the ADC to one task, and send that task commands through a channel
+(exit code 1)
+$ rm -rf m2 && cp -r obc m2 && sed -i 's/channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>/channel readings: Channel<Reading, capacity = 16, overflow = block>/' m2/src/main.ae && cd m2 && aether check
+error[E0402]: real-time task `sample` calls a function that may block
+  --> src/main.ae:24:9
+   |
+24 |         readings.tx.send(r)
+   |         ^^^^^^^^^^^^^^^^^^^ `send` on channel `readings` uses `block`
+   |
+note: `readings` is declared with `overflow = block`, so `send` waits while it is full
+note: blocking inside a real-time task can make it miss its deadline (20 ms)
+help: use `readings.tx.try_send(...)`, which returns immediately,
+      or declare the channel with `overflow = reject` or `overflow = drop_oldest`
+(exit code 1)
+$ rm -rf m3 && cp -r obc m3 && sed -i 's/if r.battery < 3.3 V {/if r.battery + r.temp < 3.3 V {/' m3/src/main.ae && cd m3 && aether check
+error[E0203]: cannot add `Volt` and `Celsius`
+  --> src/main.ae:36:22
+   |
+36 |         if r.battery + r.temp < 3.3 V {
+   |            --------- `Volt`
+   |                      ^
+   |                        ------ `Celsius`
+   |
+note: `Volt` is a voltage and `Celsius` is a temperature; adding needs the same kind of quantity
+(exit code 1)
+$ rm -rf m4 && cp -r obc m4 && sed -i 's/task sample every 100 ms deadline 20 ms priority 3/task sample every 100 ms deadline 1 ms priority 3/' m4/src/main.ae && cd m4 && aether check
+error[E0603]: task `sample` can miss its deadline
+  --> src/main.ae:19:30
+   |
+19 |     task sample every 100 ms deadline 1 ms priority 3
+   |                              ^^^^^^^^^^^^^ deadline 1 ms
+   |
+note: worst-case response time is 1.3 ms:
+        own execution              1 ms    (@wcet, src/main.ae:18)
+        own blocking               100 us  (uses block(100 us))
+        interference health_check  200 us  (higher priority, 1 release)
+help: relax the deadline to at least 1.3 ms, or reduce the execution time of `sample` or of higher-priority tasks
+(exit code 1)
+$ rm -rf m5 && cp -r obc m5 && sed -i 's/to_health.tx.send(r)/to_health.tx.send(r.temp)/' m5/src/main.ae && cd m5 && aether check
+error[E0602]: message type does not match channel `to_health`
+  --> src/main.ae:25:27
+   |
+25 |         to_health.tx.send(r.temp)
+   |                           ^^^^^^ expected `Reading`, found `Celsius`
+   |
+note: `to_health` is declared as `Channel<Reading, capacity = 4, overflow = drop_oldest>` at src/main.ae:13
+(exit code 1)
+$ rm -rf m6 && cp -r obc m6 && sed -i 's/pool frame_pool: Pool<TelemetryFrame, 32>/pool frame_pool: Pool<TelemetryFrame, 64>/' m6/src/main.ae && cd m6 && aether check
+error[E0502]: pool memory of system `Obc` exceeds its budget
+  --> src/main.ae:16:10
+   |
+ 8 | @budget(stack = 8 KiB, pool = 16 KiB, static = 8 KiB)
+   | ----------------------------------------------------- budget: 16.0 KiB pool
+...
+16 |     pool frame_pool: Pool<TelemetryFrame, 64>
+   |          ^^^^^^^^^^ `frame_pool` is the largest part: 16.5 KiB
+   |
+note: pool memory is 16.5 KiB, over the budget of 16.0 KiB:
+        frame_pool  16.5 KiB
+help: use fewer or smaller slots, or raise `pool` in `@budget`
+(exit code 1)

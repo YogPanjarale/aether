@@ -1,0 +1,27 @@
+// HashMap: keys must be Hash and Eq. `insert` gives the old value back.
+@default_alloc(main)
+
+@derive(Hash, Eq, Copy, Debug)
+enum Kind { Boot; Sample; Error }
+
+@profile(native)
+system Maps {
+    heap main: Heap<limit = 8 KiB, exhausted = raise>
+
+    async task t {
+        var counts: HashMap<Kind, UInt32> = HashMap.new()
+        let events = [Kind.Boot, Kind.Sample, Kind.Sample, Kind.Error, Kind.Sample]
+        for e in events {
+            let n = counts.get(&e).unwrap_or(0)
+            let _ = counts.insert(e, n + 1)
+        }
+        let samples = counts.get(&Kind.Sample)
+        let has_boot = counts.contains_key(&Kind.Boot)
+        log.info("samples {samples:?}, boot {has_boot}")
+        for entry in &counts {
+            let (k, n) = entry
+            log.info("{k:?} = {n}")
+        }
+    }
+}
+//! sim --for 1s

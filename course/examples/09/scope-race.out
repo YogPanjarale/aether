@@ -1,0 +1,12 @@
+$ aether check scope-race.ae
+error[E1502]: `count` is mutated from several threads at once
+ --> scope-race.ae:8:26
+  |
+7 |             s.spawn(|| { count += 1 })
+  |                          ----- changed here, by another thread
+8 |             s.spawn(|| { count += 2 })
+  |                          ^^^^^ changed here
+  |
+note: each spawned closure runs on a thread of its own, at the same time as the rest of the scope's closure
+help: change it in one thread only, and use it after `thread.scope`
+(exit code 1)

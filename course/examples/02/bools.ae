@@ -1,0 +1,13 @@
+// Bool uses the words `and`, `or` and `not`, which short-circuit.
+// Bitwise `&` binds tighter than `==`, unlike C.
+@profile(realtime)
+system Bools {
+    task t every 1 s {
+        let x: UInt8 = 6
+        let even = x & 1 == 0
+        let both = even and x > 4
+        let either = not even or x == 0
+        log.info("even={even} both={both} either={either}")
+    }
+}
+//! sim --for 1s

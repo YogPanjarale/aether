@@ -1,0 +1,7 @@
+$ aether sim --for 500ms ex5-wrap.ae
+[80 ns] info t: n = 254
+[100 ms] info t: n = 255
+[200 ms] info t: n = 0
+[300 ms] info t: n = 1
+[400 ms] info t: n = 2
+[500 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

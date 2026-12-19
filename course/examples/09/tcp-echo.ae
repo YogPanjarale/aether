@@ -1,0 +1,26 @@
+// A TCP echo server on port 17007, one connection at a time.
+import net.tcp
+
+@profile(native)
+system Echo {
+    async task serve {
+        let Ok(listener) = tcp.listen(17007) else {
+            log.error("can't listen")
+            return
+        }
+        var buf: [UInt8; 1024] = [0; 1024]
+        loop {
+            let Ok(conn) = listener.accept().await else { return }
+            log.info("a connection")
+            loop {
+                let n = conn.read(&var buf).await.unwrap_or(0)
+                if n == 0 { break }
+                let _ = conn.write_all(&buf[0..n]).await
+            }
+            conn.close()
+            log.info("closed")
+        }
+    }
+}
+//! sim --for 1s
+//! $ aether build tcp-echo.ae && (build/tcp-echo --for 3s & sleep 0.5; printf 'hello\n' | nc -q 1 127.0.0.1 17007; printf 'again\n' | nc -q 1 127.0.0.1 17007; wait)

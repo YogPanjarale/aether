@@ -1,0 +1,3 @@
+$ aether sim --for 1s text.ae
+[260 ns] info t: order 17: 3.3 V, paid! (22 bytes)
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

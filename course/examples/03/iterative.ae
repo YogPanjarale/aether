@@ -1,0 +1,18 @@
+// The loop that replaces the recursion: a bound from the range.
+fn factorial(n: UInt32) -> UInt32 {
+    var f: UInt32 = 1
+    for i in 2..=n {
+        f *= i
+    }
+    f
+}
+
+@profile(realtime)
+system Iter {
+    task t every 1 s {
+        let five = factorial(5)
+        let twelve = factorial(12)
+        log.info("5! = {five}, 12! = {twelve}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,8 @@
+import types.{Mode}
+
+/// A telecommand from the ground: switch to this mode. It arrives on the
+/// uplink, `uart2`.
+@ccsds(apid = 0x043, kind = telecommand)
+pub packet SetMode {
+    op_mode: Mode as UInt8
+}

@@ -1,0 +1,5 @@
+$ aether sim --for 3s adc.ae
+[50.09 us] info sample: ch0: 2440 counts = 1.966 V
+[1 s] info sample: ch0: 2450 counts = 1.974 V
+[2 s] info sample: ch0: 2444 counts = 1.97 V
+[3 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

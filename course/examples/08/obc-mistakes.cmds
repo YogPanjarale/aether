@@ -1,0 +1,7 @@
+# Each mistake is made in a copy of the program, as examples/obc/demo.sh does.
+rm -rf m1 && cp -r obc m1 && sed -i 's/^        on fault ignore$/        owns adc = board.adc1\n        on fault ignore/' m1/src/main.ae && cd m1 && aether check
+rm -rf m2 && cp -r obc m2 && sed -i 's/channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>/channel readings: Channel<Reading, capacity = 16, overflow = block>/' m2/src/main.ae && cd m2 && aether check
+rm -rf m3 && cp -r obc m3 && sed -i 's/if r.battery < 3.3 V {/if r.battery + r.temp < 3.3 V {/' m3/src/main.ae && cd m3 && aether check
+rm -rf m4 && cp -r obc m4 && sed -i 's/task sample every 100 ms deadline 20 ms priority 3/task sample every 100 ms deadline 1 ms priority 3/' m4/src/main.ae && cd m4 && aether check
+rm -rf m5 && cp -r obc m5 && sed -i 's/to_health.tx.send(r)/to_health.tx.send(r.temp)/' m5/src/main.ae && cd m5 && aether check
+rm -rf m6 && cp -r obc m6 && sed -i 's/pool frame_pool: Pool<TelemetryFrame, 32>/pool frame_pool: Pool<TelemetryFrame, 64>/' m6/src/main.ae && cd m6 && aether check

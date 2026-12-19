@@ -1,0 +1,13 @@
+$ aether report schedule estimate.ae
+Schedule report · system Est · profile realtime
+
+  task     prio  period  deadline  wcet       blocking  response   slack
+  known    2     10 ms   10 ms     1 ms       0         1 ms       9 ms
+  guessed  1     50 ms   50 ms     ~42.12 us  0         ~1.042 ms  ~48.958 ms
+
+  utilisation 10.1 % · all deadlines met · 1 execution time estimated
+
+  assumptions (2):
+    known    @wcet(1 ms)                                                           estimate.ae:13
+    guessed  no @wcet; ~42.12 us measured, the longest of 200 activations in 10 s  estimate.ae:18
+  (~: from the simulator's cost model, not a bound; add @wcet for a proof)

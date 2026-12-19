@@ -1,0 +1,24 @@
+// `if let` runs a block when a pattern matches; `let ... else` binds the
+// pattern or leaves.
+fn first_even(xs: &[Int32]) -> Int32? {
+    for x in xs {
+        if *x % 2 == 0 { return Some(*x) }
+    }
+    None
+}
+
+@profile(realtime)
+system Lets {
+    task t every 1 s {
+        let xs = [3, 7, 8, 9]
+        if let Some(e) = first_even(&xs) {
+            log.info("found {e}")
+        }
+        let Some(none) = first_even(&xs[0..2]) else {
+            log.info("no even number in the first two")
+            return
+        }
+        log.info("not reached {none}")
+    }
+}
+//! sim --for 1s

@@ -1,0 +1,14 @@
+// The clause the compiler suggested: hw, and two 50 us reads.
+import boards.SimSat
+import boards.SimSat.{Adc, AdcError}
+
+fn read_twice(adc: &var Adc) -> Result<UInt16, AdcError> {
+    let a = adc.read(0)?
+    let b = adc.read(1)?
+    Ok(a + b)
+}
+
+pub fn read_sum(adc: &var Adc) -> Result<UInt16, AdcError> uses hw, block(100 us) {
+    read_twice(adc)
+}
+//! check

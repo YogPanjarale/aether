@@ -1,0 +1,11 @@
+[package]
+name = "e0507"
+version = "0.1.0"
+
+[target]
+profile = "wasm-browser"
+arch = "wasm32"
+
+# A budget no page can meet, to see E0507.
+[budget]
+download = "8 KiB"

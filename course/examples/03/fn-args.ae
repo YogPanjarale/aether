@@ -1,0 +1,13 @@
+// A missing argument, and an unknown name, are E0202.
+fn clamp_to(x: Int32, low: Int32, high: Int32) -> Int32 {
+    if x < low { low } else if x > high { high } else { x }
+}
+
+@profile(realtime)
+system Fns {
+    task t every 1 s {
+        let a = clamp_to(150, 0)
+        let b = clamp_to(150, 0, top: 100)
+    }
+}
+//! check

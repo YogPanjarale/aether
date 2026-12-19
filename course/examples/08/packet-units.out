@@ -1,0 +1,9 @@
+$ aether check packet-units.ae
+error[E0203]: the scale of `battery` is in `mA`, but the field is a Volt
+ --> packet-units.ae:5:33
+  |
+5 |     battery: Volt as UInt16 per 1 mA
+  |                                 ^^^^ a different dimension
+  |
+help: use a unit of Volt, such as `V`
+(exit code 1)

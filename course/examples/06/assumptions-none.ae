@@ -1,0 +1,8 @@
+// `report assumptions` lists what a program takes on trust.
+@profile(realtime)
+system Plain {
+    task t every 1 s {
+        log.info("tick")
+    }
+}
+//! report assumptions

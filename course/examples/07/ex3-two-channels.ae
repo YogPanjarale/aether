@@ -1,0 +1,23 @@
+// Exercise 3: two receivers need two channels; the producer sends to both.
+@profile(realtime)
+system Pipe {
+    channel to_a: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+    channel to_b: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    task produce every 100 ms
+        state n: UInt32 = 0
+    {
+        n += 1
+        to_a.tx.send(n)
+        to_b.tx.send(n * 10)
+    }
+
+    task a every 200 ms {
+        for x in to_a.rx.drain() { log.info("a {x}") }
+    }
+
+    task b every 200 ms {
+        for x in to_b.rx.drain() { log.info("b {x}") }
+    }
+}
+//! sim --for 300ms

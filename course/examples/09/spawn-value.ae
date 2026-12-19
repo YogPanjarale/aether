@@ -1,0 +1,15 @@
+// Nothing waits for a spawned task, so it can't return a value.
+async fn work(n: UInt32) -> UInt32 {
+    sleep(1 ms).await
+    n * 2
+}
+
+@profile(native)
+system Server {
+    async task t
+        state group: TaskGroup<capacity = 4> = TaskGroup.new()
+    {
+        let _ = group.spawn(work(3))
+    }
+}
+//! check

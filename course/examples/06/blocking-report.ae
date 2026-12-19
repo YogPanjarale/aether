@@ -1,0 +1,26 @@
+// The schedule report counts each task's blocking (here two ADC reads)
+// with its execution time.
+import boards.SimSat
+import boards.SimSat.{Adc, AdcError}
+
+fn read_pair(adc: &var Adc) -> Result<UInt16, AdcError> uses hw, block(100 us) {
+    let a = adc.read(0)?
+    let b = adc.read(1)?
+    Ok(a + b)
+}
+
+@profile(realtime)
+system Sampler {
+    board = SimSat.take()
+
+    @wcet(300 us)
+    task sample every 10 ms
+        owns adc = board.adc1
+    {
+        if let Ok(v) = read_pair(&var adc) {
+            log.info("sum {v}")
+        }
+    }
+}
+//! report schedule
+//! sim --for 25ms

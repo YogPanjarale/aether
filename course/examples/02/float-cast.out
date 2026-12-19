@@ -1,0 +1,9 @@
+$ aether check float-cast.ae
+error[E0205]: `Float32` can't be converted to `Int32` with `as`
+ --> float-cast.ae:6:17
+  |
+6 |         let n = x as Int32
+  |                 ^^^^^^^^^^ this conversion could lose the value
+  |
+help: round with `x.round()`, `x.floor()` or `x.ceil()`
+(exit code 1)

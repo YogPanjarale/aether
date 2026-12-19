@@ -1,0 +1,11 @@
+// E0131: a constant must be worked out by the compiler.
+fn three() -> UInt8 { 3 }
+const N: UInt8 = three()
+
+@profile(realtime)
+system S {
+    task t every 1 s {
+        log.info("{N}")
+    }
+}
+//! check

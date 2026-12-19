@@ -1,0 +1,6 @@
+$ aether sim --for 2s led.ae
+[60 ns] info heartbeat: led on: true
+[500 ms] info heartbeat: led on: false
+[1 s] info heartbeat: led on: true
+[1.5 s] info heartbeat: led on: false
+[2 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy

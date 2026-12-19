@@ -1,0 +1,16 @@
+// E0505: static memory over its budget: a channel of 64 UInt32s is
+// 64 x 4 + 16 = 272 B.
+@profile(realtime)
+@budget(static = 256 B)
+system S {
+    channel c: Channel<UInt32, capacity = 64, overflow = drop_oldest>
+
+    task t every 1 s {
+        c.tx.send(1)
+    }
+
+    task u every 1 s {
+        for x in c.rx.drain() { log.info("{x}") }
+    }
+}
+//! check

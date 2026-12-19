@@ -1,0 +1,7 @@
+$ aether sim --for 1s files.ae
+[1.33 us] info t: read 34 bytes of 34; the first is 112
+[1.63 us] warn t: nope.txt: NotFound
+[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy
+$ cat notes.txt
+pass 12 received
+pass 13 received

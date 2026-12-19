@@ -1,0 +1,9 @@
+$ aether check for-range-lost.ae
+error[E0802]: this `Int32` might be outside `Int32 range 0..=9`
+  --> for-range-lost.ae:13:18
+   |
+13 |             show(i)
+   |                  ^ can be from -2147483648 to 2147483647
+   |
+help: convert it with a runtime check, using `try_from` or `clamp` on the range type
+(exit code 1)

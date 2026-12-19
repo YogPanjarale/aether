@@ -1,0 +1,30 @@
+// Generic structs and enums. Each set of type arguments is its own type.
+@derive(Copy, Debug)
+struct Pair<A, B> {
+    first: A
+    second: B
+}
+
+extend Pair<A, B> {
+    fn swap(self) -> Pair<B, A> {
+        Pair { first: self.second, second: self.first }
+    }
+}
+
+@derive(Copy, Debug)
+enum Shape<T> {
+    Point
+    Circle(T)
+    Rect(T, T)
+}
+
+@profile(realtime)
+system Generic {
+    task t every 1 s {
+        let p = Pair { first: 1, second: "one" }
+        let q = p.swap()
+        let s: Shape<Float32> = Shape.Rect(2.0, 3.5)
+        log.info("{p:?} {q:?} {s:?}")
+    }
+}
+//! sim --for 1s

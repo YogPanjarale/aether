@@ -1,0 +1,14 @@
+// A channel carries one type.
+@profile(realtime)
+system Pipe {
+    channel temps: Channel<Celsius, capacity = 4, overflow = drop_oldest>
+
+    task produce every 100 ms {
+        temps.tx.send(3.3 V)
+    }
+
+    task consume every 100 ms {
+        for t in temps.rx.drain() { log.info("{t}") }
+    }
+}
+//! check

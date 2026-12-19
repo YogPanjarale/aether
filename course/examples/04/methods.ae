@@ -1,0 +1,36 @@
+// `extend` adds methods (with `self`, `&self` or `&var self`) and
+// associated functions (without), called as `Type.name(...)`.
+@derive(Copy, Debug)
+struct Counter {
+    count: UInt32
+    limit: UInt32
+}
+
+extend Counter {
+    fn new(limit: UInt32) -> Counter {
+        Counter { count: 0, limit }
+    }
+
+    fn bump(&var self) {
+        if self.count < self.limit {
+            self.count += 1
+        }
+    }
+
+    fn full(&self) -> Bool {
+        self.count == self.limit
+    }
+}
+
+@profile(realtime)
+system Methods {
+    task t every 1 s {
+        var c = Counter.new(2)
+        c.bump()
+        c.bump()
+        c.bump()
+        let f = c.full()
+        log.info("{c:?} full={f}")
+    }
+}
+//! sim --for 1s
