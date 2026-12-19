@@ -2,6 +2,7 @@
 name = "aether_rt"
 description = "The Aether runtime: a no_std core (scheduler, channels, pools, faults), the simulator platform, the RP2040 platform and the browser platform"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

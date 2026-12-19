@@ -2,6 +2,7 @@
 name = "aether_tests"
 description = "Runner for the .ae UI tests in tests/ui"
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

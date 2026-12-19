@@ -42,3 +42,4 @@ aether --version
 | `lib/aether/windows-x86_64/` | The runtime for Windows programs, plus MinGW-w64's libraries (`mingw/`, with `GCC-WARNING.txt`) |
 | `lib/aether/wasm32/` | The runtime for web pages |
 | `lib/aether/rp2040/` | The runtime for the RP2040 |
+| `LICENSE`, `README.md` | Aether is MIT-licensed. LLVM, lld, musl and MinGW-w64, included in the archive, keep their own licences |

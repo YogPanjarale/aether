@@ -97,3 +97,7 @@ npm run build        # writes docs/book/
 ```
 
 Open `docs/book/index.html` in a browser. The site is static and works from `file://`.
+
+## Licence
+
+Aether is released under the [MIT licence](LICENSE).
