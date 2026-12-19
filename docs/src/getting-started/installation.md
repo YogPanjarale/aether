@@ -2,13 +2,13 @@
 
 Aether ships as a single command-line tool, `aether`, in the spirit of `cargo`, `go` and `gleam`. It creates projects, builds them, runs the analyses, prints reports, runs tests and drives the simulator.
 
-:::planned Not yet available
-There is no packaged release yet: version 0.0.1 is built from source, as `QUICKSTART.md` in the repository describes. The commands below describe the planned toolchain so that the rest of the guide can use them.
+:::planned Partly available
+Version 0.0.1 can be packed into one archive for Linux x86-64: the `aether` binary with its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. Unpack it, put its `bin/` on `PATH`, and you can build without Rust or a C compiler. Native Linux programs come out as single static executables. No archive is published yet: `dist/build.sh` in the repository makes one, and `QUICKSTART.md` also shows how to build from source. The install script and `aether target` commands below are still planned.
 :::
 
 ## Installing
 
-The planned distribution is a single archive per host platform containing the `aether` binary, the standard library and an LLVM backend:
+The distribution is a single archive per host platform containing the `aether` binary, the standard library, an LLVM backend and a linker. Today that means Linux x86-64, unpacked by hand. The install script is planned:
 
 ```sh
 $ curl -sSf https://aether-lang.example/install.sh | sh

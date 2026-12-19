@@ -14,9 +14,14 @@ target_dir=${CARGO_TARGET_DIR:-target}
 name="aether-$version-linux-x86_64"
 out="dist/out/$name"
 
+musl=x86_64-unknown-linux-musl
 echo "building the compiler and the runtimes ($version)"
-cargo build -q --release -p aether
-cargo build -q --release -p aether_rt                  # the simulator's
+# The compiler with lld inside (DEVELOPING.md says how to build lld's
+# libraries), so users need no linker.
+cargo build -q --release -p aether --features bundled-lld
+# The simulator's runtime for musl, in its own folder so it doesn't replace
+# the native one, which is also built for musl.
+CARGO_TARGET_DIR="$target_dir/sim-musl" cargo build -q --release -p aether_rt --target $musl
 cargo build-os -q --release
 cargo build-browser -q --release
 cargo build-rp2040 -q --release
@@ -27,10 +32,14 @@ if rustup target list --installed 2>/dev/null | grep -q x86_64-pc-windows-msvc; 
 fi
 
 rm -rf "$out"
-mkdir -p "$out/bin" "$out/lib/aether"/{sim,linux-x86_64,wasm32,rp2040}
+mkdir -p "$out/bin" "$out/lib/aether"/{sim,linux-x86_64,musl,wasm32,rp2040}
 cp "$target_dir/release/aether" "$out/bin/"
-cp "$target_dir/release/libaether_rt.a" "$out/lib/aether/sim/"
-cp "$target_dir/x86_64-unknown-linux-gnu/release/libaether_rt.a" "$out/lib/aether/linux-x86_64/"
+cp "$target_dir/sim-musl/$musl/release/libaether_rt.a" "$out/lib/aether/sim/"
+cp "$target_dir/$musl/release/libaether_rt.a" "$out/lib/aether/linux-x86_64/"
+# musl's C library and start-up files, from Rust's musl target: programs
+# link statically against them.
+selfc="$(rustc --print sysroot)/lib/rustlib/$musl/lib/self-contained"
+cp "$selfc"/{crt1.o,crti.o,crtn.o,crtbegin.o,crtend.o,libc.a,libunwind.a} "$out/lib/aether/musl/"
 cp "$target_dir/wasm32-unknown-unknown/release/libaether_rt.a" "$out/lib/aether/wasm32/"
 cp "$target_dir/thumbv6m-none-eabi/release/libaether_rt.a" "$out/lib/aether/rp2040/"
 if [ $have_windows = 1 ]; then
@@ -39,6 +48,10 @@ if [ $have_windows = 1 ]; then
 fi
 cp LICENSE* README.md "$out/" 2>/dev/null || true
 strip "$out/bin/aether" 2>/dev/null || true
+# The runtimes' debug sections; programs still link and run the same.
+for a in "$out"/lib/aether/{sim,linux-x86_64,wasm32,rp2040}/*.a; do
+    llvm-strip --strip-debug "$a" 2>/dev/null || strip --strip-debug "$a" 2>/dev/null || true
+done
 
 dist/smoke.sh "$out"
 

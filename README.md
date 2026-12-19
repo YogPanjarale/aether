@@ -17,7 +17,7 @@ The 0.0.x list (closures, iterator chains, scoped threads, default methods, `Def
 
 ## Try it
 
-`QUICKSTART.md` builds the compiler and runs a first program. Then the satellite demo:
+`QUICKSTART.md` installs the compiler, from a release archive or from source, and runs a first program. A release needs no Rust toolchain (DISTRIBUTION.md). Then the satellite demo:
 
 ```sh
 cd examples/obc

@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# lld built into the compiler (DISTRIBUTION.md, D2); `dist/build.sh` turns
+# it on.
+bundled-lld = ["aether_llvm/bundled-lld"]
+
 [dependencies]
 aether_air.workspace = true
 aether_analysis.workspace = true

@@ -11,6 +11,12 @@ trap 'rm -rf "$tmp"' EXIT
 cp -r "$src" "$tmp/aether"
 cd "$tmp"
 unset AETHER_RT_LIB AETHER_RT_OS_LIB AETHER_RT_WASM_LIB AETHER_RT_RP2040_LIB AETHER_RT_WINDOWS_LIB
+unset AETHER_LLD AETHER_LLD_LINK AETHER_WASM_LD AETHER_MUSL_DIR AETHER_CC
+# Only the system's own folders: no Homebrew linkers, no Rust toolchain.
+export PATH=/usr/bin:/bin
+for t in ld.lld lld-link wasm-ld rustc cargo; do
+    if command -v $t >/dev/null; then echo "note: $t is on PATH at $(command -v $t)"; fi
+done
 aether=./aether/bin/aether
 
 cat > sat.ae <<'AE'
@@ -59,4 +65,10 @@ if [ -d aether/lib/aether/windows-x86_64 ]; then
     $aether build --target windows --out-dir win native.ae >/dev/null
     check "windows build" test -f win/native.exe
 fi
+cp -r "$src/../../../examples/shrike/blink" blink 2>/dev/null || true
+if [ -f blink/src/main.ae ]; then
+    $aether build --out-dir blink/out blink/src/main.ae >/dev/null
+    check "rp2040 build" test -f blink/out/main.uf2
+fi
+check "native program is static" sh -c "file out/native | grep -q 'statically linked'"
 echo "smoke test passed"

@@ -2,9 +2,19 @@
 
 This builds the compiler and runs a first program on the simulator: a program for a simulated satellite board, `SimSat`, run on your machine with simulated time. The same compiler builds for the Shrike-Lite (RP2040) board (`examples/shrike/`), web pages and Linux; `DEMO.md` has the satellite, web page and ground-station demos. `SPEC.md` is the language the compiler accepts.
 
-## 1. Build the compiler
+## 1. Get the compiler
 
-You need Rust (rustup), LLVM 23 and lld, and a C compiler to drive the linker. `DEVELOPING.md` has the exact versions and the commands. On Linux or WSL:
+**From a release archive (Linux x86-64).** One archive holds the compiler, with its linker built in, and the runtimes for every target. With it you need no Rust, C compiler or Homebrew:
+
+```sh
+tar -xJf aether-0.0.1-linux-x86_64.tar.xz
+export PATH="$PWD/aether-0.0.1-linux-x86_64/bin:$PATH"
+aether --version
+```
+
+No archive is published yet. `dist/build.sh` makes one from a source checkout (DEVELOPING.md, "Linking"). Programs for Windows still need Visual Studio's libraries on the machine for now (DISTRIBUTION.md, D3). The compiler itself needs `libffi` and `libzstd`, which most Linux systems have.
+
+**From source.** You need Rust (rustup), LLVM 23 and lld, and a C compiler to drive the linker. `DEVELOPING.md` has the exact versions and the commands. On Linux or WSL:
 
 ```sh
 curl https://sh.rustup.rs -sSf | sh       # rustup installs the pinned Rust on first use

@@ -9,7 +9,7 @@ build-browser = "build -p aether_rt --target wasm32-unknown-unknown --no-default
 # The runtime for native programs on Linux (`@profile(native)`), which
 # `aether build` links them with. It's built for the host, but with an
 # explicit target so it doesn't replace the simulator's runtime.
-build-os = "build -p aether_rt --target x86_64-unknown-linux-gnu --no-default-features --features os"
+build-os = "build -p aether_rt --target x86_64-unknown-linux-musl --no-default-features --features os"
 # The runtime for native programs on Windows, which `aether build --target
 # windows` links them with (WINDOWS.md): the same platform, with the Linux
 # calls replaced. Needs `rustup target add x86_64-pc-windows-msvc`.

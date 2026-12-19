@@ -1627,6 +1627,7 @@ $ build/main --for 250ms
 - **Optimisation:** `--release` optimises a native program with LLVM's `default<O3>` pipeline, whose loop unswitching makes that copy. The simulator, the RP2040 and web pages keep `default<O2>`, for smaller code.
 - **Heaps** use the system's allocator, with each heap's `limit` counted as in the simulator.
 - **The runtime** is `aether_rt` with the `os` feature, built by `cargo build-os` (DEVELOPING.md). It shares its event loop with the browser runtime.
+- **Linking** (from sitting 144): a native program is one static executable, linked against musl, so it runs on any x86-64 Linux.
 - **Not yet:** other operating systems. Sockets joined the `epoll` instance in sitting 92 (E.12), and files came in sitting 94 (E.14).
 
 ### E.11 Async tasks in native programs

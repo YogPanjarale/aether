@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# lld built into the compiler, so linking needs no outside program
+# (DISTRIBUTION.md, D2). Needs lld's static libraries: see DEVELOPING.md.
+bundled-lld = []
+
 [dependencies]
 aether_air.workspace = true
 aether_syntax.workspace = true

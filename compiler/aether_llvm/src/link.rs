@@ -1,10 +1,15 @@
-//! Linking: the program's object file and the runtime library, through
-//! `cc -fuse-ld=lld`.
+//! Linking: the program's object file and the runtime library.
 //!
-//! On the simulator the runtime uses Rust's `std`, so the executable
-//! links against the C library, and `cc` knows where it and the C
-//! start-up files are. `lld` comes from the LLVM install (DEVELOPING.md).
+//! Native Linux programs, and every program from a release, link
+//! statically against musl with `ld.lld`: the C library and its start-up
+//! files come from Rust's musl target, or from the release
+//! (DISTRIBUTION.md), so no C compiler or glibc files are needed and the
+//! program runs on any x86-64 Linux. A simulator runtime built for the
+//! host during development links against the system's C library through
+//! `cc -fuse-ld=lld`, as before. `lld` comes from the LLVM install
+//! (DEVELOPING.md).
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -67,8 +72,153 @@ pub fn runtime_library() -> Result<PathBuf, backend::Error> {
     )))
 }
 
+/// The Rust target the musl runtimes are built for.
+pub const MUSL_RUST_TARGET: &str = "x86_64-unknown-linux-musl";
+
+/// Whether `runtime` was built for musl: by `cargo build-os`, or for a
+/// release, whose runtimes all are.
+fn is_musl(runtime: &Path) -> bool {
+    runtime.components().any(|c| c.as_os_str() == MUSL_RUST_TARGET)
+        || runtime
+            .parent()
+            .and_then(Path::parent)
+            .is_some_and(|d| d.ends_with("lib/aether"))
+}
+
+/// Where musl's `libc.a`, `libunwind.a` and start-up files are: in a
+/// release, `lib/aether/musl/`; otherwise `AETHER_MUSL_DIR`, or Rust's
+/// musl target (`rustup target add x86_64-unknown-linux-musl`).
+fn musl_dir() -> Result<PathBuf, backend::Error> {
+    if let Some(p) = bundled("musl", "libc.a") {
+        return Ok(p.parent().unwrap().to_path_buf());
+    }
+    if let Some(p) = std::env::var_os("AETHER_MUSL_DIR") {
+        return Ok(PathBuf::from(p));
+    }
+    // The toolchain `aether` was built with (rustup names it while
+    // building), since `rustc` outside the repository may be another.
+    let mut rustc = Command::new("rustc");
+    if let Some(t) = option_env!("RUSTUP_TOOLCHAIN") {
+        rustc.arg(format!("+{t}"));
+    }
+    let sysroot = rustc
+        .args(["--print", "sysroot"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()));
+    let dir = sysroot.map(|s| s.join(format!("lib/rustlib/{MUSL_RUST_TARGET}/lib/self-contained")));
+    match dir {
+        Some(d) if d.join("libc.a").is_file() => Ok(d),
+        _ => Err(backend::Error::new(format!(
+            "can't find musl's C library: run `rustup target add {MUSL_RUST_TARGET}`, \
+             or set `AETHER_MUSL_DIR` to a folder with `libc.a` and the `crt` files"
+        ))),
+    }
+}
+
+/// Runs lld as `tool` (`ld.lld`, `lld-link` or `wasm-ld`) with `args`.
+/// `var` names a linker to use instead. Without one, a compiler built
+/// with `bundled-lld` links in its own process, and otherwise `tool` is
+/// looked up on `PATH`.
+fn lld(tool: &str, var: &str, args: Vec<OsString>, out: &Path) -> Result<(), backend::Error> {
+    let external = std::env::var_os(var);
+    #[cfg(all(feature = "bundled-lld", unix))]
+    if external.is_none() {
+        return builtin::run(tool, &args).map_err(|text| link_failed(out, &text));
+    }
+    let mut cmd = Command::new(external.unwrap_or_else(|| tool.into()));
+    cmd.args(args);
+    run_linker(cmd, tool, out)
+}
+
+fn link_failed(out: &Path, text: &str) -> backend::Error {
+    backend::Error::new(format!(
+        "linking `{}` failed:\n{}",
+        out.display(),
+        text.trim_end()
+    ))
+}
+
+/// lld in the compiler's process (`src/lld.cpp`).
+#[cfg(all(feature = "bundled-lld", unix))]
+mod builtin {
+    use std::ffi::{CStr, CString, OsString, c_char, c_int};
+    use std::os::unix::ffi::OsStrExt;
+    use std::sync::Mutex;
+
+    unsafe extern "C" {
+        fn aether_lld(argc: c_int, argv: *const *const c_char, messages: *mut *mut c_char) -> c_int;
+        fn aether_lld_free(p: *mut c_char);
+    }
+
+    /// lld keeps global state, so one link at a time (tests link from
+    /// several threads).
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    pub fn run(tool: &str, args: &[OsString]) -> Result<(), String> {
+        let argv: Vec<CString> = std::iter::once(CString::new(tool).unwrap())
+            .chain(
+                args.iter()
+                    .map(|a| CString::new(a.as_bytes()).expect("no NUL in a path")),
+            )
+            .collect();
+        let ptrs: Vec<*const c_char> = argv.iter().map(|a| a.as_ptr()).collect();
+        let mut messages = std::ptr::null_mut();
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: `ptrs` holds `argv.len()` valid C strings that outlive
+        // the call, and `messages` is written by `aether_lld` and freed
+        // here with its own free function.
+        let (code, text) = unsafe {
+            let code = aether_lld(ptrs.len() as c_int, ptrs.as_ptr(), &mut messages);
+            let text = if messages.is_null() {
+                String::new()
+            } else {
+                let t = CStr::from_ptr(messages).to_string_lossy().into_owned();
+                aether_lld_free(messages);
+                t
+            };
+            (code, text)
+        };
+        if code == 0 { Ok(()) } else { Err(text) }
+    }
+}
+
+/// Links `objects` and a musl runtime into a static executable.
+fn link_musl(objects: &[PathBuf], runtime: &Path, out: &Path) -> Result<(), backend::Error> {
+    let m = musl_dir()?;
+    let mut args: Vec<OsString> = ["-static", "--eh-frame-hdr", "--gc-sections", "-z", "noexecstack"]
+        .map(OsString::from)
+        .to_vec();
+    args.extend(["crt1.o", "crti.o", "crtbegin.o"].map(|f| m.join(f).into()));
+    args.extend(objects.iter().map(|o| o.into()));
+    args.push(runtime.into());
+    args.extend(["libunwind.a", "libc.a", "crtend.o", "crtn.o"].map(|f| m.join(f).into()));
+    args.extend(["-o".into(), out.into()]);
+    lld("ld.lld", "AETHER_LLD", args, out)
+}
+
+/// Runs a linker, turning a failure into an error that shows its output.
+fn run_linker(mut cmd: Command, name: &str, out: &Path) -> Result<(), backend::Error> {
+    let output = cmd
+        .output()
+        .map_err(|e| backend::Error::new(format!("cannot run the linker `{name}`: {e}")))?;
+    if !output.status.success() {
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Err(link_failed(out, &text));
+    }
+    Ok(())
+}
+
 /// Links object files and the runtime into the executable `out`.
 pub fn link(objects: &[PathBuf], runtime: &Path, out: &Path) -> Result<(), backend::Error> {
+    if is_musl(runtime) {
+        return link_musl(objects, runtime, out);
+    }
     let mut cmd = Command::new(std::env::var_os("AETHER_CC").unwrap_or_else(|| "cc".into()));
     cmd.arg("-fuse-ld=lld").args(objects).arg(runtime);
     // What Rust's `std` needs from the system on Linux.
@@ -217,29 +367,16 @@ fn windows_lib_links(runtime: &Path) -> Result<PathBuf, backend::Error> {
 #[cfg(unix)]
 pub fn link_windows(objects: &[PathBuf], runtime: &Path, out: &Path) -> Result<(), backend::Error> {
     let libs = windows_lib_links(runtime)?;
-    let mut cmd = Command::new(std::env::var_os("AETHER_LLD_LINK").unwrap_or_else(|| "lld-link".into()));
-    cmd.args(["/nologo", "/subsystem:console"])
-        .arg(format!("/out:{}", out.display()))
-        .arg(format!("/libpath:{}", libs.display()))
-        .args(objects)
-        .arg(runtime)
-        .args(WINDOWS_LIBS);
-    let output = cmd
-        .output()
-        .map_err(|e| backend::Error::new(format!("cannot run the linker `lld-link`: {e}")))?;
-    if !output.status.success() {
-        let text = std::format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return Err(backend::Error::new(format!(
-            "linking `{}` failed:\n{}",
-            out.display(),
-            text.trim_end()
-        )));
-    }
-    Ok(())
+    let mut args: Vec<OsString> = vec![
+        "/nologo".into(),
+        "/subsystem:console".into(),
+        format!("/out:{}", out.display()).into(),
+        format!("/libpath:{}", libs.display()).into(),
+    ];
+    args.extend(objects.iter().map(|o| o.into()));
+    args.push(runtime.into());
+    args.extend(WINDOWS_LIBS.iter().map(OsString::from));
+    lld("lld-link", "AETHER_LLD_LINK", args, out)
 }
 
 /// The compiler running on Windows itself comes in sitting W4.
@@ -252,7 +389,7 @@ pub fn link_windows(_: &[PathBuf], _: &Path, _: &Path) -> Result<(), backend::Er
 
 /// The Rust target the operating-system runtime is built for: this
 /// machine's, named so that its build stays apart from the simulator's.
-pub const OS_RUST_TARGET: &str = "x86_64-unknown-linux-gnu";
+pub const OS_RUST_TARGET: &str = MUSL_RUST_TARGET;
 
 /// Where the runtime for native programs is: `AETHER_RT_OS_LIB` if set,
 /// otherwise where `cargo build-os` leaves it. A release build prefers the
@@ -359,31 +496,16 @@ pub fn link_wasm(
     strip: bool,
     exports: &[&str],
 ) -> Result<(), backend::Error> {
-    let mut cmd = Command::new(std::env::var_os("AETHER_WASM_LD").unwrap_or_else(|| "wasm-ld".into()));
+    let mut args: Vec<OsString> = Vec::new();
     if strip {
-        cmd.arg("--strip-all");
+        args.push("--strip-all".into());
     }
-    cmd.arg("--no-entry");
-    for e in exports {
-        cmd.arg(format!("--export={e}"));
-    }
-    cmd.arg("--gc-sections")
-        .args(objects)
-        .arg(runtime)
-        .arg("-o")
-        .arg(out);
-    let output = cmd
-        .output()
-        .map_err(|e| backend::Error::new(format!("cannot run the linker `wasm-ld`: {e}")))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(backend::Error::new(format!(
-            "linking `{}` failed:\n{}",
-            out.display(),
-            stderr.trim_end()
-        )));
-    }
-    Ok(())
+    args.push("--no-entry".into());
+    args.extend(exports.iter().map(|e| format!("--export={e}").into()));
+    args.push("--gc-sections".into());
+    args.extend(objects.iter().map(|o| o.into()));
+    args.extend([runtime.into(), "-o".into(), out.into()]);
+    lld("wasm-ld", "AETHER_WASM_LD", args, out)
 }
 
 /// Links object files and the RP2040 runtime into the ELF file `out`, with
@@ -392,25 +514,10 @@ pub fn link_rp2040(objects: &[PathBuf], runtime: &Path, out: &Path) -> Result<()
     let script = out.with_extension("ld");
     std::fs::write(&script, RP2040_SCRIPT)
         .map_err(|e| backend::Error::new(format!("cannot write `{}`: {e}", script.display())))?;
-    let mut cmd = Command::new(std::env::var_os("AETHER_LLD").unwrap_or_else(|| "ld.lld".into()));
-    cmd.arg("-T")
-        .arg(&script)
-        .arg("--gc-sections")
-        .args(objects)
-        .arg(runtime)
-        .arg("-o")
-        .arg(out);
-    let output = cmd
-        .output()
-        .map_err(|e| backend::Error::new(format!("cannot run the linker `ld.lld`: {e}")))?;
+    let mut args: Vec<OsString> = vec!["-T".into(), script.clone().into(), "--gc-sections".into()];
+    args.extend(objects.iter().map(|o| o.into()));
+    args.extend([runtime.into(), "-o".into(), out.into()]);
+    let r = lld("ld.lld", "AETHER_LLD", args, out);
     let _ = std::fs::remove_file(&script);
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(backend::Error::new(format!(
-            "linking `{}` failed:\n{}",
-            out.display(),
-            stderr.trim_end()
-        )));
-    }
-    Ok(())
+    r
 }

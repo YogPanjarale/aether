@@ -437,7 +437,7 @@ pub fn build_browser_runtime() -> Option<PathBuf> {
 /// Builds the runtime for native programs on Linux (`cargo build-os`),
 /// for tests that run them on the operating system. `None` if it can't.
 pub fn build_os_runtime() -> Option<PathBuf> {
-    cross_runtime("x86_64-unknown-linux-gnu", "os", false)
+    cross_runtime("x86_64-unknown-linux-musl", "os", false)
 }
 
 /// The browser runtime's release build (`cargo build-browser --release`),
