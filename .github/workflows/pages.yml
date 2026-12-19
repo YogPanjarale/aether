@@ -1,4 +1,5 @@
-# Publishes the guide (docs/) to GitHub Pages.
+# Publishes the guide (docs/) and the course (course/, through
+# docs/course.js) to GitHub Pages.
 #
 # Kept light: it runs only when the guide or what it includes changes on
 # main (or by hand from the Actions tab), cancels an older run still in
@@ -14,6 +15,7 @@ on:
       - "docs/**"
       - "examples/**"
       - "editors/vscode/syntaxes/**"
+      - "course/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
