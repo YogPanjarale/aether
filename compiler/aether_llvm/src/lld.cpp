@@ -1,5 +1,6 @@
 // The linker built into `aether` (DISTRIBUTION.md, D2): LLVM's lld for
-// ELF (Linux, the RP2040), COFF (Windows) and WebAssembly, called in the
+// ELF (Linux, the RP2040), COFF (Windows, through its MinGW driver) and
+// WebAssembly, called in the
 // compiler's own process, so no outside linker is needed. Compiled only
 // with the `bundled-lld` feature (build.rs).
 
@@ -14,6 +15,7 @@
 LLD_HAS_DRIVER(elf)
 LLD_HAS_DRIVER(coff)
 LLD_HAS_DRIVER(wasm)
+LLD_HAS_DRIVER(mingw)
 
 // Runs lld with `argv`, whose first entry (`ld.lld`, `lld-link` or
 // `wasm-ld`) picks the kind. Its messages go to `*messages`, which the
@@ -24,6 +26,7 @@ extern "C" int aether_lld(int argc, const char **argv, char **messages) {
     llvm::raw_string_ostream os(text);
     lld::Result r = lld::lldMain(args, os, os,
                                  {{lld::Gnu, &lld::elf::link},
+                                  {lld::MinGW, &lld::mingw::link},
                                   {lld::WinLink, &lld::coff::link},
                                   {lld::Wasm, &lld::wasm::link}});
     os.flush();

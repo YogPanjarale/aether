@@ -2,7 +2,7 @@
 
 **The goal:** a user downloads one archive, puts `aether` on their PATH, and can check, build, simulate and run programs. They need no Rust, Cargo, Homebrew, C compiler or Visual Studio. The compiler stays written in Rust; only people working on Aether itself need the Rust toolchain. The model is Zig's: one self-contained archive per platform.
 
-**Status:** D1 (sitting 143) and D2 (sitting 144) are done. The owner decided on 2026-12-19 to do this before Windows W2, to link Linux native programs statically with musl, and to use `mio` for Windows sockets (compiled into the prebuilt runtime, so users still need no Rust).
+**Status:** D1 (sitting 143), D2 (sitting 144) and D3 (sitting 145) are done. The owner decided on 2026-12-19 to do this before Windows W2, to link Linux native programs statically with musl, and to use `mio` for Windows sockets (compiled into the prebuilt runtime, so users still need no Rust).
 
 ## Today
 
@@ -29,7 +29,7 @@
      lib/aether/
        sim/libaether_rt.a            the simulator's runtime
        linux-x86_64/libaether_rt.a   native programs (debug and release builds)
-       windows-x86_64/aether_rt.lib  native programs for Windows
+       windows-x86_64/libaether_rt.a native programs for Windows (MinGW-w64)
        windows-x86_64/mingw/         the MinGW-w64 import libraries and C runtime objects
        wasm32/libaether_rt.a         web pages
        rp2040/libaether_rt.a, rp2040.ld

@@ -33,7 +33,7 @@ fn main() {
         .output()
         .unwrap_or_else(|e| panic!("can't run `{llvm_config}`: {e}"));
     let flags = String::from_utf8(flags.stdout).unwrap();
-    for lib in ["lldCommon", "lldELF", "lldCOFF", "lldWasm"] {
+    for lib in ["lldCommon", "lldELF", "lldCOFF", "lldMinGW", "lldWasm"] {
         let a = dir.join(format!("lib/lib{lib}.a"));
         assert!(
             a.is_file(),
@@ -66,7 +66,14 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", dir.join("lib").display());
     // Users first: the drivers need lldCommon, and all of them need LLVM,
     // which llvm-sys links after these.
-    for lib in ["aether_lld", "lldELF", "lldCOFF", "lldWasm", "lldCommon"] {
+    for lib in [
+        "aether_lld",
+        "lldMinGW",
+        "lldELF",
+        "lldCOFF",
+        "lldWasm",
+        "lldCommon",
+    ] {
         println!("cargo:rustc-link-lib=static={lib}");
     }
 }

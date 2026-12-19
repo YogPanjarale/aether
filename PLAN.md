@@ -486,6 +486,7 @@ AIR stays in every case: every target depends on it.
   - `aether` can carry lld inside it (`bundled-lld`), so a release links native, web, Windows and RP2040 programs with no outside linker;
   - the release archive is 45 MB;
   - musl's allocator makes `bench/hashmap` about 18% slower, still to win back.
-- **Distribution (in progress, asked for by the owner; D1 and D2 done):** `DISTRIBUTION.md`. One archive per platform, so users need no Rust, C compiler or Visual Studio, as with Zig: the runtimes next to the compiler, `lld` built in, Windows linked with bundled MinGW libraries. About four sittings, D1 to D4.
+- **Sitting 145 (distribution D3):** Windows programs link against MinGW-w64, which ships in the release, with lld's MinGW driver. Users need no Visual Studio. A Claude session on the owner's Windows 11 PC ran the `.exe` files: Ctrl-C gives exit 130, files work, and sockets still wait for W2. The release archive is 47 MB.
+- **Distribution (in progress, asked for by the owner; D1 to D3 done):** `DISTRIBUTION.md`. One archive per platform, so users need no Rust, C compiler or Visual Studio, as with Zig: the runtimes next to the compiler, `lld` built in, Windows linked with bundled MinGW libraries. About four sittings, D1 to D4.
 - **Windows (planned):** `WINDOWS.md` sets out how Aether programs will be built for Windows, and how the compiler will run there: a `sys` layer in the runtime with Linux behind it unchanged, an I/O completion port event loop, `lld-link` with the MSVC libraries, and processes for `ThreadPerCore`. About six sittings, W1 to W6.
 

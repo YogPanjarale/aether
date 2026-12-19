@@ -25,11 +25,7 @@ CARGO_TARGET_DIR="$target_dir/sim-musl" cargo build -q --release -p aether_rt --
 cargo build-os -q --release
 cargo build-browser -q --release
 cargo build-rp2040 -q --release
-have_windows=0
-if rustup target list --installed 2>/dev/null | grep -q x86_64-pc-windows-msvc; then
-    cargo build-windows -q --release
-    have_windows=1
-fi
+cargo build-windows -q --release
 
 rm -rf "$out"
 mkdir -p "$out/bin" "$out/lib/aether"/{sim,linux-x86_64,musl,wasm32,rp2040}
@@ -42,14 +38,21 @@ selfc="$(rustc --print sysroot)/lib/rustlib/$musl/lib/self-contained"
 cp "$selfc"/{crt1.o,crti.o,crtn.o,crtbegin.o,crtend.o,libc.a,libunwind.a} "$out/lib/aether/musl/"
 cp "$target_dir/wasm32-unknown-unknown/release/libaether_rt.a" "$out/lib/aether/wasm32/"
 cp "$target_dir/thumbv6m-none-eabi/release/libaether_rt.a" "$out/lib/aether/rp2040/"
-if [ $have_windows = 1 ]; then
-    mkdir -p "$out/lib/aether/windows-x86_64"
-    cp "$target_dir/x86_64-pc-windows-msvc/release/aether_rt.lib" "$out/lib/aether/windows-x86_64/"
-fi
+mkdir -p "$out/lib/aether/windows-x86_64/mingw"
+cp "$target_dir/x86_64-pc-windows-gnu/release/libaether_rt.a" "$out/lib/aether/windows-x86_64/"
+# MinGW-w64's start-up object, C runtime and import libraries, as Rust
+# ships them for windows-gnu (DEVELOPING.md says where they come from).
+mingw="$(ls -d "$HOME"/.cache/aether-mingw/rust-mingw-*/rust-mingw/lib/rustlib/x86_64-pc-windows-gnu/lib/self-contained | head -1)"
+cp "$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-gnu/lib/self-contained/crt2.o" "$out/lib/aether/windows-x86_64/mingw/"
+for f in $(sed -n '/^pub const MINGW_FILES/,/^];/p' compiler/aether_llvm/src/link.rs | grep -o '"lib[^"]*"' | tr -d '"'); do
+    cp "$mingw/$f" "$out/lib/aether/windows-x86_64/mingw/"
+done
+cp "$mingw/../../bin/self-contained/GCC-WARNING.txt" "$out/lib/aether/windows-x86_64/mingw/" 2>/dev/null || true
+
 cp LICENSE* README.md "$out/" 2>/dev/null || true
 strip "$out/bin/aether" 2>/dev/null || true
 # The runtimes' debug sections; programs still link and run the same.
-for a in "$out"/lib/aether/{sim,linux-x86_64,wasm32,rp2040}/*.a; do
+for a in "$out"/lib/aether/{sim,linux-x86_64,windows-x86_64,wasm32,rp2040}/*.a; do
     llvm-strip --strip-debug "$a" 2>/dev/null || strip --strip-debug "$a" 2>/dev/null || true
 done
 

@@ -95,18 +95,7 @@ fn musl_dir() -> Result<PathBuf, backend::Error> {
     if let Some(p) = std::env::var_os("AETHER_MUSL_DIR") {
         return Ok(PathBuf::from(p));
     }
-    // The toolchain `aether` was built with (rustup names it while
-    // building), since `rustc` outside the repository may be another.
-    let mut rustc = Command::new("rustc");
-    if let Some(t) = option_env!("RUSTUP_TOOLCHAIN") {
-        rustc.arg(format!("+{t}"));
-    }
-    let sysroot = rustc
-        .args(["--print", "sysroot"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()));
+    let sysroot = rust_sysroot();
     let dir = sysroot.map(|s| s.join(format!("lib/rustlib/{MUSL_RUST_TARGET}/lib/self-contained")));
     match dir {
         Some(d) if d.join("libc.a").is_file() => Ok(d),
@@ -198,6 +187,22 @@ fn link_musl(objects: &[PathBuf], runtime: &Path, out: &Path) -> Result<(), back
     lld("ld.lld", "AETHER_LLD", args, out)
 }
 
+/// Rust's sysroot, for the musl and MinGW files during development: from
+/// the toolchain `aether` was built with (rustup names it while building),
+/// since `rustc` outside the repository may be another.
+fn rust_sysroot() -> Option<PathBuf> {
+    let mut rustc = Command::new("rustc");
+    if let Some(t) = option_env!("RUSTUP_TOOLCHAIN") {
+        rustc.arg(format!("+{t}"));
+    }
+    rustc
+        .args(["--print", "sysroot"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
+}
+
 /// Runs a linker, turning a failure into an error that shows its output.
 fn run_linker(mut cmd: Command, name: &str, out: &Path) -> Result<(), backend::Error> {
     let output = cmd
@@ -257,7 +262,7 @@ pub fn rp2040_runtime_library() -> Result<PathBuf, backend::Error> {
 }
 
 /// The Rust target the Windows runtime is built for (WINDOWS.md).
-pub const WINDOWS_RUST_TARGET: &str = "x86_64-pc-windows-msvc";
+pub const WINDOWS_RUST_TARGET: &str = "x86_64-pc-windows-gnu";
 
 /// Where the runtime for Windows programs is: `AETHER_RT_WINDOWS_LIB` if
 /// set, otherwise where `cargo build-windows` leaves it.
@@ -271,112 +276,119 @@ pub fn windows_runtime_library(release: bool) -> Result<PathBuf, backend::Error>
     )
 }
 
-/// What the Windows runtime needs from the system, as `rustc
-/// --print native-static-libs` lists it, and the C runtime.
-const WINDOWS_LIBS: &[&str] = &[
-    "kernel32.lib",
-    "ntdll.lib",
-    "userenv.lib",
-    "ws2_32.lib",
-    "dbghelp.lib",
-    "synchronization.lib",
-    "msvcrt.lib",
-    "ucrt.lib",
-    "vcruntime.lib",
+/// The MinGW-w64 files a Windows program links with (DISTRIBUTION.md,
+/// D3): its start-up object `crt2.o`, the C runtime (`libmsvcrt.a`, which
+/// uses the `msvcrt.dll` every Windows has), `libmingw32.a`,
+/// `libmingwex.a`, `libgcc.a`, and import libraries for Windows' DLLs. Rust
+/// ships and redistributes the same files for its `windows-gnu` target.
+pub const MINGW_FILES: &[&str] = &[
+    "crt2.o",
+    "libmsvcrt.a",
+    "libmingw32.a",
+    "libmingwex.a",
+    "libmoldname.a",
+    "libgcc.a",
+    "libgcc_eh.a",
+    "libpthread.a",
+    "libkernel32.a",
+    "libntdll.a",
+    "libuserenv.a",
+    "libws2_32.a",
+    "libdbghelp.a",
+    "libsynchronization.a",
+    "libadvapi32.a",
+    "libuser32.a",
+    "libbcrypt.a",
 ];
 
-/// The folders holding Microsoft's libraries (the C runtime from Visual
-/// Studio's build tools, and the Windows SDK's), seen from WSL through
-/// `/mnt/c`. `AETHER_WINDOWS_LIBS` names one folder holding them all
-/// instead.
-fn windows_lib_dirs() -> Result<Vec<PathBuf>, backend::Error> {
-    if let Some(d) = std::env::var_os("AETHER_WINDOWS_LIBS") {
+/// What the Windows runtime needs, as `rustc --print native-static-libs`
+/// lists it, then what Rust's `std` adds for MinGW, in link order.
+const WINDOWS_LIBS: &[&str] = &[
+    "-lkernel32",
+    "-lntdll",
+    "-luserenv",
+    "-lws2_32",
+    "-ldbghelp",
+    "-lsynchronization",
+    "-lgcc_eh",
+    "-lpthread",
+    "-lmingwex",
+    "-lmingw32",
+    "-lgcc",
+    "-lmsvcrt",
+    "-lmingwex",
+    "-lkernel32",
+    "-luser32",
+    "-ladvapi32",
+    "-lbcrypt",
+];
+
+/// The folders holding the MinGW files: in a release,
+/// `lib/aether/windows-x86_64/mingw/`; otherwise `AETHER_MINGW_DIR`, or
+/// Rust's `windows-gnu` target (for `crt2.o`) with Rust's `rust-mingw`
+/// package unpacked in `~/.cache/aether-mingw` (DEVELOPING.md).
+fn mingw_dirs() -> Result<Vec<PathBuf>, backend::Error> {
+    if let Some(p) = bundled("windows-x86_64/mingw", "crt2.o") {
+        return Ok(vec![p.parent().unwrap().to_path_buf()]);
+    }
+    if let Some(d) = std::env::var_os("AETHER_MINGW_DIR") {
         return Ok(vec![PathBuf::from(d)]);
     }
-    let newest = |dir: PathBuf| -> Option<PathBuf> {
-        let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
-        entries.sort();
-        entries.pop()
-    };
     let mut dirs = Vec::new();
-    for root in [
-        "/mnt/c/Program Files/Microsoft Visual Studio",
-        "/mnt/c/Program Files (x86)/Microsoft Visual Studio",
-    ] {
-        // `<year>/<edition>/VC/Tools/MSVC/<version>/lib/x64`.
-        let Ok(years) = std::fs::read_dir(root) else {
-            continue;
-        };
-        for year in years.flatten() {
-            let Ok(editions) = std::fs::read_dir(year.path()) else {
-                continue;
-            };
-            for edition in editions.flatten() {
-                if let Some(v) = newest(edition.path().join("VC/Tools/MSVC")) {
-                    let lib = v.join("lib/x64");
-                    if lib.is_dir() && dirs.is_empty() {
-                        dirs.push(lib);
-                    }
-                }
-            }
-        }
+    if let Some(s) = rust_sysroot() {
+        dirs.push(s.join(format!("lib/rustlib/{WINDOWS_RUST_TARGET}/lib/self-contained")));
     }
-    let msvc_found = !dirs.is_empty();
-    if let Some(sdk) = newest(PathBuf::from("/mnt/c/Program Files (x86)/Windows Kits/10/Lib")) {
-        dirs.push(sdk.join("um/x64"));
-        dirs.push(sdk.join("ucrt/x64"));
-    }
-    if !msvc_found || dirs.len() < 3 {
-        return Err(backend::Error::new(
-            "can't find Microsoft's libraries for linking a Windows program: install Visual Studio's build \
-             tools with the Windows SDK, or set `AETHER_WINDOWS_LIBS` to a folder holding them",
-        ));
-    }
-    Ok(dirs)
-}
-
-/// One folder of links to Microsoft's libraries, by lower-case name:
-/// their files are named `kernel32.Lib` and `WS2_32.Lib`, and on Linux
-/// `lld-link` matches names exactly. Kept next to `runtime`.
-#[cfg(unix)]
-fn windows_lib_links(runtime: &Path) -> Result<PathBuf, backend::Error> {
-    let links = runtime.parent().unwrap_or(Path::new(".")).join("windows-libs");
-    let fail = |e: std::io::Error| {
-        backend::Error::new(format!(
-            "cannot link Microsoft's libraries into `{}`: {e}",
-            links.display()
-        ))
-    };
-    std::fs::create_dir_all(&links).map_err(fail)?;
-    for dir in windows_lib_dirs()? {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
+    let cache = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache/aether-mingw");
+    if let Ok(entries) = std::fs::read_dir(&cache) {
         for e in entries.flatten() {
-            let link = links.join(e.file_name().to_string_lossy().to_lowercase());
-            if std::fs::symlink_metadata(&link).is_err() {
-                std::os::unix::fs::symlink(e.path(), &link).map_err(fail)?;
+            let d = e.path().join(format!(
+                "rust-mingw/lib/rustlib/{WINDOWS_RUST_TARGET}/lib/self-contained"
+            ));
+            if d.is_dir() {
+                dirs.push(d);
             }
         }
     }
-    Ok(links)
+    let missing: Vec<&str> = MINGW_FILES
+        .iter()
+        .copied()
+        .filter(|f| !dirs.iter().any(|d| d.join(f).is_file()))
+        .collect();
+    if missing.is_empty() {
+        Ok(dirs)
+    } else if missing.len() < MINGW_FILES.len() {
+        Err(backend::Error::new(format!(
+            "the MinGW-w64 libraries are incomplete: missing {}",
+            missing.join(", ")
+        )))
+    } else {
+        Err(backend::Error::new(format!(
+            "can't find the MinGW-w64 libraries for linking a Windows program: run \
+             `rustup target add {WINDOWS_RUST_TARGET}` and unpack Rust's `rust-mingw` package into \
+             `~/.cache/aether-mingw` (DEVELOPING.md), or set `AETHER_MINGW_DIR`"
+        )))
+    }
 }
 
-/// Links object files and the Windows runtime into `out`, a `.exe`, with
-/// `lld-link` (`AETHER_LLD_LINK` to use another).
+/// Links object files and the Windows runtime into `out`, a `.exe`,
+/// against MinGW-w64, with lld's MinGW driver: no Visual Studio needed.
 #[cfg(unix)]
 pub fn link_windows(objects: &[PathBuf], runtime: &Path, out: &Path) -> Result<(), backend::Error> {
-    let libs = windows_lib_links(runtime)?;
-    let mut args: Vec<OsString> = vec![
-        "/nologo".into(),
-        "/subsystem:console".into(),
-        format!("/out:{}", out.display()).into(),
-        format!("/libpath:{}", libs.display()).into(),
-    ];
+    let dirs = mingw_dirs()?;
+    let crt2 = dirs
+        .iter()
+        .map(|d| d.join("crt2.o"))
+        .find(|p| p.is_file())
+        .unwrap();
+    let mut args: Vec<OsString> = ["-m", "i386pep", "--subsystem", "console", "-Bstatic"]
+        .map(OsString::from)
+        .to_vec();
+    args.extend(["-o".into(), out.into(), crt2.into()]);
     args.extend(objects.iter().map(|o| o.into()));
     args.push(runtime.into());
+    args.extend(dirs.iter().map(|d| format!("-L{}", d.display()).into()));
     args.extend(WINDOWS_LIBS.iter().map(OsString::from));
-    lld("lld-link", "AETHER_LLD_LINK", args, out)
+    lld("ld.lld", "AETHER_LLD", args, out)
 }
 
 /// The compiler running on Windows itself comes in sitting W4.
@@ -441,12 +453,7 @@ fn cross_runtime_library(
             )))
         };
     }
-    // Windows names a static library `aether_rt.lib`.
-    let lib = if rust_target.contains("windows") {
-        "aether_rt.lib"
-    } else {
-        RUNTIME_LIB
-    };
+    let lib = RUNTIME_LIB;
     if let Some(p) = bundled(bundle_name(rust_target), lib) {
         return Ok(p);
     }

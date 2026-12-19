@@ -12,7 +12,7 @@ export PATH="$PWD/aether-0.0.1-linux-x86_64/bin:$PATH"
 aether --version
 ```
 
-No archive is published yet. `dist/build.sh` makes one from a source checkout (DEVELOPING.md, "Linking"). Programs for Windows still need Visual Studio's libraries on the machine for now (DISTRIBUTION.md, D3). The compiler itself needs `libffi` and `libzstd`, which most Linux systems have.
+No archive is published yet. `dist/build.sh` makes one from a source checkout (DEVELOPING.md, "Linking"). It builds programs for Linux, Windows (`--target windows`), web pages and the Shrike-Lite board, from Linux. The compiler itself needs `libffi` and `libzstd`, which most Linux systems have.
 
 **From source.** You need Rust (rustup), LLVM 23 and lld, and a C compiler to drive the linker. `DEVELOPING.md` has the exact versions and the commands. On Linux or WSL:
 

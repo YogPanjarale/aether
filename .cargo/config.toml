@@ -12,5 +12,6 @@ build-browser = "build -p aether_rt --target wasm32-unknown-unknown --no-default
 build-os = "build -p aether_rt --target x86_64-unknown-linux-musl --no-default-features --features os"
 # The runtime for native programs on Windows, which `aether build --target
 # windows` links them with (WINDOWS.md): the same platform, with the Linux
-# calls replaced. Needs `rustup target add x86_64-pc-windows-msvc`.
-build-windows = "build -p aether_rt --target x86_64-pc-windows-msvc --no-default-features --features os"
+# calls replaced. Built for MinGW-w64, so linking needs no Visual Studio
+# (DISTRIBUTION.md, D3). Needs `rustup target add x86_64-pc-windows-gnu`.
+build-windows = "build -p aether_rt --target x86_64-pc-windows-gnu --no-default-features --features os"

@@ -40,7 +40,7 @@ cargo build-rp2040                       # the runtime for the Shrike-Lite board
 cargo build-browser                      # the runtime for web pages (wasm32)
 cargo build-os                           # the runtime for native programs on Linux (musl, static)
 cargo build-os --release                 # its release build, which `aether build --release` prefers
-cargo build-windows                      # the runtime for `aether build --target windows` (WINDOWS.md); first `rustup target add x86_64-pc-windows-msvc`
+cargo build-windows                      # the runtime for `aether build --target windows` (WINDOWS.md), for MinGW-w64
 cargo test                               # unit tests, .ae UI tests (run-pass too)
 cargo test --test ui                     # only the .ae tests
 cargo test --test ui -- check/           # .ae tests whose path contains "check/"
@@ -146,9 +146,21 @@ cmake -S llvm-project-23.1.7.src/lld -B build -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
   -DLLVM_DIR="$(brew --prefix llvm)/lib/cmake/llvm" -DCMAKE_PREFIX_PATH="$(brew --prefix zstd)" \
   -DCMAKE_PROJECT_INCLUDE=$PWD/zstd.cmake -DBUILD_SHARED_LIBS=OFF -DLLVM_INCLUDE_TESTS=OFF
-make -C build -j"$(nproc)" lldCommon lldELF lldCOFF lldWasm
+make -C build -j"$(nproc)" lldCommon lldELF lldCOFF lldMinGW lldWasm
 cd - && LLVM_CONFIG="$(brew --prefix llvm)/bin/llvm-config" cargo build --release -p aether --features bundled-lld
 ```
+
+**Windows programs (MinGW-w64, from sitting 145).** `aether build --target windows` links with lld's MinGW driver (`ld.lld -m i386pep`) against MinGW-w64 instead of Visual Studio's libraries. In development the files come from two places:
+- **`crt2.o`** comes from Rust's `x86_64-pc-windows-gnu` target, which `rust-toolchain.toml` lists.
+- **The libraries** come from Rust's `rust-mingw` package. rustup installs that only on Windows hosts, so unpack it once:
+
+  ```bash
+  mkdir -p ~/.cache/aether-mingw && cd ~/.cache/aether-mingw
+  curl -LO https://static.rust-lang.org/dist/rust-mingw-1.100.1-x86_64-pc-windows-gnu.tar.xz   # 5 MB
+  tar -xJf rust-mingw-1.100.1-x86_64-pc-windows-gnu.tar.xz
+  ```
+
+`AETHER_MINGW_DIR` names one folder holding all of them instead. A release keeps them in `lib/aether/windows-x86_64/mingw/`, with `GCC-WARNING.txt`, the licence note for `libgcc`.
 
 `g++` matches the system `libstdc++` the compiler already uses. `AETHER_LLD_DIR` and `AETHER_LLD_SRC` point the build at another build folder or source tree (`compiler/aether_llvm/build.rs`). `dist/build.sh` builds the release this way. For embedded targets, the runtime will be `no_std` without the `sim` feature, and the backend will call `ld.lld` directly.
 

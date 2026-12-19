@@ -12,9 +12,15 @@ Programs first: it's where the open questions are, and it can be built and teste
 ## Where it stands
 
 **W1 is done (sitting 141).** `aether build --target windows` builds a native program in WSL as a Windows `.exe`. WSL runs it directly.
-- **How it's built:**
-  - LLVM emits a COFF object for `x86_64-pc-windows-msvc`.
-  - `lld-link` links it with the runtime built by `cargo build-windows`, and with the C runtime and system libraries from this PC's Visual Studio build tools and Windows SDK. They are reached through `/mnt/c`, by lower-case links kept next to the runtime.
+- **How it's built** (from sitting 145, DISTRIBUTION.md D3):
+  - LLVM emits a COFF object for `x86_64-pc-windows-gnu`.
+  - lld's MinGW driver links it with the runtime built by `cargo build-windows`, and with MinGW-w64's start-up object, C runtime (`msvcrt.dll`, on every Windows) and import libraries. Those are the files Rust ships for its `windows-gnu` target, and a release carries them. No Visual Studio or Windows SDK is needed.
+  - Sittings 141 to 144 used `x86_64-pc-windows-msvc` and `lld-link` with Visual Studio's libraries from `/mnt/c`.
+- **Tried on Windows 11** (sitting 145, by a Claude session on the Windows PC). The programs from sitting 141 were:
+  - `hello` and the native examples `hello`, `store` (files) and `tally` ran correctly.
+  - A real console Ctrl-C stopped a ticking program with `stopped by SIGINT` and exit 130. Its 500 ms ticks were within 1 ms.
+  - `batcher` stopped with an unhandled `TimingFault` after about 0.5 s: the 1 ms deadline problem below.
+  - `echo`, `kv`, `ws-echo` and `ground` reported "can't listen ...: Failed" (no sockets until W2). They exit 0, because the examples log the error and return.
 - **In the runtime:**
   - **The loop's waiter:** on Windows it waits on a high-resolution waitable timer and an event, which a console handler sets for Ctrl-C, Ctrl-Break and closing the console. The program stops between steps with `[t] stopped by SIGINT` and exit 130, as on Linux. The handler is written but not yet tried: WSL doesn't pass a Ctrl-C on to a Windows program, so it needs one run in a Windows terminal.
   - **The console** prints UTF-8.
@@ -73,7 +79,7 @@ What the Linux runtime uses (`runtime/aether_rt/src/{os,events,net,fs,cores,spaw
 
 ### Code generation and linking
 
-- **The target:** `x86_64-pc-windows-msvc`, the Rust and Microsoft ABI. MSVC rather than MinGW because it's what Windows developers have, it's Rust's tier-1 target, and its debug information (PDB) works with Visual Studio and WinDbg.
+- **The target:** `x86_64-pc-windows-gnu` (from sitting 145). The plan was MSVC, for Visual Studio's debugger and PDB files, but MinGW-w64's libraries can be shipped in a release, so users need no Visual Studio (DISTRIBUTION.md). PDB can still come later, since lld writes it for MinGW too.
 - **Objects:** LLVM emits COFF objects for that triple. Calls into the runtime follow the Windows x64 convention, which LLVM handles; any glue in `aether_llvm` that lays out C calls by hand for System V has to be checked.
 - **Stack probes:** a frame over 4 KiB calls `__chkstk`, which comes from the C runtime.
 - **The main thread's stack:** it is 1 MiB by default. The linker's `/STACK` is set from the program's stack budget (SPEC E.10).
@@ -93,7 +99,7 @@ What the Linux runtime uses (`runtime/aether_rt/src/{os,events,net,fs,cores,spaw
 - **Paths:** `\` separators already show as `/` in diagnostics and queries. The test runner's expected outputs use `/`.
 - **The board:** `aether flash` copies the `.uf2` file to the `RPI-RP2` drive, found by its volume label. `aether monitor` opens the board's COM port.
   - `compiler/aether/src/serial.rs` already reaches the Windows side from WSL through PowerShell. On Windows it opens the port directly.
-- **The simulator** is built for `x86_64-pc-windows-msvc` too. `aether sim` links it the same way as a native program.
+- **The simulator** is built for `x86_64-pc-windows-gnu` too. `aether sim` links it the same way as a native program.
 - **Scripts:** `examples/*/demo.sh` stay for WSL and Linux. The demo gets a PowerShell twin, `demo.ps1`.
 
 ## Testing

@@ -3,4 +3,4 @@ channel = "1.100.1"
 components = ["clippy", "rustfmt"]
 # The RP2040 (Cortex-M0+) on the Shrike-Lite board, and WebAssembly for
 # the browser.
-targets = ["thumbv6m-none-eabi", "wasm32-unknown-unknown", "x86_64-unknown-linux-musl"]
+targets = ["thumbv6m-none-eabi", "wasm32-unknown-unknown", "x86_64-unknown-linux-musl", "x86_64-pc-windows-gnu"]

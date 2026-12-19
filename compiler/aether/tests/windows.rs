@@ -1,8 +1,8 @@
 //! `aether build --target windows` (WINDOWS.md, sitting W1): a native
 //! program built in WSL as a Windows `.exe`, run through WSL's interop.
 //!
-//! It needs `lld-link`, the Windows runtime (`cargo build-windows`) and
-//! Microsoft's libraries on `/mnt/c`. Without them it says so and passes.
+//! It needs `ld.lld`, the Windows runtime (`cargo build-windows`) and the
+//! MinGW-w64 libraries (DEVELOPING.md). Without them it says so and passes.
 
 use std::process::Command;
 
@@ -15,8 +15,8 @@ fn aether(args: &[&str]) -> std::process::Output {
 
 /// Why this machine can't build and run Windows programs, if it can't.
 fn missing() -> Option<String> {
-    if Command::new("lld-link").arg("/?").output().is_err() {
-        return Some("no `lld-link`".into());
+    if Command::new("ld.lld").arg("--version").output().is_err() {
+        return Some("no `ld.lld`".into());
     }
     if !std::path::Path::new("/proc/sys/fs/binfmt_misc/WSLInterop").exists()
         && !std::path::Path::new("/proc/sys/fs/binfmt_misc/WSLInterop-late").exists()

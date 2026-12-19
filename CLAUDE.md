@@ -30,7 +30,7 @@ Aether is a systems programming language for satellites, robots and flight contr
 | --- | --- |
 | `PLAN.md` | Milestones M1 (satellite demo), M2 (browser), M3 (native), sitting by sitting |
 | `SPEC.md` | The M1 language: what the compiler accepts, rejects and prints. Wins over the guide for M1 |
-| `DISTRIBUTION.md` | The plan for one self-contained download per platform, so users need no Rust toolchain (D1–D2 done: `dist/build.sh`) |
+| `DISTRIBUTION.md` | The plan for one self-contained download per platform, so users need no Rust toolchain (D1–D3 done: `dist/build.sh`) |
 | `WINDOWS.md` | The plan for Windows: building programs for it, and the compiler running on it (not started) |
 | `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the 5-minute M1 demo (`examples/obc/demo.sh`) and the M2 demo (`examples/web/demo.sh`) |
 | `examples/obc/` | The M1 demo program |
