@@ -1,0 +1,114 @@
+# Builds the Linux x86-64 release archive with dist/build.sh
+# (DISTRIBUTION.md), and publishes it as a GitHub release.
+#
+# - Pushing a tag `vX.Y.Z` builds the archive and creates the release
+#   `vX.Y.Z` from it, with `dist/release-notes-X.Y.Z.md` as its text. The
+#   tag must match the version in Cargo.toml. Versions below 1.0 are
+#   marked as pre-releases.
+# - Running it by hand from the Actions tab only builds the archive and
+#   keeps it as the run's artifact, to try the build before tagging.
+#
+# LLVM 23 and lld's static libraries come from apt.llvm.org, so lld isn't
+# built from source here (DEVELOPING.md builds it locally, against
+# Homebrew's LLVM, which has no static lld).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LLVM: /usr/lib/llvm-23
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches Cargo.toml
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match Cargo.toml's version $version"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ ! -f "dist/release-notes-$version.md" ]; then
+            echo "::error::dist/release-notes-$version.md is missing"
+            exit 1
+          fi
+
+      - name: Install LLVM 23 and lld (apt.llvm.org)
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm-23.list
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            llvm-23-dev liblld-23-dev libpolly-23-dev \
+            libzstd-dev zlib1g-dev libffi-dev libxml2-dev libedit-dev libcurl4-openssl-dev xz-utils
+          echo "$LLVM/bin" >> "$GITHUB_PATH"
+          "$LLVM/bin/llvm-config" --version
+          ls "$LLVM"/lib/liblld*.a
+
+      - name: Install Rust (rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+
+      - name: Unpack MinGW-w64's libraries (rust-mingw)
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          mkdir -p ~/.cache/aether-mingw && cd ~/.cache/aether-mingw
+          curl -sSfLO "https://static.rust-lang.org/dist/rust-mingw-$channel-x86_64-pc-windows-gnu.tar.xz"
+          tar -xJf "rust-mingw-$channel-x86_64-pc-windows-gnu.tar.xz"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: true
+
+      - name: Build the archive (dist/build.sh)
+        env:
+          LLVM_CONFIG: ${{ env.LLVM }}/bin/llvm-config
+          LLVM_SYS_231_PREFIX: ${{ env.LLVM }}
+          AETHER_LLD_DIR: ${{ env.LLVM }}
+          AETHER_LLD_SRC: ${{ env.LLVM }}
+        run: |
+          dist/build.sh
+          name="aether-${{ steps.version.outputs.version }}-linux-x86_64"
+          (cd dist/out && sha256sum "$name.tar.xz" > "$name.tar.xz.sha256" && cat "$name.tar.xz.sha256")
+          echo "The compiler's shared libraries:"
+          ldd "dist/out/$name/bin/aether" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aether-${{ steps.version.outputs.version }}-linux-x86_64
+          path: |
+            dist/out/*.tar.xz
+            dist/out/*.tar.xz.sha256
+          retention-days: 14
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${{ steps.version.outputs.version }}
+          pre=""
+          case "$version" in 0.*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" $pre \
+            --title "Aether $version" \
+            --notes-file "dist/release-notes-$version.md" \
+            dist/out/aether-$version-linux-x86_64.tar.xz \
+            dist/out/aether-$version-linux-x86_64.tar.xz.sha256
