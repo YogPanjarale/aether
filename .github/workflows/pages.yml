@@ -2,10 +2,12 @@
 # docs/course.js) to GitHub Pages.
 #
 # Kept light: it runs only when the guide or what it includes changes on
-# main (or by hand from the Actions tab), cancels an older run still in
-# progress, and builds only the guide, with no Rust or LLVM. The "Try it in
-# the browser" demos need the Aether compiler, so on Pages they say they
-# aren't built; the rest of the guide is complete.
+# main, when a release is published (or by hand from the Actions tab), and
+# cancels an older run still in progress. It needs no Rust or LLVM: the
+# "Try it in the browser" demos are compiled with the newest release's
+# compiler, downloaded from the repository's releases. If that download
+# fails, the guide is still published and the demo pages say they aren't
+# built.
 name: Guide
 
 on:
@@ -17,6 +19,8 @@ on:
       - "editors/vscode/syntaxes/**"
       - "course/**"
       - ".github/workflows/pages.yml"
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -42,6 +46,18 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: docs/package-lock.json
+      - name: Download the newest release's compiler, for the live demos
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '.[0].tag_name')
+          echo "compiler from release $tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*-linux-x86_64.tar.xz' --dir "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/aether-*-linux-x86_64.tar.xz -C "$RUNNER_TEMP"
+          aether=$(ls "$RUNNER_TEMP"/aether-*-linux-x86_64/bin/aether)
+          "$aether" --version
+          echo "AETHER=$aether" >> "$GITHUB_ENV"
       - name: Build the guide
         working-directory: docs
         run: |
