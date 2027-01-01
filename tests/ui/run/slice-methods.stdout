@@ -1,0 +1,6 @@
+[190 ns] info t: 2 3 5
+[400 ns] info t: 4 3
+[740 ns] info t: 3
+[840 ns] info t: after the first: 4
+[1.47 us] info t: 14
+[1.51 us] fault t: ContractFault, no handler; stopping

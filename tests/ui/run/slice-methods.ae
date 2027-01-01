@@ -1,0 +1,32 @@
+//@ run-pass
+//@ run-exit: 1
+//@ run-for: 1ms
+// Methods straight on `xs[a..b]`, without binding the slice first.
+fn total(xs: &[UInt8]) -> UInt32 {
+    let n = xs[1..].len()
+    log.info("after the first: {n}")
+    xs[1..].iter().map(|x| x as UInt32).sum()
+}
+
+@profile(native)
+system S {
+    async task t {
+        let buf: [UInt8; 5] = [1, 2, 3, 4, 5]
+        let n: Size = 2
+        let k = buf[0..n].len()
+        let m = buf[n..].len()
+        let all = buf[..].len()
+        log.info("{k} {m} {all}")
+        let second = buf[n..][1]
+        let inner = buf[1..][..3].len()
+        log.info("{second} {inner}")
+        var sum: UInt32 = 0
+        for x in buf[0..n].iter() { sum += x as UInt32 }
+        log.info("{sum}")
+        let rest = total(&buf)
+        log.info("{rest}")
+        let far: Size = 9
+        let bad = buf[0..far].len()
+        log.info("not reached: {bad}")
+    }
+}

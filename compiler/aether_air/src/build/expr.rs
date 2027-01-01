@@ -238,7 +238,12 @@ impl Fb<'_, '_> {
             }
             ExprKind::Index { base, index } => {
                 if matches!(strip(index).kind, ExprKind::Range { .. }) {
-                    return None;
+                    // `xs[a..b].len()`: the slice, through a hidden borrow.
+                    let rv = self.borrow(false, e);
+                    let ty = self.ty_of(e);
+                    let t = self.temp(Ty::reference(false, ty));
+                    self.assign(Place::local(t), rv);
+                    return Some(Place::local(t).deref());
                 }
                 let p = self.place(base);
                 let p = self.deref_all(p);
