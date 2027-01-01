@@ -4,6 +4,10 @@ Protocol Buffers is one example of a general idea: describe an interface once, i
 
 Aether treats its own declarations as the source of truth and connects them to these formats in both directions: **import** a format to generate Aether declarations, and **export** Aether declarations so other tools stay in sync.
 
+:::planned Not in the compiler yet
+Nothing on this page is in version 0.0.1: there is no `aether interface` command, no `[interfaces]` table, and no import or export of any format here. The one related thing that is built is the `.d.ts` file `aether build` writes beside a web page's module. "Yes" in the table means designed.
+:::
+
 | Domain | Standard format | Aether declaration | Import | Export |
 | --- | --- | --- | --- | --- |
 | Messages | Protocol Buffers `.proto` | [`schema`](schemas.md) | Yes | Yes |

@@ -22,7 +22,7 @@ task sample every 100 ms deadline 20 ms priority 3
 Follow the reading through [Hello, Satellite](getting-started/hello-satellite.md), or [install the compiler](getting-started/installation.md) to run the simulator locally.
 
 :::planned Implementation status
-The compiler supports SimSat, Shrike-Lite (RP2040), WebAssembly and Linux. This guide also describes planned features. For the implemented subset, see `SPEC.md` in the repository and the [roadmap](appendix/roadmap.md).
+The compiler supports SimSat, Shrike-Lite (RP2040), WebAssembly and Linux, and builds Windows programs from Linux. This guide also describes planned features. For the implemented subset, see `SPEC.md` in the repository and the [roadmap](appendix/roadmap.md). [What Aether checks, and what it can't](correctness/limits.md) says how far today's checks go.
 :::
 
 ## Who this guide is for
@@ -52,11 +52,13 @@ Chapters build on each other, so reading in order works best the first time. The
 - Code that the compiler rejects is marked **Does not compile**, followed by the diagnostic you would see.
 - Aether source files use the `.ae` extension.
 - Callouts marked **Design note** explain why Aether makes a particular choice and what it borrows from other languages.
-- Callouts marked **Planned** describe features that are designed but scheduled after the first compiler release.
+- Callouts marked **Planned** say which features on a page are designed but not in the compiler yet.
 
 ## Design principles
 
-1. **Nothing hidden.** No hidden heap allocation, no hidden blocking, no hidden control flow. If a function allocates, blocks, touches hardware or can fail, its signature says so.
+These guide the whole design, including the parts that aren't built yet.
+
+1. **Nothing hidden.** No hidden heap allocation and no hidden blocking. If a public function allocates, blocks, touches hardware or raises a declared fault, its signature says so; for a private function the compiler works these out. Runtime faults, such as integer overflow (`ArithmeticFault`) or an index out of bounds (`ContractFault`), can happen in any function and aren't in signatures. See [what Aether can't check](correctness/limits.md).
 2. **Resources are types.** Capacities, budgets, units and periods are part of the program the compiler checks, not comments next to it.
 3. **Prove what you can, state what you can't.** When a property depends on facts the compiler cannot know, such as execution time on a particular chip, Aether records the assumption and puts it in the report instead of claiming a guarantee.
 4. **One model for the whole machine.** Real-time tasks, async I/O, interrupts and fault recovery share one ownership and effect model.

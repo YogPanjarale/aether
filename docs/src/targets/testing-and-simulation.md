@@ -2,6 +2,10 @@
 
 Most of an Aether program is pure functions, which are easy to test anywhere. The rest is tasks and hardware, which Aether lets you test on your development machine with a simulated board.
 
+:::planned Partly available
+`aether sim` is built, with scripts (`SPEC.md` 11.1 and 11.2). `aether test` isn't, and neither are `test` blocks, property tests, scenario tests or `@wcet(from = ...)`.
+:::
+
 ## Unit tests
 
 Tests are `test` blocks next to the code they test. They are compiled only for `aether test`:
@@ -55,20 +59,20 @@ test "housekeeping round-trips" for all (hk: Housekeeping) {
 `aether sim` runs the whole system on the host against a simulated board, with simulated time. Simulated time runs as fast as your machine allows, so an hour of orbit can take a few seconds.
 
 ```sh
-$ aether sim --for 10 min --script test/eclipse.sim
+$ aether sim --for 10min --script test/eclipse.sim
 ```
 
 The board comes from the program's `system`, and `--for` sets how much simulated time to run (10 s if not given). Simulation scripts drive the board's inputs and inject faults. Voltages are what the ADC pin sees:
 
 ```text test/eclipse.sim
 at 0 s       adc1.ch0 = 1.975 V           # battery 3.95 V, behind a 1:2 divider
-at 0 s       adc1.ch1 = 1.42 V            # thermistor ≈ 21 °C
+at 0 s       adc1.ch1 = 1.62 V            # thermistor, about 22 °C
 at 2 min     adc1.ch0 ramp to 1.6 V over 4 min    # battery 3.2 V
 at 5 min     uart1 disconnect
 at 6 min     uart1 reconnect
-at 7 min     adc1 stuck for 3 s           # triggers SensorFault.Stuck
-expect by 7 min 1 s  mode == safe
-expect never         deadline_miss
+at 7 min     adc1 fail for 3 s            # raises SensorFault.ReadFailed
+expect by 6 min  fault PowerFault.LowBattery
+expect never     deadline_miss
 ```
 
 ## Scenario tests
@@ -93,7 +97,7 @@ test "low battery enters safe mode" in sim(Obc, board: SimSat) {
 
 ## What simulation can and cannot tell you
 
-The simulator executes your real code with the real scheduler logic, channels and pools, so it finds logic errors, protocol mistakes and fault-handling gaps. It does not reproduce your processor's timing. Execution times in simulation are estimates, which is why the [schedule report](reports.md) marks simulator-derived WCETs as assumptions. For timing evidence, measure on the target hardware and import the results with `@wcet(from = ...)`.
+The simulator executes your real code with the real scheduler logic, channels and pools, so it finds logic errors, protocol mistakes and fault-handling gaps. It does not reproduce your processor's timing. Execution times in simulation are estimates, which is why the [schedule report](reports.md) marks simulator-derived WCETs as assumptions. For timing evidence, measure on the target hardware: for a Shrike-Lite board, `aether monitor` saves the times it measured and `aether report schedule` uses them for tasks without an `@wcet`.
 
 :::planned Hardware-in-the-loop
 Running test scenarios against a real board over a debug probe, with the host driving inputs through a test fixture, is planned after the first release.

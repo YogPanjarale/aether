@@ -2,6 +2,10 @@
 
 Peripherals are controlled through memory-mapped registers. In C this means hand-written address macros and bit masks, and nothing stops you writing to a read-only register or setting a field to a reserved value. Aether describes registers in a `device` declaration and checks every access against it.
 
+:::planned Mostly planned
+The compiler parses `device` declarations and checks that they are well formed (`E0703`), but it generates no register access, so `read`, `write`, `modify` and `E0701` don't exist yet (`SPEC.md` 3.8). Interrupts, `UInt1`, `aether svd import` and pin modes other than output aren't built either. Programs use the built-in `Adc`, `Uart` and `Pin` types of their board; `into_output()` gives an `OutputPin`.
+:::
+
 ## Declaring a device
 
 ```aether

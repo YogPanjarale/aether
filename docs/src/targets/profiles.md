@@ -6,17 +6,21 @@ Aether is a general-purpose systems language with three primary target families:
 - **Browser**: WebAssembly in a web page, for dashboards, tools, editors and games.
 - **Native**: Linux, macOS and Windows on servers, desktops and onboard computers, for databases, message brokers, game engines and ground systems.
 
-Every language feature is designed for all three, and anything a family cannot support is kept out of it by the compiler rather than by convention. What changes between them is what the program may assume about its machine: a microcontroller has a fixed amount of memory and hard deadlines; a server has many cores, a large heap and a disk.
+Every language feature is designed for all three, and anything a family cannot support is kept out of it by the compiler rather than by convention. What changes between them is what the program may assume about its machine: a microcontroller has a fixed amount of memory and deadlines to meet; a server has many cores, a large heap and a disk.
 
 An **execution profile** selects the runtime services a program can use and the rules the compiler enforces. You choose it in `aether.toml` or with `@profile(...)` on the system.
 
 | Profile | Family | Status | Typical target |
 | --- | --- | --- | --- |
-| `bare-metal` | Embedded | Primary | Small MCU, no OS |
-| `realtime` | Embedded | Primary | MCU or SoC with an RTOS |
-| `wasm-browser` | Browser | Primary | A web page |
-| `native` | Native | Primary | Linux, macOS or Windows; also the host for simulation and tests |
+| `bare-metal` | Embedded | Planned | Small MCU, no OS |
+| `realtime` | Embedded | Built for the simulator and the RP2040, without an RTOS | MCU or SoC |
+| `wasm-browser` | Browser | Built | A web page |
+| `native` | Native | Built for Linux x86-64; Windows without sockets; macOS planned | Servers, desktops and onboard computers |
 | `wasm-wasi` | — | Planned | WebAssembly runtimes outside the browser |
+
+:::planned Partly available
+The table and sections below describe the whole design. In 0.0.1, `realtime` runs on Aether's own scheduler and has no async tasks, interrupt handlers, network, files or heaps. `native` runs its tasks one at a time without preemption or `SCHED_FIFO`, with `epoll` for sockets, and has no `unsafe`, SIMD or C libraries. No profile has `gpu` or `os`, and `aether check --all-profiles` doesn't exist. `SPEC.md` has the details: section 8.2 and Appendices B, D and E.
+:::
 
 ## What each profile provides
 
@@ -56,18 +60,19 @@ Code that uses no hardware, no `block`, no interrupts and no real-time tasks com
 
 ## Profiles nest
 
-A program written for `bare-metal` is valid for `realtime`, and one written for `realtime` is valid on `native`. Each step outward adds services and loosens no rule that would make existing code unsafe. That is what lets you run flight code in the simulator on your laptop and then build it, unchanged, for a microcontroller.
+A program written for `bare-metal` is valid for `realtime`, and one written for `realtime` is valid on `native`. Each step outward adds services and loosens no rule that would make existing code unsafe. That is what lets you run flight code in the simulator on your laptop and then build it for a microcontroller by changing only the parts that name the board.
 
 `wasm-browser` sits beside this chain rather than in it. The compiler tells you exactly what stands in the way when code crosses between profiles:
 
 ```diag
-error[E0110]: module `web.dom` is not available in profile `realtime`
-  --> src/status_page.ae:1:8
-   |
- 1 | import web.dom
-   |        ^^^^^^^ requires profile `wasm-browser`
-   |
-help: move browser code into the web package, and share only the portable core
+error[E0110]: module `boards.SimSat` is not available in profile `wasm-browser`
+ --> src/main.ae:1:8
+  |
+1 | import boards.SimSat
+  |        ^^^^^^^^^^^^^ requires profile `realtime`
+  |
+note: a web page has no hardware
+help: share the portable code (types, packets, unit conversions) in a module both programs import
 ```
 
 ## `bare-metal`
@@ -76,7 +81,7 @@ The whole program is the system. Aether's runtime provides a static scheduler, b
 
 ## `realtime`
 
-Tasks map onto threads of a real-time operating system. The 0.1 toolchain plans bindings for FreeRTOS and Zephyr. The RTOS provides preemption, timers and drivers; Aether still owns the task set, priorities, channels and pools, and generates the RTOS configuration from the system.
+Tasks map onto threads of a real-time operating system. Bindings for FreeRTOS and Zephyr are planned; today Aether's own scheduler runs the tasks on the RP2040. With an RTOS, it provides preemption, timers and drivers; Aether still owns the task set, priorities, channels and pools, and generates the RTOS configuration from the system.
 
 ```toml
 [target]

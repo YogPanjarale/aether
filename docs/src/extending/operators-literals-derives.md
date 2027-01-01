@@ -2,6 +2,10 @@
 
 A language for robots, spacecraft and the web has to fit many domains. Vector maths should read like maths, a URL like a URL, and a JSON encoder should not have to be written by hand for every type. Aether lets libraries shape how code reads, in layers that go from least to most powerful:
 
+:::planned Mostly not built
+Version 0.0.1 has built-in derives only: `Copy`, `Eq`, `Hash`, `Debug` and `Default`. Operator traits, tagged literals (`E0190`), the other derives, `@derivable` and compile-time reflection aren't in the compiler. Byte strings, `b"GET\r\n"`, are (`SPEC.md` 2.5).
+:::
+
 | Mechanism | What it changes | Chapter |
 | --- | --- | --- |
 | Operator traits | What `+`, `*`, `==`, `a[i]` mean for your types | This page |

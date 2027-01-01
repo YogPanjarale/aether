@@ -2,6 +2,10 @@
 
 An Aether program is a **system**: a single declaration that names every task, channel, pool, shared value and peripheral in the program. Nothing runs that the system does not declare. That gives the compiler a complete picture of the program, which is what lets it check memory, timing and communication together.
 
+:::planned Not in 0.0.1
+`shared`, `interrupt`, `mode` and `supervise` aren't built; recovery is each task's `on fault restart` or `on fault ignore`. Async tasks run in native programs and web pages, not in `realtime` systems, and without `priority background`. A task's `on` takes only a channel, and every channel must name its `overflow` policy.
+:::
+
 ```aether
 @profile(realtime)
 @budget(stack = 8 KiB, pool = 16 KiB)

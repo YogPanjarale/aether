@@ -2,6 +2,10 @@
 
 Most embedded projects keep configuration in two places: `#define`s and headers that are fixed when the image is built, and a hand-rolled "parameter table" of thresholds, gains and periods that operators change in the field. The first is unchecked, and the second is a byte array whose layout everyone hopes still matches. Aether describes both with [schemas](schemas.md), so configuration gets the same types, units, ranges and versioning rules as any other data.
 
+:::planned Not in the compiler yet
+Nothing on this page is in version 0.0.1: `schema` and `params` are `E0190`, and there is no `config(...)`, `ParamTable` or `aether report params`. Today, use `const` items for build-time values and a task's `state`, updated through a channel, for values that change.
+:::
+
 ## Build-time configuration
 
 Values fixed for an image, such as a station ID, a sensor rate or whether the board has a heater, are a schema whose values come from the manifest:

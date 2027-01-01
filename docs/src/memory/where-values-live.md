@@ -1,6 +1,10 @@
 # Where values live
 
-Aether has no global heap and no garbage collector. Every value lives in one of four places, and you can always tell which from the code.
+Aether has no garbage collector and no global heap that code can use without saying so. In a real-time program, every value lives in one of the four places below. Native and browser programs can also declare heaps, each with a name and a size limit, and `uses alloc(main)` in a signature says which one a function allocates from (`SPEC.md` E.2 and E.3).
+
+:::planned Partly built
+Version 0.0.1 has the stack, task state, pools, and heaps in native and browser programs. `static` items, `Atomic` and scratch arenas aren't built; use `const` for tables. A pool can be used only in its system's task bodies, not yet inside a function.
+:::
 
 | Storage | Declared with | Lifetime | Size known |
 | --- | --- | --- | --- |
@@ -9,13 +13,15 @@ Aether has no global heap and no garbage collector. Every value lives in one of 
 | Task state | `state` in a task header | The whole program, owned by one task | At compile time |
 | Pool | `pool` declarations | From `take` until the slot is dropped | Capacity at compile time |
 
-Because every storage class has a compile-time size, the compiler can add them up. That is what makes [memory budgets](budgets.md) possible.
+Because each of these has a compile-time size, the compiler can add them up. That is what makes [memory budgets](budgets.md) possible. A heap has a limit, checked as the program runs, but no worst case worked out by the compiler.
 
 ## Stack
 
-Locals live on the stack of the task that runs the code. The [resource analyzer](budgets.md) computes the worst-case stack depth of every task by walking its call graph, which is why recursion must be bounded and why there are no variable-length arrays on the stack.
+Locals live on the stack of the task that runs the code. The [resource analyzer](budgets.md) computes the worst-case stack depth of every task by walking its call graph, which is why recursion is rejected (`E0503`; bounded recursion is planned) and why there are no variable-length arrays on the stack.
 
 ## Static storage
+
+*Planned: `static` is `E0190` in 0.0.1.*
 
 ```aether
 static CRC_TABLE: [UInt16; 256] = crc.make_table(0x1021)   // computed at compile time, in flash
@@ -59,10 +65,12 @@ fn build(r: &Reading) -> Option<Owned<TelemetryFrame>> uses alloc(frames) {
 `Owned<T>` values can be moved through channels without copying the payload, which makes pools the natural way to pass large buffers between tasks.
 
 :::design Why pools instead of a heap
-A general-purpose heap can fragment, takes unpredictable time and fails in ways that depend on the history of the program. A pool of fixed-size slots has none of those problems: taking and returning a slot is constant time, and the worst case is simply "all slots are in use", which the code must handle because `take` returns an `Option`. Zig's explicit allocators inspired the idea of naming the allocator; Aether goes further and makes the pool part of the function's type.
+A general-purpose heap can fragment, takes unpredictable time and fails in ways that depend on the history of the program. A pool of fixed-size slots has none of those problems: taking and returning a slot is constant time, and the worst case is simply "all slots are in use", which the code must handle because `take` returns an `Option`. Zig's explicit allocators inspired the idea of naming the allocator; Aether's design goes further and makes the pool part of the function's type.
 :::
 
 ## Scratch arenas
+
+*Planned: there is no `Arena` type in 0.0.1.*
 
 Some work needs temporary memory of varying size, such as formatting a report. A scratch arena is a fixed-size region that is reset at the end of each task activation:
 
@@ -84,4 +92,4 @@ Nothing allocated from an arena may outlive the activation, and the compiler enf
 - No reference counting. (`Rc`-style sharing has no fixed bound on how long memory stays alive.)
 - No variable-length stack arrays.
 
-The `native` and `wasm-browser` profiles add declared heaps, growable collections, `Box`, `Arc` and trait objects, for programs such as databases and games whose data sizes are not known in advance. Allocation is still an effect in every signature that uses it. See [Allocators and growable data](../performance/allocators.md).
+The `native` and `wasm-browser` profiles add declared heaps, growable collections (`List`, `Text`, `HashMap`) and `Box`, for programs such as databases and games whose data sizes are not known in advance. `Arc` is planned. Allocating from a heap is still an effect, which public functions must declare. See [Allocators and growable data](../performance/allocators.md).

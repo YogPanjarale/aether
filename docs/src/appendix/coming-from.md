@@ -2,6 +2,18 @@
 
 Aether borrows deliberately from several languages. If you know one of them, this page maps what you know onto Aether.
 
+:::planned Some rows are planned
+The tables map to the whole design. Not in the 0.0.1 compiler:
+
+- **Language:** returned borrows (`from`), `shared`, `supervise`, `select`, `join`, contracts, `const fn`, `unsafe`, `extern "C"`, `@export` for C, user-written `Drop`, `comptime` beyond constants and `comptime assert`.
+- **Hardware:** register access through `device`.
+- **Libraries:** `Arc`, `Atomic`, `Simd`, arenas, HTTP, MQTT, JSON, tagged literals, `#html` and `#route`.
+- **Tools:** `aether test`, `aether add`, `aether dev` and `aether report unsafe`.
+- **Schemas, services and app slots,** so all of the Protocol Buffers section.
+
+`SPEC.md` has what is built.
+:::
+
 ## From Rust
 
 Aether's ownership and borrowing will feel familiar. The main differences:
@@ -10,10 +22,10 @@ Aether's ownership and borrowing will feel familiar. The main differences:
 | --- | --- | --- |
 | `let mut x` | `var x` | |
 | `&mut T` | `&var T` | |
-| `Vec<T>` (heap) | `Vec<T, N>` (fixed capacity) | No global allocator |
-| `Box<T>` | `Owned<T>` from a named pool | Allocation is an effect |
-| Lifetime parameters `'a` | `from param` on return types | Structs can't hold borrows in 0.1 |
-| `panic!`, `unwrap()` | No panics; `raise` a declared fault | |
+| `Vec<T>` (heap) | `Vec<T, N>` (fixed capacity), or `List<T, in heap>` | No implicit global heap. Native and browser programs can declare heaps, each with a limit; boards can't |
+| `Box<T>` | `Owned<T>` from a named pool, or `Box<T, in heap>` | Allocation is an effect |
+| Lifetime parameters `'a` | `from param` on return types | Structs can't hold borrows |
+| `panic!`, `unwrap()` | `raise` a declared fault | No unwinding. Overflow, a bad index or a missed deadline raises a fault too, and one in a task without `on fault` [stops the program](../correctness/limits.md#checked-while-the-program-runs) |
 | `async` + an executor crate | Built-in executor, `async task` | |
 | RTIC tasks and resources | `system`, `task`, `shared` | In the language, with schedule analysis |
 | `svd2rust` register crates | `device` declarations | Access modes checked by the compiler |
@@ -119,10 +131,10 @@ Toit and Aether both aim to make microcontroller development feel modern. They m
 
 | Toit | Aether | Notes |
 | --- | --- | --- |
-| Bytecode on a VM, garbage collected | Native code compiled ahead of time, no garbage collector | Aether needs hard real-time deadlines and small WebAssembly downloads |
+| Bytecode on a VM, garbage collected | Native code compiled ahead of time, no garbage collector | Aether aims at timing that can be analysed and small WebAssembly downloads; a missed deadline is [detected, not prevented](../correctness/limits.md#checked-while-the-program-runs) |
 | Jaguar live reload over Wi-Fi | `aether dev`: simulator, browser, delta flashing | [Live development](../targets/apps-and-updates.md#live-development) |
 | Containers installed independently | App slots with budgets, CPU reservations and declared interfaces | [App slots](../targets/apps-and-updates.md#app-slots) |
-| ESP32 family | Cortex-M and other LLVM targets, plus the browser | |
+| ESP32 family | The RP2040 (Cortex-M0+) today, plus the browser, Linux and Windows | More chips are planned |
 | Classes and objects | Structs, enums, traits | No inheritance |
 | Exceptions | `Result`, `?` and faults with supervision | |
 | Services between containers | Services and topics declared in the slot | Checked at build time |

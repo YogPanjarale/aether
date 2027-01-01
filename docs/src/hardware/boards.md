@@ -1,5 +1,9 @@
 # Boards and peripheral ownership
 
+:::planned Partly available
+A program runs on one of two boards that come with the compiler, `SimSat` (the simulator) and `ShrikeLite` (RP2040), with the ownership rules below (`SPEC.md` 9.3 and Appendix B). A `board` of your own is parsed and checked, but it has no `take()`, so a system can't use it yet. `retained` memory, `split` and `bus`, conditional imports, renaming imports with `as` and `aether report hardware` aren't built.
+:::
+
 A **board** declaration places devices at addresses and gives them names. It describes one specific circuit board, and it is the only place physical addresses appear.
 
 ```aether boards/obc_rev_b.ae
@@ -77,7 +81,7 @@ system Obc {
 
 ## Simulated boards
 
-Every board can have a simulated counterpart for testing on the host. The toolchain ships `SimSat`, a generic satellite board with an ADC, UARTs, SPI, CAN and GPIO, whose inputs you can script. See [Testing and simulation](../targets/testing-and-simulation.md).
+Every board can have a simulated counterpart for testing on the host. The toolchain ships `SimSat`, a generic satellite board with an ADC, two UARTs and GPIO pins. A script can drive the ADC and the UART links. See [Testing and simulation](../targets/testing-and-simulation.md).
 
 ```aether
 comptime if target.arch == Arch.Host {

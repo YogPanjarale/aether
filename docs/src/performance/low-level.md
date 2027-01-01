@@ -2,6 +2,10 @@
 
 Storage engines, allocators, lock-free queues and game engines all contain a small amount of code that must do things the compiler cannot check: reinterpret bytes from disk, manage memory by hand, or use a CPU's vector instructions directly. Aether allows that code, marks it, and reports it. Everything outside it stays fully checked.
 
+:::planned Not built yet
+None of this is in the 0.0.1 compiler: `unsafe` is only a reserved word, and raw pointers, `Simd`, the layout and inlining attributes, `bench`, `--pgo` and `--lto` don't exist. Debug builds for Linux, the simulator and the RP2040 do carry DWARF, which has been tested with gdb (`SPEC.md` E.17).
+:::
+
 ## `unsafe`
 
 An `unsafe` block permits five extra operations, and nothing else changes inside it:

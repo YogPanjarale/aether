@@ -1,6 +1,10 @@
 # Faults, supervision and modes
 
-Things go wrong in orbit: a sensor stops answering, a bit flips, a deadline is missed. Aether's approach comes from Erlang: let the failing part fail cleanly and let a supervisor decide how to recover. Aether makes that model static: every fault a task can raise is known at compile time, and every one must have a recovery policy.
+Things go wrong in orbit: a sensor stops answering, a bit flips, a deadline is missed. Aether's approach comes from Erlang: let the failing part fail cleanly and let a supervisor decide how to recover. Aether makes that model static: the compiler knows every declared fault a task can raise, and each must have a recovery policy.
+
+:::planned Not in 0.0.1
+Declaring faults, `raise`, `or_raise`, and `on fault restart` or `on fault ignore` on each task are built. `supervise`, restart limits, `escalate`, `enter`, `reset` and modes aren't. `restart` resets a task's `state`, not its peripherals, and a program can read only the number of faults recorded, `fault_log.count()`.
+:::
 
 ## Declaring faults
 
@@ -29,7 +33,7 @@ task sample every 100 ms deadline 20 ms priority 3
 
 `raise` ends the current activation immediately. Resources owned by the activation are dropped in order, so pool slots return and critical sections exit. The task's `owns` resources and `state` stay with the task.
 
-The runtime raises a few faults on its own: `TimingFault` for an overrun or missed deadline, `ContractFault` for a failed runtime contract check, and `StackFault` if a stack guard is hit (which the analysis should make impossible).
+The runtime raises a few faults on its own: `TimingFault` for a missed deadline, `ContractFault` for an index out of bounds, `ArithmeticFault` for integer overflow or division by zero, and `MemoryFault.Exhausted` for a full heap. `on fault` handles these too, but the compiler doesn't require it: in a task without a handler, one of them stops the program. A `StackFault` for a stack guard is planned.
 
 ## Supervision
 
@@ -63,9 +67,9 @@ supervise {
 
 When a `restart` limit is exhausted, the fault escalates.
 
-## Every fault must be handled
+## Every declared fault must be handled
 
-The compiler collects every fault each task can raise, through its own code and everything it calls, and checks that the policies cover all of them:
+The compiler collects every declared fault each task can raise, through its own code and everything it calls, and checks that the policies cover all of them:
 
 ```diag
 error[E0901]: fault `LinkFault.Bind` raised by `ground_link` has no handler

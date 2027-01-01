@@ -2,6 +2,10 @@
 
 A [channel](../concurrency/channels.md) carries a stream of one message type. Many links are conversations instead: the ground sends a telecommand, the spacecraft acknowledges it, and only then may the next one arrive. A **protocol** describes such a conversation, and the compiler checks that each side follows it.
 
+:::planned Not built yet
+`protocol`, `link` and reply tokens aren't in the compiler (`E0190`). Today a program sends and receives [packets](packets.md) over a UART and checks the order of messages itself, as the `uplink` task in `examples/obc` does.
+:::
+
 ## Declaring a protocol
 
 ```aether

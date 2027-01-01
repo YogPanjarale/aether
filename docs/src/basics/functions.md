@@ -1,5 +1,9 @@
 # Functions
 
+:::planned Not in 0.0.1
+`requires` and `ensures`, `@budget` on a function (it goes on the system), `@recursion` (any recursion is `E0503`) and register access, including `modify`, aren't built. The compiler accepts `uses io` only on JavaScript functions (`extern "js"`). Named arguments, methods, closures and function types are in the compiler.
+:::
+
 ```aether
 fn add(a: Int, b: Int) -> Int {
     a + b
@@ -42,7 +46,7 @@ fn encode(frame: &Frame, out: &var [UInt8]) -> Result<Size, EncodeError>
 }
 ```
 
-- `uses` lists the function's [effects](../memory/effects.md): allocation, blocking, I/O, hardware access, awaiting and raising faults. A function with no `uses` clause is pure.
+- `uses` lists the function's [effects](../memory/effects.md): allocation, blocking, I/O, hardware access, awaiting and raising faults. A public function with no `uses` clause has none of these effects; a private function's are worked out from its body. Logging isn't counted, and neither are [runtime faults](errors.md#no-panics) such as overflow.
 - `requires` and `ensures` state [contracts](../correctness/contracts.md).
 - `@budget(stack = ...)` limits the function's worst-case stack usage, including everything it calls. See [Memory budgets](../memory/budgets.md).
 
@@ -62,10 +66,6 @@ extend Frame {
 Call them with a dot: `frame.len()`, `frame.clear()`. The compiler borrows the receiver as the method requires. See [Borrowing](../memory/borrowing.md).
 
 ## Closures
-
-:::planned TODO: register `modify`
-Closures, function types and iterator chains are in the compiler (`SPEC.md` F.9 and F.10). The register block's `modify` below isn't yet.
-:::
 
 Closures are anonymous functions written with `|params| body`. They are used mostly with iterators and register updates:
 

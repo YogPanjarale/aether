@@ -1,5 +1,9 @@
 # Pattern matching
 
+:::planned Not in 0.0.1
+String and quantity patterns (`"ok"`, `3.3 V..3.6 V`), ranges with an open end, array and slice patterns, and variants with named fields (`.SetMode { mode }`) aren't built. The other patterns are, with exhaustiveness checks, guards, `if let` and `let ... else`.
+:::
+
 `match` takes a value, compares it against patterns in order and runs the first arm that matches. Every possible value must be covered, so adding a variant to an enum turns every incomplete `match` into a compile error. That is a feature: it shows you every place that needs to handle the new case.
 
 ```aether

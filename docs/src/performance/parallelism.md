@@ -2,6 +2,10 @@
 
 A database that answers a million requests a second, or a game that simulates ten thousand entities in a frame, has to use every core. On the `native` profile Aether provides threads, parallel iteration, multi-core async executors, atomics and lock-free structures. Ownership does for them what it does everywhere else: **a data race is a compile error.**
 
+:::planned Partly available
+Built for native programs: `par for` over ranges, arrays and slices, `par { }`, `thread.scope`, a `ThreadPerCore` executor on Linux (each core is a process of its own) with channels between cores, and `TaskGroup`, whose `spawn` returns a `Bool` (`SPEC.md` E.16, E.19–E.22 and F.11). `Send` and `Share` can't be written in programs, and `par_iter`, `par_fold`, `ThreadPool`, work stealing, `Atomic`, the `sync` package and `aether test --explore` aren't built.
+:::
+
 ## `Send` and `Share`
 
 Two marker traits decide what may cross between threads. The compiler implements them automatically from a type's fields:

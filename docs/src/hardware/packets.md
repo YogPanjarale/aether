@@ -4,6 +4,10 @@ Data leaving the processor must be laid out exactly: field order, widths, byte o
 
 A packet's layout is fixed: change a field and you have a new packet. That is right for formats a standard defines bit by bit, such as CCSDS or CAN. For messages that must keep working while sender and receiver are updated separately, use a [schema](../contracts/schemas.md), which numbers its fields the way Protocol Buffers does.
 
+:::planned Partly available
+CCSDS packets are built: `@ccsds`, scaled fields, `encode` and `decode`, `WIRE_SIZE`, the CRC and the sequence counts (`SPEC.md` 3.10). `@can`, `@frame`, `@spacewire`, `@endian`, `saturate`, secondary headers and `clock.uptime()` aren't.
+:::
+
 ## A housekeeping packet
 
 ```aether
@@ -23,7 +27,7 @@ Each field states its value type and its wire type. `per` gives the scaling: `te
 The generated API:
 
 ```aether
-let hk = Housekeeping { op_mode, temp, battery, current, faults: log.count(), uptime: clock.uptime() }
+let hk = Housekeeping { op_mode, temp, battery, current, faults: fault_log.count(), uptime: clock.uptime() }
 
 let n = hk.encode(&var buf)?                     // writes header + fields + CRC, returns length
 let back = Housekeeping.decode(&buf[0..n])?      // validates header, length and CRC
@@ -37,7 +41,7 @@ comptime assert Housekeeping.WIRE_SIZE == 6 + 13 + 2   // primary header + data 
 | --- | --- | --- |
 | Byte order | Big-endian | `@endian(little)` to change |
 | Out-of-range values | Error | A value that does not fit its wire type returns `Err(EncodeError.Range)`; `saturate` clamps instead |
-| CRC | Per format | CCSDS packets get the standard CRC-16 when the format calls for it |
+| CRC | Always, for CCSDS | CRC-16/CCITT-FALSE over the header and fields, after the last field |
 | Sequence counts | Automatic | CCSDS sequence counters are maintained per APID by the encoder |
 
 ## CCSDS

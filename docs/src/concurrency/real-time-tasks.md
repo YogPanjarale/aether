@@ -2,6 +2,10 @@
 
 A real-time task is released on a schedule and must finish before its deadline. Aether's job is to make the timing assumptions of each task explicit and to check whether the whole set of tasks can meet its deadlines.
 
+:::planned Not in 0.0.1
+Periods, deadlines, priorities, `@wcet(time)` and the schedule analysis are built. `@wcet(from = ...)`, `fail_on_assumptions`, and the modes, interrupts, async tasks and shared-data blocking in the examples aren't. `aether check` leaves a task without `@wcet` out of the analysis; only `aether report schedule` estimates it.
+:::
+
 ## Periods, deadlines and priorities
 
 ```aether
@@ -75,7 +79,7 @@ If you omit `priority`, the compiler assigns **deadline-monotonic** priorities: 
 
 ## Overruns at runtime
 
-Analysis is only as good as its assumptions. The runtime monitors each task's execution time against its `@wcet` and its deadline. An overrun raises a `TimingFault` on that task, which its [supervisor](faults-and-supervision.md) handles like any other fault.
+Analysis is only as good as its assumptions. The runtime checks each activation against its deadline, but not against its `@wcet`. One still running at its deadline gets a `TimingFault`, which the task's [fault policy](faults-and-supervision.md) handles like any other fault. That detects a missed deadline; it doesn't prevent one. See [what is checked while the program runs](../correctness/limits.md#checked-while-the-program-runs).
 
 :::design Borrowed from Ada and RTIC
 The Ravenscar profile of Ada showed that a restricted, analysable tasking model is practical for flight software. Rust's RTIC framework showed that priority-ceiling resource sharing can be checked at compile time. Aether combines both ideas in the language itself and adds the report that connects each result to its assumptions.

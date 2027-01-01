@@ -5,9 +5,13 @@ A flight computer can live with fixed capacities. A database cannot: it doesn't 
 - Every heap is **declared**, with a name and a limit.
 - Allocating from it is an **effect**, `alloc(heap)`, in the signature.
 - Every growable collection says **which allocator** it uses.
-- Running out is a **value or a fault you handle**, never a crash.
+- Running out is a **value or a fault you can handle**. A fault without a handler stops the program, with a message.
 
 [Where values live](../memory/where-values-live.md) describes the fixed-capacity model the embedded profiles use. Everything there still works on `native`; this chapter adds to it.
+
+:::planned Partly available
+Built for native programs and web pages: `Heap` with `raise` or `error`, `List`, `Text`, `HashMap`, `Box` (and `Box<dyn Trait>`), `@default_alloc` and the `alloc(heap)` effect (`SPEC.md` E.2–E.9 and F.13). The other allocators and collections in the tables below, arenas, `Arc`, `clone_in`, `supervise`, the `GiB` unit and `aether report effects` aren't.
+:::
 
 ## Declaring heaps
 
@@ -51,7 +55,7 @@ Each growable collection takes its allocator as a type parameter:
 ```aether
 type Orders = List<Order, in main>
 
-fn add(book: &var Orders, o: Order) uses alloc(main), raise(MemoryFault) {
+fn add(book: &var Orders, o: Order) uses alloc(main) {
     book.push(o)
 }
 ```
@@ -112,6 +116,8 @@ help: copy the row out with `rows.first().cloned()`, or keep `scratch` alive as 
 ```
 
 ## Allocation in real-time code
+
+`E0405` is built for native tasks with a written `deadline`. The bounded allocators it would point you to aren't, so today the choices are a fixed-size `Vec` or a `pool` (`SPEC.md` E.8).
 
 Real-time code may allocate only from allocators with a bounded worst case: pools, slabs, arenas with preallocated space, and `Heap.tlsf`. An audio callback, a control loop or a game's physics step that calls into a general-purpose heap is rejected, because a single slow allocation can miss a deadline:
 

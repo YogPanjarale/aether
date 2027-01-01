@@ -3,7 +3,7 @@
 Aether ships as a single command-line tool, `aether`, in the spirit of `cargo`, `go` and `gleam`. It creates projects, builds them, runs the analyses, prints reports, runs tests and drives the simulator.
 
 :::planned Partly available
-Version 0.0.1 is released for Linux x86-64: one archive with the `aether` binary, its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. You can build without Rust or a C compiler. Native Linux programs come out as single static executables, and `--target windows` makes Windows programs without Visual Studio. The `aether target` commands further down are still planned.
+Version 0.0.1 is released for Linux x86-64: one archive with the `aether` binary, its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. You can build without Rust or a C compiler. Native Linux programs come out as single static executables, and `--target windows` makes Windows programs without Visual Studio. Still planned: `aether target`, the language server, and the commands `test`, `serve`, `schema`, `interface`, `expand`, `bench` and `doc`. `aether report` covers `memory`, `schedule`, `assumptions` and, for web pages, `size`.
 :::
 
 ## Installing
@@ -67,7 +67,7 @@ $ aether target list
 
 ## Editor support
 
-The compiler doubles as a language server (`aether lsp`). It provides diagnostics, go-to-definition and hover information, and, unusually, **resource hints**: hover over a function to see its inferred effects and worst-case stack usage, or over a task to see its schedule.
+Today the VS Code extension in `editors/vscode/` shows errors, hover information, completion and an outline, using `aether check` and `aether query`. The plan is for the compiler to double as a language server (`aether lsp`). It will provide diagnostics, go-to-definition and hover information, and, unusually, **resource hints**: hover over a function to see its inferred effects and worst-case stack usage, or over a task to see its schedule.
 
 ```text
 fn build_frame(r: &Reading) -> Option<Owned<Frame>>

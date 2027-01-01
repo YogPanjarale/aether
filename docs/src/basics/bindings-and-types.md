@@ -1,5 +1,9 @@
 # Bindings and types
 
+:::planned Not in 0.0.1
+`String<N>`, `wrapping_add`, `saturating_add`, `checked_add` and `try_into` aren't in the compiler yet. To narrow an integer today, use `UInt8.try_from(wide)`, which gives a `Result`, or `UInt8.clamp(wide)`.
+:::
+
 ## `let`, `var` and `const`
 
 ```aether
@@ -40,7 +44,7 @@ Integer literals can use `_` separators and `0x` or `0b` prefixes: `0x4001_2000`
 
 ### Overflow is not silent
 
-Arithmetic overflow on integers is a fault in debug builds and is checked statically where possible in all builds. When you want specific behaviour, say so:
+Integer arithmetic is checked while the program runs, in debug and release builds, and overflow raises `ArithmeticFault` ([what is checked at run time](../correctness/limits.md#checked-while-the-program-runs)). When you want specific behaviour, say so:
 
 ```aether
 let a: UInt8 = 250

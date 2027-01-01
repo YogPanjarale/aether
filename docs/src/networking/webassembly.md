@@ -7,7 +7,11 @@ Aether suits WebAssembly for the same reasons it suits microcontrollers:
 - **No garbage collector to ship.** Memory is freed when its owner goes out of scope, so the module carries no collector and has no collection pauses.
 - **No hidden runtime.** The [pay-for-what-you-use rule](overview.md#pay-only-for-what-you-use) applies: the executor, formatting code and codecs are included only if your program uses them.
 - **No panics.** Aether has no unwinding, so the module carries no unwinding tables or landing pads.
-- **Bounded memory.** Linear memory is sized from your budget, and the memory report tells you how it is used.
+- **Declared memory.** Each heap has a limit, and the memory report lists them beside the channels and task state.
+
+:::planned Partly available
+The `wasm-browser` profile is built: async and periodic tasks, heaps, `web.dom` for basic page elements, a `net.ws` client, and number, `Bool`, `Str` and slice values to and from JavaScript (`SPEC.md` Appendix D). Not built: `wasm-wasi`, `net.http` and `net.mqtt`, `#html`, `@derive(Js)`, `JsValue`, strings returned by JavaScript, `Result` and `async fn` across the boundary, `[budget] memory`, `aether serve` and `aether new --template`.
+:::
 
 ## Two profiles
 
@@ -68,7 +72,7 @@ arch = "wasm32"
 
 [budget]
 memory = "8 MiB"         # linear memory
-download = "150 KiB"     # .wasm + .js after compression; the build fails above it
+download = "150 KiB"     # .wasm + .js after gzip; a release build fails above it
 
 [dependencies]
 fleet = { path = "../fleet" }    # packets and topics shared with the flight software
@@ -88,20 +92,20 @@ enum UiFault { MissingElement }
 
 @profile(wasm_browser)
 system Counter {
-    async task ui {
+    async task ui on fault ignore {
         let label = dom.query("#count").or_raise(UiFault.MissingElement)
         let button = dom.query("#increment").or_raise(UiFault.MissingElement)
-        var count = 0
+        var count: Int64 = 0
         loop {
             button.next_event(.Click).await
             count += 1
-            label.set_text(count)
+            label.set_int(count)
         }
     }
 }
 ```
 
-There is no callback to register and no closure to keep alive: the task waits for the next click the same way a flight task waits for the next telecommand. `web.dom` is generated from the browser's WebIDL definitions, and only the methods your program calls get JavaScript glue, so the glue file stays small.
+There is no callback to register and no closure to keep alive: the task waits for the next click the same way a flight task waits for the next telecommand. `web.dom` is a small module written by hand for now; the plan is to generate it from the browser's WebIDL definitions, with JavaScript glue only for the methods your program calls.
 
 For views with more structure, the `web.html` package provides an `#html` [macro](../extending/macros.md) that compiles HTML templates to DOM calls at build time, with values escaped automatically:
 
@@ -192,5 +196,5 @@ WebAssembly runs Aether code at near-native speed, which helps with decoding, nu
 :::
 
 :::planned Later WebAssembly work
-Running async tasks on Web Workers (which needs WebAssembly threads and cross-origin isolation), the WebAssembly Component Model and WASI 0.2 interfaces, and `wasm-wasi` server templates are designed for releases after 0.2.
+Running async tasks on Web Workers (which needs WebAssembly threads and cross-origin isolation), the WebAssembly Component Model and WASI 0.2 interfaces, and `wasm-wasi` server templates are designed for later releases.
 :::

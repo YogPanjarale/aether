@@ -7,6 +7,10 @@ Satellites talk to ground stations, robots talk to fleet servers, and both incre
 
 This chapter covers the shared foundations: the module layout, how Aether keeps unused networking code out of the image, the `net` effect, and plain sockets. [HTTP and WebSockets](http.md) and [Publish/subscribe and MQTT](pubsub.md) build on it, and [WebAssembly and the browser](webassembly.md) shows the same APIs running in a web page.
 
+:::planned Mostly planned
+Three smaller modules are built: `net.tcp` (IPv4 connections, for native programs on Linux), `net.ws_server` (WebSocket servers over it) and `net.ws` (a WebSocket client in a web page). They are in `SPEC.md` E.12, E.13 and D.7. UDP, host names, TLS, HTTP, MQTT, the codecs, `with_timeout`, the `net` effect, `network` declarations and networking on a board aren't. `aether report size` works for web pages only, without `--why`.
+:::
+
 ## The modules
 
 | Module | Provides | Available in |

@@ -164,7 +164,7 @@ extend Shard {
 
 Two language features carry the weight here:
 
-- **Running out of memory is a value.** Because `data` is declared with `exhausted = error`, `try_insert` returns the entry back on failure, and the server evicts by its `maxmemory-policy` and tries again. There is no code path where an allocation failure crashes the process.
+- **Running out of memory is a value.** Because `data` is declared with `exhausted = error`, `try_insert` returns the entry back on failure, and the server evicts by its `maxmemory-policy` and tries again. When `data` is full, the client gets an error and the server carries on.
 - **Writes cannot be acknowledged early.** `req.reply.send` for a write needs a `Durable` token from the append-only file, so the fsync policy is enforced by types rather than by careful reading.
 
 ## Persistence

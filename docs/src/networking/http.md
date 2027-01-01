@@ -2,6 +2,10 @@
 
 HTTP is how robots report to fleet servers, how ground software exposes status pages, and how almost everything on the web talks. Aether's `net.http` module aims to feel like `fetch` in JavaScript while keeping every buffer bounded and visible.
 
+:::planned Mostly planned
+`net.http`, JSON, TLS, `#route` and `url"..."` aren't built. WebSockets are, in a smaller form than below: a client for web pages (`net.ws`, `SPEC.md` D.7) and a server for native programs on Linux (`net.ws_server`, `SPEC.md` E.13). Both receive into a buffer you own, and neither has timeouts; the server has no `wss://`.
+:::
+
 ## A client that reads like `fetch`
 
 Here is a request in JavaScript:
@@ -231,5 +235,5 @@ state api: http.Client<conns = 1, body = 8 KiB, tls = Tls> =
 `verify_host` is `true` by default and turning it off produces a warning that `fail_on_assumptions` turns into an error. Using an `https` URL with a client declared `tls = None` is a compile error when the URL is a literal, and `Err(http.Error.TlsNotEnabled)` when it is built at run time.
 
 :::planned HTTP/2 and HTTP/3
-The 0.2 libraries target HTTP/1.1, which every embedded peer and browser speaks. HTTP/2 for the `native` profile is planned afterwards; HTTP/3 is not yet scheduled.
+The design above targets HTTP/1.1, which every embedded peer and browser speaks. HTTP/2 for the `native` profile would come after it; HTTP/3 is not yet scheduled.
 :::

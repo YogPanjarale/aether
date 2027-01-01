@@ -2,6 +2,10 @@
 
 Real-time tasks are right for control loops, but not for code that spends most of its time waiting: on a UART, a socket or a ground-station reply. That code is written as **async tasks**, which suspend while waiting and let other work run.
 
+:::planned Not in 0.0.1
+Async tasks work in native programs and web pages, where they can await an `async fn`, `sleep`, a channel's `recv`, and sockets. They aren't in `realtime` systems yet, and `priority background`, `select`, `with_timeout`, waiting on a full channel and UDP aren't built. A future can't be kept as a value: each call is awaited where it's written.
+:::
+
 ```aether
 async task downlink priority background
     owns uart = board.uart1

@@ -1,5 +1,9 @@
 # Modules and visibility
 
+:::planned Not in 0.0.1
+Renaming with `as`, `pub(package)` and `aether fmt --fix-effects` aren't built, and neither is the standard library as split up below. Today the built-in types, units, `log` and `clock` need no import, and the standard modules are `boards.SimSat`, `boards.ShrikeLite`, `web.dom`, `net.ws`, `net.tcp`, `net.ws_server` and `io.fs`.
+:::
+
 ## Files are modules
 
 Each `.ae` file is a module named after its path under `src/`:

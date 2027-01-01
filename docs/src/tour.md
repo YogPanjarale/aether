@@ -2,6 +2,13 @@
 
 This page shows most of the language in one pass. Each section links to the chapter that explains it properly.
 
+:::planned What isn't built yet
+This tour shows the design, and version 0.0.1 has only part of it.
+
+- **Not built:** [contracts](#contracts-and-range-types) (range types are), [register access](#hardware) (`device` blocks are only checked), [HTTP, MQTT](#networking-and-the-web), [schemas and services](#schemas-and-services), and [tagged literals, your own derives and macros](#extending-the-language).
+- **Partly built:** in [Ownership](#ownership-and-borrowing), a function can't return a borrow, as `frame.bytes()` does. In [Bounded memory](#bounded-memory), only a task can use a pool by name, not a function. In [Systems](#systems-tasks-and-channels), there is no `supervise` (each task has `on fault restart` or `ignore`), and async tasks run in native programs and web pages, without `priority background`, not in `realtime` systems.
+:::
+
 ## Values, functions and types
 
 ```aether
@@ -83,7 +90,7 @@ var history: Ring<Reading, 64> = Ring.new()  // capacity is part of the type
 history.push_overwrite(r)                    // drops the oldest when full
 ```
 
-There is no global heap. Allocation is an effect named in the signature. See [Where values live](memory/where-values-live.md) and [Effects](memory/effects.md).
+Boards have no heap. Native and browser programs can declare heaps, each with a name and a limit. Allocation is an effect, named in the signature of every public function that does it. See [Where values live](memory/where-values-live.md) and [Effects](memory/effects.md).
 
 ## Contracts and range types
 
@@ -98,7 +105,7 @@ fn charge(v: Volt) -> BatteryPct
 }
 ```
 
-The compiler proves contracts where it can and inserts runtime checks where it cannot, and the report tells you which. See [Range types and contracts](correctness/contracts.md).
+The design is to prove contracts where possible, insert runtime checks elsewhere, and report which is which. See [Range types and contracts](correctness/contracts.md).
 
 ## Systems, tasks and channels
 
@@ -198,10 +205,9 @@ Libraries can add operators, literals, derives and `#macros`, and replace runtim
 
 ```sh
 $ aether build
-   Compiling obc v0.1.0 (realtime, thumbv7em)
-    Analysis memory ok · effects ok · schedule ok (3 assumptions)
-    Finished target/thumbv7em/release/obc.elf
+Built target/host/debug/obc
 $ aether report schedule
+$ aether report memory
 ```
 
-See [Compiler reports](targets/reports.md).
+`aether build` stops with an error if a check fails. The reports show the numbers behind the checks, and which of them are assumptions. See [Compiler reports](targets/reports.md).

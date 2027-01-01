@@ -1,6 +1,10 @@
 # Fixed-capacity collections
 
-Every collection in Aether carries its capacity in its type. A `Vec<Reading, 64>` holds at most 64 readings and occupies the same amount of memory whether it holds 0 or 64. Nothing grows and nothing reallocates.
+A fixed-capacity collection carries its capacity in its type. A `Vec<Reading, 64>` holds at most 64 readings and occupies the same amount of memory whether it holds 0 or 64. Nothing grows and nothing reallocates.
+
+:::planned Two of these are built
+Version 0.0.1 has `Vec` and `Ring`. `Map`, `Set`, `Queue`, `String<N>`, `BitSet` and `push_or_drop` aren't built. Native and browser programs also have `List`, `Text` and `HashMap`, which grow in a declared heap (`SPEC.md` E.4 to E.6).
+:::
 
 | Type | Use it for |
 | --- | --- |
@@ -21,7 +25,7 @@ var faults: Vec<FaultCode, 16> = Vec.new()
 
 match faults.push(code) {
     Ok(()) => {}
-    Err(Full(code)) => stats.dropped_faults += 1   // the rejected item is handed back
+    Err(Full(code)) => { stats.dropped_faults += 1 }   // the rejected item is handed back
 }
 ```
 
@@ -38,13 +42,14 @@ log_lines.push(line)?          // propagate the error
 Capacities are compile-time constants, so you can compute them:
 
 ```aether
-const SENSORS = 6
-const SAMPLES_PER_SENSOR = 10
+const SENSORS: Size = 6
+const SAMPLES_PER_SENSOR: Size = 10
+const WINDOW: Size = SENSORS * SAMPLES_PER_SENSOR
 
-var window: Vec<Reading, { SENSORS * SAMPLES_PER_SENSOR }> = Vec.new()
+var window: Vec<Reading, WINDOW> = Vec.new()
 ```
 
-Functions that work with any capacity take it as a constant generic:
+Functions that work with any capacity will take it as a constant generic. That works for arrays (`[T; N]`) today, but not yet for `Vec`:
 
 ```aether
 fn mean<const N: Size>(xs: &Vec<Celsius, N>) -> Celsius? { ... }

@@ -7,6 +7,10 @@ A [channel](../concurrency/channels.md) connects one sender to one receiver. Rob
 
 The two share an idea: a topic has a **type**, and the compiler checks every publisher and subscriber against it.
 
+:::planned Not built yet
+Neither `topic` declarations nor `net.mqtt` are in the compiler. Today a task that has data for several others sends it on one [channel](../concurrency/channels.md) for each, as `sample` does in `examples/obc`.
+:::
+
 ## Topics inside a system
 
 ```aether

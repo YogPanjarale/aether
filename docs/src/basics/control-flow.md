@@ -1,5 +1,9 @@
 # Control flow
 
+:::planned Not in 0.0.1
+Everything here is built except reading a device's registers (`adc.SR.read()` in the `while` examples) and the `bare-metal` profile.
+:::
+
 ## `if` and `else`
 
 `if` is an expression. Conditions must be `Bool`; there is no truthiness.
@@ -28,7 +32,7 @@ let rate = match op_mode {
 
 ## `for` loops
 
-`for` iterates over ranges, arrays, slices and collections. Because every collection in Aether has a fixed capacity, every `for` loop over one has a known maximum number of iterations.
+`for` iterates over ranges, arrays, slices and collections. Arrays, `Vec` and `Ring` have a fixed capacity, so a `for` loop over one has a known maximum number of iterations. Collections in a heap, such as `List`, don't.
 
 ```aether
 for i in 0..8 { ... }               // 0 to 7
@@ -58,7 +62,7 @@ if not done { raise SensorFault.Timeout }
 Bounding loops is standard practice in flight software. NASA/JPL's "Power of Ten" rules, for example, require a fixed upper bound on every loop. Aether makes the bound a checked part of the syntax instead of a comment, so the worst-case analysis can use it and a reviewer can see it.
 :::
 
-Outside time-critical code, in `async` tasks and in the `native` profile, `while` may be written without a bound.
+In an `async` task, a `while` loop that awaits may be written without a bound. Periodic tasks need the bound in every profile, `native` and web pages included.
 
 ## `loop`
 

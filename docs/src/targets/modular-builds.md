@@ -2,6 +2,10 @@
 
 A language that targets 64 KiB microcontrollers and web pages cannot afford to carry features a program doesn't use. Aether is modular at four levels: the language core, the program image, packages and the toolchain. At each one the rule is the same: **if you don't use it, you don't get it, and you can check that.**
 
+:::planned Mostly planned
+Built: dependencies on other projects by path, one download that holds every target, and `aether report size` with a `download` budget for web pages (`SPEC.md` 11.3 and D.9). Not built: the packages in the table below (the compiler ships `web.dom`, `net.ws`, `net.tcp`, `net.ws_server` and `io.fs`), `targets` and `[features]`, `aether add`, `aether target`, and size reports for other programs or with `--diff`.
+:::
+
 ## 1. A small core, everything else in packages
 
 The compiler knows the language: types, ownership, effects, generics, `comptime`, systems and tasks. Almost everything with a runtime cost lives in packages from the standard distribution, which you import only when you need them:
@@ -40,7 +44,7 @@ sensor node (3 tasks, MQTT over TCP)     realtime          48 KiB flash, 21 KiB 
 counter page (one async task, DOM)       wasm-browser       9 KiB download
 ```
 
-These sizes are illustrative placeholders, not measurements. Real figures will be published from the compiler's own size reports once it exists.
+These sizes are illustrative placeholders, not measurements. For a web page, `aether report size` measures the real thing.
 
 ## 3. Packages say where they run
 

@@ -2,6 +2,10 @@
 
 An **effect** is something a function does besides compute its result. Aether tracks effects in function signatures so that you, a reviewer and the compiler can see at a glance what a function may do.
 
+:::planned Partly built
+Version 0.0.1 tracks `hw`, `block`, `alloc` and `raise`. `await` can be written on an `async fn`, but isn't required. `io` is accepted only on `extern "js"` functions, and `net`, `irq` and effect polymorphism aren't built, so file and socket calls don't show up as `io` or `net`. Taking a pool slot isn't tracked as `alloc` either, and logging and reading the clock have no effect. Interrupt handlers, `const fn`, operator traits, contracts and the `bare-metal` profile, listed below as contexts, aren't built (`SPEC.md` 8.1 and 8.2).
+:::
+
 | Effect | Meaning |
 | --- | --- |
 | `alloc(p)` | Takes slots from pool or arena `p` |
@@ -13,7 +17,7 @@ An **effect** is something a function does besides compute its result. Aether tr
 | `raise(F)` | May raise faults of type `F` |
 | `irq` | Enables, disables or configures interrupts |
 
-A function with no `uses` clause is **pure**: it computes a result from its arguments and nothing else. Most functions in a well-structured program are pure, which makes them easy to test and safe to call anywhere.
+A public function with no `uses` clause is **pure** as far as the compiler tracks effects: it computes a result from its arguments and nothing else. (A private function may leave the clause out, and the compiler infers it.) Most functions in a well-structured program are pure, which makes them easy to test and safe to call anywhere.
 
 ```aether
 fn crc16(bytes: &[UInt8]) -> UInt16 { ... }                     // pure
@@ -29,7 +33,7 @@ async fn publish(mq: &var mqtt.Client, hk: &Housekeeping) -> Result<(), mqtt.Err
 
 ## Effects propagate
 
-A function's effects include the effects of everything it calls. For private functions the compiler infers them. For `pub` functions, trait methods and task bodies, you write them, and the compiler checks your declaration against what it inferred.
+A function's effects include the effects of everything it calls. For private functions and task bodies the compiler infers them. For `pub` functions and trait methods, you write them, and the compiler checks your declaration against what it inferred.
 
 ## Effects are checked against context
 
@@ -41,8 +45,8 @@ The point of tracking effects is that some contexts forbid some effects:
 | Interrupt handler | `block`, `await`, `alloc` |
 | `const fn` | Everything; compile-time code is pure |
 | `bare-metal` profile | `await` outside the async executor |
-| `wasm-browser` profile | `block`; the page's main thread must never wait ([E0403](../networking/webassembly.md#why-block-is-forbidden-in-the-browser)) |
-| Real-time tasks and audio callbacks | `alloc` from an allocator without a time bound ([E0405](../performance/allocators.md#allocation-in-real-time-code)) |
+| `wasm-browser` profile | `hw` and `block`; the page's main thread must never wait ([E0403](../networking/webassembly.md#why-block-is-forbidden-in-the-browser)) |
+| Tasks with a written `deadline` (and audio callbacks, planned) | `alloc` from a heap, which has no time bound ([E0405](../performance/allocators.md#allocation-in-real-time-code)) |
 | Operator implementations | Everything; `a + b` is always pure ([Operators](../extending/operators-literals-derives.md#operator-traits)) |
 | Contract expressions | Everything; contracts must be pure |
 
@@ -72,14 +76,14 @@ help: hand the frame to an async task through a channel, or use `try_send`
 Sometimes a real-time task must wait briefly, for example for a peripheral to finish a conversion. A bounded wait is allowed because its worst case is known:
 
 ```aether
-let ready = adc.wait_ready(timeout: 50 us)   // uses block(50 us)
+let sample = adc.read(0)      // on the SimSat board: uses hw, block(50 us)
 ```
 
 `block(50 us)` is a bounded effect. The compiler adds the bound to the task's worst-case response time in the [schedule analysis](../concurrency/real-time-tasks.md).
 
 ## Effect polymorphism
 
-Generic functions can be generic over effects, so that a higher-order function has exactly the effects of the closure it is given:
+*Planned: `uses X` isn't in 0.0.1.* Generic functions will be generic over effects, so that a higher-order function has exactly the effects of the closure it is given:
 
 ```aether
 fn retry<T, E, uses X>(times: UInt8, f: fn() -> Result<T, E> uses X) -> Result<T, E> uses X {

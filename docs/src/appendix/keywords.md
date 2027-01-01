@@ -1,5 +1,9 @@
 # Keywords and syntax
 
+:::planned More than is built
+This page covers the whole design. Every reserved word below is reserved in 0.0.1 too, but using one for a feature that isn't built is an error, usually `E0190`. Tagged literals and macro calls (`#name`) aren't built. The attributes that are: `@profile`, `@budget` (on a system), `@wcet(t)`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@export(js)`, `@js`, `@default_alloc` and `@executor`. `SPEC.md` has the exact rules.
+:::
+
 ## Reserved keywords
 
 These words cannot be used as identifiers.
@@ -15,12 +19,13 @@ These words cannot be used as identifiers.
 | `in` | `initial` | `interrupt` | `invariant` | `let` |
 | `link` | `loop` | `match` | `message` | `mode` |
 | `not` | `or` | `otherwise` | `owns` | `packet` |
-| `pool` | `protocol` | `pub` | `quantity` | `raise` |
-| `reg` | `requires` | `return` | `schema` | `select` |
-| `Self` | `self` | `service` | `shared` | `state` |
-| `static` | `struct` | `supervise` | `system` | `task` |
-| `test` | `trait` | `true` | `type` | `unit` |
-| `unsafe` | `uses` | `var` | `where` | `while` |
+| `par` | `pool` | `protocol` | `pub` | `quantity` |
+| `raise` | `reg` | `requires` | `return` | `schema` |
+| `select` | `Self` | `self` | `service` | `shared` |
+| `state` | `static` | `struct` | `supervise` | `system` |
+| `task` | `test` | `trait` | `true` | `type` |
+| `unit` | `unsafe` | `uses` | `var` | `where` |
+| `while` | | | | |
 
 ## Contextual keywords
 
@@ -37,7 +42,6 @@ These have special meaning only in specific positions and can otherwise be used 
 | `read`, `write`, `read_write`, `write_only`, `irq` | Device declarations |
 | `over` | Link and network bindings |
 | `topic`, `network`, `params`, `slot`, `provides`, `heap`, `executor`, `threads` | System bodies |
-| `par` | Before `for`: a parallel loop |
 | `rpc`, `stream` | Service declarations |
 | `reserved` | Schema declarations |
 | `quote` | Inside `@macro` functions |
@@ -111,7 +115,7 @@ These have special meaning only in specific positions and can otherwise be used 
 
 ## Grammar sketch
 
-A simplified grammar of the top-level forms. The full grammar will be published with the compiler.
+A simplified grammar of the top-level forms. `SPEC.md` has the grammar of what is built.
 
 ```text
 file        = { import } { item }

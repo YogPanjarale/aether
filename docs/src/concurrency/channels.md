@@ -2,6 +2,10 @@
 
 Tasks communicate by sending messages through channels. Every channel has a message type, a fixed capacity and an overflow policy, all part of its type.
 
+:::planned Not in 0.0.1
+`senders = many`, `W0605` with `@expect`, protocols and topics aren't built. Waiting for space on a `block` channel isn't either: the compiler rejects `send` on one in every kind of task, so use `try_send`. The rest works as described.
+:::
+
 ```aether
 channel readings: Channel<Reading, capacity = 16, overflow = drop_oldest>
 channel frames: Channel<Owned<TelemetryFrame>, capacity = 8, overflow = reject>

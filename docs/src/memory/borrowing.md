@@ -1,5 +1,9 @@
 # Borrowing
 
+:::planned Partly built
+Version 0.0.1 has `&T`, `&var T` and slices as parameters and local names, with the three rules below. Borrows are **lexical**: one bound with `let` lasts to the end of its block. Borrows that end at their last use, returning borrows (and `from`), and `Vec` methods such as `last` and `remove_first` aren't built (`SPEC.md` 9.2).
+:::
+
 Moving a value every time you want to look at it would be tedious. A **borrow** lets code use a value without taking ownership.
 
 | Form | Name | Allows |
@@ -24,7 +28,7 @@ let sum = checksum(frame.bytes())
 2. A borrow cannot outlive the value it borrows from.
 3. While a value is borrowed, it cannot be moved.
 
-The compiler checks these rules using the flow of the program, not just lexical scope. A borrow ends at its last use:
+A borrow passed straight to a call lasts for the call. A borrow bound with `let` lasts until the end of its block, so today you put it in an inner block to end it sooner. The design is for a borrow to end at its last use, which would make this compile:
 
 ```aether
 var history: Vec<Reading, 64> = Vec.new()
@@ -57,7 +61,7 @@ help: collect the decision first, then mutate after the loop:
 
 ## Returning borrows
 
-A function that returns a borrow must say which parameter it borrows from, using `from`:
+*Planned: a function can't return a borrow in 0.0.1.* A function that returns a borrow must say which parameter it borrows from, using `from`:
 
 ```aether
 fn newest(history: &Vec<Reading, 64>) -> &Reading? {
@@ -77,7 +81,7 @@ Rust expresses borrow relationships with lifetime parameters such as `'a`. They 
 
 ## Borrows cannot be stored in structs
 
-In Aether 0.1, struct fields cannot hold borrows. A struct either owns its data or refers to it by index or handle:
+Struct fields cannot hold borrows (`E0190`). A struct either owns its data or refers to it by index or handle:
 
 ```aether
 struct Cursor {
@@ -97,4 +101,4 @@ Structs that hold borrows, with a `from` relationship on the type, are designed 
 
 ## Borrowing across tasks
 
-Borrows never cross task boundaries. To share data between tasks you either move it through a [channel](../concurrency/channels.md) or place it in a [`shared`](../concurrency/shared-state.md) value with checked synchronisation.
+Borrows never cross task boundaries. To share data between tasks you either move it through a [channel](../concurrency/channels.md) or, once it's built, place it in a [`shared`](../concurrency/shared-state.md) value with checked synchronisation.

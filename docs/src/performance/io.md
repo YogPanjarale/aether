@@ -2,6 +2,10 @@
 
 Databases and message brokers spend their lives waiting for disks and networks. They need I/O that is asynchronous, avoids copying, and, above all, is honest about **durability**: data is not safe until the storage device says it is. Aether's `io` package provides this on the `native` profile, and a smaller version on embedded flash.
 
+:::planned Partly available
+`io.fs` is built for native programs: `fs.open` with `read`, `write` and `append`, and the `Pending` and `Durable` types with `sync()` and `fs.Durable.by_policy` (`SPEC.md` E.14 and E.15). Each call is a plain system call that finishes before it returns, with a borrowed buffer. `io_uring`, IOCP and `kqueue`, `group_commit`, direct I/O, file mapping, buffer pools, zero-copy sends and flash storage aren't built.
+:::
+
 ## Async files
 
 File operations are async, and run on the fastest mechanism each platform offers: `io_uring` on Linux, IOCP on Windows, and `kqueue` with a thread pool on macOS.

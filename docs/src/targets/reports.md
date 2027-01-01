@@ -1,15 +1,19 @@
 # Compiler reports
 
-Every analysis the compiler runs produces a report. Reports are how you, your reviewers and your mission assurance team see what the compiler proved, what it checked at runtime and what it assumed.
+Reports are how you, your reviewers and your mission assurance team see what the compiler worked out, what it checks at run time and what it assumes.
+
+:::planned Partly available
+Four reports are built: `memory`, `schedule`, `size` (web pages only) and `assumptions` (`SPEC.md` 11 and 12). The others below, `--format json`, `--why` and `aether build --flight` aren't. `report assumptions` lists only writes counted as durable by policy so far; the `@wcet` values a program relies on are at the end of `report schedule`.
+:::
 
 ```sh
 $ aether report memory      # stack, static, pools, channels per task and system
-$ aether report schedule    # response times per mode, utilisation, assumptions
+$ aether report schedule    # response times, utilisation, assumptions
 $ aether report effects     # effects of every public function and task
 $ aether report contracts   # proven, checked and assumed contracts
 $ aether report hardware    # peripheral ownership, register access, interrupts
 $ aether report faults      # faults each task can raise and their handlers
-$ aether report size        # image size by module; --why <module> traces it to your code
+$ aether report size        # download size of a web page, by module
 $ aether report topics      # publishers and subscribers of every topic
 $ aether report unsafe      # every unsafe site and its @safety note, including dependencies
 $ aether report params      # parameter tables: ranges, defaults, readers, timing impact
@@ -18,34 +22,38 @@ $ aether report all --format json > target/report.json
 
 ## The memory report
 
+The report for the demo program, `examples/obc`:
+
 ```sh
 $ aether report memory
-Memory report · system Obc · profile realtime · thumbv7em
+Memory report · system Obc · profile realtime
 
-  stack (worst case, measured on optimised code)
-    task              budget    worst     path
-    sample            2.0 KiB   1.1 KiB   sample → sensors.read → adc.read_result
-    build_telemetry   3.0 KiB   2.2 KiB   build_telemetry → Housekeeping.encode → crc16
-    downlink (async)  1.0 KiB   0.6 KiB   downlink → uart.write_all
-    interrupts        0.5 KiB   0.2 KiB   uart_rx
-    total             8.0 KiB   4.1 KiB   ✓ within system budget (8 KiB)
+  stack            size
+  sample           288 B
+  health_check     112 B
+  build_telemetry  960 B
+  downlink         192 B
+  uplink           416 B
+  total            1.9 KiB of 8.0 KiB
+  (debug build, compiled Aether code only; the runtime's own frames aren't counted)
 
-  pools
-    frame_pool        32 × 260 B          8.1 KiB
-    cmd_pool           8 × 212 B          1.7 KiB
-    total                                 9.8 KiB   ✓ within budget (16 KiB)
+  pools       slots  slot size  bitmap  total
+  frame_pool  32     264 B      8 B     8.3 KiB
+  total                                 8.3 KiB of 16.0 KiB
 
-  static
-    channels          readings 16 × 16 B, frames 8 × 4 B, commands 4 × 36 B    0.4 KiB
-    task state        sample 24 B, build_telemetry 280 B                         0.3 KiB
-    statics           CRC_TABLE 512 B (flash), BOOT_COUNT 4 B                    0.0 KiB RAM
+  static      item             size
+  channel     readings         272 B
+  channel     to_health        80 B
+  channel     frames           80 B
+  channel     modes            20 B
+  task state  build_telemetry  176 B
+  task state  uplink           40 B
+  total                        668 B of 8.0 KiB
 ```
-
-All sizes in this guide are illustrative.
 
 ## Proven, checked, assumed
 
-Every report sorts its results into the same three buckets:
+In the full design, every report sorts its results into the same three buckets:
 
 | Bucket | Meaning |
 | --- | --- |

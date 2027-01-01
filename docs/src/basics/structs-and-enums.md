@@ -1,5 +1,9 @@
 # Structs and enums
 
+:::planned Not in 0.0.1
+Tuple and unit structs, `@layout`, `invariant`, variants with named fields, and `@repr` on an enum whose variants carry data aren't built. Today struct fields always stay in the order they're declared.
+:::
+
 ## Structs
 
 A struct groups named fields. Fields are written one per line, with no commas:

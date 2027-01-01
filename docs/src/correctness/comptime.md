@@ -1,5 +1,9 @@
 # Compile-time evaluation
 
+:::planned Mostly not built
+Version 0.0.1 evaluates constant expressions only: `const` items (arrays included) and `comptime assert` without a message, using literals, other constants, arithmetic, comparisons and a packet's `WIRE_SIZE` (`SPEC.md` 3.2). `const fn`, `static`, `comptime if`, `size_of`, `assert` and the `target.*` and `build.*` constants aren't in the compiler.
+:::
+
 Much of what an embedded program needs can be computed before it ever runs: lookup tables, CRC polynomials, register configurations, buffer sizes. Aether lets ordinary code run at compile time, an idea it borrows from Zig's `comptime`.
 
 ## `const fn`

@@ -2,7 +2,7 @@
 
 Embedded development is usually slow: change a line, rebuild everything, reflash the whole chip, wait for the reboot. Updating a device in the field is slower still, and riskier. [Toit](https://toit.io) showed that microcontroller development doesn't have to be like this. Its Jaguar tool reloads code on an ESP32 over Wi-Fi in a couple of seconds, and its applications are installed and updated as separate containers rather than as one monolithic firmware image.
 
-Aether borrows those two ideas, the fast loop and independently updatable apps, and adapts them to a language that compiles ahead of time and must keep its real-time guarantees:
+Aether borrows those two ideas, the fast loop and independently updatable apps, and adapts them to a language that compiles ahead of time and must keep its timing analysable:
 
 | | Toit | Aether |
 | --- | --- | --- |
@@ -11,6 +11,10 @@ Aether borrows those two ideas, the fast loop and independently updatable apps, 
 | Live development | Jaguar: reload over Wi-Fi | `aether dev`: instant in the simulator and browser; delta flashing on hardware |
 | Separately installed code | Containers | **App slots** with budgets, CPU reservations and declared interfaces |
 | Timing | Not a goal | Each slot has a CPU reservation the schedule analysis includes |
+
+:::planned Not built yet
+None of this page is in 0.0.1: there is no `aether dev`, `aether app`, delta update, app slot or `@load(lazy)`. What helps today is `aether sim --jit`, which runs a program on the simulator without linking it, and `aether flash`, which writes the whole program to a Shrike-Lite board.
+:::
 
 ## Live development
 
@@ -107,10 +111,6 @@ async fn open_update_screen() uses net, await, io {
 
 The `download` budget then applies to the first chunk, which is what decides how quickly the page appears, and `aether report size` lists each chunk separately.
 
-:::planned Status
-`aether dev` with the simulator and the browser is part of 0.2. Delta updates to hardware, app slots, MPU isolation and signed deployment are designed for 0.3, after schemas and services, which the slot interfaces depend on. Fleet-wide deployment, rolling an app out to many devices at once, is planned after that.
-:::
-
 :::design Why not a VM?
-A bytecode VM is what makes Toit's live reloading and containers simple, and it is a good trade for the devices Toit targets. Aether's targets include hard real-time control and small WebAssembly downloads, where an interpreter's speed, a garbage collector's pauses and the VM's own size are costs that cannot be budgeted away. So Aether keeps native code and recovers as much of the workflow as it can with incremental builds, delta updates and slots whose contracts the compiler checks.
+A bytecode VM is what makes Toit's live reloading and containers simple, and it is a good trade for the devices Toit targets. Aether's targets include real-time control and small WebAssembly downloads, where an interpreter's speed, a garbage collector's pauses and the VM's own size are costs that cannot be budgeted away. So Aether keeps native code and recovers as much of the workflow as it can with incremental builds, delta updates and slots whose contracts the compiler checks.
 :::

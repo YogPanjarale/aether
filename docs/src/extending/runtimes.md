@@ -2,6 +2,10 @@
 
 The previous chapters were about flexibility at the level of syntax. This one is about flexibility underneath: which parts of the standard library a program depends on, and how to replace the services the runtime provides, such as the clock, the log output or the network stack, without forking the compiler.
 
+:::planned Not in the compiler yet
+Version 0.0.1 has three profiles (`realtime`, `native` and `wasm_browser`), each with a fixed runtime. `@runtime(...)`, the service traits, `network` items, `aether check --all-profiles` and the `bare-metal` and `wasm-wasi` profiles aren't built. The library is a small set of modules: the boards, `web.dom`, `net.ws`, `net.tcp`, `net.ws_server` and `io.fs`.
+:::
+
 ## The library in layers
 
 Aether's standard library is split into layers. A program depends only on the layers it imports, and each layer is available only in the profiles that can support it.

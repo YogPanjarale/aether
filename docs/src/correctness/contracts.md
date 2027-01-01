@@ -1,5 +1,9 @@
 # Range types and contracts
 
+:::planned Contracts aren't built
+Only the first section, integer range types, is in version 0.0.1. **No contract is proven or checked**: `requires` and `ensures` are `E0190`, `invariant`, `assume` and `assert` are syntax errors, and there is no `aether report contracts`. The rest of this page is a design. See [what Aether checks](limits.md).
+:::
+
 Types tell the compiler what kind of value something is. Contracts tell it what values are allowed. Aether combines both ideas from Ada and SPARK: **range types** that restrict a numeric type, and **contracts** that state what a function requires and guarantees.
 
 ## Range types
@@ -7,10 +11,11 @@ Types tell the compiler what kind of value something is. Contracts tell it what 
 ```aether
 type BatteryPct = Int range 0..=100
 type Channel = UInt8 range 0..16
-type Elevation = Float range -90.0 deg..=90.0 deg
 ```
 
-A range type has the same representation as its base type, so a `BatteryPct` is a 32-bit integer at runtime. The difference is that the compiler tracks which values are possible and refuses code that could produce one outside the range.
+The base must be an integer type. Ranges of floats and quantities, such as an elevation from -90 to 90 degrees, are planned.
+
+A range type has the same representation as its base type, so a `BatteryPct` is a 32-bit integer at runtime. The difference is that the compiler works out which values an expression can have and refuses code that could produce one outside the range.
 
 ```aether
 fn set_channel(c: Channel) uses hw { ... }
@@ -18,6 +23,8 @@ fn set_channel(c: Channel) uses hw { ... }
 set_channel(4)          // fine: a constant in range
 set_channel(n)          // fine only if `n` is provably in 0..16
 ```
+
+The proof uses types, constants and arithmetic, not control flow: `if n < 16` around the call doesn't help yet (`SPEC.md` 5.4).
 
 When the compiler cannot prove a value is in range, you choose what happens:
 
@@ -30,6 +37,8 @@ let c = n as Channel                   // accepted only if provably in range
 Arithmetic on range types produces the base type, because `BatteryPct + BatteryPct` can reach 200. Convert back explicitly when you need the range again.
 
 ## Preconditions and postconditions
+
+*From here on, this page describes a design that isn't in the compiler.*
 
 ```aether
 fn charge_pct(v: Volt) -> BatteryPct
@@ -48,7 +57,7 @@ Contract expressions must be pure: they cannot allocate, touch hardware or raise
 
 ## How contracts are checked
 
-The compiler tries to prove every contract at compile time using the facts it has: constants, range types, earlier contracts, branch conditions and loop bounds. For each contract, one of three things happens:
+The compiler will try to prove every contract at compile time using the facts it has: constants, range types, earlier contracts, branch conditions and loop bounds. For each contract, one of three things happens:
 
 | Outcome | What it means | In the build |
 | --- | --- | --- |
@@ -64,6 +73,8 @@ release = "check"        # check | require-proof
 ```
 
 ## Seeing what was proven
+
+This command doesn't exist yet. The report below is a mock-up written for the design, not output from a real program:
 
 ```sh
 $ aether report contracts
@@ -104,5 +115,5 @@ struct Window {
 ```
 
 :::planned Full proof mode
-A `--prove` mode that sends unproven contracts to an SMT solver, in the style of SPARK's GNATprove, is planned after the first release. The 0.1 compiler proves contracts using range analysis and simple symbolic reasoning, and inserts runtime checks for the rest.
+A `--prove` mode that sends unproven contracts to an SMT solver, in the style of SPARK's GNATprove, is planned for after contracts themselves. The first version of contracts is designed to use range analysis and simple symbolic reasoning, with runtime checks for the rest.
 :::

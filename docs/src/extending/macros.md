@@ -2,6 +2,10 @@
 
 Sometimes a domain has a notation that is clearer than any function call: a table of HTTP routes, an HTML template, a state machine, a table of test cases. **Macros** let a library accept that notation and turn it into ordinary Aether at compile time.
 
+:::planned Not in the compiler yet
+Version 0.0.1 has no macros: no `#name { ... }` calls, no `@macro`, and no `aether expand` command. This page is the design.
+:::
+
 ```aether
 #route req {
     GET "/health" => reply.text("ok").await

@@ -66,7 +66,7 @@ The `web.dom` module, written in Aether, gives a program handles to the page's e
 {{#include ../../../examples/web/gauge/src/gauge.js}}
 ```
 
-- `uses io` on a JavaScript function says it has an effect; the compiler tracks effects through every call.
+- `uses io` on a JavaScript function says it does I/O. That is a note to the reader for now: the compiler doesn't yet make callers declare `io`, as it does for effects such as `alloc`.
 - Numbers, `Bool`, `Str` and slices of numbers cross the boundary; the generated loader converts them.
 
 ## Corridors: a game
