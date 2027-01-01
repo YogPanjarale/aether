@@ -3,12 +3,18 @@
 Aether ships as a single command-line tool, `aether`, in the spirit of `cargo`, `go` and `gleam`. It creates projects, builds them, runs the analyses, prints reports, runs tests and drives the simulator.
 
 :::planned Partly available
-Version 0.0.1 is released for Linux x86-64: one archive with the `aether` binary, its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. You can build without Rust or a C compiler. Native Linux programs come out as single static executables, and `--target windows` makes Windows programs without Visual Studio. The install script and the `aether target` commands further down are still planned.
+Version 0.0.1 is released for Linux x86-64: one archive with the `aether` binary, its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. You can build without Rust or a C compiler. Native Linux programs come out as single static executables, and `--target windows` makes Windows programs without Visual Studio. The `aether target` commands further down are still planned.
 :::
 
 ## Installing
 
-Download the archive from the [releases page](https://github.com/YogPanjarale/aether/releases), check it, unpack it and put its `bin/` on `PATH`:
+One line installs the newest release in `~/.aether` and prints the line to add to `PATH` (it works once `dist/install.sh` is on the repository's `main` branch):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/YogPanjarale/aether/main/dist/install.sh | sh
+```
+
+It checks the archive's SHA-256, never runs `sudo` and never edits your shell's profile. Or download the archive from the [releases page](https://github.com/YogPanjarale/aether/releases), check it, unpack it and put its `bin/` on `PATH` by hand:
 
 ```sh
 curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
@@ -27,10 +33,9 @@ To build the compiler from source instead, follow `QUICKSTART.md` in the reposit
 
 ### Planned
 
-A single archive per host platform, installed by a script, with cross-compilation targets added separately because most projects only need one or two:
+Archives for more host platforms, with cross-compilation targets added separately because most projects only need one or two:
 
 ```sh
-$ curl -sSf https://aether-lang.example/install.sh | sh
 $ aether target add thumbv7em    # ARM Cortex-M4/M7
 $ aether target add riscv32imac
 $ aether target list

@@ -490,6 +490,7 @@ AIR stays in every case: every target depends on it.
 - **Sitting 146 (error wording):** about 35 error messages no longer name the milestone "M1", stale help about async tasks and networking is fixed, and `5 kg` is reported as "`kg` is not a unit".
 - **Sitting 147 (units for forces):** mass, force, impulse, acceleration and pressure (`kg`, `N`, `lbf`, `N*s`, `m/s^2`, `Pa`), with mass as an eighth base dimension, so `thrust * time / mass` is a speed.
 - **Sitting 148 (honest docs):** the roadmap says what was built instead of the old team plan, and the guide has two new pages: what Aether checks and what it can't, and four real accidents with the compiler's real output.
+- **Sitting 153 (install script):** `dist/install.sh` installs the newest release with one `curl … | sh` line. It checks the system first and the archive's checksum after, and never uses sudo or edits a shell profile. Not yet tried in a clean container.
 - **Distribution (in progress, asked for by the owner; D1 to D3 done):** `DISTRIBUTION.md`. One archive per platform, so users need no Rust, C compiler or Visual Studio, as with Zig: the runtimes next to the compiler, `lld` built in, Windows linked with bundled MinGW libraries. About four sittings, D1 to D4.
 - **Windows (planned):** `WINDOWS.md` sets out how Aether programs will be built for Windows, and how the compiler will run there: a `sys` layer in the runtime with Linux behind it unchanged, an I/O completion port event loop, `lld-link` with the MSVC libraries, and processes for `ThreadPerCore`. About six sittings, W1 to W6.
 

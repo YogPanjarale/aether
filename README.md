@@ -19,14 +19,20 @@ Aether is a systems programming language for machines that can't afford surprise
 
 The 0.0.x list (closures, iterator chains, scoped threads, default methods, `Default`, trait objects, generic traits and slots) is done, and so is the first release: v0.0.1 was built and published by the release workflow (`.github/workflows/release.yml`). Next:
 
-- **Distribution (D4):** an install script, a test of the archive on a clean machine, and a smaller compiler (it carries all of LLVM's targets).
+- **Distribution (D4):** a test of the archive on a clean machine, the VS Code extension offering to download the compiler, and a smaller compiler (it carries all of LLVM's targets).
 - **Windows (W2):** sockets (`net.tcp`, `net.ws`) through `mio`, smaller `.exe` files, the 1 ms deadlines Windows sometimes misses, and then the compiler running on Windows itself.
 - **Native speed:** a faster allocator than musl's for native programs, then the benchmarks below run again.
 - **The rest of the design:** what the guide describes and the compiler doesn't build yet is listed under "Deferred until after M3" in `PLAN.md`: among it flow-sensitive borrows, a Cranelift backend for fast debug builds, a REPL, MQTT and HTTP, and macOS.
 
 ## Try it
 
-Download the compiler from the [releases page](https://github.com/YogPanjarale/aether/releases): one archive for Linux x86-64, tried on Ubuntu 24.04 and on WSL with it, that needs no Rust toolchain. On Windows, use WSL.
+Download the compiler from the [releases page](https://github.com/YogPanjarale/aether/releases): one archive for Linux x86-64, tried on Ubuntu 24.04 and on WSL with it, that needs no Rust toolchain. On Windows, use WSL. The install script does it in one line (it works once `dist/install.sh` is on the `main` branch):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/YogPanjarale/aether/main/dist/install.sh | sh
+```
+
+It checks the download, unpacks it in `~/.aether`, and prints the line to add to PATH. Or do the same by hand:
 
 ```sh
 curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
@@ -111,7 +117,7 @@ Peak memory of the whole process (for the servers, the server's):
 | `examples/web/`, `examples/native/`, `examples/shrike/` | Programs for web pages, native Linux and Windows, and the Shrike-Lite board |
 | `editors/vscode/` | The VS Code extension |
 | `bench/` | The benchmarks above, in seven languages, and their runner |
-| `dist/`, `DISTRIBUTION.md` | The release build (`dist/build.sh`, `dist/smoke.sh`), release notes, and the plan for one download per platform |
+| `dist/`, `DISTRIBUTION.md` | The release build (`dist/build.sh`, `dist/smoke.sh`), the install script (`dist/install.sh`), release notes, and the plan for one download per platform |
 | `WINDOWS.md` | Windows: building programs for it, what was tried on Windows 11, and what's next |
 | `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the demos and their scripts |
 | `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native), then a JIT, language features, tooling, distribution and Windows, in 148 sittings so far; `sessions/` has one brief per sitting |

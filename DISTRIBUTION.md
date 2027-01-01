@@ -2,22 +2,22 @@
 
 **The goal:** a user downloads one archive, puts `aether` on their PATH, and can check, build, simulate and run programs. They need no Rust, Cargo, Homebrew, C compiler or Visual Studio. The compiler stays written in Rust; only people working on Aether itself need the Rust toolchain. The model is Zig's: one self-contained archive per platform.
 
-**Status:** D1 (sitting 143), D2 (sitting 144) and D3 (sitting 145) are done. The owner decided on 2026-12-19 to do this before Windows W2, to link Linux native programs statically with musl, and to use `mio` for Windows sockets (compiled into the prebuilt runtime, so users still need no Rust). D4 has started: `.github/workflows/release.yml` builds the archive on GitHub and publishes it when a `v*` tag is pushed. It published v0.0.1 that way.
+**Status:** D1 (sitting 143), D2 (sitting 144) and D3 (sitting 145) are done. The owner decided on 2026-12-19 to do this before Windows W2, to link Linux native programs statically with musl, and to use `mio` for Windows sockets (compiled into the prebuilt runtime, so users still need no Rust). D4 has started: `.github/workflows/release.yml` builds the archive on GitHub and publishes it when a `v*` tag is pushed. It published v0.0.1 that way. The install script is written (`dist/install.sh`, sitting 153). Still to do in D4: the archive tested in a clean container, and the extension offering a download.
 
 ## Today
 
 **What already works:**
-- **Built programs are standalone.** The runtime and Rust's standard library are compiled into them, so they need only the system C library on Linux, nothing extra on Windows 10 and 11, and nothing in a browser.
+- **Built programs are standalone.** The runtime and Rust's standard library are compiled into them, and Linux programs are static (musl), so they need nothing installed on Linux, on Windows 10 and 11, or in a browser.
 - **LLVM is already inside the compiler.** `ldd` on the `aether` binary shows no LLVM libraries.
 
-**What still needs the developer's tools:**
-- **The runtime libraries:** the compiler finds them where `cargo build-os`, `cargo build-browser`, `cargo build-rp2040` and `cargo build-windows` leave them, in Cargo's build folder.
-- **Linking:**
-  - Linux native programs: `cc -fuse-ld=lld`, which needs a C compiler;
-  - the RP2040: `ld.lld`;
-  - Windows: `lld-link` plus Visual Studio's and the Windows SDK's libraries;
-  - WebAssembly: `wasm-ld`.
-- **The compiler itself:** there's no downloadable `aether` binary.
+- **The compiler is a download** (v0.0.1, Linux x86-64). It finds its runtimes next to itself (D1), and links Linux, Windows, WebAssembly and RP2040 programs with the `lld` inside it (D2, D3). Users need no Rust, `cc`, `ld.lld`, `wasm-ld`, `lld-link` or Visual Studio.
+- **One line installs it** (D4): `dist/install.sh`, once it's on `main`.
+
+**What users still need:**
+- **A recent Linux:** x86-64 with glibc 2.39 or later, which in practice means Ubuntu 24.04, alone or in WSL. There's no compiler for Windows (`WINDOWS.md`), macOS or ARM.
+- **A few shared libraries** the compiler links: `libffi`, `libzstd`, `libz`, `libstdc++` and `libxml2`, with ICU 74. `sudo apt install libffi8 libzstd1 libxml2` adds the ones Ubuntu 24.04 may lack. Other distributions may not have that ICU version. Linking them statically would remove this need.
+
+**What still needs the developer's tools:** building the compiler itself from source (Rust, LLVM 23, lld's libraries and MinGW-w64's: `DEVELOPING.md`).
 
 ## The design
 
@@ -51,7 +51,7 @@
    - A script (`dist/build.sh`) builds the compiler in release mode, every runtime, and the archive, then runs the archive in a clean container with no Rust installed: `aether new`, `check`, `build`, `sim`, and a Windows build.
    - **CI:** a job run by hand, or on a version tag, not on every push.
 
-6. **Installing:** unpack and add `bin/` to PATH. Later an install script (`curl … | sh` and a PowerShell twin), and the VS Code extension offers to download the compiler when it can't find one.
+6. **Installing:** `dist/install.sh` (`curl … | sh`) checks the system and the download, unpacks each version in `~/.aether/versions/`, and points the link `~/.aether/current` at the one in use. It prints the PATH line and leaves the shell's profile alone. Unpacking by hand works too. Later, a PowerShell twin once the compiler runs on Windows, and the VS Code extension offers to download the compiler when it can't find one.
 
 ## Sittings
 
@@ -60,7 +60,7 @@
 | D1 | **Runtimes next to the compiler.** The `lib/aether/<target>/` lookup, and `dist/build.sh` making the archive layout. | A compiler unpacked from the archive builds every kind of program, with Cargo's build folder deleted. |
 | D2 | **The built-in linker.** `lld` linked into `aether`, for ELF, COFF and WebAssembly, replacing `cc`, `ld.lld`, `lld-link` and `wasm-ld`. The musl-or-glibc decision for Linux. | Linking needs no outside program. |
 | D3 | **Windows with MinGW.** The runtime on `x86_64-pc-windows-gnullvm`, with the bundled MinGW libraries. | `aether build --target windows` works in a container with no Rust, Visual Studio or Homebrew. |
-| D4 | **The clean-machine test and CI.** The archive tested in a fresh container. The install script. The extension offers a download. | A new user goes from download to a running program in a few commands. |
+| D4 | **The clean-machine test and CI.** The release workflow (done). The install script (done, sitting 153). The archive tested in a fresh container. The extension offers a download. | A new user goes from download to a running program in a few commands. |
 
 About four sittings. Windows W2 (sockets) can come before or after. D3 changes how Windows programs are linked, not the runtime's socket code, so the two don't block each other.
 

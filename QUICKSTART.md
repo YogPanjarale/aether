@@ -4,7 +4,15 @@ This builds the compiler and runs a first program on the simulator: a program fo
 
 ## 1. Get the compiler
 
-**From a release (Linux x86-64).** Download the archive from the [releases page](https://github.com/YogPanjarale/aether/releases). It holds the compiler, with its linker built in, and the runtimes for every target, so you need no Rust, C compiler or Homebrew:
+**From a release (Linux x86-64).** The archive on the [releases page](https://github.com/YogPanjarale/aether/releases) holds the compiler, with its linker built in, and the runtimes for every target, so you need no Rust, C compiler or Homebrew. One line installs the newest (it works once `dist/install.sh` is on the `main` branch):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/YogPanjarale/aether/main/dist/install.sh | sh
+```
+
+It checks your system and the archive's SHA-256, and unpacks it in `~/.aether` (or `AETHER_HOME`), with one folder per version and a link, `current`, to the one in use. It never runs `sudo` or edits your shell's profile: it prints the PATH line to add, and the `apt` line if a system library is missing. Run it again to update, or with `AETHER_VERSION=0.0.1` before `sh` for a given version. To uninstall, run `rm -rf ~/.aether/versions ~/.aether/current` and remove the PATH line.
+
+Or by hand:
 
 ```sh
 curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz

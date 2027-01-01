@@ -26,7 +26,7 @@ Aether began as a competition proposal. The first version of this page planned i
 
 In rough order. Nothing here has a date.
 
-- **Distribution (D4, `DISTRIBUTION.md`):** an install script, the archive tested on a clean machine, and a smaller compiler (it carries all of LLVM's targets).
+- **Distribution (D4, `DISTRIBUTION.md`):** the archive tested on a clean machine, and a smaller compiler (it carries all of LLVM's targets).
 - **Windows (W2 onwards, `WINDOWS.md`):** sockets through `mio`, then files, cores, debugging, and the compiler running on Windows itself. Windows sometimes misses 1 ms deadlines, and it gives no real-time promises.
 - **Native speed:** a faster allocator than musl's for native programs, then the benchmarks measured again.
 - **The rest of the design** ("Deferred until after M3" in `PLAN.md`): flow-sensitive borrows, a Cranelift backend for fast debug builds, a REPL, MQTT and HTTP, macOS, and more of the Redis-like store.
