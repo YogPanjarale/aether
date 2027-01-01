@@ -34,7 +34,8 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    # The release's compiler is built on Ubuntu 24.04 and links its libraries.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
       name: github-pages
@@ -56,6 +57,9 @@ jobs:
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*-linux-x86_64.tar.xz' --dir "$RUNNER_TEMP"
           tar -xJf "$RUNNER_TEMP"/aether-*-linux-x86_64.tar.xz -C "$RUNNER_TEMP"
           aether=$(ls "$RUNNER_TEMP"/aether-*-linux-x86_64/bin/aether)
+          # The compiler's system libraries (the release notes list them).
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libffi8 libzstd1 libxml2
+          ldd "$aether" | grep "not found" || true
           "$aether" --version
           echo "AETHER=$aether" >> "$GITHUB_ENV"
       - name: Build the guide
