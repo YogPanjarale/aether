@@ -1,0 +1,9 @@
+error[E0601]: channel endpoint `c.tx` is used by two tasks
+ --> e0601-two-senders.ae:5:24
+  |
+4 |     task a every 1 s { c.tx.send(1) }
+  |                        ---- used by task `a`
+5 |     task b every 1 s { c.tx.send(2) }
+  |                        ^^^^ also used by task `b`
+  |
+help: `senders = many` is not supported yet; give each task its own channel

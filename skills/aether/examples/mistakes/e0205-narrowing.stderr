@@ -1,0 +1,15 @@
+error[E0205]: `Int32` can't be converted to `UInt8` with `as`
+ --> e0205-narrowing.ae:1:27
+  |
+1 | fn low(x: Int) -> UInt8 { x as UInt8 }
+  |                           ^^^^^^^^^^ this conversion could lose the value
+  |
+help: use `UInt8.try_from(x)` to convert with a check
+
+error[E0205]: `Float32` can't be converted to `Int32` with `as`
+ --> e0205-narrowing.ae:3:29
+  |
+3 | fn whole(x: Float) -> Int { x as Int }
+  |                             ^^^^^^^^ this conversion could lose the value
+  |
+help: round with `x.round()`, `x.floor()` or `x.ceil()`

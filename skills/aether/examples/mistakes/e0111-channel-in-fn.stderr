@@ -1,0 +1,5 @@
+error[E0111]: cannot find `numbers` in this scope
+ --> e0111-channel-in-fn.ae:2:19
+  |
+2 | fn emit(x: Int) { numbers.tx.send(x) }
+  |                   ^^^^^^^ not found

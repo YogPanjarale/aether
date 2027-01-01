@@ -53,6 +53,17 @@ aether report schedule                  # response-time analysis of the five tas
 bash demo.sh                            # the 5-minute demo in DEMO.md, including seven rejected mistakes
 ```
 
+## Writing Aether with a coding agent
+
+Coding agents tend to write Rust when asked for Aether. `skills/aether/` is a skill that teaches them the differences: a short guide (`SKILL.md`), a reference, and example programs, including one rejected program for each common mistake. To install it for [Claude Code](https://code.claude.com/docs/en/skills), copy the folder from a clone of this repository into your project:
+
+```sh
+mkdir -p your-project/.claude/skills
+cp -r aether/skills/aether your-project/.claude/skills/
+```
+
+Or copy it into `~/.claude/skills/` to have it in every project. The agent also needs `aether` on `PATH`, so that it can check what it writes. `python3 skills/verify.py` checks the skill's programs, samples and quoted errors against the compiler. The skill covers the current source, which has a few units (`kg`, `N`, `Pa`) that release v0.0.1 doesn't.
+
 ## Performance
 
 Small benchmarks, each written the same way in Aether, C, Rust, Go, Java, JavaScript and Python (`bench/`). The runner checks that every language prints the same answer before it times them.
@@ -97,10 +108,10 @@ Peak memory of the whole process (for the servers, the server's):
 - **`HashMap`:** Aether's is about 1.3 times as slow as Rust's, and faster than Go's and Node's.
 - **Servers:** `echo-latency`, `echo-bulk` and `kv` run each language's program as a server for one connection, driven by one Rust client that checks every reply; their time is the client's. Under WSL2 a TCP round trip costs about 145 µs in every language, so `echo-latency` mostly measures that, and `echo-bulk` mostly the kernel's copying. `kv` shows the server's own work best.
 - **Many connections (`conns`):** Aether's server runs on every core with a `ThreadPerCore` executor (SPEC E.20): a process per core, each starting a task per connection. C's runs a thread per core with `epoll`, Go, Rust and Java a goroutine or thread per connection, and Node and Python one thread. Under WSL2 each socket read and write costs tens of microseconds, so the servers on one thread are over ten times as slow. Aether's 16 processes take 21.8 MiB together, against 1.9 MiB for C's threads.
-- **`appendlog`:** most of its time is the disk's, in the 200 `fsync` calls, so every language is close; under WSL2 the disk is a virtual one. Each insert or lookup is a call into the runtime, which hashes and compares the key through more calls.
+- **`appendlog`:** most of its time is the disk's, in the 200 `fsync` calls, so every language is close; under WSL2 the disk is a virtual one.
 - **Noise:** under WSL2, runs of the same program vary by 10 to 30%, so read these as a rough guide.
 - **Before musl:** these were measured when native programs still linked glibc. They now link musl, whose allocator is slower: `hashmap` took about 18% longer in one check. The table will be measured again.
-- **What these show:** they're single-threaded loops in a native program, not real-time tasks, whose loops also check their deadlines. Each program is the plain way to write it in its language, not the fastest.
+- **What these show:** native programs without deadlines. All but `conns` run Aether on one thread. Real-time tasks also check their deadlines at each loop iteration, which makes hot loops much slower. Each program is the plain way to write it in its language, not the fastest.
 
 ## What's in this repository
 
@@ -116,11 +127,12 @@ Peak memory of the whole process (for the servers, the server's):
 | `SPEC.md`, `examples/obc/` | The M1 language specification and the demo program it targets |
 | `examples/web/`, `examples/native/`, `examples/shrike/` | Programs for web pages, native Linux and Windows, and the Shrike-Lite board |
 | `editors/vscode/` | The VS Code extension |
+| `skills/` | The skill for coding agents, and the script that checks it |
 | `bench/` | The benchmarks above, in seven languages, and their runner |
 | `dist/`, `DISTRIBUTION.md` | The release build (`dist/build.sh`, `dist/smoke.sh`), the install script (`dist/install.sh`), release notes, and the plan for one download per platform |
 | `WINDOWS.md` | Windows: building programs for it, what was tried on Windows 11, and what's next |
 | `QUICKSTART.md`, `DEMO.md` | Building the compiler and a first program; the demos and their scripts |
-| `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native), then a JIT, language features, tooling, distribution and Windows, in 148 sittings so far; `sessions/` has one brief per sitting |
+| `PLAN.md` | The implementation plan: three milestones (satellite demo, browser, native), then a JIT, language features, tooling, distribution and Windows, in more than 150 sittings so far; `sessions/` has one brief per sitting |
 | `REVIEW.md` | An early review checklist and the decisions that were open then |
 
 ## Building the guide

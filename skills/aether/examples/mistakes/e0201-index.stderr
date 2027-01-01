@@ -1,0 +1,5 @@
+error[E0201]: expected `Size`, found `Int32`
+ --> e0201-index.ae:1:39
+  |
+1 | fn at(xs: &[Int], i: Int) -> Int { xs[i] }
+  |                                       ^ this is `Int32`

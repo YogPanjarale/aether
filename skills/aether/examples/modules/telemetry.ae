@@ -1,0 +1,24 @@
+@repr(UInt8)
+@derive(Copy, Eq, Debug)
+pub enum Mode {
+    Nominal = 1
+    Safe = 2
+}
+
+@ccsds(apid = 0x042, kind = telemetry)
+pub packet Housekeeping {
+    op_mode: Mode as UInt8
+    battery: Volt as UInt16 per 1 mV
+    faults: UInt16
+}
+
+pub struct Frame {
+    pub bytes: [UInt8; 64]
+    pub len: Size
+}
+
+extend Frame {
+    pub fn empty() -> Frame { Frame { bytes: [0; 64], len: 0 } }
+}
+
+comptime assert Housekeeping.WIRE_SIZE <= 64

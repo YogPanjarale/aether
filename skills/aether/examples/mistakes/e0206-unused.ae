@@ -1,0 +1,5 @@
+@profile(realtime)
+system S {
+    channel c: Channel<Int, capacity = 4, overflow = reject>
+    task a every 1 s { c.tx.send(1) }
+}

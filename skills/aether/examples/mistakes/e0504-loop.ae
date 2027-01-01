@@ -1,0 +1,7 @@
+@profile(realtime)
+system S {
+    task a every 100 ms {
+        var n = 0
+        while n < 5 { n += 1 }
+    }
+}

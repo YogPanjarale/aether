@@ -1,0 +1,9 @@
+error[E0203]: cannot add `NewtonSecond` and `Newton`
+ --> e0203-units.ae:2:13
+  |
+2 |     impulse + thrust
+  |     ------- `NewtonSecond`
+  |             ^
+  |               ------ `Newton`
+  |
+note: `NewtonSecond` is an impulse and `Newton` is a force; adding needs the same kind of quantity

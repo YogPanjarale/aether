@@ -1,0 +1,1 @@
+fn volts(x: Float) -> Volt { x }

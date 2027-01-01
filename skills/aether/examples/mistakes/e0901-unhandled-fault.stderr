@@ -1,0 +1,8 @@
+error[E0901]: fault `F.Low` raised by `a` has no handler
+ --> e0901-unhandled-fault.ae:6:10
+  |
+6 |     task a every 1 s { raise F.Low }
+  |          ^ may raise F.Low (e0901-unhandled-fault.ae:6)
+  |
+note: `a` has no `on fault` clause, and `supervise` is not available yet
+help: add `on fault restart` or `on fault ignore` to the task header

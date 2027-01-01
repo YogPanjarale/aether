@@ -1,0 +1,5 @@
+@profile(realtime)
+system S {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task a every 1 s { log.info("tick") }
+}

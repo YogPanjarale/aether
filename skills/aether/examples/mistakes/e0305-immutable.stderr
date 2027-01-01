@@ -1,0 +1,9 @@
+error[E0305]: cannot assign to `n`: it's a `let` binding
+ --> e0305-immutable.ae:3:5
+  |
+2 |     let n = 0
+  |         - declared here
+3 |     n += 1
+  |     ^ not mutable
+  |
+help: declare it with `var n`

@@ -1,0 +1,8 @@
+error[E0406]: `priority` is for real-time tasks, which profile `wasm-browser` doesn't have
+ --> e0406-page-priority.ae:3:31
+  |
+3 |     task a every 1 s priority 2 { log.info("tick") }
+  |                               ^ not in a web page
+  |
+note: in a web page, tasks run one at a time on the browser's event loop, as soon as it gets to them; nothing can promise a deadline
+help: remove `priority`

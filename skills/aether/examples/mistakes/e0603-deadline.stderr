@@ -1,0 +1,10 @@
+error[E0603]: task `slow` can miss its deadline
+ --> e0603-deadline.ae:7:27
+  |
+7 |     task slow every 20 ms deadline 6 ms priority 1 { log.info("slow") }
+  |                           ^^^^^^^^^^^^^ deadline 6 ms
+  |
+note: worst-case response time is 7 ms:
+        own execution      4 ms  (@wcet, e0603-deadline.ae:6)
+        interference fast  3 ms  (higher priority, 1 release)
+help: relax the deadline to at least 7 ms, or reduce the execution time of `slow` or of higher-priority tasks

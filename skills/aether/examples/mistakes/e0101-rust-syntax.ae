@@ -1,0 +1,8 @@
+// Rust habits that don't parse. `aether check` reports each one.
+struct Point { x: Int, y: Int }
+
+fn both(a: Bool, b: Bool) -> Bool { a && b }
+
+fn negate(a: Bool) -> Bool { !a }
+
+fn set(mode: Int) {}

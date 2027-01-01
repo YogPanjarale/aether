@@ -1,0 +1,1 @@
+fn show(x: Float) { log.info("{x:.2} {x + 1}") }

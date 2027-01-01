@@ -1,0 +1,1 @@
+fn first(xs: &[Int]) -> &Int { &xs[0] }

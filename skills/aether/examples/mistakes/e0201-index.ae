@@ -1,0 +1,1 @@
+fn at(xs: &[Int], i: Int) -> Int { xs[i] }

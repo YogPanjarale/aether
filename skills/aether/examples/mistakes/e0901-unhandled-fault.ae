@@ -1,0 +1,7 @@
+@fault
+enum F { Low }
+
+@profile(realtime)
+system S {
+    task a every 1 s { raise F.Low }
+}

@@ -1,0 +1,6 @@
+@profile(realtime)
+system S {
+    channel c: Channel<Int, capacity = 4, overflow = drop_oldest>
+    task a every 1 s { c.tx.send(1) }
+    task b every 1 s { c.tx.send(2) }
+}

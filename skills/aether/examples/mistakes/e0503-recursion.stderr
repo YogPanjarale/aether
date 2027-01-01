@@ -1,0 +1,8 @@
+error[E0503]: `fact` calls itself, so its stack has no bound
+ --> e0503-recursion.ae:2:32
+  |
+2 |     if n == 0 { 1 } else { n * fact(n - 1) }
+  |                                ^^^^^^^^^^^ this call closes the cycle
+  |
+note: the cycle: `fact` → `fact`
+help: Aether has no `@recursion` yet; use a bounded `for` loop instead

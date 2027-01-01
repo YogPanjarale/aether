@@ -1,0 +1,7 @@
+@profile(native)
+system S {
+    heap main: Heap<limit = 1 KiB, exhausted = raise>
+    task a every 1 s deadline 10 ms
+        state xs: List<Int, in main> = List.new()
+    { xs.push(1) }
+}

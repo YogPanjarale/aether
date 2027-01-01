@@ -1,0 +1,46 @@
+// Two files: this one and telemetry.ae beside it. A pool, a packet, a
+// bounded loop, a state machine and a UART.
+import boards.SimSat
+import telemetry.{Housekeeping, Frame, Mode}
+
+@fault
+enum LinkFault { Encode }
+
+@profile(realtime)
+system Downlink {
+    board = SimSat.take()
+
+    channel frames: Channel<Owned<Frame>, capacity = 2, overflow = reject>
+    pool frame_pool: Pool<Frame, 4>
+
+    task build every 500 ms deadline 100 ms priority 1
+        state dropped: UInt32 = 0
+        on fault restart
+    {
+        let hk = Housekeeping { op_mode: Mode.Nominal, battery: 3.9 V, faults: fault_log.count() }
+        let Some(var frame) = frame_pool.take(Frame.empty()) else {
+            dropped += 1
+            return
+        }
+        frame.len = hk.encode(&var frame.bytes).or_raise(LinkFault.Encode)
+        if let Err(Full(_)) = frames.tx.send(frame) {
+            dropped += 1                        // frame has moved: don't use it here
+        }
+    }
+
+    task send every 100 ms deadline 100 ms priority 2
+        owns uart = board.uart1
+    {
+        for f in frames.rx.drain() {
+            if let Err(e) = uart.write(&f.bytes[0..f.len]) {
+                log.warn("write failed: {e:?}")
+            }
+        }
+    }
+
+    task search every 1 s {
+        var step: UInt32 = 1
+        let found = while step < 1000 bound 16 { step *= 2 }
+        log.info("{step} {found}")              // found: false if it hit the bound
+    }
+}

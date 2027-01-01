@@ -1,0 +1,32 @@
+// The Shrike-Lite board (RP2040): the LED on GPIO 4 flashes, and a sporadic
+// task logs the chip's temperature-sensor voltage over USB.
+import boards.ShrikeLite
+
+@fault
+enum BoardFault { AdcFailed }
+
+@profile(realtime)
+system Blink {
+    board = ShrikeLite.take()
+
+    channel volts: Channel<Volt, capacity = 2, overflow = drop_oldest>
+
+    task heartbeat every 500 ms deadline 10 ms priority 2
+        owns led = board.pins.gpio4.into_output()
+    {
+        led.toggle()
+    }
+
+    task sense every 1 s deadline 50 ms priority 1
+        owns adc = board.adc1
+        on fault ignore
+    {
+        let raw = adc.read(4).or_raise(BoardFault.AdcFailed)    // 4: the chip's own sensor
+        volts.tx.send(Volt.from_counts(raw, full_scale: 3.3 V, bits: 12))
+    }
+
+    task show on volts.rx min_interval 1 s priority 1 {
+        let v = volts.rx.take()
+        log.info("sensor at {v}")
+    }
+}

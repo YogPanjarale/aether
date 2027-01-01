@@ -1,0 +1,8 @@
+// Channels, `owns` and `state` names exist only inside the system's tasks.
+fn emit(x: Int) { numbers.tx.send(x) }
+
+@profile(realtime)
+system S {
+    channel numbers: Channel<Int, capacity = 4, overflow = drop_oldest>
+    task a every 1 s { emit(1) }
+}

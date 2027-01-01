@@ -1,0 +1,7 @@
+@fault
+pub enum MathFault { Zero }
+
+pub fn divide(a: Int, b: Int) -> Int {
+    if b == 0 { raise MathFault.Zero }
+    a / b
+}

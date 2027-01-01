@@ -1,0 +1,9 @@
+error[E0301]: use of moved value `job`
+ --> e0301-use-after-send.ae:9:25
+  |
+8 |         jobs.tx.send(job)
+  |                      --- value moved into channel `jobs` here
+9 |         log.info("sent {job.id}")
+  |                         ^^^^^^ value used after move
+  |
+help: `Job` is not `Copy`; add `@derive(Copy)` to its declaration

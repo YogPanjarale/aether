@@ -1,0 +1,11 @@
+struct Job { id: Int }
+
+@profile(realtime)
+system S {
+    channel jobs: Channel<Job, capacity = 4, overflow = drop_oldest>
+    task a every 1 s {
+        let job = Job { id: 1 }
+        jobs.tx.send(job)
+        log.info("sent {job.id}")
+    }
+}

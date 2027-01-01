@@ -1,0 +1,11 @@
+error[E0302]: cannot borrow `v` exclusively while it is borrowed
+ --> e0302-lexical-borrow.ae:8:17
+  |
+6 |         let view = &v
+  |                    -- shared borrow starts here, lasts until the end of the block
+7 |         let n = view.len()
+8 |         let _ = v.push(1)
+  |                 ^ exclusive borrow needed here
+  |
+note: a borrow bound with `let` lasts until the end of its block, not until its last use
+help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point

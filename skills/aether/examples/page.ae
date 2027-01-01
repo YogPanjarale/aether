@@ -1,0 +1,22 @@
+// A web page program (WebAssembly). No board, no deadline, no priority.
+import web.dom
+
+@profile(wasm_browser)
+system Page {
+    channel ticks: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    task count every 1 s
+        state seconds: UInt32 = 0
+    {
+        seconds += 1
+        ticks.tx.send(seconds)
+    }
+
+    async task show {
+        let Some(label) = dom.query("#clock") else { return }
+        loop {
+            let s = ticks.rx.recv().await
+            label.set_int(s as Int64)
+        }
+    }
+}

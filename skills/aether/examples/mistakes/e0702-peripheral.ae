@@ -1,0 +1,12 @@
+import boards.SimSat
+
+@profile(realtime)
+system S {
+    board = SimSat.take()
+    task a every 1 s
+        owns led = board.pins.pa5.into_output()
+    { led.toggle() }
+    task b every 1 s
+        owns led = board.pins.pa5.into_output()
+    { led.toggle() }
+}

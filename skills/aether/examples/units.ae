@@ -1,0 +1,40 @@
+// Units: every quantity has a type, and arithmetic gives the right one.
+// A file with no `system` can be checked but not run, so this has one.
+
+const DRY_MASS: Kilogram = 500 kg
+const MAX_ACCEL: MeterPerSecondSquared = 20 m/s^2
+
+fn delta_v(thrust: Newton, burn: Duration, mass: Kilogram) -> MeterPerSecond {
+    let impulse = thrust * burn         // Newton * Duration = NewtonSecond
+    impulse / mass                      // NewtonSecond / Kilogram = MeterPerSecond
+}
+
+fn average(a: Celsius, b: Celsius) -> Celsius {
+    a + (b - a) / 2.0                   // Celsius - Celsius = TempDelta
+}
+
+/// Scaling takes a float: an Int goes through Float64, which holds it exactly.
+fn all_pulses(pulse: Duration, count: Int) -> Duration {
+    pulse * (count as Float64)
+}
+
+@profile(realtime)
+system Units {
+    task burn every 1 s {
+        let dv = delta_v(2.2 kN, 30 s, DRY_MASS)
+        let accel = 2.2 kN / DRY_MASS
+        log.info("delta-v {dv}, acceleration {accel}")
+        if accel > MAX_ACCEL { log.warn("too fast") }
+
+        let total = 1000 N*s + 100 lbf*s        // lbf is converted to N as it is read
+        log.info("impulse {total}")
+
+        let period = 1.0 / 10 Hz                // Float / Hertz = Duration
+        let power = 3.3 V * 20 mA               // Volt * Ampere = Watt
+        let mv = (3.3 V).value_in(mV)           // a plain Float, for raw numbers
+        let warm = average(20.0 degC, 25.0 degC)
+        log.info("{period}, {power}, {mv}, {warm}")
+        let long = all_pulses(10 s, 6)
+        log.info("6 pulses: {long}")
+    }
+}

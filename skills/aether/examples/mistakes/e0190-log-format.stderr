@@ -1,0 +1,15 @@
+error[E0190]: the placeholder `{x:.2}` is not supported
+ --> e0190-log-format.ae:1:31
+  |
+1 | fn show(x: Float) { log.info("{x:.2} {x + 1}") }
+  |                               ^^^^^^ not `{name}` or `{name:?}`
+  |
+note: a placeholder holds a name or a field path: `{x}`, `{r.temp}` or `{e:?}`
+
+error[E0190]: the placeholder `{x + 1}` is not supported
+ --> e0190-log-format.ae:1:38
+  |
+1 | fn show(x: Float) { log.info("{x:.2} {x + 1}") }
+  |                                      ^^^^^^^ not `{name}` or `{name:?}`
+  |
+note: a placeholder holds a name or a field path: `{x}`, `{r.temp}` or `{e:?}`

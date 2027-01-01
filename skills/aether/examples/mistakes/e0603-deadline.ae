@@ -1,0 +1,8 @@
+@profile(realtime)
+system S {
+    @wcet(3 ms)
+    task fast every 10 ms priority 2 { log.info("fast") }
+
+    @wcet(4 ms)
+    task slow every 20 ms deadline 6 ms priority 1 { log.info("slow") }
+}

@@ -1,0 +1,9 @@
+error[E0504]: unbounded loop in real-time task `a`
+ --> e0504-loop.ae:5:9
+  |
+5 |         while n < 5 { n += 1 }
+  |         ^^^^^ this loop has no bound
+  |
+note: real-time task bodies must finish before their deadline (100 ms)
+help: a periodic task already repeats; move the body out of the loop,
+      or write `while cond bound N { ... }`

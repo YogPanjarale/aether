@@ -1,0 +1,29 @@
+error[E0101]: members are separated by new lines or `;`, not `,`
+ --> e0101-rust-syntax.ae:2:22
+  |
+2 | struct Point { x: Int, y: Int }
+  |                      ^ write `;` or start a new line
+
+error[E0101]: `&&` is not an operator
+ --> e0101-rust-syntax.ae:4:39
+  |
+4 | fn both(a: Bool, b: Bool) -> Bool { a && b }
+  |                                       ^^
+  |
+help: Aether's boolean operators are words: use `and`
+
+error[E0101]: unexpected character `!`
+ --> e0101-rust-syntax.ae:6:30
+  |
+6 | fn negate(a: Bool) -> Bool { !a }
+  |                              ^
+  |
+help: use `not` for boolean negation; `!=` is not-equal
+
+error[E0101]: expected a parameter name, found keyword `mode`
+ --> e0101-rust-syntax.ae:8:8
+  |
+8 | fn set(mode: Int) {}
+  |        ^^^^ expected a parameter name
+  |
+help: `mode` is a reserved keyword and can't be used as a name

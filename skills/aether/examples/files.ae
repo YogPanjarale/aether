@@ -1,0 +1,24 @@
+// A native program that writes a file, reads it back and waits between steps.
+import io.fs
+
+@fault
+enum FileFault { Open; Read }
+
+@profile(native)
+system Files {
+    async task copy on fault ignore {
+        let out = fs.open("numbers.txt", fs.Access.Write).await.or_raise(FileFault.Open)
+        let _ = out.write_str("12 34\n").await
+        out.close()
+        sleep(10 ms).await
+
+        let f = fs.open("numbers.txt", fs.Access.Read).await.or_raise(FileFault.Open)
+        var buf: [UInt8; 64] = [0; 64]
+        let n = f.read(&var buf).await.or_raise(FileFault.Read)
+        f.close()
+        let text = &buf[0..n]
+        let spaces = text.iter().filter(|c| c == 32).count()
+        log.info("{n} bytes, {spaces} spaces")
+        let _ = fs.remove("numbers.txt").await
+    }
+}

@@ -1,0 +1,7 @@
+error[E0401]: public function `divide` performs effects not declared in its signature
+ --> e0401-effects.ae:4:8
+  |
+4 | pub fn divide(a: Int, b: Int) -> Int {
+  |        ^^^^^^ inferred: `uses raise(MathFault)`
+  |
+help: add the effects to the signature: `pub fn divide(a: Int, b: Int) -> Int uses raise(MathFault)`

@@ -1,0 +1,4 @@
+@profile(wasm_browser)
+system S {
+    task a every 1 s priority 2 { log.info("tick") }
+}

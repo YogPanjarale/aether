@@ -1,0 +1,9 @@
+error[E0405]: real-time task `a` allocates from `main`, which has no time bound
+ --> e0405-deadline-alloc.ae:6:7
+  |
+6 |     { xs.push(1) }
+  |       ^^^^^^^^^^ this uses alloc(main)
+  |
+note: `main` is a general-purpose `Heap`; allocation time is unbounded
+note: a slow allocation can make the task miss its deadline (10 ms)
+help: allocate in a task without a written `deadline`, or use a fixed-size `Vec` or a `pool`

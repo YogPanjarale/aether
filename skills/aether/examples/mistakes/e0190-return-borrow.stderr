@@ -1,0 +1,8 @@
+error[E0190]: `first` can't return a borrow yet
+ --> e0190-return-borrow.ae:1:25
+  |
+1 | fn first(xs: &[Int]) -> &Int { &xs[0] }
+  |                         ^^^^ `&Int32` holds a borrow
+  |
+note: returning borrows, and keeping them in structs, enums, tuples and collections, are not supported yet
+help: return the value itself, or take a `&var` parameter and write the result into it

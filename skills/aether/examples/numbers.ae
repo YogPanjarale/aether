@@ -1,0 +1,43 @@
+// Numbers: nothing converts by itself, and nothing loses a value quietly.
+
+type Percent = UInt8 range 0..=100
+
+fn checked(n: Int32) -> Result<UInt8, RangeError> {
+    let small = UInt8.try_from(n)?      // Err(OutOfRange) if it doesn't fit
+    Ok(small)
+}
+
+/// `None` for an empty slice.
+fn mean(xs: &[UInt16]) -> Float64? {
+    if xs.len() == 0 { return None }
+    var sum: UInt32 = 0
+    for x in xs { sum += *x as UInt32 }         // widening: allowed
+    // Float32 holds every integer up to 24 bits and Float64 up to 53, so
+    // a UInt32 goes to Float64, and a Size (64 bits) needs try_from first.
+    let Ok(n) = UInt32.try_from(xs.len()) else { return None }
+    Some((sum as Float64) / (n as Float64))
+}
+
+@profile(realtime)
+system Numbers {
+    task show every 1 s {
+        let ok = checked(200)
+        let bad = checked(300)
+        log.info("{ok:?} {bad:?}")
+
+        let duty: Percent = Percent.clamp(130)      // nearest value: 100
+        let rounded = (2.6).round()                 // Int, saturating
+        let wide = duty as UInt32                   // no value can be lost
+        log.info("{duty} {rounded} {wide}")
+
+        let m = mean(&[10, 20, 60])
+        log.info("mean {m:?}")
+    }
+
+    task overflow every 1 s
+        state n: UInt8 = 250
+        on fault restart
+    {
+        for _ in 0..10 { n += 1 }       // 255 + 1 raises ArithmeticFault
+    }
+}

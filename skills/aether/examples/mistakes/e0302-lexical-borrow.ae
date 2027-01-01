@@ -1,0 +1,11 @@
+@profile(realtime)
+system S {
+    task a every 1 s
+        state v: Vec<Int, 8> = Vec.new()
+    {
+        let view = &v
+        let n = view.len()
+        let _ = v.push(1)
+        log.info("{n}")
+    }
+}

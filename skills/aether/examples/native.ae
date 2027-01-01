@@ -1,0 +1,60 @@
+// A native (Linux) program: parses numbers from bytes, with faults, and
+// keeps them in a list in a heap with a limit.
+@default_alloc(main)
+
+@fault
+enum ParseFault {
+    Empty
+    NotADigit(UInt8)
+    TooBig
+}
+
+/// Parses ASCII digits. `Str` has no parsing methods, so work on bytes.
+fn parse(text: &[UInt8]) -> Result<UInt32, ParseFault> {
+    if text.len() == 0 { return Err(ParseFault.Empty) }
+    var n: UInt64 = 0
+    for c in text {
+        if *c < 48 or *c > 57 { return Err(ParseFault.NotADigit(*c)) }
+        n = n * 10 + (*c - 48) as UInt64
+        if n > 4_294_967_295 { return Err(ParseFault.TooBig) }
+    }
+    match UInt32.try_from(n) {
+        Ok(v) => Ok(v)
+        Err(_) => Err(ParseFault.TooBig)
+    }
+}
+
+/// A public function declares its effects.
+pub fn keep(xs: &var List<UInt32>, x: UInt32) uses alloc(main) {
+    xs.push(x)
+}
+
+@profile(native)
+system Numbers {
+    heap main: Heap<limit = 64 KiB, exhausted = raise>
+    channel sums: Channel<UInt32, capacity = 4, overflow = drop_oldest>
+
+    task read every 100 ms
+        state turn: UInt8 = 0
+        state seen: List<UInt32> = List.new()
+        on fault ignore
+    {
+        turn += 1
+        let text = if turn == 1 { b"120" } else if turn == 2 { b"007" } else { b"4x2" }
+        let n = match parse(&text) {
+            Ok(n) => n
+            Err(e) => raise e
+        }
+        keep(&var seen, n)
+        sums.tx.send(seen.iter().sum())
+    }
+
+    async task report {
+        loop {
+            let sum = sums.rx.recv().await
+            var line: Text = Text.new()
+            line.write("sum {sum}")
+            log.info("{line}")
+        }
+    }
+}

@@ -1,0 +1,6 @@
+at 0 s       adc1.ch0 = 1.975 V
+at 300 ms    adc1.ch0 = 1.6 V
+at 700 ms    adc1 fail for 150 ms
+expect by 1 s   fault PowerFault.LowBattery
+expect by 1 s   fault PowerFault.ReadFailed
+expect never    deadline_miss

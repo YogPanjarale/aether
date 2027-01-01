@@ -1,0 +1,42 @@
+// Methods, traits, generics, closures and iterator chains.
+
+pub trait Filter {
+    fn step(&var self, x: Float) -> Float
+}
+
+struct LowPass {
+    gain: Float
+    last: Float
+}
+
+extend LowPass {
+    fn new(gain: Float) -> LowPass { LowPass { gain, last: 0.0 } }
+    fn reset(&var self) { self.last = 0.0 }
+}
+
+impl Filter for LowPass {
+    fn step(&var self, x: Float) -> Float {
+        self.last += self.gain * (x - self.last)
+        self.last
+    }
+}
+
+fn run_all<T: Filter>(f: &var T, xs: &[Float]) -> Float {
+    var out = 0.0
+    for x in xs { out = f.step(*x) }
+    out
+}
+
+@profile(realtime)
+system Shapes {
+    task a every 1 s
+        state f: LowPass = LowPass.new(0.5)
+    {
+        let xs: [Float; 4] = [1.0, 2.0, 3.0, 4.0]
+        let y = run_all(&var f, &xs)
+        f.reset()
+        let limit = 1.5
+        let n = xs.iter().filter(|x| x > limit).count()
+        if let Some(top) = xs.iter().max() { log.info("{y} {n} {top}") }
+    }
+}

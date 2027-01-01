@@ -1,0 +1,3 @@
+fn low(x: Int) -> UInt8 { x as UInt8 }
+
+fn whole(x: Float) -> Int { x as Int }

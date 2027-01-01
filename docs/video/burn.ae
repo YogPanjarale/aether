@@ -1,0 +1,15 @@
+// The units mistake in the demo video (demo-90s.md). It doesn't compile:
+// the last line of `total_impulse` adds a force to an impulse. The fix is
+// `first + thrust * burn`.
+fn total_impulse(first: NewtonSecond, thrust: Newton, burn: Duration) -> NewtonSecond {
+    first + thrust
+}
+
+@profile(realtime)
+system Burn {
+    task plan every 1 s {
+        let total = total_impulse(100 lbf*s, 22 N, 30 s)
+        let dv = total / 500 kg
+        log.info("impulse {total}, delta-v {dv}")
+    }
+}

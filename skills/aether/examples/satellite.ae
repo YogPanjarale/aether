@@ -1,0 +1,51 @@
+// A SimSat program: a periodic task reads the ADC and sends readings over a
+// channel; a sporadic task, released by each message, raises a fault on a
+// low battery. Run it: aether sim --for 1s satellite.ae
+import boards.SimSat
+
+const BATTERY_CH: UInt8 = 0
+
+@derive(Copy, Debug)
+struct Reading {
+    battery: Volt
+    taken_at: Instant
+}
+
+@fault
+enum PowerFault {
+    ReadFailed
+    LowBattery(Volt)
+}
+
+@profile(realtime)
+@budget(stack = 4 KiB, static = 1 KiB)
+system Power {
+    board = SimSat.take()
+
+    channel readings: Channel<Reading, capacity = 4, overflow = drop_oldest>
+
+    @wcet(1 ms)
+    task sample every 100 ms deadline 20 ms priority 2
+        owns adc = board.adc1
+        state count: UInt32 = 0
+        on fault restart
+    {
+        let raw = adc.read(BATTERY_CH).or_raise(PowerFault.ReadFailed)
+        let battery = Volt.from_counts(raw, full_scale: 3.3 V, bits: 12) * 2.0
+        count += 1
+        readings.tx.send(Reading { battery, taken_at: clock.now() })
+        if count % 5 == 0 {
+            log.info("sample {count}: {battery}")
+        }
+    }
+
+    @wcet(200 us)
+    task watch on readings.rx min_interval 100 ms deadline 50 ms priority 3
+        on fault ignore
+    {
+        let r = readings.rx.take()
+        if r.battery < 3.3 V {
+            raise PowerFault.LowBattery(r.battery)
+        }
+    }
+}
