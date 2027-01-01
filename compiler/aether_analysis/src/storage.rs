@@ -141,7 +141,7 @@ impl Storage<'_> {
         let d = Diagnostic::error(message).with_code("E0190");
         let d = self.program.file(file).source.primary(d, span, label);
         self.diags.push(
-            d.note("returning borrows, and keeping them in structs, enums, tuples and collections, come after M1")
+            d.note("returning borrows, and keeping them in structs, enums, tuples and collections, are not supported yet")
                 .help(help),
         );
     }
@@ -152,7 +152,7 @@ impl Storage<'_> {
             self.error(
                 file,
                 written.span,
-                format!("{in_} can't hold a borrow in M1"),
+                format!("{in_} can't hold a borrow yet"),
                 format!("`{shown}` holds a borrow"),
                 help(t, "store the value itself, or an index or key to find it"),
             );
@@ -202,7 +202,7 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
                     st.error(
                         path.file,
                         w.span,
-                        format!("`{}` can't return a borrow in M1", decl.name.name),
+                        format!("`{}` can't return a borrow yet", decl.name.name),
                         format!("`{shown}` holds a borrow"),
                         help(
                             &sig.ret,
@@ -231,7 +231,7 @@ pub(crate) fn check(program: &Program, res: &Resolution, types: &Types) -> Vec<D
             st.error(
                 local.file,
                 local.span,
-                format!("{in_} can't hold a borrow in M1"),
+                format!("{in_} can't hold a borrow yet"),
                 format!("`{}` has type `{shown}`", local.name),
                 help(t, "keep each borrow in its own binding"),
             );

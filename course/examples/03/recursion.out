@@ -6,5 +6,5 @@ error[E0503]: `factorial` calls itself, so its stack has no bound
   |                                ^^^^^^^^^^^^^^^^ this call closes the cycle
   |
 note: the cycle: `factorial` → `factorial`
-help: M1 has no `@recursion`; use a bounded `for` loop instead
+help: Aether has no `@recursion` yet; use a bounded `for` loop instead
 (exit code 1)

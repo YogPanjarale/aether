@@ -1189,7 +1189,7 @@ impl<'c, 'p> Walker<'c, 'p> {
                         ident.span,
                         "E0190",
                         "using `board` in a task body is not supported yet".into(),
-                        "not available in M1",
+                        "not available yet",
                     );
                     self.add_help(i, "take the peripheral with `owns` in the task header".into());
                     return None;

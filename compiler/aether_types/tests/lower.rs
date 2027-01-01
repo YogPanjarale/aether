@@ -74,7 +74,7 @@ fn range_types() {
     assert_eq!(
         errors("type T = Volt range 0..5"),
         [
-            "E0201: `range` needs an integer type, found `Volt` @ 1:10 (not an integer type) help: range types are for integers in M1; check a quantity's bounds with a comparison"
+            "E0201: `range` needs an integer type, found `Volt` @ 1:10 (not an integer type) help: range types are for integers; check a quantity's bounds with a comparison"
         ]
     );
     assert_eq!(

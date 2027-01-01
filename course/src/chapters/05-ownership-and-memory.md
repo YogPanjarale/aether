@@ -56,7 +56,7 @@ Borrows of different fields don't conflict. Borrows of different elements of one
 
 @pair 05/borrow-fields.ae 05/borrow-two-var.ae
 
-A function can't return a borrow in M1. It has to return a value, or write its result through a `&var` parameter:
+A function can't return a borrow yet. It has to return a value, or write its result through a `&var` parameter:
 
 @run 05/return-borrow.ae
 

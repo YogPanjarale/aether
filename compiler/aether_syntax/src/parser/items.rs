@@ -39,12 +39,12 @@ pub fn parse_file(file: &SourceFile, tokens: &[Token]) -> (File, Vec<Diagnostic>
 /// Item keywords for features outside M1 (`E0190`).
 fn not_in_m1(kw: K) -> Option<&'static str> {
     Some(match kw {
-        K::Static => "`static` items are not in M1; use `const`, or `state` inside a task",
-        K::Unit | K::Quantity => "user-defined units and quantities are not in M1",
+        K::Static => "`static` items are not supported; use `const`, or `state` inside a task",
+        K::Unit | K::Quantity => "user-defined units and quantities are planned for a later version",
         K::Protocol | K::Schema | K::Service | K::Message => "this item is planned for a later milestone",
         K::Unsafe => "`unsafe` is not supported yet",
-        K::Interrupt | K::Bus | K::Link => "this hardware item is planned for after M1",
-        K::Test => "`test` items are not in M1",
+        K::Interrupt | K::Bus | K::Link => "this hardware item is planned for a later version",
+        K::Test => "`test` items are planned for a later version",
         _ => return None,
     })
 }
@@ -199,7 +199,7 @@ impl<'a> Parser<'a> {
                     let span = self.bump().span;
                     self.error(
                         "E0190",
-                        "`*` imports are not in M1",
+                        "`*` imports are not supported",
                         span,
                         "glob import",
                         Some("name the items: `import a.{B, C}`"),
@@ -216,7 +216,7 @@ impl<'a> Parser<'a> {
             let span = self.bump().span;
             self.error(
                 "E0190",
-                "renaming imports with `as` is not in M1",
+                "renaming imports with `as` is not supported yet",
                 span,
                 "rename",
                 None,
@@ -375,7 +375,7 @@ impl<'a> Parser<'a> {
                     "E0190",
                     format!("`{}` is not supported yet", kw.as_str()),
                     span,
-                    "not in M1",
+                    "not available yet",
                     not_in_m1(kw),
                 );
                 self.skip_item();
@@ -441,7 +441,7 @@ impl<'a> Parser<'a> {
             format!("generic parameters on {what} are not supported yet"),
             span,
             "generic parameters",
-            Some("M1 has generics only on built-in types such as `Vec` and `Channel`"),
+            Some("generics work on functions, structs, enums and traits, but not on packets"),
         );
         let mut depth = 0;
         loop {
@@ -1068,7 +1068,7 @@ impl<'a> Parser<'a> {
                     format!("`{}` contracts are not supported yet", kw.as_str()),
                     span,
                     "contract",
-                    Some("contracts are planned for after M1; use `assert` in the body"),
+                    Some("contracts are planned for a later version; use `assert` in the body"),
                 );
                 while !matches!(p.peek(), T::LBrace | T::Eof) {
                     p.bump();

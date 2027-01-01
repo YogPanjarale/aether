@@ -2,7 +2,7 @@ error[E0190]: shared state is not supported yet
  --> tests/ui/parse/system-errors.ae:7:5
   |
 7 |     shared status: Status
-  |     ^^^^^^ not in M1
+  |     ^^^^^^ not available yet
   |
 help: pass values between tasks through a channel
 

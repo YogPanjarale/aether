@@ -4,7 +4,7 @@ error[E0190]: explicit type arguments are not supported yet
 5 | comptime assert size_of<Reading>() == 16
   |                                ^ `<` ... `>` here reads as two comparisons
   |
-help: M1 infers type arguments; for comparisons, write `a < b and b > c`
+help: type arguments are inferred; for comparisons, write `a < b and b > c`
 
 error[E0101]: a task must be inside a `system`
  --> tests/ui/parse/outside-m1.ae:7:1

@@ -18,7 +18,7 @@ error[E0190]: using `board` in a task body is not supported yet
   --> tests/ui/resolve/system-names.ae:16:20
    |
 16 |         let uart = board.uart1
-   |                    ^^^^^ not available in M1
+   |                    ^^^^^ not available yet
    |
 help: take the peripheral with `owns` in the task header
 

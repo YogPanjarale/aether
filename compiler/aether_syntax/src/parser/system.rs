@@ -15,14 +15,20 @@ fn not_in_m1(kind: &T) -> Option<(&'static str, &'static str)> {
         _ => return None,
     };
     Some(match word {
-        "interrupt" => ("interrupt handlers are", "interrupts are planned for after M1"),
+        "interrupt" => (
+            "interrupt handlers are",
+            "interrupts are planned for a later version",
+        ),
         "shared" => ("shared state is", "pass values between tasks through a channel"),
-        "mode" | "initial" => ("modes are", "modes are planned for after M1"),
+        "mode" | "initial" => ("modes are", "modes are planned for a later version"),
         "supervise" => (
             "supervision is",
             "give each task an `on fault restart` or `on fault ignore` policy",
         ),
-        "topic" | "network" | "link" | "bus" => ("networking items are", "networking is planned for M3"),
+        "topic" | "network" | "link" | "bus" => (
+            "networking items are",
+            "talk to other programs with the `net.tcp`, `net.ws` and `net.ws_server` modules",
+        ),
         "params" => ("system parameters are", "use `const` items"),
         _ => return None,
     })
@@ -97,7 +103,7 @@ impl<'a> Parser<'a> {
                 "E0190",
                 format!("{what} not supported yet"),
                 span,
-                "not in M1",
+                "not available yet",
                 Some(help),
             );
             return None;
@@ -238,7 +244,7 @@ impl<'a> Parser<'a> {
                             "`priority background` is not supported yet",
                             span,
                             "background priority",
-                            Some("there are no async tasks in M1; use a low number such as `priority 1`"),
+                            Some("an `async task` already runs below every real-time task; or use a low number such as `priority 1`"),
                         );
                         return None;
                     }

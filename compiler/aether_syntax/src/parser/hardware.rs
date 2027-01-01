@@ -48,7 +48,7 @@ impl<'a> Parser<'a> {
                     "interrupts are not supported yet",
                     span,
                     "interrupt line",
-                    Some("interrupts are planned for after M1"),
+                    Some("interrupts are planned for a later version"),
                 );
                 false
             }
@@ -142,7 +142,7 @@ impl<'a> Parser<'a> {
                     "retained memory is not supported yet",
                     span,
                     "retained region",
-                    Some("battery-backed memory regions are planned for after M1"),
+                    Some("battery-backed memory regions are planned for a later version"),
                 );
                 return false;
             }

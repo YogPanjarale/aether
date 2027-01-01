@@ -22,7 +22,7 @@ error[E0901]: fault `CalcFault.Negative` raised by `raises` has no handler
 44 |     task raises every 10 ms {
    |          ^^^^^^ may raise CalcFault.Negative (tests/ui/effects/closures.ae:18)
    |
-note: `raises` has no `on fault` clause, and M1 has no `supervise`
+note: `raises` has no `on fault` clause, and `supervise` is not available yet
 help: add `on fault restart` or `on fault ignore` to the task header
 
 error[E0504]: unbounded loop in real-time task `spins`

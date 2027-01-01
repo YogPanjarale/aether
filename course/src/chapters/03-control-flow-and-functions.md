@@ -149,7 +149,7 @@ Both are `E0504` in a real-time task, even inside a called function. Use `for`, 
 :::
 
 ::: mistake Matching an integer without `_`
-Ranges that cover every value still need `_ =>` in M1.
+Ranges that cover every value still need `_ =>`.
 :::
 
 ::: mistake Recursion

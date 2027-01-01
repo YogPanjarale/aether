@@ -10,7 +10,7 @@ error[E0190]: interrupts are not supported yet
 8 |     irq eoc = 18
   |     ^^^ interrupt line
   |
-help: interrupts are planned for after M1
+help: interrupts are planned for a later version
 
 error[E0101]: `per` needs a wire type
   --> tests/ui/parse/hardware-errors.ae:12:19

@@ -13,7 +13,7 @@ error[E0901]: fault `SensorFault.ReadFailed` raised by `sample` has no handler
 37 |     task sample every 100 ms deadline 20 ms
    |          ^^^^^^ may raise SensorFault.ReadFailed (tests/ui/effects/effects.ae:25)
    |
-note: `sample` has no `on fault` clause, and M1 has no `supervise`
+note: `sample` has no `on fault` clause, and `supervise` is not available yet
 help: add `on fault restart` or `on fault ignore` to the task header
 
 error[E0504]: unbounded loop in real-time task `sample`

@@ -374,7 +374,7 @@ fn system_errors() {
     assert_eq!(
         with("n += 1", "let p = board.uart1"),
         [
-            "E0190: using `board` in a task body is not supported yet @ main.ae:10:17 (not available in M1) help: take the peripheral with `owns` in the task header"
+            "E0190: using `board` in a task body is not supported yet @ main.ae:10:17 (not available yet) help: take the peripheral with `owns` in the task header"
         ]
     );
     assert_eq!(

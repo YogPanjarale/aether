@@ -517,7 +517,7 @@ impl<'a> Fx<'a> {
         let cycle = names.join(" → ");
         self.add(i, |d| {
             d.note(format!("the cycle: {cycle}"))
-                .help("M1 has no `@recursion`; use a bounded `for` loop instead")
+                .help("Aether has no `@recursion` yet; use a bounded `for` loop instead")
         });
     }
 
@@ -679,7 +679,7 @@ impl<'a> Fx<'a> {
                         site,
                         "E0190",
                         format!("the `{other}` effect is not supported yet"),
-                        "not in M1",
+                        "not available yet",
                     );
                 }
                 other => {
@@ -1071,7 +1071,7 @@ impl<'a> Fx<'a> {
             };
             self.add(i, |d| {
                 d.note(format!(
-                    "`{name}` has no `on fault` clause, and M1 has no `supervise`"
+                    "`{name}` has no `on fault` clause, and `supervise` is not available yet"
                 ))
                 .help("add `on fault restart` or `on fault ignore` to the task header")
             });

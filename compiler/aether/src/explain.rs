@@ -253,7 +253,7 @@ Finish with the value before sending it. A small plain-data type can derive
         "E0302",
         "Conflicting borrows",
         "A value can have many shared borrows (`&x`) or one exclusive borrow
-(`&var x`) at a time, not both. In M1, a borrow bound with `let` lasts until
+(`&var x`) at a time, not both. A borrow bound with `let` lasts until
 the end of its block.",
     ),
     (
@@ -401,7 +401,7 @@ memory` shows each pool.",
         "E0503",
         "Unbounded recursion",
         "A function calls itself, directly or through others, so its stack has no
-bound. M1 has no `@recursion`; write it as a bounded `for` loop.",
+bound. Aether has no `@recursion` yet; write it as a bounded `for` loop.",
     ),
     (
         "E0504",

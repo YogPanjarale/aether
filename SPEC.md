@@ -65,7 +65,7 @@ A numeric literal followed by a **unit symbol** is one quantity-literal token. S
 
 - An identifier that directly follows a numeric literal and spells a unit symbol is always read as the unit. `let m = 3` followed by `2 m` means two metres, not 2 times `m`.
 - `m/s` and `km/s` are only read as units when written without spaces. `7.66 km / 1 s` is a division.
-- A word after a numeric literal that is not a unit symbol (or is a keyword) is left as a separate token, because headers such as `priority 3 owns adc` are legal on one line. If the result doesn't parse, the parser's error lists the M1 units (`E0101`).
+- A word after a numeric literal that is not a unit symbol (or is a keyword) is left as a separate token, because headers such as `priority 3 owns adc` are legal on one line. If the result doesn't parse where the statement should end, the error is "`kg` is not a unit" (`E0101`), with the list of units.
 - Units are case-sensitive: `5 MS` is the number 5 followed by the identifier `MS`.
 
 ### 2.5 Other literals

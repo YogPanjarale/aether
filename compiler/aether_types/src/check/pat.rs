@@ -403,7 +403,7 @@ impl Cx<'_> {
                         p.span,
                         "E0190",
                         "quantity and string patterns are not supported yet".into(),
-                        "not in M1",
+                        "not available yet",
                     );
                     return P::Wild;
                 }

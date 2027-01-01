@@ -376,6 +376,27 @@ impl<'a> Parser<'a> {
         }
         self.last_error_at = Some(self.pos);
         let found = &self.tokens[self.pos];
+        // `5 kg`: a number followed by a word that isn't a unit, where the
+        // statement should have ended. Elsewhere (`@ 1 rw`) the word is more
+        // likely something else, so the usual message stays.
+        let after_number = matches!(self.prev_kind, Some(T::Number(_)))
+            && self.file.line_col(self.prev_span.hi).0 == self.file.line_col(found.span.lo).0;
+        if let T::Ident(word) = &found.kind
+            && after_number
+            && what == "end of line"
+        {
+            let message = format!("`{word}` is not a unit");
+            let d = self
+                .file
+                .primary(
+                    Diagnostic::error(message).with_code("E0101"),
+                    found.span,
+                    "not a unit",
+                )
+                .help(format!("the units are {}", units::symbol_list()));
+            self.errors.push(d);
+            return;
+        }
         let message = format!("expected {what}, found {}", found.kind.describe());
         let mut d = self.file.primary(
             Diagnostic::error(message).with_code("E0101"),
@@ -393,15 +414,6 @@ impl<'a> Parser<'a> {
             d = d.help(format!(
                 "`{}` is a reserved keyword and can't be used as a name",
                 k.as_str()
-            ));
-        }
-        // `5 kg`: a number followed by a word that isn't a unit.
-        if let (Some(T::Number(_)), T::Ident(word)) = (self.prev_kind, &found.kind)
-            && self.file.line_col(self.prev_span.hi).0 == self.file.line_col(found.span.lo).0
-        {
-            d = d.help(format!(
-                "`{word}` is not a unit; units in M1 are {}",
-                units::symbol_list()
             ));
         }
         self.errors.push(d);
@@ -657,7 +669,7 @@ impl<'a> Parser<'a> {
                         "explicit type arguments are not supported yet",
                         op_span,
                         "`<` ... `>` here reads as two comparisons",
-                        Some("M1 infers type arguments; for comparisons, write `a < b and b > c`"),
+                        Some("type arguments are inferred; for comparisons, write `a < b and b > c`"),
                     );
                 } else {
                     self.error(

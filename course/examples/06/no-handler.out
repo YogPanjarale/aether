@@ -5,6 +5,6 @@ error[E0901]: fault `PowerFault.LowBattery` raised by `check` has no handler
 9 |     task check every 100 ms
   |          ^^^^^ may raise PowerFault.LowBattery (no-handler.ae:14)
   |
-note: `check` has no `on fault` clause, and M1 has no `supervise`
+note: `check` has no `on fault` clause, and `supervise` is not available yet
 help: add `on fault restart` or `on fault ignore` to the task header
 (exit code 1)

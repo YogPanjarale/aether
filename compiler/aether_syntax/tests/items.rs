@@ -291,7 +291,7 @@ fn error_messages() {
             "fn f() requires x > 0 { }",
             &["error[E0190]: `requires` contracts are not supported yet"],
         ),
-        ("import a.*", &["error[E0190]: `*` imports are not in M1"]),
+        ("import a.*", &["error[E0190]: `*` imports are not supported"]),
         (
             "task t every 1 s { }",
             &["error[E0101]: a task must be inside a `system`"],

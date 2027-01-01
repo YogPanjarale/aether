@@ -268,15 +268,11 @@ fn unknown_unit_gets_help() {
     let errs = errors("let m = 5 kg");
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        errs[0].starts_with("error[E0101]: expected end of line, found identifier `kg`"),
+        errs[0].starts_with("error[E0101]: `kg` is not a unit"),
         "{}",
         errs[0]
     );
-    assert!(
-        errs[0].contains("help: `kg` is not a unit; units in M1 are ns, us, ms"),
-        "{}",
-        errs[0]
-    );
+    assert!(errs[0].contains("help: the units are ns, us, ms"), "{}", errs[0]);
     // On the next line it is just a new statement.
     assert_eq!(p("let m = 5\nkg"), "(let m 5)\nkg");
 }

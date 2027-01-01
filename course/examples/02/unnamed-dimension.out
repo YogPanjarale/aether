@@ -1,5 +1,5 @@
 $ aether check unnamed-dimension.ae
-error[E0190]: `Meter * Meter` has no named quantity in M1
+error[E0190]: `Meter * Meter` has no named quantity
  --> unnamed-dimension.ae:7:22
   |
 7 |         let area = w * h
@@ -7,5 +7,5 @@ error[E0190]: `Meter * Meter` has no named quantity in M1
   |                      ^
   |                        - `Meter`
   |
-note: its unit would be m^2; user-declared units come after M1
+note: its unit would be m^2; user-declared units are planned for a later version
 (exit code 1)

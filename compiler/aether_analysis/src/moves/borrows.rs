@@ -225,7 +225,7 @@ impl Mv<'_> {
                 ))
             }),
             Lasts::Block => self.add(i, |d| {
-                d.note("in M1, a borrow bound with `let` lasts until the end of its block, not until its last use")
+                d.note("a borrow bound with `let` lasts until the end of its block, not until its last use")
                     .help("put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point")
             }),
             Lasts::Call => self.add(i, |d| {

@@ -6,7 +6,7 @@ error[E0302]: cannot assign to `n` while it is borrowed
 17 |     n = 5
    |     ^ assigned here
    |
-note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+note: a borrow bound with `let` lasts until the end of its block, not until its last use
 help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
 
 error[E0302]: cannot move `b` while it is borrowed
@@ -17,7 +17,7 @@ error[E0302]: cannot move `b` while it is borrowed
 24 |     let c = take(b)
    |                  ^ value moved here
    |
-note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+note: a borrow bound with `let` lasts until the end of its block, not until its last use
 help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
 
 error[E0306]: cannot move `b` out of a closure
@@ -37,7 +37,7 @@ error[E0302]: cannot borrow `total` exclusively while it is borrowed
 36 |     let sub = |x: Int32| { total -= x }
    |                            ^^^^^ exclusive borrow needed here
    |
-note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+note: a borrow bound with `let` lasts until the end of its block, not until its last use
 help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
 
 error[E0302]: cannot use `total` while it is borrowed exclusively
@@ -48,7 +48,7 @@ error[E0302]: cannot use `total` while it is borrowed exclusively
 44 |     let t = total
    |             ^^^^^ used here
    |
-note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use
+note: a borrow bound with `let` lasts until the end of its block, not until its last use
 help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point
 
 error[E0301]: use of moved value `b`
@@ -61,7 +61,7 @@ error[E0301]: use of moved value `b`
    |
 help: `Big` is not `Copy`; add `@derive(Copy)` to its declaration
 
-error[E0190]: a closure can't return a borrow in M1
+error[E0190]: a closure can't return a borrow yet
   --> tests/ui/moves/closures.ae:66:17
    |
 66 |     let first = || &xs[0]

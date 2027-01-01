@@ -126,7 +126,7 @@ Adding different kinds of quantity is the classic mistake. The compiler names bo
 
 @run 02/units-mismatch.ae
 
-Only products with a name are allowed. A metre times a metre is an area, which has no named quantity in M1:
+Only products with a name are allowed. A metre times a metre is an area, which has no named quantity yet:
 
 @run 02/unnamed-dimension.ae
 

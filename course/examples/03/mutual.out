@@ -6,5 +6,5 @@ error[E0503]: `is_even` calls itself through other functions, so its stack has n
   |                                ^^^^^^^^^^^^^^ this call closes the cycle
   |
 note: the cycle: `is_even` → `is_odd` → `is_even`
-help: M1 has no `@recursion`; use a bounded `for` loop instead
+help: Aether has no `@recursion` yet; use a bounded `for` loop instead
 (exit code 1)

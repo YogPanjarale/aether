@@ -14,7 +14,7 @@ fn borrows_bound_with_let() {
     assert_eq!(
         errors(&with("let r = &s\ns.bump()")),
         [
-            "E0302: cannot borrow `s` exclusively while it is borrowed @ 12:1 (exclusive borrow needed here) [shared borrow starts here, lasts until the end of the block @ 11:9] note: in M1, a borrow bound with `let` lasts until the end of its block, not until its last use help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point"
+            "E0302: cannot borrow `s` exclusively while it is borrowed @ 12:1 (exclusive borrow needed here) [shared borrow starts here, lasts until the end of the block @ 11:9] note: a borrow bound with `let` lasts until the end of its block, not until its last use help: put the borrow and its uses in an inner block `{ ... }`, or borrow again after this point"
         ]
     );
     // Shared borrows, reads and `&self` calls go together.
@@ -106,10 +106,10 @@ fn borrows_kept_where_m1_does_not_allow() {
             "struct S { pub n: UInt8 }\ntype R = &S\nstruct H { pub r: R }\nenum E { A(&S) }\nfn first(s: &S) -> &S { s }\nfn pair(a: &S, b: &S) {\n let t = (a, b)\n}"
         ),
         [
-            "E0190: a struct can't hold a borrow in M1 @ 3:19",
-            "E0190: an enum can't hold a borrow in M1 @ 4:12",
-            "E0190: `first` can't return a borrow in M1 @ 5:20",
-            "E0190: a tuple can't hold a borrow in M1 @ 7:6",
+            "E0190: a struct can't hold a borrow yet @ 3:19",
+            "E0190: an enum can't hold a borrow yet @ 4:12",
+            "E0190: `first` can't return a borrow yet @ 5:20",
+            "E0190: a tuple can't hold a borrow yet @ 7:6",
         ]
     );
     ok("struct S { pub n: UInt8 }\nfn f(s: &S, xs: &[UInt8]) {\n let r = &s.n\n}");

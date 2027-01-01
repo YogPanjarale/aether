@@ -39,4 +39,4 @@ error[E0601]: channel endpoint `readings.tx` is used by two tasks
 43 |         readings.tx.send(Reading { volts: 0.0 V })
    |         ^^^^^^^^^^^ also used by task `fake`
    |
-help: `senders = many` is not in M1; give each task its own channel
+help: `senders = many` is not supported yet; give each task its own channel

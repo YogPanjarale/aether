@@ -10,7 +10,7 @@ error[E0190]: the placeholder `{1 + 2}` is not supported
 13 |         t.write("{1 + 2}")
    |                  ^^^^^^^ not `{name}` or `{name:?}`
    |
-note: M1 formats a name or a field path: `{x}`, `{r.temp}` or `{e:?}`
+note: a placeholder holds a name or a field path: `{x}`, `{r.temp}` or `{e:?}`
 
 error[E0201]: `List<UInt8, in main>` can't be formatted with `{xs}`
   --> tests/ui/native/text-mistakes.ae:15:19

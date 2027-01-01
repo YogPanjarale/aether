@@ -90,7 +90,7 @@ pub(super) fn system(
                     let help = if rx {
                         "only one task can receive from a channel; give each task its own channel"
                     } else {
-                        "`senders = many` is not in M1; give each task its own channel"
+                        "`senders = many` is not supported yet; give each task its own channel"
                     };
                     cx.add(i, |d| d.help(help));
                 }
@@ -466,7 +466,7 @@ impl Cx<'_> {
                 "not `{name}` or `{name:?}`",
             );
             self.add(i, |d| {
-                d.note("M1 formats a name or a field path: `{x}`, `{r.temp}` or `{e:?}`")
+                d.note("a placeholder holds a name or a field path: `{x}`, `{r.temp}` or `{e:?}`")
             });
             return;
         }

@@ -384,8 +384,8 @@ pub fn report(
         ),
         OpError::Unnamed(d) => (
             "E0190",
-            format!("`{a} {sym} {b}` has no named quantity in M1"),
-            vec![format!("its unit would be {d}; user-declared units come after M1")],
+            format!("`{a} {sym} {b}` has no named quantity"),
+            vec![format!("its unit would be {d}; user-declared units are planned for a later version")],
             None,
         ),
         OpError::ScaleNeedsFloat(w) => {

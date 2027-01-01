@@ -1231,7 +1231,7 @@ impl<'a> Mv<'a> {
             if let Some(i) = self.error(
                 e.span,
                 "E0190",
-                "a closure can't return a borrow in M1".into(),
+                "a closure can't return a borrow yet".into(),
                 &format!("returns `{shown}`"),
             ) {
                 self.add(i, |d| {

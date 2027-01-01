@@ -24,4 +24,4 @@ error[E0101]: identifier `tempé` contains non-ASCII characters
 7 | let d = tempé
   |         ^^^^^
   |
-help: identifiers use ASCII letters, digits and `_` in M1
+help: identifiers use ASCII letters, digits and `_`

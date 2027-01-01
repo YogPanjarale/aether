@@ -142,7 +142,7 @@ fn quantities() {
     assert_eq!(
         errors("fn f(v: Volt, t: Duration) -> Volt { v * t }"),
         [
-            "E0190: `Volt * Duration` has no named quantity in M1 @ 1:40 () note: its unit would be s·V; user-declared units come after M1"
+            "E0190: `Volt * Duration` has no named quantity @ 1:40 () note: its unit would be s·V; user-declared units are planned for a later version"
         ]
     );
     assert_eq!(
@@ -950,7 +950,7 @@ fn channels() {
     assert_eq!(
         errors(&system("c.tx.send(1)", "c.tx.send(2)")),
         [
-            "E0601: channel endpoint `c.tx` is used by two tasks @ 21:1 (also used by task `b`) help: `senders = many` is not in M1; give each task its own channel"
+            "E0601: channel endpoint `c.tx` is used by two tasks @ 21:1 (also used by task `b`) help: `senders = many` is not supported yet; give each task its own channel"
         ]
     );
     assert_eq!(
@@ -1013,7 +1013,7 @@ fn log_formats() {
     assert_eq!(
         errors("fn f(n: UInt8) { log.info(\"{n:>4}\") }"),
         [
-            "E0190: the placeholder `{n:>4}` is not supported @ 1:28 (not `{name}` or `{name:?}`) note: M1 formats a name or a field path: `{x}`, `{r.temp}` or `{e:?}`"
+            "E0190: the placeholder `{n:>4}` is not supported @ 1:28 (not `{name}` or `{name:?}`) note: a placeholder holds a name or a field path: `{x}`, `{r.temp}` or `{e:?}`"
         ]
     );
     assert_eq!(

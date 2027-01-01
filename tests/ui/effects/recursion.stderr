@@ -5,7 +5,7 @@ error[E0503]: `countdown` calls itself, so its stack has no bound
   |     ^^^^^^^^^^^^^^^^ this call closes the cycle
   |
 note: the cycle: `countdown` → `countdown`
-help: M1 has no `@recursion`; use a bounded `for` loop instead
+help: Aether has no `@recursion` yet; use a bounded `for` loop instead
 
 error[E0503]: `ping` calls itself through other functions, so its stack has no bound
   --> tests/ui/effects/recursion.ae:15:5
@@ -14,7 +14,7 @@ error[E0503]: `ping` calls itself through other functions, so its stack has no b
    |     ^^^^^^^ this call closes the cycle
    |
 note: the cycle: `ping` → `pong` → `ping`
-help: M1 has no `@recursion`; use a bounded `for` loop instead
+help: Aether has no `@recursion` yet; use a bounded `for` loop instead
 
 error[E0503]: `walk` calls itself, so its stack has no bound
   --> tests/ui/effects/recursion.ae:24:9
@@ -23,4 +23,4 @@ error[E0503]: `walk` calls itself, so its stack has no bound
    |         ^^^^^^^^^^^ this call closes the cycle
    |
 note: the cycle: `walk` → `walk`
-help: M1 has no `@recursion`; use a bounded `for` loop instead
+help: Aether has no `@recursion` yet; use a bounded `for` loop instead

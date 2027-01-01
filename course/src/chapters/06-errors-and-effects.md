@@ -36,7 +36,7 @@ Only `@fault` values can be raised:
 
 Both fault at 200 ms, when `n` reaches 3. Afterwards `keeps` carries on from 4, and `resets` starts again from 1.
 
-`restart` resets the task's `state` only. The guide describes it re-initialising owned peripherals too; in M1 it doesn't.
+`restart` resets the task's `state` only. The guide describes it re-initialising owned peripherals too; Aether doesn't yet.
 
 ### Runtime faults
 

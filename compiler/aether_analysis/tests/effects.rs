@@ -130,7 +130,7 @@ fn faults_need_a_handler() {
     assert_eq!(
         errors(&task("", "let n = adc.read(0).or_raise(F.A)")),
         [
-            "E0901: fault `F.A` raised by `t` has no handler @ 8:7 (may raise F.A (main.ae:11)) note: `t` has no `on fault` clause, and M1 has no `supervise` help: add `on fault restart` or `on fault ignore` to the task header"
+            "E0901: fault `F.A` raised by `t` has no handler @ 8:7 (may raise F.A (main.ae:11)) note: `t` has no `on fault` clause, and `supervise` is not available yet help: add `on fault restart` or `on fault ignore` to the task header"
         ]
     );
     ok(&task("\n on fault restart", "let n = adc.read(0).or_raise(F.A)"));

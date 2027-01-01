@@ -1147,7 +1147,8 @@ impl Lower<'_> {
                         if matches!(other, Ty::Quantity(_) | Ty::Float(_)) {
                             self.help(
                                 i,
-                                "range types are for integers in M1; check a quantity's bounds with a comparison".into(),
+                                "range types are for integers; check a quantity's bounds with a comparison"
+                                    .into(),
                             );
                         }
                         return Ty::Error;

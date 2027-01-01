@@ -256,7 +256,7 @@ impl Lexer<'_> {
             &format!("identifier `{word}` contains non-ASCII characters"),
             start,
             "",
-            Some("identifiers use ASCII letters, digits and `_` in M1"),
+            Some("identifiers use ASCII letters, digits and `_`"),
         );
     }
 
