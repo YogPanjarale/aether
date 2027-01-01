@@ -8,7 +8,9 @@
 //! `aether report schedule` can also be given measured times, from the
 //! simulator or from the board ([`Schedules::with_estimates`]): a task
 //! without `@wcet` then uses its longest measured activation. Estimates
-//! appear only in the report, marked `~`, and never make an error.
+//! appear only in the report, marked `~`, and never make an error. A
+//! declared `@wcet` is compared with the same times, and the report says
+//! when an activation ran for longer.
 
 use aether_diag::Diagnostic;
 use aether_resolve::{FileId, Program, Resolution};
@@ -16,6 +18,7 @@ use aether_syntax::Span;
 use aether_syntax::ast::{ItemKind, Release, SystemMember, TaskDecl};
 use aether_types::Types;
 
+use crate::Timing;
 use crate::layout::table;
 
 fn dur(ns: i64) -> String {
@@ -49,6 +52,9 @@ struct Task<'a> {
     /// Without `@wcet`: the simulator's longest activation, and how many
     /// activations it measured.
     estimate: Option<(i64, u64)>,
+    /// With `@wcet`: the longest measured activation, if it was longer
+    /// than declared, and how many were measured.
+    exceeded: Option<(i64, u64)>,
     /// `None` when the task blocks without a bound (`E0402` reports it).
     blocking: Option<i64>,
 }
@@ -142,6 +148,7 @@ pub(crate) fn analyse<'a>(program: &'a Program, res: &Resolution, types: &Types)
                     prio: c.priority.map_or(Prio::Auto(0), Prio::Written),
                     wcet: c.wcet_ns,
                     estimate: None,
+                    exceeded: None,
                     blocking: blocking.get(&(fid, t.name.span.lo)).copied().flatten(),
                 });
             }
@@ -229,22 +236,34 @@ fn respond(tasks: &[Task]) -> Vec<Response> {
 }
 
 impl Schedules<'_> {
-    /// Gives tasks without `@wcet` the simulator's measurements, as
-    /// `(system, task, activations, longest in ns)`, and analyses again.
-    /// The system is matched by its unqualified name.
-    pub(crate) fn with_estimates(mut self, measured: &[(String, String, u64, i64)], on: Measured) -> Self {
+    /// Gives tasks without `@wcet` the measured times as estimates, and
+    /// analyses again; compares each `@wcet` with its task's. The system
+    /// is matched by its unqualified name.
+    pub(crate) fn with_estimates(mut self, measured: &[Timing], on: Measured) -> Self {
         self.measured_on = on;
         for sys in &mut self.systems {
             for t in &mut sys.tasks {
-                if t.wcet.is_some() {
+                let Some(m) = measured.iter().find(|m| {
+                    m.system.rsplit('.').next() == Some(sys.name.as_str())
+                        && m.task == t.decl.name.name
+                        && m.activations > 0
+                }) else {
                     continue;
+                };
+                let Some(wcet) = t.wcet else {
+                    t.estimate = Some((m.longest, m.activations));
+                    continue;
+                };
+                // `@wcet` leaves out blocking. Where only the whole time is
+                // known, it's over for certain once it passes the two
+                // together.
+                let (ran, limit) = match m.own {
+                    Some(own) => (own, wcet),
+                    None => (m.longest, wcet.saturating_add(t.blocking.unwrap_or(0))),
+                };
+                if ran > limit {
+                    t.exceeded = Some((ran, m.activations));
                 }
-                t.estimate = measured
-                    .iter()
-                    .find(|(s, task, n, _)| {
-                        s.rsplit('.').next() == Some(sys.name.as_str()) && *task == t.decl.name.name && *n > 0
-                    })
-                    .map(|&(_, _, n, ns)| (ns, n));
             }
             sys.responses = respond(&sys.tasks);
         }
@@ -358,6 +377,58 @@ impl Schedules<'_> {
         diags
     }
 
+    /// `W0606`, at most once per system: some of its tasks have `@wcet`, so
+    /// its schedule is meant to be checked, and others don't, so part of
+    /// it wasn't. A system with no `@wcet` at all gets no warning.
+    pub(crate) fn warnings(&self, program: &Program) -> Vec<Diagnostic> {
+        let mut diags = Vec::new();
+        for sys in &self.systems {
+            let source = &program.file(sys.file).source;
+            let missing: Vec<&Task> = sys.tasks.iter().filter(|t| t.wcet.is_none()).collect();
+            let Some(first) = missing.first().filter(|_| missing.len() < sys.tasks.len()) else {
+                continue;
+            };
+            let names = |tasks: &[&Task]| -> String {
+                let names: Vec<String> = tasks.iter().map(|t| format!("`{}`", t.decl.name.name)).collect();
+                match names.split_last() {
+                    Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+                    _ => names.concat(),
+                }
+            };
+            let d = Diagnostic::warning(format!(
+                "the deadlines of system `{}` are only partly checked: {} {} no `@wcet`",
+                sys.name,
+                names(&missing),
+                if missing.len() == 1 { "has" } else { "have" }
+            ))
+            .with_code("W0606");
+            let mut d = source.primary(d, first.decl.name.span, "not analysed".to_string());
+            for t in &missing[1..] {
+                d = source.secondary(d, t.decl.name.span, "not analysed".to_string());
+            }
+            // Those with `@wcet` that a task without one can delay.
+            let blocked: Vec<&Task> = sys
+                .tasks
+                .iter()
+                .zip(&sys.responses)
+                .filter(|(t, r)| t.wcet.is_some() && matches!(r, Response::Unknown))
+                .map(|(t, _)| t)
+                .collect();
+            if !blocked.is_empty() {
+                d = d.note(format!(
+                    "{} {} analysed either: a task without `@wcet` can delay {}",
+                    names(&blocked),
+                    if blocked.len() == 1 { "isn't" } else { "aren't" },
+                    if blocked.len() == 1 { "it" } else { "them" }
+                ));
+            }
+            diags.push(d.help(
+                "give every task a `@wcet`; `aether report schedule` estimates the missing ones on the simulator",
+            ));
+        }
+        diags
+    }
+
     /// The report for every system (SPEC 12.3), separated by blank lines.
     pub(crate) fn report(&self, program: &Program) -> String {
         let mut reports = Vec::new();
@@ -453,6 +524,15 @@ impl Schedules<'_> {
                 if unknown > 0 {
                     end.push(plural(unknown, "task not analysed", "tasks not analysed"));
                 }
+                // The responses rest on figures a run has shown to be wrong.
+                let exceeded = sys.tasks.iter().filter(|t| t.exceeded.is_some()).count();
+                if exceeded > 0 {
+                    end.push(plural(
+                        exceeded,
+                        "@wcet exceeded, so the responses don't hold",
+                        "@wcets exceeded, so the responses don't hold",
+                    ));
+                }
                 if end.is_empty() {
                     end.push("all deadlines met".into());
                 }
@@ -482,9 +562,26 @@ impl Schedules<'_> {
                             t.decl.attrs.iter().find(|a| a.name.name == "wcet"),
                             t.estimate,
                         ) {
-                            (Some(c), Some(a), _) => {
-                                vec![t.decl.name.name.clone(), format!("@wcet({})", dur(c)), at(a.span)]
-                            }
+                            (Some(c), Some(a), _) => vec![
+                                t.decl.name.name.clone(),
+                                match t.exceeded {
+                                    None => format!("@wcet({})", dur(c)),
+                                    Some((ran, n)) => format!(
+                                        "@wcet({}) exceeded: {} measured{}, the longest of {n} activations{}",
+                                        dur(c),
+                                        dur(ran),
+                                        match self.measured_on {
+                                            Measured::Simulator => "",
+                                            Measured::Board => " on the board",
+                                        },
+                                        match self.measured_on {
+                                            Measured::Simulator => format!(" in {}", dur(ESTIMATE_RUN_NS)),
+                                            Measured::Board => String::new(),
+                                        }
+                                    ),
+                                },
+                                at(a.span),
+                            ],
                             (_, _, Some((c, n))) => vec![
                                 t.decl.name.name.clone(),
                                 match self.measured_on {
@@ -513,6 +610,16 @@ impl Schedules<'_> {
                         }
                         Measured::Board => {
                             "  (~: measured on the board, not a bound; add @wcet for a proof)\n"
+                        }
+                    });
+                }
+                if exceeded > 0 {
+                    out.push_str(match self.measured_on {
+                        Measured::Simulator => {
+                            "  (exceeded: by the simulator's cost model; raise the @wcet, or make the task faster)\n"
+                        }
+                        Measured::Board => {
+                            "  (exceeded: as measured on the board; raise the @wcet, or make the task faster)\n"
                         }
                     });
                 }

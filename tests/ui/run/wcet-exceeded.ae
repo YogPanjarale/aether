@@ -1,0 +1,45 @@
+//@ run-pass
+//@ run-for: 60ms
+// A task that runs for longer than its `@wcet` is reported once, at the end
+// of the first activation that does. It isn't a fault: the run goes on and
+// exits with 0. `reader`'s ADC read takes 50 us, which is blocking and not
+// part of its `@wcet`, so it's within it. `cut` is over when the run ends,
+// before its activation does.
+
+import boards.SimSat
+
+@profile(realtime)
+system Over {
+    board = SimSat.take()
+
+    @wcet(1 us)
+    task slow every 20 ms priority 2
+        state runs: UInt32 = 0
+    {
+        var x: Int64 = 0
+        runs += 1
+        for i in 0..(if runs == 1 { 0 } else { 50000 }) {
+            x += i as Int64
+        }
+        log.info("run {runs}: {x}")
+    }
+
+    @wcet(10 us)
+    task reader every 20 ms priority 3
+        owns adc = board.adc1
+    {
+        match adc.read(0) {
+            Ok(_) => {}
+            Err(e) => log.error("{e:?}")
+        }
+    }
+
+    @wcet(2 ms)
+    task cut every 200 ms priority 1 {
+        var x: Int64 = 0
+        for i in 0..2000000 {
+            x += i as Int64
+        }
+        log.info("{x}")
+    }
+}

@@ -376,9 +376,30 @@ fn casts() {
     assert_eq!(
         errors("fn f(a: Float32) -> Int32 { a as Int32 }"),
         [
-            "E0205: `Float32` can't be converted to `Int32` with `as` @ 1:29 (this conversion could lose the value) help: round with `x.round()`, `x.floor()` or `x.ceil()`"
+            "E0205: `Float32` can't be converted to `Int32` with `as` @ 1:29 (this conversion could lose the value) note: `round()`, `floor()` and `ceil()` return `Int32` and saturate: a value past its limits becomes the limit, with no error help: round with `x.round()`, `x.floor()` or `x.ceil()`; if `x` may be past `Int32`'s limits, compare it with them before rounding"
         ]
     );
+    for (to, help) in [
+        (
+            "Int16",
+            "help: round, then check the range: `Int16.try_from(x.round())` gives a `Result`; `x.floor()` and `x.ceil()` work the same way",
+        ),
+        (
+            "UInt32",
+            "help: round, then check the range: `UInt32.try_from(x.round())` gives a `Result`; if `x` may be past `Int32`'s limits, compare it with them before rounding",
+        ),
+        (
+            "Int64",
+            "help: round, then widen: `x.round() as Int64`, or with `x.floor()` or `x.ceil()`; if `x` may be past `Int32`'s limits, compare it with them before rounding",
+        ),
+    ] {
+        let e = errors(&format!("fn f(a: Float64) -> {to} {{ a as {to} }}"));
+        assert!(e.len() == 1 && e[0].ends_with(help), "{e:?}");
+    }
+    // What the help says to write.
+    ok("fn f(x: Float64) -> Result<Int16, RangeError> { Int16.try_from(x.round()) }");
+    ok("fn f(x: Float32) -> Result<UInt32, RangeError> { UInt32.try_from(x.floor()) }");
+    ok("fn f(x: Float32) -> Int64 { x.ceil() as Int64 }");
     assert_eq!(
         first("fn f(v: Volt) -> Float32 { v as Float32 }"),
         "E0205: `Volt` can't be converted to `Float32` with `as` @ 1:28"

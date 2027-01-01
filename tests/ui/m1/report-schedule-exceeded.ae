@@ -1,0 +1,20 @@
+//@ report: schedule
+// A declared `@wcet` is compared with a simulator run. `slow` takes longer
+// than it says, so its response time doesn't hold, and the report doesn't
+// claim that all deadlines are met.
+
+@profile(realtime)
+system Wrong {
+    @wcet(1 ms)
+    task fast every 10 ms priority 3 {
+        log.debug("fast")
+    }
+
+    @wcet(1 us)
+    task slow every 50 ms priority 2 {
+        var x: Int64 = 0
+        for i in 0..50000 {
+            x += i as Int64
+        }
+    }
+}

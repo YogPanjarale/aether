@@ -1,0 +1,21 @@
+//@ check-fail
+// A period, `min_interval` or deadline of 0 or less: such a task would be
+// released for ever at one instant, or could never meet its deadline.
+import boards.SimSat
+
+const NONE: Duration = 0 s
+
+@profile(realtime)
+system S {
+    board = SimSat.take()
+    channel ch: Channel<UInt8, capacity = 1, overflow = drop_oldest>
+
+    task often every 0 s {
+        ch.tx.send(1)
+    }
+    task reader on ch.rx min_interval NONE {
+        let n = ch.rx.take()
+        log.info("{n}")
+    }
+    task late every 1 s deadline 0 ms {}
+}

@@ -1,0 +1,43 @@
+error[E0205]: `Float32` can't be converted to `Int16` with `as`
+ --> tests/ui/types/float-to-int.ae:5:33
+  |
+5 | fn small(x: Float32) -> Int16 { x as Int16 }
+  |                                 ^^^^^^^^^^ this conversion could lose the value
+  |
+note: `round()`, `floor()` and `ceil()` return `Int32` and saturate: a value past its limits becomes the limit, with no error
+help: round, then check the range: `Int16.try_from(x.round())` gives a `Result`; `x.floor()` and `x.ceil()` work the same way
+
+error[E0205]: `Float32` can't be converted to `Int32` with `as`
+ --> tests/ui/types/float-to-int.ae:7:31
+  |
+7 | fn plain(x: Float32) -> Int { x as Int }
+  |                               ^^^^^^^^ this conversion could lose the value
+  |
+note: `round()`, `floor()` and `ceil()` return `Int32` and saturate: a value past its limits becomes the limit, with no error
+help: round with `x.round()`, `x.floor()` or `x.ceil()`; if `x` may be past `Int32`'s limits, compare it with them before rounding
+
+error[E0205]: `Float64` can't be converted to `Int64` with `as`
+ --> tests/ui/types/float-to-int.ae:9:32
+  |
+9 | fn wide(x: Float64) -> Int64 { x as Int64 }
+  |                                ^^^^^^^^^^ this conversion could lose the value
+  |
+note: `round()`, `floor()` and `ceil()` return `Int32` and saturate: a value past its limits becomes the limit, with no error
+help: round, then widen: `x.round() as Int64`, or with `x.floor()` or `x.ceil()`; if `x` may be past `Int32`'s limits, compare it with them before rounding
+
+error[E0205]: `Float64` can't be converted to `UInt32` with `as`
+  --> tests/ui/types/float-to-int.ae:11:37
+   |
+11 | fn unsigned(x: Float64) -> UInt32 { x as UInt32 }
+   |                                     ^^^^^^^^^^^ this conversion could lose the value
+   |
+note: `round()`, `floor()` and `ceil()` return `Int32` and saturate: a value past its limits becomes the limit, with no error
+help: round, then check the range: `UInt32.try_from(x.round())` gives a `Result`; if `x` may be past `Int32`'s limits, compare it with them before rounding
+
+error[E0205]: `Float32` can't be converted to `UInt8` with `as`
+  --> tests/ui/types/float-to-int.ae:13:22
+   |
+13 | const LIMIT: UInt8 = 3.7 as UInt8
+   |                      ^^^^^^^^^^^^ this conversion could lose the value
+   |
+help: write the integer; a constant can't be rounded with `round()`

@@ -368,9 +368,11 @@ fn check(file: &str, json: bool) -> ExitCode {
         Err(code) => return code,
     };
 
-    let (program, errors) = front_end(file);
-    if !errors.is_empty() {
-        print_diagnostics(&program, &errors, json);
+    let (program, diags) = front_end(file);
+    if !diags.is_empty() {
+        print_diagnostics(&program, &diags, json);
+    }
+    if diags.iter().any(|d| d.severity == aether_diag::Severity::Error) {
         return ExitCode::from(EXIT_ERRORS);
     }
 
@@ -380,7 +382,7 @@ fn check(file: &str, json: bool) -> ExitCode {
 }
 
 /// Loads, resolves and type-checks; each stage runs only if the one before
-/// it found no errors.
+/// it found no errors. A program without errors can have warnings.
 fn front_end(file: SourceFile) -> (Program, Vec<Diagnostic>) {
     let (program, res, mut errors) = aether_resolve::check(file, &RealFs);
     if let (Some(res), true) = (&res, errors.is_empty()) {
@@ -389,6 +391,9 @@ fn front_end(file: SourceFile) -> (Program, Vec<Diagnostic>) {
         // one diagnostic).
         if more.is_empty() {
             errors.extend(aether_analysis::check(&program, res, &types));
+            if errors.is_empty() {
+                errors.extend(aether_analysis::warnings(&program, res, &types));
+            }
         }
         errors.extend(more);
         aether_resolve::sort(&program, &mut errors);
@@ -576,41 +581,55 @@ fn timing_file(t: &Target) -> std::path::PathBuf {
 }
 
 /// The times `aether monitor` recorded from the board, if there are any.
-fn board_timing(path: &std::path::Path) -> Option<Vec<(String, String, u64, i64)>> {
+fn board_timing(path: &std::path::Path) -> Option<Vec<aether_analysis::Timing>> {
     let text = std::fs::read_to_string(path).ok()?;
     let measured = timing_lines(&text);
     (!measured.is_empty()).then_some(measured)
 }
 
-/// `timing <system> <task> <activations> <longest ns>` lines.
-fn timing_lines(text: &str) -> Vec<(String, String, u64, i64)> {
+/// `timing <system> <task> <activations> <longest ns> [<longest own ns>]`
+/// lines; the board's have no last number.
+fn timing_lines(text: &str) -> Vec<aether_analysis::Timing> {
     text.lines()
         .filter_map(|line| {
             let mut w = line.strip_prefix("timing ")?.split(' ');
-            let (system, task) = (w.next()?.to_string(), w.next()?.to_string());
-            Some((system, task, w.next()?.parse().ok()?, w.next()?.parse().ok()?))
+            Some(aether_analysis::Timing {
+                system: w.next()?.to_string(),
+                task: w.next()?.to_string(),
+                activations: w.next()?.parse().ok()?,
+                longest: w.next()?.parse().ok()?,
+                own: w.next().and_then(|n| n.parse().ok()),
+            })
         })
         .collect()
 }
 
-/// For `report schedule`: if a task has no `@wcet`, runs the program on
-/// the simulator with `--timing`, and returns each task's measured time as
-/// `(system, task, activations, longest in ns)`. If it can't, says why on
-/// stderr and returns `None`.
+/// For `report schedule`: runs the program on the simulator with
+/// `--timing`, and returns each task's measured time, to estimate the tasks
+/// without `@wcet` and to compare the others' `@wcet` with. If it can't,
+/// says why on stderr and returns `None`.
+///
+/// When every task has `@wcet`, nothing has to be estimated. Then a program
+/// for a real board isn't run, since its `@wcet`s are about another
+/// processor than the simulator's, and nor is a native one, since a run
+/// reads and writes real files.
 ///
 /// A simulator program runs in the JIT (`aether sim --jit`, in a process of
 /// its own, so its output doesn't mix with the report). A program for a
 /// board, which `sim` doesn't take, is built for the simulator and linked.
-fn measure(module: &aether_air::Module, file: &str) -> Option<Vec<(String, String, u64, i64)>> {
-    if module
-        .systems
-        .iter()
-        .flat_map(|s| &s.tasks)
-        .all(|t| t.wcet_ns.is_some())
-    {
+fn measure(module: &aether_air::Module, file: &str) -> Option<Vec<aether_analysis::Timing>> {
+    let tasks = || module.systems.iter().flat_map(|s| &s.tasks);
+    let estimating = tasks().any(|t| t.wcet_ns.is_none());
+    let simulated = module.board.is_none() || module.board.as_deref() == Some("SimSat");
+    if tasks().next().is_none() || (!estimating && (module.native || !simulated)) {
         return None;
     }
-    if module.board.is_none() || module.board.as_deref() == Some("SimSat") {
+    let what = if estimating {
+        "tasks without @wcet aren't estimated"
+    } else {
+        "the @wcet figures aren't compared with a run"
+    };
+    if simulated {
         let output = std::env::current_exe()
             .map_err(|e| e.to_string())
             .and_then(|exe| {
@@ -627,9 +646,9 @@ fn measure(module: &aether_air::Module, file: &str) -> Option<Vec<(String, Strin
                     .map_err(|e| format!("couldn't run the simulator: {e}"))
             });
         return match output {
-            Ok(o) => timed(&o),
+            Ok(o) => timed(&o, what),
             Err(why) => {
-                eprintln!("warning: tasks without @wcet aren't estimated: {why}");
+                eprintln!("warning: {what}: {why}");
                 None
             }
         };
@@ -654,27 +673,32 @@ fn measure(module: &aether_air::Module, file: &str) -> Option<Vec<(String, Strin
         });
     let _ = std::fs::remove_dir_all(&dir);
     match result {
-        Ok(o) => timed(&o),
+        Ok(o) => timed(&o, what).map(|mut measured| {
+            // The simulator's times estimate this board's, but they don't
+            // show one of its `@wcet`s to be wrong.
+            measured.retain(|m| tasks().any(|t| t.name == m.task && t.wcet_ns.is_none()));
+            measured
+        }),
         Err(why) => {
-            eprintln!("warning: tasks without @wcet aren't estimated: {why}");
+            eprintln!("warning: {what}: {why}");
             None
         }
     }
 }
 
 /// The `timing` lines of a measuring run, with a warning if it stopped
-/// early.
-fn timed(output: &std::process::Output) -> Option<Vec<(String, String, u64, i64)>> {
+/// early. `what` is what a failed run leaves undone.
+fn timed(output: &std::process::Output, what: &str) -> Option<Vec<aether_analysis::Timing>> {
     let measured = timing_lines(&String::from_utf8_lossy(&output.stdout));
     if measured.is_empty() && !output.status.success() {
         let why = String::from_utf8_lossy(&output.stderr);
         let why = why.lines().next().unwrap_or("the simulator failed");
-        eprintln!("warning: tasks without @wcet aren't estimated: {why}");
+        eprintln!("warning: {what}: {why}");
         return None;
     }
     if !output.status.success() {
         eprintln!(
-            "warning: the simulator stopped early while measuring tasks without @wcet; the estimates cover the time before that"
+            "warning: the simulator stopped early while measuring the tasks; the times cover what ran before that"
         );
     }
     Some(measured)
@@ -991,6 +1015,12 @@ fn compile(
     mode: Mode,
 ) -> Result<(Option<std::path::PathBuf>, std::path::PathBuf), ExitCode> {
     let (program, res, types) = checked(file)?;
+    // `sim` and `monitor` leave them to `check` and `build`.
+    if matches!(mode, Mode::Build | Mode::Windows) {
+        let mut warnings = aether_analysis::warnings(&program, &res, &types);
+        aether_resolve::sort(&program, &mut warnings);
+        print_diagnostics(&program, &warnings, false);
+    }
     let module = aether_air::lower(&program, &res, &types);
     let target = target_for(&module, mode)?;
     let out_dir = out_dir(target);

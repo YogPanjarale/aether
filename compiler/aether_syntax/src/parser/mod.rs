@@ -43,6 +43,10 @@ pub fn parse_stmts(file: &SourceFile, tokens: &[Token]) -> (Vec<Stmt>, Vec<Diagn
     (stmts, p.errors)
 }
 
+/// The help where the guide has a contract or an `assert`, which aren't
+/// supported yet: what does the same today.
+const CHECK_BY_HAND: &str = "check the condition in the body and raise a fault, `if x < 0 { raise BadInput.Negative }`, where `BadInput` is your own `@fault` enum; or give the value a range type, such as `Int32 range 0..=100`";
+
 pub struct Parser<'a> {
     file: &'a SourceFile,
     tokens: &'a [Token],
@@ -567,6 +571,26 @@ impl<'a> Parser<'a> {
             };
             return Stmt {
                 kind,
+                span: start.to(self.prev_span),
+            };
+        }
+
+        if self.at_kw(K::Assert) {
+            self.bump();
+            self.error(
+                "E0190",
+                "`assert` is not supported yet",
+                start,
+                "checks at run time",
+                Some(CHECK_BY_HAND),
+            );
+            // The condition, and the guide's message after a comma.
+            self.parse_expr();
+            if self.eat(&T::Comma) {
+                self.parse_expr();
+            }
+            return Stmt {
+                kind: StmtKind::Error,
                 span: start.to(self.prev_span),
             };
         }

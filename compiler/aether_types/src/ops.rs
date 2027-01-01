@@ -10,7 +10,7 @@ use aether_syntax::ast::BinOp;
 use aether_syntax::units::QuantityKind;
 use aether_syntax::{SourceFile, Span};
 
-use crate::ty::{FloatTy, Ty};
+use crate::ty::{FloatTy, IntTy, Ty};
 
 /// Exponents of time, length, voltage, current, temperature, angle, data
 /// and mass.
@@ -283,6 +283,52 @@ fn product(d: Dim, float: FloatTy) -> Result<Ty, OpError> {
         .ok_or_else(|| OpError::Unnamed(show_dim(d)))
 }
 
+/// The note on `E0205` for a float converted to an integer with `as`. The
+/// rounding methods are the way to do it, and they don't check the range.
+pub const ROUNDING_SATURATES: &str = "`round()`, `floor()` and `ceil()` return `Int32` and saturate: a value past its limits becomes the limit, with no error";
+
+/// How to get an integer of type `to` out of a float. `try_from` catches
+/// every value that doesn't fit a type narrower than `Int32`; for the
+/// others, a saturated value can fit, so `x` has to be compared first.
+pub fn rounding_help(to: IntTy) -> String {
+    let compare = "if `x` may be past `Int32`'s limits, compare it with them before rounding";
+    let name = to.name();
+    match to {
+        IntTy::I8 | IntTy::I16 | IntTy::U8 | IntTy::U16 => format!(
+            "round, then check the range: `{name}.try_from(x.round())` gives a `Result`; `x.floor()` and `x.ceil()` work the same way"
+        ),
+        IntTy::I32 => format!("round with `x.round()`, `x.floor()` or `x.ceil()`; {compare}"),
+        IntTy::I64 => {
+            format!("round, then widen: `x.round() as Int64`, or with `x.floor()` or `x.ceil()`; {compare}")
+        }
+        IntTy::U32 | IntTy::U64 | IntTy::Size => {
+            format!("round, then check the range: `{name}.try_from(x.round())` gives a `Result`; {compare}")
+        }
+    }
+}
+
+/// The float with `text`'s value, where `text` has the type shown as `ty`:
+/// `as` takes an integer only to a float that holds all its values.
+fn as_float(ty: &str, text: &str) -> String {
+    match ty {
+        "Float32" | "Float64" => text.to_string(),
+        "Int8" | "Int16" | "UInt8" | "UInt16" => format!("({text} as Float)"),
+        _ => format!("({text} as Float64)"),
+    }
+}
+
+/// How to turn an integer of the type shown as `ty` into a float that
+/// scales a quantity.
+fn scaling_help(ty: &str) -> String {
+    match ty {
+        "Int8" | "Int16" | "UInt8" | "UInt16" => "convert it with `as Float`".into(),
+        "Int64" | "UInt64" | "Size" => format!(
+            "`Float64` doesn't hold every `{ty}`: narrow it first, with `UInt32.try_from` or `Int32.try_from`, then convert it with `as Float64`"
+        ),
+        _ => "convert it with `as Float64`".into(),
+    }
+}
+
 /// Where the operator is: the first occurrence of its symbol between the
 /// operands.
 pub fn op_span(source: &SourceFile, op: BinOp, lhs: Span, rhs: Span) -> Span {
@@ -372,8 +418,9 @@ pub fn report(
                         format!("`{text}` has no unit; write one, as in `{text} {}`", base_symbol(k))
                     }
                     Some(k) if numeric => format!(
-                        "`{plain}` has no unit; to make a `{}` from it, scale a float: `({text} as Float) * 1.0 {}`",
+                        "`{plain}` has no unit; to make a `{}` from it, scale a float: `{} * 1.0 {}`",
                         k.name(),
+                        as_float(plain, text),
                         base_symbol(k)
                     ),
                     _ => String::new(),
@@ -415,7 +462,7 @@ pub fn report(
                 "E0201",
                 format!("a quantity can only be scaled by a float, found `{shown}`"),
                 vec![],
-                Some("convert it with `as Float`".into()),
+                Some(scaling_help(shown)),
             )
         }
     };

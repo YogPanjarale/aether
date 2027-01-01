@@ -164,7 +164,7 @@ fn average(a: Celsius, b: Celsius) -> Celsius {
 - `Kilogram`, `Newton`, `NewtonSecond`, `MeterPerSecondSquared` and `Pascal` are newer than release v0.0.1. If `5 kg` is refused, the compiler is that old.
 - Write compound units **without spaces**: `5 N*s` is an impulse, `5 N * s` multiplies by a variable `s`.
 - **Into a quantity:** multiply by one unit, `x * 1 V`, where `x` is a float. **Out of one:** `v.value_in(mV)`, or divide, `d / 1 s`. `as` does neither.
-- **Scaling a quantity takes a float,** never an integer (`E0201`). The help says `as Float`, which works up to 16 bits; for an `Int`, write `pulse * (count as Float64)`. Dividing two alike quantities gives a `Float`.
+- **Scaling a quantity takes a float,** never an integer (`E0201`). `as Float` works up to 16 bits; for an `Int`, write `pulse * (count as Float64)`. Dividing two alike quantities gives a `Float`.
 - Different quantities don't add or compare (`E0203`). `lbf` converts as it's read, so `1000 N*s + 100 lbf*s` is right.
 - **Celsius is absolute.** You can't add, scale or average two of them directly; go through `TempDelta`, as above.
 - A product with no name in the table, such as `Newton * Meter`, is `E0190`. There's no area, energy, torque or user-declared unit: reorder the formula, or take floats out with `value_in`.

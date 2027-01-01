@@ -1,0 +1,16 @@
+//@ check-fail
+// A float doesn't become an integer with `as`. The help gives the checked
+// way for each target, since rounding saturates at `Int32`'s limits.
+
+fn small(x: Float32) -> Int16 { x as Int16 }
+
+fn plain(x: Float32) -> Int { x as Int }
+
+fn wide(x: Float64) -> Int64 { x as Int64 }
+
+fn unsigned(x: Float64) -> UInt32 { x as UInt32 }
+
+const LIMIT: UInt8 = 3.7 as UInt8
+
+// What the help says to write.
+fn checked(x: Float32) -> Result<Int16, RangeError> { Int16.try_from(x.round()) }

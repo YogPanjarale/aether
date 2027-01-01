@@ -1,0 +1,17 @@
+error[E0102]: a task's period must be at least 1 ns
+  --> tests/ui/types/task-durations.ae:13:22
+   |
+13 |     task often every 0 s {
+   |                      ^^^ too short
+
+error[E0102]: a task's `min_interval` must be at least 1 ns
+  --> tests/ui/types/task-durations.ae:16:39
+   |
+16 |     task reader on ch.rx min_interval NONE {
+   |                                       ^^^^ too short
+
+error[E0102]: a task's deadline must be at least 1 ns
+  --> tests/ui/types/task-durations.ae:20:34
+   |
+20 |     task late every 1 s deadline 0 ms {}
+   |                                  ^^^^ too short

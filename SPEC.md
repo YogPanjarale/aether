@@ -376,7 +376,8 @@ The only generic types in M1 are the built-in ones in the table above. User-writ
 - There are **no implicit numeric conversions**. `x + y` with `x: UInt8` and `y: UInt16` is `E0201`.
 - `as` converts between numeric types only when no value can be lost: widening integer to integer, and integer to float when the float holds every value exactly, so up to 24 bits into `Float32` and 53 into `Float64`.
   - The source's range type counts: a `Size range 0..=10` can be cast `as UInt8`.
-  - Float to int is not done with `as`. Use `x.round()`, `x.floor()` or `x.ceil()`, which return `Int`, saturating.
+  - Float to int is not done with `as`. Use `x.round()`, `x.floor()` or `x.ceil()`, which return `Int`, saturating: a value past `Int`'s limits becomes the limit, with no error. To check the range, round and then use `try_from`: `Int16.try_from(x.round())`. A saturated value fits `Int` and wider types, so for those, compare `x` with the limits first.
+    - From sitting 149, the `E0205` has a note that rounding saturates, and a help with the form for its target: `try_from` after rounding for an integer type that doesn't hold every `Int`, `x.round() as Int64` for `Int64`. In a constant, where methods can't be called, the help is to write the integer.
   - A `Char` converts to its code (from sitting 126) with `as`, into an integer type that holds every code up to `0x10FFFF`: `UInt32`, `Int32`, `UInt64`, `Int64` or `Size`. Narrower types and floats are `E0205`, with a help to go through `UInt32` and `try_from`.
 - Floats also have `x.abs()`, `x.sqrt()`, `x.sin()` and `x.cos()` (radians), each giving the same float type. They follow IEEE 754 where it defines the result (`sqrt` of a negative number is NaN); `sin` and `cos` may differ in the last bit between targets. In a web page they are the browser's `Math.sin` and `Math.cos`.
   - Other uses of `as` are `E0205`.
@@ -559,7 +560,7 @@ The clauses after the release may come in any order. `deadline`, `priority` and 
 ### 7.1 Board and tasks
 
 - **`board = SimSat.take()`** must be the first system item, given once, and `take()` is only valid there (`E0190` elsewhere). A `board` that isn't first, a second `board`, or `owns` using `board` in a system without one is `E0704`. `board` has the fields `adc1: Adc`, `uart1: Uart`, `uart2: Uart` and `pins: Gpio`.
-- **Constants in headers:** `every`, `deadline`, `min_interval` and `@wcet` take `Duration` constants. `priority` takes a constant `UInt8`; a higher number means a higher priority.
+- **Constants in headers:** `every`, `deadline`, `min_interval` and `@wcet` take `Duration` constants. The first three must be at least 1 ns (`E0102`). `priority` takes a constant `UInt8`; a higher number means a higher priority.
 - **Default deadline:** the period, or the `min_interval` for sporadic tasks. A deadline longer than the period is `E0605`.
 - **Default priorities:** if any task omits `priority`, the compiler assigns deadline-monotonic priorities to the tasks without one, below every explicit priority. Shorter deadlines get higher priorities, and ties go by declaration order.
 - **`owns x = expr`** runs once at system start, in task declaration order. `expr` is evaluated with `board` in scope. It usually moves a peripheral out of `board`, possibly through a method such as `into_output()`.
@@ -760,6 +761,8 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
   - An interfering task of equal priority is listed as `(same priority, N releases)`.
   - When the response time passes the period before settling, the note says "worst-case response time is more than T:", and the help asks to reduce execution times, since relaxing the deadline can't help.
 - **Tasks without `@wcet`** are not analysed by `check`. A task with any higher-priority unanalysed task is also unanalysed. `aether report schedule` fills them in with an estimate from the simulator (section 12.3), which never makes an error; otherwise they are listed as assumptions with `?` in place of numbers.
+  - **`W0606`** (from sitting 149): a system where some tasks have `@wcet` and others don't gets one warning from `check` and `build`, "the deadlines of system `S` are only partly checked: `a` and `b` have no `@wcet`", with a label "not analysed" at each of those tasks' names. A note names the tasks with `@wcet` that aren't analysed either, because a task without one can delay them. The exit code stays 0. A system with no `@wcet` at all gets no warning, and async tasks don't count. `tests/ui/m1/w0606-partly-checked.stderr` is the reference.
+- **A wrong `@wcet`:** the analysis takes each `@wcet` on trust. The simulator reports an activation that runs for longer than its task's (section 11.1), and so does `aether report schedule` (section 12.3).
 
 ## 11. Command line
 
@@ -771,7 +774,7 @@ Rⁿ⁺¹ = Cᵢ + Sᵢ + Σⱼ∈hp(i) ⌈Rⁿ / Tⱼ⌉ · (Cⱼ + Sⱼ)
 | `aether report memory <file.ae>` | Runs `check`, compiles the debug build in memory to measure stacks (section 10.1), then prints the memory report to stdout |
 | `aether report assumptions [<file.ae>]` | Check, then list what the program takes on trust: for now each `fs.Durable.by_policy` (E.15). Exit 0 |
 | `aether report size [<file.ae>]` | For a web page: builds the release module in a temporary directory and prints its download size and where the module's bytes go (D.9). Exit 1 with `E0507` after the report if it's over the budget; exit 2 for a program that isn't a web page |
-| `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. If a task has no `@wcet`, builds and runs the program to estimate it (section 12.3). For a Shrike-Lite program, times `aether monitor` saved from the board are used instead, when there are any, marked "measured on the board" |
+| `aether report schedule <file.ae>` | Runs `check`, then prints the schedule report to stdout. Runs the program on the simulator, to estimate tasks without `@wcet` and to compare the declared ones with a run (section 12.3). For a Shrike-Lite program, times `aether monitor` saved from the board are used instead, when there are any, marked "measured on the board" |
 | `aether build [--release] [--sim] [--out-dir <dir>] [--no-link] <file.ae>` | Runs `check`, compiles the program with the LLVM backend into `<dir>/<name>.o` (default `build/`), and links it with the runtime into the simulator program `<dir>/<name>`. From sitting 89, a native program (Appendix E.10) is linked into a Linux program instead, unless `--sim` asks for the simulator. `--no-link` stops at the object file. A program without a `system` has nothing to run, so linking it is an error. A program for the Shrike-Lite (Appendix B.2) is compiled for the RP2040 and linked into `<dir>/<name>.elf` and `<dir>/<name>.uf2` instead, and one for a web page (Appendix D) into `<dir>/<name>.wasm` and its loader `<dir>/<name>.js`. From sitting 98, a debug build carries debug information for a debugger, except for a web page (Appendix E.17) |
 | `aether build --target windows [--release] [--out-dir <dir>] <file.ae>` | From sitting 141: builds a native program (`@profile(native)`) for Windows, as `<dir>/<name>.exe`, from Linux or WSL. It links with lld's MinGW driver, the Windows runtime (`cargo build-windows`) and MinGW-w64's libraries, from a release or as DEVELOPING.md says (`AETHER_MINGW_DIR` overrides); from sitting 145, no Visual Studio is needed. Any other program is a usage error. The program behaves as on Linux, except that sockets aren't there yet (`net.tcp` calls fail with `Failed`), and it runs on one core. Releases wait on a high-resolution waitable timer; Ctrl-C, Ctrl-Break and closing the console stop it between steps, like SIGINT and SIGTERM on Linux (WINDOWS.md) |
 | `aether flash [--release] <file.ae>` | Builds a Shrike-Lite program like `build`, then copies the `.uf2` file to the board in USB boot mode (the `RPI-RP2` drive), waiting up to 2 minutes for it to appear. A board already running an Aether program is first restarted into boot mode over USB serial (opening its port at 1200 baud); otherwise hold BOOTSEL while plugging it in. A SimSat program is a usage error, and so is `aether sim` of a Shrike-Lite program |
@@ -794,13 +797,14 @@ This is the simulator as of the end of M1's runtime and demo rows.
 - **`--trace-file <path>`:** writes the run to `path` in the Chrome trace event format (JSON), which ui.perfetto.dev and chrome://tracing show as a timeline. Each task is a row, in the scheduler's order, with a bar for each stretch it ran; a last row, `ground`, has a mark for each packet received, and faults are marks on their task's row. Times are in microseconds.
 - **`--bridge <port>`:** runs in real time and sends each packet the ground side receives to WebSocket clients on `127.0.0.1:<port>` (D.8).
 - **`--link <port>`:** runs in real time and sends the same packets as bytes to TCP clients on `127.0.0.1:<port>`; what they send goes up the uplink (E.18).
-- **`--summary`:** ends the output with `[time] finished|stopped early · N deadline misses · N faults · N packets received · N writes refused as busy`, where `time` is when the run ended and `stopped early` means a fault or error stopped it. A count of 1 is singular (`1 fault`). Script results come after it.
-- **`--timing`:** at the end, whether the time ran out or the program stopped, one line per task in declaration order: `timing <system> <task> <activations> <longest>`. `system` is qualified (`main.Obc`), and `longest` is the most processor time a finished activation took, in nanoseconds: only the time it ran, including a restart after a fault, not time spent waiting or preempted. This is the interface `report schedule` reads; it isn't meant for people.
+- **`--summary`:** ends the output with `[time] finished|stopped early · N deadline misses · N faults · N packets received · N writes refused as busy`, where `time` is when the run ended and `stopped early` means a fault or error stopped it. A count of 1 is singular (`1 fault`). If any task ran for longer than its `@wcet`, the line also ends with ` · N tasks over their @wcet` (`1 task over its @wcet`). Script results come after it.
+- **`--timing`:** at the end, whether the time ran out or the program stopped, one line per task in declaration order: `timing <system> <task> <activations> <longest> <own>`. `system` is qualified (`main.Obc`), and `longest` is the most processor time a finished activation took, in nanoseconds: only the time it ran, including a restart after a fault, not time spent waiting or preempted. `own` (from sitting 149) is the same without the time spent blocked in `Adc.read`, which is what `@wcet` declares; the board's lines (Appendix B.2) don't have it. This is the interface `report schedule` reads; it isn't meant for people.
 - **Start:** each task's `owns`, then its `state`, in declaration order.
 - **Releases:** a periodic task is released at 0 and every period after. A task released by `on ch.rx` is released when the channel has a message and `min_interval` has passed since its last release, at most once per instant; a message sent at an instant can release it at that instant.
 - **Order:** released tasks run one at a time, highest priority first.
 - **Time:** an activation takes simulated time from a cost model, not a measurement of any processor. Each AIR block costs its statement count plus one, at 10 ns each (100 MHz), so debug and release builds take the same time. An `Adc.read` takes 50 us; other runtime operations take none. Start takes no time.
 - **Deadlines:** an activation still running at its deadline (its release plus the task's deadline, section 7.1) raises `TimingFault`: at its next loop iteration, or when it ends, if it ends later. The handler deals with it as with any fault, and it prints as `TimingFault`. A task released by a channel without `min_interval` has no deadline.
+- **A wrong `@wcet`** (from sitting 149): when an activation's own execution passes its task's `@wcet`, the simulator prints `[time] warning task: ran for D, longer than its @wcet(C)`, once per task, at the end of the first such activation or of the run. Own execution is time on the processor, without preemption and without blocking: the time in `Adc.read` is `Sᵢ` in section 10.2, not `Cᵢ`. It isn't a fault, and the exit code doesn't change. The times are the cost model's above, so silence isn't proof that a `@wcet` holds on the processor that will run the program.
 - **Preemption:** the start of each loop iteration, each `send` and `try_send`, and each `Adc.read` are preemption points. At one, if a task of higher priority has been released, it runs first, and the preempted task carries on afterwards. So a preemption happens at the first preemption point after the release. A periodic release that comes while the task's previous activation is still running is skipped.
 - **Output,** on stdout, one line each:
   - a log call: `[time] level task: message`;
@@ -978,6 +982,8 @@ Schedule report · system Two · profile realtime
 
 - The estimate, and every response and slack that depends on one (the task's own, or an interfering task's), is written with a leading `~`. A response that passes the period is written `> ~R`, with slack `< 0`.
 - A task that was never released in the run stays unanalysed.
+- **Declared `@wcet`s** (from sitting 149) are compared with the same run, so a program whose tasks all have `@wcet` is run too, unless it's native (a run reads and writes real files). On the simulator, `@wcet` is compared with the task's longest own execution (section 11.1). Times from a board include blocking, so they're compared with `@wcet` plus the task's blocking bound. For a board program without times from its board, nothing is compared, since the simulator's cost model isn't that processor's.
+  - If one was exceeded, the summary line says `N @wcet(s) exceeded, so the responses don't hold` instead of `all deadlines met`. The assumption row reads `@wcet(C) exceeded: D measured, the longest of N activations in 10 s`, and the section ends with a line that says where the times came from. The table still shows the declared figures, and the exit code is 0. `tests/ui/m1/report-schedule-exceeded.stdout` is the reference.
 - The summary line lists, joined by ` · `: `N deadline(s) missed by estimate`, `N task(s) not analysed`, or else `all deadlines met`; then `N execution time(s) estimated`.
 - The assumption row reads `no @wcet; ~C measured, the longest of N activations in 10 s`, and the section ends with `(~: from the simulator's cost model, not a bound; add @wcet for a proof)`.
 - An estimate never makes an error: `E0603` comes only from `@wcet`. If the program can't be built or run, a warning goes to stderr and the report is printed without estimates. `tests/ui/m1/report-schedule-estimates.stdout` is the reference.
@@ -1068,7 +1074,7 @@ From sitting 139. `aether fmt <file.ae|folder>...` lays files out in one style a
 | Area | Guide | M1 |
 | --- | --- | --- |
 | Index out of bounds | `E0801` unless provable | Runtime check raising `ContractFault` (section 5.5) |
-| Contracts (`requires`, `ensures`, `invariant`, `assume`) | Proven, checked or assumed | Not in M1 |
+| Contracts (`requires`, `ensures`, `invariant`, `assume`) | Proven, checked or assumed | Not in M1. `requires` and `ensures` on a function, and `assert` as a statement (from sitting 149), are `E0190`, with help to check the condition in the body and raise a fault, or to use a range type |
 | Closures, iterators, user generics, traits, `impl` | Yes | Not in M1. Use `for` loops. Generics, traits, closures and iterators came after M3 (Appendix F) |
 | `async` tasks, `await` | Yes | Not in M1. The demo's `downlink` is a low-priority periodic task |
 | `shared`, modes, `supervise` | Yes | Not in M1 (buffer goal). Per-task `on fault restart` or `ignore` only |
@@ -1097,7 +1103,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | --- | --- |
 | `E0001` | Not implemented yet. Internal; no longer emitted since `aether check` became complete in sitting 25 |
 | `E0101` | Syntax error: unexpected token, or a missing token |
-| `E0102` | Invalid literal: too large, a bad escape, an unknown unit, or an out-of-range discriminant or APID |
+| `E0102` | Invalid literal: too large, a bad escape, an unknown unit, or an out-of-range discriminant, APID or task duration |
 | `E0103` | Unterminated string or character literal |
 | `E0111` | Unresolved name |
 | `E0112` | Unresolved import or module |
@@ -1128,6 +1134,7 @@ New codes this spec adds. Except the internal `E0001`, they are listed in the gu
 | `E0506` | A value too big for its `Slot` (Appendix F.15) |
 | `E0604` | `rx.take()` outside a task released by that channel |
 | `E0605` | Deadline longer than the period |
+| `W0606` | A warning: some of a system's tasks have no `@wcet`, so its deadlines are only partly checked |
 | `E0703` | Malformed device declaration |
 | `E0704` | A system's `board` isn't its first item, is given twice, or is missing where `owns` takes a peripheral |
 | `E1202` | `extern "js"` or `@export(js)` in a program whose system isn't for a web page (M2, Appendix D.5) |

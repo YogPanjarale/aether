@@ -1,0 +1,18 @@
+//@ check-fail
+// Scaling a quantity takes a float; each help is a conversion the compiler
+// accepts for that integer's type.
+fn small(v: Volt, n: UInt8) -> Volt { v * n }
+
+fn int(v: Volt, n: Int) -> Volt { n * v }
+
+fn wide(v: Volt, n: Size) -> Volt { v / n }
+
+// A literal is a float where one is needed.
+fn literal(v: Volt) -> Volt { v * 2 }
+
+fn add(v: Volt, n: Int) -> Volt { v + n }
+
+fn right(v: Volt, a: UInt8, b: Int, c: Size) -> Volt? {
+    let Ok(n) = UInt32.try_from(c) else { return None }
+    Some(v * (a as Float) * (b as Float64) / (n as Float64) * 2.0 + (b as Float64) * 1.0 V)
+}

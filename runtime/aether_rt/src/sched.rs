@@ -17,7 +17,9 @@
 //! ([`overdue`]), or when it ends if it has no loop iteration left.
 //!
 //! Each task's time on the processor is measured, activation by
-//! activation; `--timing` prints the longest ([`print_timing`]).
+//! activation; `--timing` prints the longest ([`print_timing`]). Less the
+//! time spent blocked in an ADC read, it's what `@wcet` declares, and an
+//! activation that passes its task's `@wcet` is reported ([`Slot::measure`]).
 //!
 //! Async tasks (native programs, SPEC E.11) have a thread too. Their body
 //! is started at start, and each turn is one poll instead of an
@@ -101,11 +103,42 @@ struct Slot {
     released_at: i64,
     /// Time on the processor in the current activation so far.
     used: i64,
+    /// How much of `used` was spent blocked, in an ADC read.
+    blocked: i64,
     /// The longest activation so far, and how many have finished.
     longest: i64,
     activations: u64,
+    /// The longest own execution so far: an activation's time on the
+    /// processor less the time it was blocked, as `@wcet` declares it.
+    longest_own: i64,
+    /// An activation has run for longer than the task's `@wcet`.
+    over_wcet: bool,
     /// Where an async task is; `Done` for every other task.
     run: AsyncRun,
+}
+
+impl Slot {
+    /// Takes the current activation's own execution time into account, at
+    /// its end or the run's. The first to pass the task's `@wcet` is
+    /// reported: the schedule was proved with that figure.
+    fn measure(&mut self, t: i64) {
+        let task = unsafe { &*self.task };
+        let own = self.used - self.blocked;
+        self.longest_own = self.longest_own.max(own);
+        if self.over_wcet || task.wcet_ns <= 0 || own <= task.wcet_ns {
+            return;
+        }
+        self.over_wcet = true;
+        let mut line = Line::new();
+        let _ = line.write_str("[");
+        duration(&mut line, t);
+        let _ = write!(line, "] warning {}: ran for ", task.name.as_str());
+        duration(&mut line, own);
+        let _ = line.write_str(", longer than its @wcet(");
+        duration(&mut line, task.wcet_ns);
+        let _ = line.write_str(")");
+        emit(line.as_str());
+    }
 }
 
 /// Where an async task is.
@@ -263,6 +296,17 @@ pub fn preemption_point() {
     enter(task);
 }
 
+/// The running activation spent `ns` blocked. That's the task's blocking
+/// term in the schedule (SPEC 10.2), not part of its `@wcet`.
+pub fn blocked(ns: i64) {
+    let Some(sc) = (unsafe { (*SCHED.0.get()).as_mut() }) else {
+        return;
+    };
+    if let Some(i) = sc.running {
+        sc.slots[i].blocked += ns;
+    }
+}
+
 /// When the running activation's deadline is, if a task is running and has
 /// one.
 fn deadline() -> Option<i64> {
@@ -287,7 +331,8 @@ pub fn overdue() -> bool {
 }
 
 /// The summary line `aether sim` ends with:
-/// `[t] stopped|finished · N deadline misses · N faults · N packets received · N writes refused`.
+/// `[t] stopped|finished · N deadline misses · N faults · N packets received · N writes refused`,
+/// and ` · N tasks over their @wcet` if there are any.
 pub fn print_summary(stopped: bool) {
     let t = now();
     let s = unsafe { state() };
@@ -312,11 +357,20 @@ pub fn print_summary(stopped: bool) {
         plural(received, "packet received", "packets received"),
         plural(refused, "write refused as busy", "writes refused as busy"),
     );
+    let over = unsafe { (*SCHED.0.get()).as_ref() }
+        .map_or(0, |sc| sc.slots.iter().filter(|s| s.over_wcet).count() as u64);
+    if over > 0 {
+        let _ = write!(
+            line,
+            " · {}",
+            plural(over, "task over its @wcet", "tasks over their @wcet")
+        );
+    }
     emit(line.as_str());
 }
 
 /// Prints each task's measured time, one line each:
-/// `timing <system> <task> <activations> <longest in ns>`.
+/// `timing <system> <task> <activations> <longest in ns> <longest own in ns>`.
 pub fn print_timing() {
     let Some(sc) = (unsafe { (*SCHED.0.get()).as_ref() }) else {
         return;
@@ -331,11 +385,12 @@ pub fn print_timing() {
             let mut line = Line::new();
             let _ = write!(
                 line,
-                "timing {} {} {} {}",
+                "timing {} {} {} {} {}",
                 system.name.as_str(),
                 task.name.as_str(),
                 slot.activations,
-                slot.longest
+                slot.longest,
+                slot.longest_own
             );
             emit(line.as_str());
             k += 1;
@@ -364,8 +419,11 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
                 preempted: false,
                 released_at: 0,
                 used: 0,
+                blocked: 0,
                 longest: 0,
                 activations: 0,
+                longest_own: 0,
+                over_wcet: false,
                 run: AsyncRun::Done,
             });
         }
@@ -410,6 +468,11 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
         if t >= until_ns {
             // What arrived before the end.
             crate::board::deliver(until_ns - 1);
+            // Activations cut off by the end may have passed their
+            // `@wcet` already.
+            for slot in sched().slots.iter_mut().filter(|s| s.preempted) {
+                slot.measure(t);
+            }
             return Ok(());
         }
         crate::board::deliver(t);
@@ -503,9 +566,11 @@ pub unsafe fn run(program: *const Program, until_ns: i64) -> Result<(), Stopped>
         match report {
             Report::Preempted => slot.preempted = true,
             Report::Done(done) => {
+                slot.measure(end);
                 slot.longest = slot.longest.max(slot.used);
                 slot.activations += 1;
                 slot.used = 0;
+                slot.blocked = 0;
                 done?;
             }
         }

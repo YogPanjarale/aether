@@ -516,6 +516,18 @@ impl Eval<'_> {
         v.as_ns()
     }
 
+    /// A duration in a task's header that has to be longer than 0: a task
+    /// released every 0 s would run for ever at one instant.
+    fn positive(&mut self, file: FileId, e: &Expr, what: &str) -> Option<i64> {
+        let ns = self.duration(file, e)?;
+        if ns <= 0 {
+            let message = format!("a task's {what} must be at least 1 ns");
+            self.error(file, e.span, "E0102", message, "too short");
+            return None;
+        }
+        Some(ns)
+    }
+
     /// The durations in `uses ... block(t)` (SPEC 8.1).
     fn effects(&mut self, file: FileId, decl: &aether_syntax::ast::FnDecl) {
         for e in &decl.effects {
@@ -530,12 +542,14 @@ impl Eval<'_> {
     fn task(&mut self, file: FileId, task: &aether_syntax::ast::TaskDecl) {
         let mut c = TaskConsts::default();
         match &task.release {
-            Release::Every(e) => c.period_ns = self.duration(file, e),
-            Release::On { min_interval, .. } => c.min_interval_ns = self.duration(file, min_interval),
+            Release::Every(e) => c.period_ns = self.positive(file, e, "period"),
+            Release::On { min_interval, .. } => {
+                c.min_interval_ns = self.positive(file, min_interval, "`min_interval`");
+            }
             Release::Async => {}
         }
         if let Some(d) = &task.deadline {
-            c.deadline_ns = self.duration(file, d);
+            c.deadline_ns = self.positive(file, d, "deadline");
         }
         if let Some(p) = &task.priority {
             let t = Ty::Int(IntTy::U8);
@@ -1270,9 +1284,11 @@ impl Eval<'_> {
                 }
                 Some((Value::Float(x), target))
             }
-            (Value::Float(_), Ty::Int(_)) => {
-                lossy(self, Some("round with `x.round()`, `x.floor()` or `x.ceil()`"))
-            }
+            // The rounding methods aren't constant expressions.
+            (Value::Float(_), Ty::Int(_)) => lossy(
+                self,
+                Some("write the integer; a constant can't be rounded with `round()`"),
+            ),
             _ => lossy(self, None),
         }
     }

@@ -1,0 +1,11 @@
+warning[W0606]: the deadlines of system `Mixed` are only partly checked: `guidance` and `housekeeping` have no `@wcet`
+  --> tests/ui/m1/w0606-partly-checked.ae:10:10
+   |
+10 |     task guidance every 50 ms priority 3 {}
+   |          ^^^^^^^^ not analysed
+...
+15 |     task housekeeping every 1 s priority 1 {}
+   |          ------------ not analysed
+   |
+note: `telemetry` isn't analysed either: a task without `@wcet` can delay it
+help: give every task a `@wcet`; `aether report schedule` estimates the missing ones on the simulator

@@ -1,0 +1,12 @@
+Schedule report · system Wrong · profile realtime
+
+  task  prio  period  deadline  wcet  blocking  response  slack
+  fast  3     10 ms   10 ms     1 ms  0         1 ms      9 ms
+  slow  2     50 ms   50 ms     1 us  0         1.001 ms  48.999 ms
+
+  utilisation 10.0 % · 1 @wcet exceeded, so the responses don't hold
+
+  assumptions (2):
+    fast  @wcet(1 ms)                                                                    tests/ui/m1/report-schedule-exceeded.ae:8
+    slow  @wcet(1 us) exceeded: 5.5 ms measured, the longest of 200 activations in 10 s  tests/ui/m1/report-schedule-exceeded.ae:13
+  (exceeded: by the simulator's cost model; raise the @wcet, or make the task faster)

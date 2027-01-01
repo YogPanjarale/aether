@@ -1,0 +1,16 @@
+//@ check-pass
+// Two tasks have `@wcet` and two don't: one warning names the tasks that
+// weren't analysed, and `check` still passes.
+
+@profile(realtime)
+system Mixed {
+    @wcet(1 ms)
+    task control every 10 ms priority 4 {}
+
+    task guidance every 50 ms priority 3 {}
+
+    @wcet(2 ms)
+    task telemetry every 100 ms priority 2 {}
+
+    task housekeeping every 1 s priority 1 {}
+}

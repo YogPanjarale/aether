@@ -102,6 +102,8 @@ pub extern "C" fn aether_rt_peripheral(id: u32) -> i64 {
 pub unsafe extern "C" fn aether_rt_adc_read(_adc: i64, ch: u8, value: *mut u16) -> u8 {
     // A conversion takes 50 us, the bound `Adc.read` declares.
     crate::charge(ADC_CONVERSION_NS);
+    #[cfg(feature = "sim")]
+    crate::sched::blocked(ADC_CONVERSION_NS);
     let Some((now, level)) = scripted(ch, crate::now()) else {
         // `adc1 fail`: a timeout.
         #[cfg(feature = "sim")]

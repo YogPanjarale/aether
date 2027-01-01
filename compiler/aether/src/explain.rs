@@ -14,8 +14,9 @@ The message names what it expected and what it found.",
         "E0102",
         "Invalid literal",
         "A literal can't be used as written: an integer too large for any type, a
-bad escape in a string, an unknown unit, or an enum discriminant or packet
-APID out of range (APIDs have 11 bits, 0 to 0x7FF).",
+bad escape in a string, an unknown unit, an enum discriminant or packet
+APID out of range (APIDs have 11 bits, 0 to 0x7FF), or a task's period,
+`min_interval` or deadline below 1 ns.",
     ),
     (
         "E0103",
@@ -130,7 +131,18 @@ a value.",
         "Invalid `as` conversion",
         "`as` converts only where nothing can be lost or the meaning is clear.
 For a conversion that might not fit, use `T.try_from(x)`, which returns a
-`Result`, or `T.clamp(x)`.",
+`Result`, or `T.clamp(x)`.
+
+`try_from` takes integers, so round a float first:
+
+    match Int16.try_from(x.round()) {
+        .Ok(n) => ...
+        .Err(_) => ...                 // out of range
+    }
+
+`round()`, `floor()` and `ceil()` return `Int32`. They saturate: 1e30
+gives 2147483647, with no error. `Int16.try_from` refuses that value, but
+a type that holds it can't tell, so compare `x` with the limits first.",
     ),
     (
         "E0206",
@@ -486,6 +498,26 @@ ch.rx`), where a message is sure to be waiting. Elsewhere, use
 or one activation could still be running when the next is due.",
     ),
     (
+        "W0606",
+        "The schedule is only partly checked",
+        "A warning. Some of the system's tasks have `@wcet` and some don't.
+Response-time analysis needs the execution time of a task, and of every
+task of at least its priority, so the tasks the warning names could miss
+their deadlines without an error.
+
+Example:
+
+    @wcet(1 ms)
+    task fast every 10 ms priority 3 { ... }
+
+    task slow every 50 ms priority 2 { ... }     // warning: no `@wcet`
+
+Give each task a `@wcet`. `aether report schedule` estimates the missing
+ones by running the program on the simulator, which is a place to start,
+not a bound. A system with no `@wcet` at all isn't analysed, and gets no
+warning.",
+    ),
+    (
         "E0702",
         "Peripheral already owned",
         "Each peripheral belongs to one task, so that no two tasks can drive the
@@ -674,7 +706,7 @@ mod tests {
                         stack.push(p);
                     } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("explain.rs") {
                         let text = std::fs::read_to_string(&p).unwrap();
-                        for (i, _) in text.match_indices("\"E0") {
+                        for (i, _) in text.match_indices("\"E0").chain(text.match_indices("\"W0")) {
                             let code = &text[i + 1..i + 6];
                             if code.chars().skip(1).all(|c| c.is_ascii_digit())
                                 && code != "E0001"
@@ -693,7 +725,8 @@ mod tests {
 
     #[test]
     fn explanations_are_sorted_and_wrapped() {
-        let codes: Vec<&str> = CODES.iter().map(|c| c.0).collect();
+        // By number: `W0606` comes after `E0605`.
+        let codes: Vec<&str> = CODES.iter().map(|c| &c.0[1..]).collect();
         let mut sorted = codes.clone();
         sorted.sort();
         assert_eq!(codes, sorted);

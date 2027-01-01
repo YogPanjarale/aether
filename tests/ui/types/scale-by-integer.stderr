@@ -1,0 +1,39 @@
+error[E0201]: a quantity can only be scaled by a float, found `UInt8`
+ --> tests/ui/types/scale-by-integer.ae:4:41
+  |
+4 | fn small(v: Volt, n: UInt8) -> Volt { v * n }
+  |                                       - `Volt`
+  |                                         ^
+  |                                           - `UInt8`
+  |
+help: convert it with `as Float`
+
+error[E0201]: a quantity can only be scaled by a float, found `Int32`
+ --> tests/ui/types/scale-by-integer.ae:6:37
+  |
+6 | fn int(v: Volt, n: Int) -> Volt { n * v }
+  |                                   - `Int32`
+  |                                     ^
+  |                                       - `Volt`
+  |
+help: convert it with `as Float64`
+
+error[E0201]: a quantity can only be scaled by a float, found `Size`
+ --> tests/ui/types/scale-by-integer.ae:8:39
+  |
+8 | fn wide(v: Volt, n: Size) -> Volt { v / n }
+  |                                     - `Volt`
+  |                                       ^
+  |                                         - `Size`
+  |
+help: `Float64` doesn't hold every `Size`: narrow it first, with `UInt32.try_from` or `Int32.try_from`, then convert it with `as Float64`
+
+error[E0203]: cannot add `Volt` and `Int32`
+  --> tests/ui/types/scale-by-integer.ae:13:37
+   |
+13 | fn add(v: Volt, n: Int) -> Volt { v + n }
+   |                                   - `Volt`
+   |                                     ^
+   |                                       - `Int32`
+   |
+note: `Int32` has no unit; to make a `Volt` from it, scale a float: `(n as Float64) * 1.0 V`

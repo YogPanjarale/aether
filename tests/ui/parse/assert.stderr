@@ -1,0 +1,15 @@
+error[E0190]: `requires` contracts are not supported yet
+ --> tests/ui/parse/assert.ae:5:28
+  |
+5 | fn half(x: Int32) -> Int32 requires x >= 0 { x / 2 }
+  |                            ^^^^^^^^ contract
+  |
+help: check the condition in the body and raise a fault, `if x < 0 { raise BadInput.Negative }`, where `BadInput` is your own `@fault` enum; or give the value a range type, such as `Int32 range 0..=100`
+
+error[E0190]: `assert` is not supported yet
+ --> tests/ui/parse/assert.ae:8:5
+  |
+8 |     assert x >= 0, "not for negative numbers"
+  |     ^^^^^^ checks at run time
+  |
+help: check the condition in the body and raise a fault, `if x < 0 { raise BadInput.Negative }`, where `BadInput` is your own `@fault` enum; or give the value a range type, such as `Int32 range 0..=100`

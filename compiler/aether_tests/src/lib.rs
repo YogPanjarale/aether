@@ -543,7 +543,7 @@ fn run_in_jit(config: &Config, rel: &str, d: &Directives) -> Result<std::process
 fn is_summary(line: &str) -> bool {
     line.starts_with('[')
         && (line.contains("] finished · ") || line.contains("] stopped early · "))
-        && line.trim_end().ends_with("refused as busy")
+        && (line.trim_end().ends_with("refused as busy") || line.trim_end().ends_with(" @wcet"))
 }
 
 /// A test's `//@ script:` file, next to the test.
@@ -637,6 +637,9 @@ mod tests {
         ));
         assert!(is_summary(
             "[250 ms] stopped early · 1 deadline miss · 1 fault · 1 packet received · 1 write refused as busy"
+        ));
+        assert!(is_summary(
+            "[1 s] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy · 1 task over its @wcet\n"
         ));
         assert!(!is_summary("[1 s] info main: finished · done\n"));
         assert!(!is_summary("expect line 3: met\n"));

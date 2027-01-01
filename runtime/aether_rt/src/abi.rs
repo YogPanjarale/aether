@@ -167,4 +167,7 @@ pub struct Task {
     /// 1 for `@executor(...)`: the task runs on every core, each with its
     /// own state (SPEC E.20).
     pub every_core: u8,
+    /// The declared `@wcet`, or 0 without one. Only the simulator reads
+    /// it, to say when an activation ran for longer (SPEC 11.1).
+    pub wcet_ns: i64,
 }

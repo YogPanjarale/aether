@@ -4,12 +4,25 @@ use common::{errors, ok};
 use aether_resolve::{MemoryFs, check};
 use aether_syntax::SourceFile;
 
+fn timings(measured: &[(String, String, u64, i64)], own: bool) -> Vec<aether_analysis::Timing> {
+    measured
+        .iter()
+        .map(|(system, task, activations, longest)| aether_analysis::Timing {
+            system: system.clone(),
+            task: task.clone(),
+            activations: *activations,
+            longest: *longest,
+            own: own.then_some(*longest),
+        })
+        .collect()
+}
+
 fn report(src: &str) -> String {
     measured_report(src, None)
 }
 
 /// The report with the simulator's measurements:
-/// `(system, task, activations, longest in ns)`.
+/// `(system, task, activations, longest in ns)`, with no blocking in them.
 fn measured_report(src: &str, measured: Option<&[(String, String, u64, i64)]>) -> String {
     let (program, res, diags) = check(SourceFile::new("main.ae", src), &MemoryFs::default());
     assert!(diags.is_empty(), "{diags:#?}");
@@ -20,7 +33,10 @@ fn measured_report(src: &str, measured: Option<&[(String, String, u64, i64)]>) -
         &program,
         &res,
         &types,
-        measured.map(|m| (m, aether_analysis::Measured::Simulator)),
+        measured
+            .map(|m| timings(m, true))
+            .as_ref()
+            .map(|m| (m.as_slice(), aether_analysis::Measured::Simulator)),
     )
 }
 
@@ -35,7 +51,7 @@ fn board_report(src: &str, measured: &[(String, String, u64, i64)]) -> String {
         &program,
         &res,
         &types,
-        Some((measured, aether_analysis::Measured::Board)),
+        Some((&timings(measured, false), aether_analysis::Measured::Board)),
     )
 }
 
@@ -172,4 +188,71 @@ fn estimates_fill_in_missing_wcets_but_never_make_errors() {
         "{out}"
     );
     assert!(out.contains("not a bound"), "{out}");
+}
+
+/// The warnings for a program without errors, as text.
+fn warnings(src: &str) -> Vec<String> {
+    let (program, res, diags) = check(SourceFile::new("main.ae", src), &MemoryFs::default());
+    assert!(diags.is_empty(), "{diags:#?}");
+    let res = res.unwrap();
+    let (types, errors) = aether_types::analyse(&program, &res);
+    assert!(errors.is_empty(), "{errors:#?}");
+    assert_eq!(aether_analysis::check(&program, &res, &types), []);
+    aether_analysis::warnings(&program, &res, &types)
+        .iter()
+        .map(|d| d.render(Some(src)))
+        .collect()
+}
+
+#[test]
+fn a_system_with_some_wcets_warns_about_the_rest() {
+    // None, or all of them: nothing to say.
+    assert!(warnings(&sys("task a every 10 ms {}\ntask b every 20 ms {}")).is_empty());
+    assert!(warnings(&sys("@wcet(1 ms)\ntask a every 10 ms {}")).is_empty());
+    // `c` can't be analysed either, since `b` can delay it; `a` can be.
+    let w = warnings(&sys(
+        "@wcet(1 ms)\ntask a every 10 ms priority 3 {}\ntask b every 20 ms priority 2 {}\n@wcet(1 ms)\ntask c every 30 ms priority 1 {}\ntask d every 40 ms priority 1 {}",
+    ));
+    assert_eq!(w.len(), 1);
+    assert!(
+        w[0].starts_with(
+            "warning[W0606]: the deadlines of system `X` are only partly checked: `b` and `d` have no `@wcet`\n"
+        ),
+        "{}",
+        w[0]
+    );
+    assert!(
+        w[0].contains("note: `c` isn't analysed either: a task without `@wcet` can delay it"),
+        "{}",
+        w[0]
+    );
+}
+
+#[test]
+fn a_wcet_the_measurements_pass_is_reported() {
+    let src =
+        sys("@wcet(1 ms)\ntask a every 10 ms priority 3 {}\n@wcet(2 ms)\ntask b every 20 ms priority 2 {}");
+    let at = |a: i64| {
+        [
+            ("main.X".to_string(), "a".to_string(), 1000, a),
+            ("main.X".to_string(), "b".to_string(), 500, 2_000_000),
+        ]
+    };
+    // As long as declared is fine.
+    let fine = measured_report(&src, Some(&at(1_000_000)));
+    assert_eq!(fine, report(&src));
+    let r = measured_report(&src, Some(&at(1_500_000)));
+    assert!(
+        r.contains(" · 1 @wcet exceeded, so the responses don't hold\n") && !r.contains("all deadlines met"),
+        "{r}"
+    );
+    assert!(
+        r.contains("@wcet(1 ms) exceeded: 1.5 ms measured, the longest of 1000 activations in 10 s"),
+        "{r}"
+    );
+    let r = board_report(&src, &at(1_500_000));
+    assert!(
+        r.contains("@wcet(1 ms) exceeded: 1.5 ms measured on the board, the longest of 1000 activations "),
+        "{r}"
+    );
 }

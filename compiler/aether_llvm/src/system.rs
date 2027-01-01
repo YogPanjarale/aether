@@ -211,6 +211,7 @@ impl<'ctx> Codegen<'ctx, '_> {
             i8t,
             p,
             i8t,
+            i64t,
         ])
     }
 
@@ -525,6 +526,7 @@ impl<'ctx> Codegen<'ctx, '_> {
                     self.i8(on_fault),
                     poll,
                     self.i8(u64::from(task.every_core)),
+                    self.i64(task.wcet_ns.unwrap_or(0) as u64),
                 ]));
             }
             let g = self.module.add_global(

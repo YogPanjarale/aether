@@ -1,0 +1,10 @@
+//@ check-fail
+// Contracts and `assert` are in the guide and not in the compiler. The help
+// says what does the same today, as in `tests/ui/run/check-by-hand.ae`.
+
+fn half(x: Int32) -> Int32 requires x >= 0 { x / 2 }
+
+fn third(x: Int32) -> Int32 {
+    assert x >= 0, "not for negative numbers"
+    x / 3
+}

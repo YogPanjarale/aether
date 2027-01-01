@@ -420,7 +420,7 @@ help: give the pin to one task, and send that task commands through a channel
     #[test]
     fn several_diagnostics_are_separated_by_a_blank_line() {
         let a = Diagnostic::error("a");
-        let b = Diagnostic::warning("b").with_code("W0605");
-        assert_eq!(render_all(&[a, b], None), "error: a\n\nwarning[W0605]: b\n");
+        let b = Diagnostic::warning("b").with_code("W0606");
+        assert_eq!(render_all(&[a, b], None), "error: a\n\nwarning[W0606]: b\n");
     }
 }

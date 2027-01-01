@@ -1,0 +1,35 @@
+//@ run-pass
+//@ run-for: 15ms
+// What the help for `requires` and `assert` says to write instead: a check
+// that raises the program's own fault, or a range type. And the help for a
+// float converted with `as`: round, then `try_from`.
+
+@fault
+enum BadInput { Negative }
+
+fn half(x: Int32) -> Int32 uses raise(BadInput) {
+    if x < 0 { raise BadInput.Negative }
+    x / 2
+}
+
+fn percent(x: Int32 range 0..=100) -> Int32 { x }
+
+fn to_int16(x: Float64) -> Result<Int16, RangeError> { Int16.try_from(x.round()) }
+
+@profile(realtime)
+system Checks {
+    task t every 10 ms
+        state n: Int32 = 8
+        on fault ignore
+    {
+        let near = to_int16(1234.5)
+        let far = to_int16(1000000000000.0)
+        let p = percent(50)
+        log.info("{p} {near:?} {far:?}")
+        n -= 9
+        let before = half(n + 9)
+        log.info("half of 8: {before}")
+        let after = half(n)
+        log.info("not reached: {after}")
+    }
+}

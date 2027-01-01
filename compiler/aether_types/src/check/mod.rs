@@ -3249,11 +3249,10 @@ impl Cx<'_> {
                     lossy(self, None);
                 }
             }
-            Ty::Int(_) if matches!(s, Ty::Float(_) | Ty::Var(_, VarKind::Float)) => {
-                lossy(
-                    self,
-                    Some("round with `x.round()`, `x.floor()` or `x.ceil()`".into()),
-                );
+            Ty::Int(t) if matches!(s, Ty::Float(_) | Ty::Var(_, VarKind::Float)) => {
+                lossy(self, Some(ops::rounding_help(*t)));
+                let last = self.diags.len() - 1;
+                self.add(last, |d| d.note(ops::ROUNDING_SATURATES));
             }
             _ => lossy(self, None),
         }

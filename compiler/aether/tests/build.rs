@@ -251,6 +251,37 @@ fn the_ground_commands_the_demo_satellite() {
 
 /// A bad option for `sim` is a usage error.
 #[test]
+fn a_wcet_that_is_too_short_is_reported() {
+    // Reported, and no fault: the run finishes and exits with 0. The ADC
+    // read's 50 us are blocking, so they count in the longest activation
+    // and not in the last number, which `@wcet` is compared with.
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_aether"));
+    cmd.args([
+        "sim",
+        "--for",
+        "60ms",
+        "--timing",
+        "tests/ui/run/wcet-exceeded.ae",
+    ])
+    .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    if let Some(rt) = aether_tests::build_runtime() {
+        cmd.env("AETHER_RT_LIB", rt);
+    }
+    let r = cmd.output().unwrap();
+    let out = String::from_utf8_lossy(&r.stdout);
+    assert_eq!(r.status.code(), Some(0), "{out}");
+    assert_eq!(out.matches("] warning slow: ran for ").count(), 1, "{out}");
+    assert!(
+        out.contains("[60 ms] finished · 0 deadline misses · 0 faults · 0 packets received · 0 writes refused as busy · 2 tasks over their @wcet\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("timing wcet-exceeded.Over reader 3 50050 50\n"),
+        "{out}"
+    );
+}
+
+#[test]
 fn aether_sim_rejects_unknown_options() {
     let r = Command::new(env!("CARGO_BIN_EXE_aether"))
         .args(["sim", "--fast", "main.ae"])
@@ -1611,7 +1642,31 @@ fn the_batcher_runs_and_stops_on_sigint() {
         .output()
         .unwrap();
     assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
-    let mut child = Command::new(dir.join("main"))
+    // `sample` has a real 10 ms deadline and no `on fault`. On a loaded
+    // machine Linux can wake it too late, and the program rightly stops with
+    // a `TimingFault`. That isn't what this tests, so only then, run it
+    // again.
+    let (mut text, mut status) = interrupt_after_two_batches(&dir.join("main"));
+    for _ in 0..4 {
+        if !text.contains("fault sample: TimingFault, no handler; stopping") {
+            break;
+        }
+        (text, status) = interrupt_after_two_batches(&dir.join("main"));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    let messages: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
+        .collect();
+    assert_eq!(status.code(), Some(130), "{text}");
+    assert_eq!(&messages[..2], batches, "{text}");
+    assert_eq!(messages.last(), Some(&"stopped by SIGINT"), "{text}");
+}
+
+/// Runs the batcher, sends it SIGINT once it has printed two batches, and
+/// gives what it printed and how it ended.
+fn interrupt_after_two_batches(program: &std::path::Path) -> (String, std::process::ExitStatus) {
+    let mut child = Command::new(program)
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
@@ -1631,15 +1686,7 @@ fn the_batcher_runs_and_stops_on_sigint() {
         .unwrap();
     assert!(kill.success());
     std::io::Read::read_to_string(&mut reader, &mut text).unwrap();
-    let status = child.wait().unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-    let messages: Vec<&str> = text
-        .lines()
-        .filter_map(|l| l.split_once("] ").map(|(_, m)| m))
-        .collect();
-    assert_eq!(status.code(), Some(130), "{text}");
-    assert_eq!(&messages[..2], batches, "{text}");
-    assert_eq!(messages.last(), Some(&"stopped by SIGINT"), "{text}");
+    (text, child.wait().unwrap())
 }
 
 /// `net.tcp` on Linux (SPEC E.12): `tests/ui/native/tcp.ae` listens on a

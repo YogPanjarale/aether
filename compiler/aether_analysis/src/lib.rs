@@ -76,15 +76,26 @@ pub fn stack_check(
         .collect()
 }
 
+/// A task's measured time, from a `timing` line (SPEC 11.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Timing {
+    /// The system, which may be qualified (`main.Obc`).
+    pub system: String,
+    pub task: String,
+    /// Activations finished.
+    pub activations: u64,
+    /// The longest one's time on the processor, in nanoseconds.
+    pub longest: i64,
+    /// The same without the time spent blocked, which is what `@wcet`
+    /// declares. The simulator gives it; the board doesn't.
+    pub own: Option<i64>,
+}
+
 /// `aether report schedule`: one report per system, separated by blank
 /// lines (SPEC 12.3). Only meaningful when `check` found no errors.
-/// A task's measured time: `(system, task, activations, longest in ns)`.
-pub type Timing = (String, String, u64, i64);
-
-/// The schedule report. `measured` is measured times as `(system, task,
-/// activations, longest in ns)`, from the simulator's `--timing` or from
-/// the board, if there are any: tasks without `@wcet` use them as an
-/// estimate.
+/// `measured` is the times from the simulator's `--timing` or from the
+/// board, if there are any: tasks without `@wcet` use them as an estimate,
+/// and a declared `@wcet` is compared with them.
 pub fn schedule_report(
     program: &Program,
     res: &Resolution,
@@ -96,6 +107,12 @@ pub fn schedule_report(
         Some((m, on)) => s.with_estimates(m, on).report(program),
         None => s.report(program),
     }
+}
+
+/// Warnings for a program [`check`] found no errors in: what wasn't
+/// checked, where the author may think it was.
+pub fn warnings(program: &Program, res: &Resolution, types: &Types) -> Vec<Diagnostic> {
+    schedule::analyse(program, res, types).warnings(program)
 }
 
 pub use assumptions::assumptions_report;

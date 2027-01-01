@@ -1,0 +1,5 @@
+[50.21 us] info slow: run 1: 0
+[25.55 ms] info slow: run 2: 1249975000
+[25.55 ms] warning slow: ran for 5.5 ms, longer than its @wcet(1 us)
+[45.55 ms] info slow: run 3: 1249975000
+[60 ms] warning cut: ran for 48.849 ms, longer than its @wcet(2 ms)

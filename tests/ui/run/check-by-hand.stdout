@@ -1,0 +1,5 @@
+[150 ns] info t: 50 Ok(1235) Err(OutOfRange)
+[300 ns] info t: half of 8: 4
+[350 ns] fault t: BadInput.Negative, ignored
+[10 ms] info t: 50 Ok(1235) Err(OutOfRange)
+[10 ms] fault t: BadInput.Negative, ignored

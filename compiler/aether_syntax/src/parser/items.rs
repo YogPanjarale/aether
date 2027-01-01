@@ -1068,7 +1068,7 @@ impl<'a> Parser<'a> {
                     format!("`{}` contracts are not supported yet", kw.as_str()),
                     span,
                     "contract",
-                    Some("contracts are planned for a later version; use `assert` in the body"),
+                    Some(super::CHECK_BY_HAND),
                 );
                 while !matches!(p.peek(), T::LBrace | T::Eof) {
                     p.bump();

@@ -291,6 +291,17 @@ fn error_messages() {
             "fn f() requires x > 0 { }",
             &["error[E0190]: `requires` contracts are not supported yet"],
         ),
+        (
+            "fn f(x: Int32) { assert x > 0 }",
+            &["error[E0190]: `assert` is not supported yet"],
+        ),
+        (
+            "fn f(x: Int32) {\n assert(x > 0, \"positive\")\n assert x < 9, \"small\"\n}",
+            &[
+                "error[E0190]: `assert` is not supported yet",
+                "error[E0190]: `assert` is not supported yet",
+            ],
+        ),
         ("import a.*", &["error[E0190]: `*` imports are not supported"]),
         (
             "task t every 1 s { }",
