@@ -1,0 +1,109 @@
+# Tests the compiler and the runtime: formatting, clippy and every test, on
+# pull requests and on pushes to main that touch them, or by hand from the
+# Actions tab. A newer push to the same branch cancels an older run.
+#
+# LLVM 23 comes from apt.llvm.org, as in release.yml, with lld's programs
+# (`ld.lld`, `wasm-ld`) instead of its libraries. DEVELOPING.md lists what
+# the tests need, and which of them skip themselves here.
+name: Test
+
+on:
+  pull_request:
+    paths: &paths
+      - "compiler/**"
+      - "runtime/**"
+      - "tests/**"
+      - "examples/**"
+      - "course/examples/**"
+      # Tests compare the editor's grammar and snippets with the compiler.
+      - "editors/vscode/**"
+      - "Cargo.*"
+      - ".cargo/**"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - ".github/workflows/test.yml"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      - run: cargo fmt --all -- --check
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LLVM: /usr/lib/llvm-23
+      LLVM_SYS_231_PREFIX: /usr/lib/llvm-23
+      # Each test program holds a static copy of LLVM: less debug
+      # information keeps the build inside the runner's disk and memory.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 23 and lld (apt.llvm.org)
+        id: llvm
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm-23.list
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            llvm-23 llvm-23-dev lld-23 libpolly-23-dev \
+            libzstd-dev zlib1g-dev libffi-dev libxml2-dev libedit-dev libcurl4-openssl-dev
+          # For `llvm-config`, `ld.lld` and `wasm-ld`.
+          echo "$LLVM/bin" >> "$GITHUB_PATH"
+          echo "version=$("$LLVM/bin/llvm-config" --version)" >> "$GITHUB_OUTPUT"
+          "$LLVM/bin/ld.lld" --version
+
+      # The tests run WebAssembly programs with Node.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: llvm-${{ steps.llvm.outputs.version }}
+
+      # Everything in Cargo.lock: the tests build the runtimes with
+      # `cargo build --offline` (compiler/aether_tests).
+      - run: cargo fetch --locked
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      # The simulator's runtime has to be next to the compiler before the
+      # tests start. They build the others (the board's, the browser's and
+      # Linux's) themselves, in target/ui-runtime.
+      - name: Build the compiler and the simulator's runtime
+        run: cargo build --workspace --locked
+
+      - name: Test
+        run: cargo test --workspace --no-fail-fast --locked
+
+      - name: Disk space left
+        if: always()
+        run: df -h /

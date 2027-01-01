@@ -27,3 +27,7 @@ aether_tests.workspace = true
 [[test]]
 name = "ui"
 harness = false
+
+[[test]]
+name = "course"
+harness = false

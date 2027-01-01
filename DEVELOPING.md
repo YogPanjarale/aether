@@ -45,6 +45,7 @@ cargo test                               # unit tests, .ae UI tests (run-pass to
 cargo test --test ui                     # only the .ae tests
 cargo test --test ui -- check/           # .ae tests whose path contains "check/"
 BLESS=1 cargo test --test ui             # accept new compiler output as expected
+cargo test --test course                 # the course's recorded outputs (`-- 08/` for one chapter)
 cargo clippy --workspace --all-targets
 cargo fmt --all
 $CARGO_TARGET_DIR/debug/aether --version
@@ -90,6 +91,23 @@ Two optional modifiers:
 Modules that tests import go in an `auxiliary/` directory next to them (`import auxiliary.sensors`). The runner doesn't treat files there as tests.
 
 Expected output goes next to the test in `name.stderr` and `name.stdout`. A missing file means no output is expected. `BLESS=1` writes these files from the actual output, so check the diff before accepting it.
+
+## The course's recorded outputs
+
+`course/examples/**/*.out` hold the outputs the course prints: blocks of a `$ command` line, what it printed, and `(exit code N)` if that wasn't 0. `course/src/run_examples.py` records them, and `compiler/aether/tests/course.rs` checks them. It runs each recorded `aether check`, `explain`, `report`, `sim`, `new` and `fmt` command with bash in a temporary copy of the example's folder, several recordings at once, and compares the output. `BLESS=1 cargo test --test course` rewrites the blocks that differ, so review the diff.
+
+Commands that need Node or the network, that only build a program, that run or list a built one, or that print sizes (which depend on how the runtime was built) are skipped. The test lists them by reason, and fails if it checks fewer commands than `MIN_CHECKED`.
+
+## Tests on GitHub
+
+`.github/workflows/test.yml` runs `cargo fmt --check`, clippy (warnings are errors) and `cargo test --workspace` on pull requests and on pushes to main that touch the compiler, the runtime, the tests or the examples. It can also be run by hand from the Actions tab. What the tests need, there or on a new machine:
+
+- **LLVM 23 and lld:** `llvm-config`, `ld.lld` and `wasm-ld` on the `PATH`.
+- **The simulator's runtime next to the compiler:** run `cargo build` before `cargo test`. Without it, eight tests in `build.rs` fail, most of them with "can't find the runtime library". The tests build the other runtimes themselves, in `target/ui-runtime`.
+- **The crates already downloaded:** those builds are `--offline`, so run `cargo fetch` first on a new machine.
+- **Node 22 or later.** Without it, the web tests fail.
+
+The tests that need `gdb`, a headless Chromium or Windows (through WSL) say so and skip that part when it's missing.
 
 ## AIR
 

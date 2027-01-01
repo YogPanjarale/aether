@@ -45,7 +45,9 @@ const url = `http://127.0.0.1:${server.address().port}${page}`;
 
 // Port 0: the browser picks one and writes it to DevToolsActivePort.
 const profile = mkdtempSync(join(tmpdir(), "aether-browser-"));
-const chrome = spawn(browser, ["--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], {
+// `--headless` is for an ordinary Chrome; the headless shell always is.
+const flags = ["--headless", "--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${profile}`];
+const chrome = spawn(browser, [...flags, "about:blank"], {
   stdio: "ignore",
 });
 const done = (code) => {

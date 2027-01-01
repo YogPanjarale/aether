@@ -605,7 +605,7 @@ fn normalize(text: &str) -> String {
 }
 
 /// A simple line diff: good enough to read, not minimal.
-fn diff(expected: &str, actual: &str) -> String {
+pub fn diff(expected: &str, actual: &str) -> String {
     let (e, a): (Vec<_>, Vec<_>) = (expected.lines().collect(), actual.lines().collect());
     let mut out = String::new();
     for i in 0..e.len().max(a.len()) {
