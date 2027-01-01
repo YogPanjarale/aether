@@ -104,6 +104,14 @@ ws.addEventListener("message", (e) => {
 await send("Runtime.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
 await send("Page.navigate", { url });
+// The time to wait counts from when the page has loaded: on a loaded machine
+// that can take longer than `ms`, and `expression` needs the page's scripts.
+const loaded = `location.href === ${JSON.stringify(url)} && document.readyState === "complete"`;
+for (let i = 0; i < 300; i++) {
+  const state = await send("Runtime.evaluate", { expression: loaded, returnByValue: true });
+  if (state.result?.value === true) break;
+  await sleep(50);
+}
 await sleep(Number(ms));
 const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
 if (r.exceptionDetails) {
