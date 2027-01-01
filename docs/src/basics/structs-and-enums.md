@@ -1,6 +1,6 @@
 # Structs and enums
 
-:::planned Not in 0.0.1
+:::planned Partly available
 Tuple and unit structs, `@layout`, `invariant`, variants with named fields, and `@repr` on an enum whose variants carry data aren't built. Today struct fields always stay in the order they're declared.
 :::
 

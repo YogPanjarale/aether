@@ -3,7 +3,7 @@
 This chapter builds the program used in Aether's competition demonstration: a simulated satellite onboard computer that samples sensors, monitors its health, builds telemetry packets and sends them to the ground. It uses many of the features in this guide. At the end, we make six small mistakes and watch the compiler reject each one.
 
 :::planned Partly available
-The listings show the program as designed, and 0.0.1 doesn't compile them as they stand: `async` tasks, `shared`, `mode` and `supervise` aren't built for this profile, and nor are user-written drivers, `core.units`, `mean()` or a `Ring` of any size. `examples/obc` in the repository is the version that compiles. There, `downlink` is a periodic task, each task has its own `on fault` policy, and an `uplink` task takes commands from the ground (`SPEC.md`, Appendix C).
+The listings show the program as designed, and today's compiler doesn't compile them as they stand: `async` tasks, `shared`, `mode` and `supervise` aren't built for this profile, and nor are user-written drivers, `core.units`, `mean()` or a `Ring` of any size. `examples/obc` in the repository is the version that compiles. There, `downlink` is a periodic task, each task has its own `on fault` policy, and an `uplink` task takes commands from the ground (`SPEC.md`, Appendix C).
 
 From [Build and inspect](#build-and-inspect) on, the output is real, from `examples/obc`, so its line numbers are that program's.
 :::

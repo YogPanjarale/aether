@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aether"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "aether_air",
  "aether_analysis",
@@ -18,7 +18,7 @@ dependencies = [
 
 [[package]]
 name = "aether_air"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "aether_analysis",
  "aether_resolve",
@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "aether_analysis"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "aether_diag",
  "aether_resolve",
@@ -38,11 +38,11 @@ dependencies = [
 
 [[package]]
 name = "aether_diag"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "aether_llvm"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "aether_air",
  "aether_analysis",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "aether_resolve"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "aether_diag",
  "aether_syntax",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "aether_rt"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "cortex-m",
  "rp2040-boot2",
@@ -74,18 +74,18 @@ dependencies = [
 
 [[package]]
 name = "aether_syntax"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "aether_diag",
 ]
 
 [[package]]
 name = "aether_tests"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "aether_types"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "aether_diag",
  "aether_resolve",

@@ -3,12 +3,12 @@
 Aether ships as a single command-line tool, `aether`, in the spirit of `cargo`, `go` and `gleam`. It creates projects, builds them, runs the analyses, prints reports, runs tests and drives the simulator.
 
 :::planned Partly available
-Version 0.0.1 is released for Linux x86-64: one archive with the `aether` binary, its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. You can build without Rust or a C compiler. Native Linux programs come out as single static executables, and `--target windows` makes Windows programs without Visual Studio. Still planned: `aether target`, the language server, and the commands `test`, `serve`, `schema`, `interface`, `expand`, `bench` and `doc`. `aether report` covers `memory`, `schedule`, `assumptions` and, for web pages, `size`.
+Version 0.0.2 is released for Linux x86-64: one archive with the `aether` binary, its linker built in, and the runtimes for the simulator, Linux, Windows, web pages and the RP2040. You can build without Rust or a C compiler. Native Linux programs come out as single static executables, and `--target windows` makes Windows programs without Visual Studio. Still planned: `aether target`, the language server, and the commands `test`, `serve`, `schema`, `interface`, `expand`, `bench` and `doc`. `aether report` covers `memory`, `schedule`, `assumptions` and, for web pages, `size`.
 :::
 
 ## Installing
 
-One line installs the newest release in `~/.aether` and prints the line to add to `PATH` (it works once `dist/install.sh` is on the repository's `main` branch):
+One line installs the newest release in `~/.aether` and prints the line to add to `PATH`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/YogPanjarale/aether/main/dist/install.sh | sh
@@ -17,11 +17,11 @@ curl -fsSL https://raw.githubusercontent.com/YogPanjarale/aether/main/dist/insta
 It checks the archive's SHA-256, never runs `sudo` and never edits your shell's profile. Or download the archive from the [releases page](https://github.com/YogPanjarale/aether/releases), check it, unpack it and put its `bin/` on `PATH` by hand:
 
 ```sh
-curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
-curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz.sha256
-sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256
-mkdir -p ~/.local && tar -xJf aether-0.0.1-linux-x86_64.tar.xz -C ~/.local
-export PATH="$HOME/.local/aether-0.0.1-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.2/aether-0.0.2-linux-x86_64.tar.xz
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.2/aether-0.0.2-linux-x86_64.tar.xz.sha256
+sha256sum -c aether-0.0.2-linux-x86_64.tar.xz.sha256
+mkdir -p ~/.local && tar -xJf aether-0.0.2-linux-x86_64.tar.xz -C ~/.local
+export PATH="$HOME/.local/aether-0.0.2-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
 aether --version
 ```
 

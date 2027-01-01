@@ -2,7 +2,7 @@
 
 Message passing should be your first choice, but some data is naturally shared: a health summary every task updates, or a configuration table several tasks read. Aether allows shared state only through types that make concurrent access safe, and it checks how long each task holds them.
 
-:::planned Not in 0.0.1
+:::planned Not built yet
 Nothing on this page is built: not `shared`, atomics or `Versioned<T>`. Today, tasks pass values through [channels](channels.md).
 :::
 

@@ -2,7 +2,7 @@
 
 Aether is a systems programming language for machines that can't afford surprises, such as satellites, robots and flight controllers. It targets real-time embedded hardware first, then WebAssembly in the browser and native servers. Memory, timing, concurrency, hardware access and physical units are part of the type system, so the compiler checks the limits you declare. It either shows a program stays within them or points to exactly where it doesn't.
 
-**Status: version 0.0.1.** The three milestones in `PLAN.md` are done.
+**Status: version 0.0.2.** The three milestones in `PLAN.md` are done.
 
 - **Embedded:** programs run on a simulated satellite board (`aether sim`, with simulated timing, a ground link and scripted sensor inputs) and on the Shrike-Lite (RP2040) board (`aether flash`).
 - **Browser:** programs build for web pages, as WebAssembly with a JavaScript loader.
@@ -26,7 +26,7 @@ The 0.0.x list (closures, iterator chains, scoped threads, default methods, `Def
 
 ## Try it
 
-Download the compiler from the [releases page](https://github.com/YogPanjarale/aether/releases): one archive for Linux x86-64, tried on Ubuntu 24.04 and on WSL with it, that needs no Rust toolchain. On Windows, use WSL. The install script does it in one line (it works once `dist/install.sh` is on the `main` branch):
+Download the compiler from the [releases page](https://github.com/YogPanjarale/aether/releases): one archive for Linux x86-64, tried on Ubuntu 24.04 and on WSL with it, that needs no Rust toolchain. On Windows, use WSL. The install script does it in one line:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/YogPanjarale/aether/main/dist/install.sh | sh
@@ -35,11 +35,11 @@ curl -fsSL https://raw.githubusercontent.com/YogPanjarale/aether/main/dist/insta
 It checks the download, unpacks it in `~/.aether`, and prints the line to add to PATH. Or do the same by hand:
 
 ```sh
-curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
-curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz.sha256
-sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256
-mkdir -p ~/.local && tar -xJf aether-0.0.1-linux-x86_64.tar.xz -C ~/.local
-export PATH="$HOME/.local/aether-0.0.1-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.2/aether-0.0.2-linux-x86_64.tar.xz
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.2/aether-0.0.2-linux-x86_64.tar.xz.sha256
+sha256sum -c aether-0.0.2-linux-x86_64.tar.xz.sha256
+mkdir -p ~/.local && tar -xJf aether-0.0.2-linux-x86_64.tar.xz -C ~/.local
+export PATH="$HOME/.local/aether-0.0.2-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
 aether --version
 ```
 
@@ -62,7 +62,7 @@ mkdir -p your-project/.claude/skills
 cp -r aether/skills/aether your-project/.claude/skills/
 ```
 
-Or copy it into `~/.claude/skills/` to have it in every project. The agent also needs `aether` on `PATH`, so that it can check what it writes. `python3 skills/verify.py` checks the skill's programs, samples and quoted errors against the compiler. The skill covers the current source, which has a few units (`kg`, `N`, `Pa`) that release v0.0.1 doesn't.
+Or copy it into `~/.claude/skills/` to have it in every project. The agent also needs `aether` on `PATH`, so that it can check what it writes. `python3 skills/verify.py` checks the skill's programs, samples and quoted errors against the compiler. The skill covers the current source, which has a few units (`kg`, `N`, `Pa`) that release v0.0.1 didn't.
 
 ## Performance
 

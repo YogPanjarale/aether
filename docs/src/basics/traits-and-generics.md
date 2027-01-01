@@ -1,6 +1,6 @@
 # Traits and generics
 
-:::planned Not in 0.0.1
+:::planned Partly available
 Most of this page is built, trait objects and slots included. What isn't: a constant parameter as the capacity of a `Vec` and converting to `T` with `as` (both in `average`), quantities as `Numeric`, `Ord` for your own types, the `io` effect, and the traits `Encode`, `Decode` and `Drop`.
 :::
 

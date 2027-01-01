@@ -2,7 +2,7 @@
 
 Things go wrong in orbit: a sensor stops answering, a bit flips, a deadline is missed. Aether's approach comes from Erlang: let the failing part fail cleanly and let a supervisor decide how to recover. Aether makes that model static: the compiler knows every declared fault a task can raise, and each must have a recovery policy.
 
-:::planned Not in 0.0.1
+:::planned Partly available
 Declaring faults, `raise`, `or_raise`, and `on fault restart` or `on fault ignore` on each task are built. `supervise`, restart limits, `escalate`, `enter`, `reset` and modes aren't. `restart` resets a task's `state`, not its peripherals, and a program can read only the number of faults recorded, `fault_log.count()`.
 :::
 

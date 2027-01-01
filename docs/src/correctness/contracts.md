@@ -1,7 +1,7 @@
 # Range types and contracts
 
 :::planned Contracts aren't built
-Only the first section, integer range types, is in version 0.0.1. **No contract is proven or checked**: `requires` and `ensures` are `E0190`, `invariant`, `assume` and `assert` are syntax errors, and there is no `aether report contracts`. The rest of this page is a design. See [what Aether checks](limits.md).
+Only the first section, integer range types, is in today's compiler. **No contract is proven or checked**: `requires` and `ensures` are `E0190`, `invariant`, `assume` and `assert` are syntax errors, and there is no `aether report contracts`. The rest of this page is a design. See [what Aether checks](limits.md).
 :::
 
 Types tell the compiler what kind of value something is. Contracts tell it what values are allowed. Aether combines both ideas from Ada and SPARK: **range types** that restrict a numeric type, and **contracts** that state what a function requires and guarantees.

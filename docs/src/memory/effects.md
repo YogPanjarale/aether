@@ -3,7 +3,7 @@
 An **effect** is something a function does besides compute its result. Aether tracks effects in function signatures so that you, a reviewer and the compiler can see at a glance what a function may do.
 
 :::planned Partly built
-Version 0.0.1 tracks `hw`, `block`, `alloc` and `raise`. `await` can be written on an `async fn`, but isn't required. `io` is accepted only on `extern "js"` functions, and `net`, `irq` and effect polymorphism aren't built, so file and socket calls don't show up as `io` or `net`. Taking a pool slot isn't tracked as `alloc` either, and logging and reading the clock have no effect. Interrupt handlers, `const fn`, operator traits, contracts and the `bare-metal` profile, listed below as contexts, aren't built (`SPEC.md` 8.1 and 8.2).
+Today's compiler tracks `hw`, `block`, `alloc` and `raise`. `await` can be written on an `async fn`, but isn't required. `io` is accepted only on `extern "js"` functions, and `net`, `irq` and effect polymorphism aren't built, so file and socket calls don't show up as `io` or `net`. Taking a pool slot isn't tracked as `alloc` either, and logging and reading the clock have no effect. Interrupt handlers, `const fn`, operator traits, contracts and the `bare-metal` profile, listed below as contexts, aren't built (`SPEC.md` 8.1 and 8.2).
 :::
 
 | Effect | Meaning |
@@ -83,7 +83,7 @@ let sample = adc.read(0)      // on the SimSat board: uses hw, block(50 us)
 
 ## Effect polymorphism
 
-*Planned: `uses X` isn't in 0.0.1.* Generic functions will be generic over effects, so that a higher-order function has exactly the effects of the closure it is given:
+*Planned: `uses X` isn't in today's compiler.* Generic functions will be generic over effects, so that a higher-order function has exactly the effects of the closure it is given:
 
 ```aether
 fn retry<T, E, uses X>(times: UInt8, f: fn() -> Result<T, E> uses X) -> Result<T, E> uses X {

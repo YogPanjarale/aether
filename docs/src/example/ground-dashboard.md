@@ -3,7 +3,7 @@
 The [onboard computer](onboard-computer.md) produces housekeeping telemetry. This example builds the other end: a web page that shows live housekeeping for every satellite in a fleet and can send a satellite to safe mode. It runs in the browser as WebAssembly, receives telemetry over MQTT, and decodes the same `Housekeeping` packet the flight software encodes, from the same source file.
 
 :::planned Not built yet
-This page shows the design: MQTT, typed topics, `select`, `#html`, `Map`, enum variants with named fields and `[log] max_level` aren't in 0.0.1, and the outputs are illustrative. A smaller dashboard is built, in `examples/web/dashboard`. It takes packets from the simulator over a WebSocket, decodes them with the satellite's own `Housekeeping` packet, shows them with `web.dom` and sends mode commands back (`SPEC.md` D.8).
+This page shows the design: MQTT, typed topics, `select`, `#html`, `Map`, enum variants with named fields and `[log] max_level` aren't in today's compiler, and the outputs are illustrative. A smaller dashboard is built, in `examples/web/dashboard`. It takes packets from the simulator over a WebSocket, decodes them with the satellite's own `Housekeeping` packet, shows them with `web.dom` and sends mode commands back (`SPEC.md` D.8).
 :::
 
 ## The design

@@ -3,7 +3,7 @@
 A fixed-capacity collection carries its capacity in its type. A `Vec<Reading, 64>` holds at most 64 readings and occupies the same amount of memory whether it holds 0 or 64. Nothing grows and nothing reallocates.
 
 :::planned Two of these are built
-Version 0.0.1 has `Vec` and `Ring`. `Map`, `Set`, `Queue`, `String<N>`, `BitSet` and `push_or_drop` aren't built. Native and browser programs also have `List`, `Text` and `HashMap`, which grow in a declared heap (`SPEC.md` E.4 to E.6).
+Today's compiler has `Vec` and `Ring`. `Map`, `Set`, `Queue`, `String<N>`, `BitSet` and `push_or_drop` aren't built. Native and browser programs also have `List`, `Text` and `HashMap`, which grow in a declared heap (`SPEC.md` E.4 to E.6).
 :::
 
 | Type | Use it for |

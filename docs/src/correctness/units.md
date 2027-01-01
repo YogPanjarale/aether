@@ -1,7 +1,7 @@
 # Physical units
 
 :::planned Partly built
-Version 0.0.1 checks the units in the literal table below. Energy (`Joule`), data rates, absolute `Kelvin`, integer-backed quantities, `to_int_in` and units of your own aren't built; each is marked where it comes up. `SPEC.md` 2.4 and 5.3 have the details, and [what Aether checks](limits.md) says what unit checking can't catch.
+Today's compiler checks the units in the literal table below. Energy (`Joule`), data rates, absolute `Kelvin`, integer-backed quantities, `to_int_in` and units of your own aren't built; each is marked where it comes up. `SPEC.md` 2.4 and 5.3 have the details, and [what Aether checks](limits.md) says what unit checking can't catch.
 :::
 
 Embedded software is full of physical quantities: volts, amps, degrees, metres per second, milliseconds. In most languages they are all just `float`, and the only thing preventing you from adding a voltage to a temperature is a comment. In Aether, quantities are types.

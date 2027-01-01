@@ -3,7 +3,7 @@
 This page shows most of the language in one pass. Each section links to the chapter that explains it properly.
 
 :::planned What isn't built yet
-This tour shows the design, and version 0.0.1 has only part of it.
+This tour shows the design, and today's compiler has only part of it.
 
 - **Not built:** [contracts](#contracts-and-range-types) (range types are), [register access](#hardware) (`device` blocks are only checked), [HTTP, MQTT](#networking-and-the-web), [schemas and services](#schemas-and-services), and [tagged literals, your own derives and macros](#extending-the-language).
 - **Partly built:** in [Ownership](#ownership-and-borrowing), a function can't return a borrow, as `frame.bytes()` does. In [Bounded memory](#bounded-memory), only a task can use a pool by name, not a function. In [Systems](#systems-tasks-and-channels), there is no `supervise` (each task has `on fault restart` or `ignore`), and async tasks run in native programs and web pages, without `priority background`, not in `realtime` systems.

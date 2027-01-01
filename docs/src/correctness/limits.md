@@ -30,7 +30,7 @@ If an out-of-range value means something has gone wrong, use `try_from` and hand
 
 **Memory budgets** (SPEC 10.1). Channel buffers, task state and pools are added up against `@budget`, and stack use is worked out from the frame sizes LLVM reports. Recursion is rejected (`E0503`), so the stack has a bound. The stack figures leave out the runtime's own frames, and the board has no guard below its stack yet (SPEC B.2). See [Memory budgets](../memory/budgets.md).
 
-**The schedule** (SPEC 10.2). Response-time analysis reports a task set that can miss its deadlines (`E0603`). It is only as good as its inputs: the execution times come from `@wcet`, which you write, or from an estimate, which `aether report schedule` marks as one.
+**The schedule** (SPEC 10.2). Response-time analysis reports a task set that can miss its deadlines (`E0603`). It is only as good as its inputs: the execution times come from `@wcet`, which you write, or from an estimate, which `aether report schedule` marks as one. If only some of a system's tasks have `@wcet`, `aether check` warns that the rest wasn't analysed (`W0606`); if none has, it says nothing. The simulator and `aether report schedule` say when a task ran for longer than its `@wcet` by the simulator's cost model. Silence there doesn't prove the figure on a real processor.
 
 ## Checked while the program runs
 

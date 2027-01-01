@@ -19,7 +19,7 @@ An **execution profile** selects the runtime services a program can use and the 
 | `wasm-wasi` | — | Planned | WebAssembly runtimes outside the browser |
 
 :::planned Partly available
-The table and sections below describe the whole design. In 0.0.1, `realtime` runs on Aether's own scheduler and has no async tasks, interrupt handlers, network, files or heaps. `native` runs its tasks one at a time without preemption or `SCHED_FIFO`, with `epoll` for sockets, and has no `unsafe`, SIMD or C libraries. No profile has `gpu` or `os`, and `aether check --all-profiles` doesn't exist. `SPEC.md` has the details: section 8.2 and Appendices B, D and E.
+The table and sections below describe the whole design. In today's compiler, `realtime` runs on Aether's own scheduler and has no async tasks, interrupt handlers, network, files or heaps. `native` runs its tasks one at a time without preemption or `SCHED_FIFO`, with `epoll` for sockets, and has no `unsafe`, SIMD or C libraries. No profile has `gpu` or `os`, and `aether check --all-profiles` doesn't exist. `SPEC.md` has the details: section 8.2 and Appendices B, D and E.
 :::
 
 ## What each profile provides

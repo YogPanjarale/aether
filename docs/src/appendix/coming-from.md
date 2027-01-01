@@ -3,7 +3,7 @@
 Aether borrows deliberately from several languages. If you know one of them, this page maps what you know onto Aether.
 
 :::planned Some rows are planned
-The tables map to the whole design. Not in the 0.0.1 compiler:
+The tables map to the whole design. Not in today's compiler:
 
 - **Language:** returned borrows (`from`), `shared`, `supervise`, `select`, `join`, contracts, `const fn`, `unsafe`, `extern "C"`, `@export` for C, user-written `Drop`, `comptime` beyond constants and `comptime assert`.
 - **Hardware:** register access through `device`.

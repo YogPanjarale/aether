@@ -15,11 +15,11 @@ It checks your system and the archive's SHA-256, and unpacks it in `~/.aether` (
 Or by hand:
 
 ```sh
-curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz
-curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.1/aether-0.0.1-linux-x86_64.tar.xz.sha256
-sha256sum -c aether-0.0.1-linux-x86_64.tar.xz.sha256
-mkdir -p ~/.local && tar -xJf aether-0.0.1-linux-x86_64.tar.xz -C ~/.local
-export PATH="$HOME/.local/aether-0.0.1-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.2/aether-0.0.2-linux-x86_64.tar.xz
+curl -LO https://github.com/YogPanjarale/aether/releases/download/v0.0.2/aether-0.0.2-linux-x86_64.tar.xz.sha256
+sha256sum -c aether-0.0.2-linux-x86_64.tar.xz.sha256
+mkdir -p ~/.local && tar -xJf aether-0.0.2-linux-x86_64.tar.xz -C ~/.local
+export PATH="$HOME/.local/aether-0.0.2-linux-x86_64/bin:$PATH"   # add this line to ~/.bashrc or ~/.zshrc to keep it
 aether --version
 ```
 

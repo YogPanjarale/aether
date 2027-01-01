@@ -2,7 +2,7 @@
 
 Every error `aether check` finds in a program has a code. Run `aether explain <code>` for a longer explanation. Codes are grouped by the analysis that produces them.
 
-Rows marked *Planned* belong to parts of the language that aren't built yet. The 0.0.1 compiler never reports those codes, and `aether explain` doesn't know them. Using such a feature today usually gives `E0190`, or an ordinary syntax or name error.
+Rows marked *Planned* belong to parts of the language that aren't built yet. Today's compiler never reports those codes, and `aether explain` doesn't know them. Using such a feature today usually gives `E0190`, or an ordinary syntax or name error.
 
 | Range | Analysis |
 | --- | --- |
@@ -28,7 +28,7 @@ Rows marked *Planned* belong to parts of the language that aren't built yet. The
 | Code | Message | Explained in |
 | --- | --- | --- |
 | `E0101` | Syntax error: an unexpected or missing token | [Bindings and types](../basics/bindings-and-types.md) |
-| `E0102` | Invalid literal: too large, a bad escape, an unknown unit, or a discriminant or APID out of range | [Bindings and types](../basics/bindings-and-types.md) |
+| `E0102` | Invalid literal: too large, a bad escape, an unknown unit, or a discriminant, APID or task duration out of range | [Bindings and types](../basics/bindings-and-types.md) |
 | `E0103` | Unterminated string or character literal | [Bindings and types](../basics/bindings-and-types.md) |
 | `E0110` | Module is not available in the active profile | [Targets and profiles](../targets/profiles.md) |
 | `E0111` | Unresolved name | [Modules and visibility](../basics/modules.md) |
@@ -117,16 +117,17 @@ Rows marked *Planned* belong to parts of the language that aren't built yet. The
 
 ## Warnings
 
-All of these are planned: the 0.0.1 compiler has no warnings with codes.
+`W0606` is built. The others are planned, and today's compiler never reports them.
 
 | Code | Message |
 | --- | --- |
-| `W0001` | Result depends on an unverified assumption (an error with `fail_on_assumptions`) |
-| `W0605` | Channel can overflow in steady state |
-| `W0801` | Contract could not be proven; a runtime check was inserted |
-| `W1101` | Network operation awaited without a timeout |
-| `W1102` | Topic is published but has no subscribers |
-| `W1401` | Schema capacity raised; older readers reject longer values |
+| `W0001` | *Planned.* Result depends on an unverified assumption (an error with `fail_on_assumptions`) |
+| `W0605` | *Planned.* Channel can overflow in steady state |
+| `W0606` | Schedule only partly checked: some of the system's tasks have `@wcet` and some don't |
+| `W0801` | *Planned.* Contract could not be proven; a runtime check was inserted |
+| `W1101` | *Planned.* Network operation awaited without a timeout |
+| `W1102` | *Planned.* Topic is published but has no subscribers |
+| `W1401` | *Planned.* Schema capacity raised; older readers reject longer values |
 
 ## Anatomy of a diagnostic
 

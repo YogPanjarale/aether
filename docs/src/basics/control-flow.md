@@ -1,6 +1,6 @@
 # Control flow
 
-:::planned Not in 0.0.1
+:::planned Partly available
 Everything here is built except reading a device's registers (`adc.SR.read()` in the `while` examples) and the `bare-metal` profile.
 :::
 

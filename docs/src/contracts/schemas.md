@@ -5,7 +5,7 @@ Satellites fly for fifteen years; ground software is replaced every few. Robots 
 Protocol Buffers solved this for services by numbering fields and defining what a reader does with numbers it doesn't know. Aether adopts the same model as a language construct, the **schema**, and adds the two things embedded systems need: bounded sizes and physical units.
 
 :::planned Not in the compiler yet
-`schema` is `E0190` in version 0.0.1, and there is no `aether schema` command, codec or `.proto` support. Of the table below, only `packet` is built, for CCSDS packets (`SPEC.md` 3.10).
+`schema` is `E0190` in today's compiler, and there is no `aether schema` command, codec or `.proto` support. Of the table below, only `packet` is built, for CCSDS packets (`SPEC.md` 3.10).
 :::
 
 | Declaration | Layout | Evolves across versions | Use it for |

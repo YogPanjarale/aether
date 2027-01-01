@@ -1,6 +1,6 @@
 # Bindings and types
 
-:::planned Not in 0.0.1
+:::planned Partly available
 `String<N>`, `wrapping_add`, `saturating_add`, `checked_add` and `try_into` aren't in the compiler yet. To narrow an integer today, use `UInt8.try_from(wide)`, which gives a `Result`, or `UInt8.clamp(wide)`.
 :::
 

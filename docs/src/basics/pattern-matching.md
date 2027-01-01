@@ -1,6 +1,6 @@
 # Pattern matching
 
-:::planned Not in 0.0.1
+:::planned Partly available
 String and quantity patterns (`"ok"`, `3.3 V..3.6 V`), ranges with an open end, array and slice patterns, and variants with named fields (`.SetMode { mode }`) aren't built. The other patterns are, with exhaustiveness checks, guards, `if let` and `let ... else`.
 :::
 

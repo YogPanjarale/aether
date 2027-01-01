@@ -11,7 +11,7 @@
 - **LLVM is already inside the compiler.** `ldd` on the `aether` binary shows no LLVM libraries.
 
 - **The compiler is a download** (v0.0.1, Linux x86-64). It finds its runtimes next to itself (D1), and links Linux, Windows, WebAssembly and RP2040 programs with the `lld` inside it (D2, D3). Users need no Rust, `cc`, `ld.lld`, `wasm-ld`, `lld-link` or Visual Studio.
-- **One line installs it** (D4): `dist/install.sh`, once it's on `main`.
+- **One line installs it** (D4): `dist/install.sh`.
 
 **What users still need:**
 - **A recent Linux:** x86-64 with glibc 2.39 or later, which in practice means Ubuntu 24.04, alone or in WSL. There's no compiler for Windows (`WINDOWS.md`), macOS or ARM.

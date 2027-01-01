@@ -1,7 +1,7 @@
 # Keywords and syntax
 
 :::planned More than is built
-This page covers the whole design. Every reserved word below is reserved in 0.0.1 too, but using one for a feature that isn't built is an error, usually `E0190`. Tagged literals and macro calls (`#name`) aren't built. The attributes that are: `@profile`, `@budget` (on a system), `@wcet(t)`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@export(js)`, `@js`, `@default_alloc` and `@executor`. `SPEC.md` has the exact rules.
+This page covers the whole design. Every reserved word below is reserved in today's compiler too, but using one for a feature that isn't built is an error, usually `E0190`. Tagged literals and macro calls (`#name`) aren't built. The attributes that are: `@profile`, `@budget` (on a system), `@wcet(t)`, `@derive`, `@repr`, `@fault`, `@ccsds`, `@export(js)`, `@js`, `@default_alloc` and `@executor`. `SPEC.md` has the exact rules.
 :::
 
 ## Reserved keywords

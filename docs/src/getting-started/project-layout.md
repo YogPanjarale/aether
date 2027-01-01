@@ -2,7 +2,7 @@
 
 An Aether project is a directory with a manifest, `aether.toml`, and source files under `src/`.
 
-:::planned Not in 0.0.1
+:::planned Partly available
 The compiler reads `[package]`, `[target]`, `[dependencies]` on local projects (`{ path = "..." }`) and, for web pages, `[budget] download`. It warns about other keys and sections and ignores them. Your own boards, `aether test`, versioned dependencies, `rtos` and `--flight` aren't built. `arch` is `host`, `rp2040` or `wasm32`.
 :::
 

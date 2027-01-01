@@ -3,7 +3,7 @@
 Every value in Aether has exactly one owner: a variable, a field, a task, a channel slot or a pool slot. When the owner goes away, the value is dropped. When a value is assigned or passed to a function, ownership **moves**, and the old name can no longer be used.
 
 :::planned Partly built
-Moves, `@derive(Copy)`, drops and `owns` work as described in version 0.0.1. `Drop` and `Clone` for your own types, lock guards and DMA buffers aren't built, and a channel's ends can be used only in task bodies, so there is no `Sender` type to pass to a function.
+Moves, `@derive(Copy)`, drops and `owns` are built, and work as described. `Drop` and `Clone` for your own types, lock guards and DMA buffers aren't built, and a channel's ends can be used only in task bodies, so there is no `Sender` type to pass to a function.
 :::
 
 ```aether

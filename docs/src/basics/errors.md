@@ -2,7 +2,7 @@
 
 Aether has no exceptions and no `null`. A value that might be missing is an `Option`, and an operation that might fail returns a `Result`. Both are ordinary enums.
 
-:::planned Not in 0.0.1
+:::planned Partly available
 `?` doesn't convert errors yet: the error types must match, and there is no `From`. `checked_add`, `try_into` and `at_or_raise` aren't built, and `get` works on a `Vec` but not on an array or slice. Recovery is each task's `on fault restart` or `on fault ignore`; there is no supervisor.
 :::
 

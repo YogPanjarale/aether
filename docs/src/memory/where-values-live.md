@@ -3,7 +3,7 @@
 Aether has no garbage collector and no global heap that code can use without saying so. In a real-time program, every value lives in one of the four places below. Native and browser programs can also declare heaps, each with a name and a size limit, and `uses alloc(main)` in a signature says which one a function allocates from (`SPEC.md` E.2 and E.3).
 
 :::planned Partly built
-Version 0.0.1 has the stack, task state, pools, and heaps in native and browser programs. `static` items, `Atomic` and scratch arenas aren't built; use `const` for tables. A pool can be used only in its system's task bodies, not yet inside a function.
+Today's compiler has the stack, task state, pools, and heaps in native and browser programs. `static` items, `Atomic` and scratch arenas aren't built; use `const` for tables. A pool can be used only in its system's task bodies, not yet inside a function.
 :::
 
 | Storage | Declared with | Lifetime | Size known |
@@ -21,7 +21,7 @@ Locals live on the stack of the task that runs the code. The [resource analyzer]
 
 ## Static storage
 
-*Planned: `static` is `E0190` in 0.0.1.*
+*Planned: `static` is `E0190` in today's compiler.*
 
 ```aether
 static CRC_TABLE: [UInt16; 256] = crc.make_table(0x1021)   // computed at compile time, in flash
@@ -70,7 +70,7 @@ A general-purpose heap can fragment, takes unpredictable time and fails in ways 
 
 ## Scratch arenas
 
-*Planned: there is no `Arena` type in 0.0.1.*
+*Planned: there is no `Arena` type in today's compiler.*
 
 Some work needs temporary memory of varying size, such as formatting a report. A scratch arena is a fixed-size region that is reset at the end of each task activation:
 

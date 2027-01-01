@@ -3,7 +3,7 @@
 Because stacks, task state, channels and pools all have compile-time sizes, the compiler can compute how much of each a program needs in the worst case. A **budget** is a limit you declare, which the compiler then checks the program against.
 
 :::planned Partly built
-In version 0.0.1, `@budget` goes on a `system` only, not on a task or function. Stack figures leave out the runtime's own frames, and heaps (native and browser programs) have a limit checked at run time instead of a budget. `@recursion` and `@extern` aren't built: any recursion is `E0503`. The diagnostics below show the design; `SPEC.md` 10.1 has the real ones.
+In today's compiler, `@budget` goes on a `system` only, not on a task or function. Stack figures leave out the runtime's own frames, and heaps (native and browser programs) have a limit checked at run time instead of a budget. `@recursion` and `@extern` aren't built: any recursion is `E0503`. The diagnostics below show the design; `SPEC.md` 10.1 has the real ones.
 :::
 
 ```aether

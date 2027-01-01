@@ -1,6 +1,6 @@
 # Functions
 
-:::planned Not in 0.0.1
+:::planned Partly available
 `requires` and `ensures`, `@budget` on a function (it goes on the system), `@recursion` (any recursion is `E0503`) and register access, including `modify`, aren't built. The compiler accepts `uses io` only on JavaScript functions (`extern "js"`). Named arguments, methods, closures and function types are in the compiler.
 :::
 

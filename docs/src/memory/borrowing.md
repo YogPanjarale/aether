@@ -1,7 +1,7 @@
 # Borrowing
 
 :::planned Partly built
-Version 0.0.1 has `&T`, `&var T` and slices as parameters and local names, with the three rules below. Borrows are **lexical**: one bound with `let` lasts to the end of its block. Borrows that end at their last use, returning borrows (and `from`), and `Vec` methods such as `last` and `remove_first` aren't built (`SPEC.md` 9.2).
+Today's compiler has `&T`, `&var T` and slices as parameters and local names, with the three rules below. Borrows are **lexical**: one bound with `let` lasts to the end of its block. Borrows that end at their last use, returning borrows (and `from`), and `Vec` methods such as `last` and `remove_first` aren't built (`SPEC.md` 9.2).
 :::
 
 Moving a value every time you want to look at it would be tedious. A **borrow** lets code use a value without taking ownership.
@@ -61,7 +61,7 @@ help: collect the decision first, then mutate after the loop:
 
 ## Returning borrows
 
-*Planned: a function can't return a borrow in 0.0.1.* A function that returns a borrow must say which parameter it borrows from, using `from`:
+*Planned: a function can't return a borrow in today's compiler.* A function that returns a borrow must say which parameter it borrows from, using `from`:
 
 ```aether
 fn newest(history: &Vec<Reading, 64>) -> &Reading? {

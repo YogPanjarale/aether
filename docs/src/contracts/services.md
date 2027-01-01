@@ -3,7 +3,7 @@
 gRPC pairs protobuf messages with **services**: named remote calls with typed requests and responses, from which clients and servers are generated in any language. Aether's `service` declaration does the same with [schemas](schemas.md), and lets one service run over the transports these systems actually have: HTTP between computers, MQTT through a broker, and a radio link to a spacecraft.
 
 :::planned Not in the compiler yet
-`service` is `E0190` in version 0.0.1, and there is no `rpc` module, HTTP or MQTT. Programs talk to each other today with `net.tcp` and WebSockets (`net.ws`, `net.ws_server`).
+`service` is `E0190` in today's compiler, and there is no `rpc` module, HTTP or MQTT. Programs talk to each other today with `net.tcp` and WebSockets (`net.ws`, `net.ws_server`).
 :::
 
 ## Declaring a service

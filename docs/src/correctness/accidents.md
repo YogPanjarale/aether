@@ -28,7 +28,8 @@ error[E0205]: `Float64` can't be converted to `Int16` with `as`
 5 |         let bh = horizontal_bias as Int16
   |                  ^^^^^^^^^^^^^^^^^^^^^^^^ this conversion could lose the value
   |
-help: round with `x.round()`, `x.floor()` or `x.ceil()`
+note: `round()`, `floor()` and `ceil()` return `Int32` and saturate: a value past its limits becomes the limit, with no error
+help: round, then check the range: `Int16.try_from(x.round())` gives a `Result`; `x.floor()` and `x.ceil()` work the same way
 ```
 
 Following the help, `round()` gives an `Int`, and `Int16.try_from` checks the range and returns a `Result<Int16, RangeError>`, which the program has to deal with:
