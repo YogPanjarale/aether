@@ -31,6 +31,8 @@
 - [Physical units](correctness/units.md)
 - [Range types and contracts](correctness/contracts.md)
 - [Compile-time evaluation](correctness/comptime.md)
+- [What Aether checks, and what it can't](correctness/limits.md)
+- [Accidents](correctness/accidents.md)
 
 # Concurrency
 - [Systems and tasks](concurrency/systems-and-tasks.md)
@@ -89,5 +91,5 @@
 - [Keywords and syntax](appendix/keywords.md)
 - [Diagnostics index](appendix/diagnostics.md)
 - [Coming from other languages](appendix/coming-from.md)
-- [Implementation roadmap and estimate](appendix/roadmap.md)
+- [Roadmap](appendix/roadmap.md)
 - [The mascot](appendix/mascots.md)

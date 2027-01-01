@@ -198,4 +198,4 @@ extend Aof {
 | Compatibility tests against real clients, benchmarking, fuzzing the parser | 3–4 person-weeks |
 | **Total for a useful subset** | **16–25 person-weeks**, about 4–6 months for one engineer |
 
-That covers a server that common clients can use. Clustering, replication, Lua scripting and full command coverage are each projects of their own. The estimate assumes the [native performance milestone](../appendix/roadmap.md#from-03-to-04-native-performance) is done.
+That covers a server that common clients can use. Clustering, replication, Lua scripting and full command coverage are each projects of their own. The estimate assumes the [native performance work](../appendix/roadmap.md) is done.
