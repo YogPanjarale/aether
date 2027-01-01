@@ -157,7 +157,7 @@
       "patterns": [
         {
           "comment": "A quantity literal (SPEC 2.4): a number, optional spaces or tabs, then a unit symbol.",
-          "match": "(\\d[\\d_]*(?:\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?)?)[ \\t]*(km/s|m/s|degC|KiB|MiB|kHz|MHz|min|rad|deg|ns|us|ms|Hz|mV|mA|mW|mm|km|s|h|V|A|W|K|m|B)(?![A-Za-z0-9_])",
+          "match": "(\\d[\\d_]*(?:\\.\\d[\\d_]*(?:[eE][+-]?\\d+)?)?)[ \\t]*(lbf\\*s|kN\\*s|N\\*s|m/s\\^2|km/s|m/s|degC|KiB|MiB|kHz|MHz|min|rad|deg|lbf|kPa|Pa|kg|kN|ns|us|ms|Hz|mV|mA|mW|mm|km|g|N|s|h|V|A|W|K|m|B)(?![A-Za-z0-9_])",
           "captures": {
             "1": {
               "name": "constant.numeric.aether"

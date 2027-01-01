@@ -50,7 +50,10 @@ fn a_native_program_builds_and_runs_on_windows() {
         src.to_str().unwrap(),
     ]);
     let stderr = String::from_utf8_lossy(&r.stderr);
-    if stderr.contains("can't find the runtime") || stderr.contains("Microsoft's libraries") {
+    if stderr.contains("can't find the runtime")
+        || stderr.contains("can't find the Windows runtime")
+        || stderr.contains("Microsoft's libraries")
+    {
         eprintln!("skipped: {stderr}");
         std::fs::remove_dir_all(&dir).unwrap();
         return;

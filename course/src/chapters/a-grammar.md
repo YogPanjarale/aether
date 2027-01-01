@@ -19,6 +19,8 @@ This appendix gathers the syntax the course used, following the grammar fragment
 | `Meter`, `MeterPerSecond` | `mm`, `m`, `km`; `m/s`, `km/s` |
 | `Radian` | `rad`, `deg` |
 | `Bytes` | `B`, `KiB`, `MiB` |
+| `Kilogram`, `Newton`, `NewtonSecond` | `g`, `kg`; `N`, `kN`, `lbf`; `N*s`, `kN*s`, `lbf*s` |
+| `MeterPerSecondSquared`, `Pascal` | `m/s^2`; `Pa`, `kPa` |
 
 - **Other literals:** `true`, `false`, `'A'`, `'\u{3A9}'`, `"text\n"`, `b"PING\r\n"`, `[1, 2, 3]`, `[0; 256]`.
 - **Placeholders** in log strings and `Text.write`: `{name}`, `{a.b}`, `{name:?}`; `{{` and `}}` for braces.

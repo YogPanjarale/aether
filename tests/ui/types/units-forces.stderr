@@ -1,0 +1,31 @@
+error[E0203]: cannot add `Newton` and `NewtonSecond`
+  --> tests/ui/types/units-forces.ae:13:12
+   |
+13 |     thrust + j
+   |     ------ `Newton`
+   |            ^
+   |              - `NewtonSecond`
+   |
+note: `Newton` is a force and `NewtonSecond` is an impulse; adding needs the same kind of quantity
+
+error[E0201]: expected `Newton`, found `NewtonSecond`
+  --> tests/ui/types/units-forces.ae:17:13
+   |
+17 |     impulse(j, 30 s)
+   |             ^ this is `NewtonSecond`
+
+error[E0201]: expected `Newton`, found `NewtonSecond`
+  --> tests/ui/types/units-forces.ae:21:5
+   |
+21 |     thrust * burn
+   |     ^^^^^^^^^^^^^ this is `NewtonSecond`
+
+error[E0190]: `Newton * Meter` has no named quantity
+  --> tests/ui/types/units-forces.ae:25:7
+   |
+25 |     f * d
+   |     - `Newton`
+   |       ^
+   |         - `Meter`
+   |
+note: its unit would be s^-2·m^2·kg; user-declared units are planned for a later version

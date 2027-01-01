@@ -1,0 +1,38 @@
+//@ check-fail
+// Units for forces (sitting 147): force and impulse are different
+// quantities, so the Mars Climate Orbiter's kind of mistake is an error.
+// Adding a force to an impulse, passing an impulse where a force is
+// expected, returning an impulse as a force, and a product with no named
+// quantity (`N*m`, an energy) are each reported.
+
+fn impulse(thrust: Newton, burn: Duration) -> NewtonSecond {
+    thrust * burn
+}
+
+fn mixed_up(thrust: Newton, j: NewtonSecond) -> NewtonSecond {
+    thrust + j
+}
+
+fn wrong_argument(j: NewtonSecond) -> NewtonSecond {
+    impulse(j, 30 s)
+}
+
+fn returns_force(thrust: Newton, burn: Duration) -> Newton {
+    thrust * burn
+}
+
+fn energy(f: Newton, d: Meter) -> Float {
+    f * d
+}
+
+// What does work: acceleration from speed and time and back, force from
+// mass and acceleration, and dimensionless ratios.
+fn fine(a: MeterPerSecond, t: Duration, m: Kilogram) -> Pascal {
+    let acc: MeterPerSecondSquared = a / t
+    let v: MeterPerSecond = acc * t
+    let f: Newton = m * acc
+    let q = v / a
+    let p: Pascal = 100.0 kPa * q
+    let back: Newton = f * q
+    p
+}

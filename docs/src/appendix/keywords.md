@@ -67,7 +67,7 @@ These have special meaning only in specific positions and can otherwise be used 
 | --- | --- |
 | Integer | `42`, `1_000`, `0x4001_2000`, `0b1010` |
 | Float | `3.14`, `1.0e-3` |
-| Quantity | `3.7 V`, `450 mA`, `100 ms`, `21.5 degC`, `16 KiB`, `7.66 km/s` |
+| Quantity | `3.7 V`, `450 mA`, `100 ms`, `21.5 degC`, `16 KiB`, `7.66 km/s`, `2.2 kN`, `9.81 m/s^2` |
 | Character | `'A'`, `'\n'` |
 | String | `"nominal"`, `"temp = {t}"` (interpolation in `log` and `fmt` only) |
 | Array | `[1, 2, 3]`, `[0; 64]` |

@@ -1,7 +1,7 @@
-error[E0101]: `kg` is not a unit
+error[E0101]: `lb` is not a unit
  --> tests/ui/parse/unknown-unit.ae:4:14
   |
-4 | let mass = 5 kg
+4 | let mass = 5 lb
   |              ^^ not a unit
   |
-help: the units are ns, us, ms, s, min, h, Hz, kHz, MHz, mV, V, mA, A, mW, W, degC, K, mm, m, km, m/s, km/s, rad, deg, B, KiB, MiB
+help: the units are ns, us, ms, s, min, h, Hz, kHz, MHz, mV, V, mA, A, mW, W, degC, K, mm, m, km, m/s, km/s, rad, deg, B, KiB, MiB, g, kg, N, kN, lbf, N*s, kN*s, lbf*s, m/s^2, Pa, kPa

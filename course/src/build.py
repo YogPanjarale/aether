@@ -47,7 +47,7 @@ else ensures enter enum extend extern false field fn for from if impl import in 
 loop match message mode not or otherwise owns packet par pool protocol pub quantity raise reg requires return schema
 select Self self service shared state static struct supervise system task test trait true type unit unsafe uses var
 where while every deadline priority min_interval on restart ignore range per heap executor""".split())
-UNITS = "ns|us|ms|s|min|h|Hz|kHz|MHz|mV|V|mA|A|mW|W|degC|K|mm|m|km|m/s|km/s|rad|deg|B|KiB|MiB"
+UNITS = r"lbf\*s|kN\*s|N\*s|m/s\^2|km/s|m/s|ns|us|ms|s|min|h|Hz|kHz|MHz|mV|V|mA|A|mW|W|degC|K|mm|m|km|rad|deg|B|KiB|MiB|g|kg|N|kN|lbf|Pa|kPa"
 TOKEN = re.compile(r"""
  (?P<comment>//[^\n]*)
 |(?P<string>b?"(?:\\.|[^"\\])*")

@@ -15,6 +15,11 @@ pub enum QuantityKind {
     MeterPerSecond,
     Radian,
     Bytes,
+    Kilogram,
+    Newton,
+    NewtonSecond,
+    MeterPerSecondSquared,
+    Pascal,
 }
 
 impl QuantityKind {
@@ -31,6 +36,11 @@ impl QuantityKind {
             QuantityKind::MeterPerSecond => "MeterPerSecond",
             QuantityKind::Radian => "Radian",
             QuantityKind::Bytes => "Bytes",
+            QuantityKind::Kilogram => "Kilogram",
+            QuantityKind::Newton => "Newton",
+            QuantityKind::NewtonSecond => "NewtonSecond",
+            QuantityKind::MeterPerSecondSquared => "MeterPerSecondSquared",
+            QuantityKind::Pascal => "Pascal",
         }
     }
 }
@@ -183,6 +193,76 @@ pub const UNITS: &[Unit] = &[
         kind: Bytes,
         scale: 1_048_576.0,
     },
+    Unit {
+        symbol: "g",
+        kind: Kilogram,
+        scale: 1e-3,
+    },
+    Unit {
+        symbol: "kg",
+        kind: Kilogram,
+        scale: 1.0,
+    },
+    Unit {
+        symbol: "N",
+        kind: Newton,
+        scale: 1.0,
+    },
+    Unit {
+        symbol: "kN",
+        kind: Newton,
+        scale: 1e3,
+    },
+    // Pound-force: converted to newtons on the literal, as `km` is to metres.
+    Unit {
+        symbol: "lbf",
+        kind: Newton,
+        scale: LBF,
+    },
+    Unit {
+        symbol: "N*s",
+        kind: NewtonSecond,
+        scale: 1.0,
+    },
+    Unit {
+        symbol: "kN*s",
+        kind: NewtonSecond,
+        scale: 1e3,
+    },
+    Unit {
+        symbol: "lbf*s",
+        kind: NewtonSecond,
+        scale: LBF,
+    },
+    Unit {
+        symbol: "m/s^2",
+        kind: MeterPerSecondSquared,
+        scale: 1.0,
+    },
+    Unit {
+        symbol: "Pa",
+        kind: Pascal,
+        scale: 1.0,
+    },
+    Unit {
+        symbol: "kPa",
+        kind: Pascal,
+        scale: 1e3,
+    },
+];
+
+/// One pound-force in newtons (exact: 0.45359237 kg × 9.80665 m/s²).
+pub const LBF: f64 = 4.448_221_615_260_5;
+
+/// The compound symbols, written without spaces: a word, an operator
+/// character, then the rest. The lexer reads these after a number.
+pub const COMPOUND: &[(&str, &str)] = &[
+    ("m", "/s"),
+    ("km", "/s"),
+    ("m", "/s^2"),
+    ("N", "*s"),
+    ("kN", "*s"),
+    ("lbf", "*s"),
 ];
 
 /// Finds a unit by its exact symbol.
@@ -215,5 +295,14 @@ mod tests {
         assert_eq!(lookup("ms").map(|u| u.kind), Some(Duration));
         assert_eq!(lookup("MS"), None);
         assert_eq!(lookup("km/s").map(|u| u.scale), Some(1e3));
+        assert_eq!(lookup("N*s").map(|u| u.kind), Some(NewtonSecond));
+        assert_eq!(lookup("kg").map(|u| u.kind), Some(Kilogram));
+    }
+
+    #[test]
+    fn compounds_are_units() {
+        for (w, rest) in COMPOUND {
+            assert!(lookup(&format!("{w}{rest}")).is_some(), "{w}{rest}");
+        }
     }
 }

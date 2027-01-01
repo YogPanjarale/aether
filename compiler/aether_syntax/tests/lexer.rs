@@ -111,6 +111,34 @@ fn quantities() {
     assert_eq!(quantity("7.66 km/s"), (N::Float(7.66), Q::MeterPerSecond, "km/s"));
     assert_eq!(quantity("2 m/s"), (N::Int(2), Q::MeterPerSecond, "m/s"));
     assert_eq!(quantity("0x10 B"), (N::Int(16), Q::Bytes, "B"));
+    assert_eq!(quantity("500 kg"), (N::Int(500), Q::Kilogram, "kg"));
+    assert_eq!(quantity("250 g"), (N::Int(250), Q::Kilogram, "g"));
+    assert_eq!(quantity("2.2 kN"), (N::Float(2.2), Q::Newton, "kN"));
+    assert_eq!(quantity("1 lbf"), (N::Int(1), Q::Newton, "lbf"));
+    assert_eq!(quantity("66000 N*s"), (N::Int(66000), Q::NewtonSecond, "N*s"));
+    assert_eq!(quantity("3 kN*s"), (N::Int(3), Q::NewtonSecond, "kN*s"));
+    assert_eq!(quantity("100 lbf*s"), (N::Int(100), Q::NewtonSecond, "lbf*s"));
+    assert_eq!(
+        quantity("9.81 m/s^2"),
+        (N::Float(9.81), Q::MeterPerSecondSquared, "m/s^2")
+    );
+    assert_eq!(quantity("101 kPa"), (N::Int(101), Q::Pascal, "kPa"));
+}
+
+#[test]
+fn compound_units_need_the_whole_symbol() {
+    // `N * s` with spaces is a multiplication.
+    assert!(
+        matches!(kinds("5 N * s").as_slice(), [T::Quantity(_, u), T::Star, T::Ident(_)] if u.symbol == "N")
+    );
+    // `N*speed` is newtons times `speed`.
+    assert!(
+        matches!(kinds("5 N*speed").as_slice(), [T::Quantity(_, u), T::Star, T::Ident(_)] if u.symbol == "N")
+    );
+    // `m/s^20` is not `m/s^2` followed by `0`.
+    assert!(
+        matches!(kinds("5 m/s^20").as_slice(), [T::Quantity(_, u), T::Caret, T::Number(N::Int(20))] if u.symbol == "m/s")
+    );
 }
 
 #[test]
@@ -128,7 +156,7 @@ fn quantity_edge_cases() {
     // Keywords and other words after a number are separate tokens.
     assert_eq!(kinds("0 and"), vec![T::Number(N::Int(0)), T::Keyword(K::And)]);
     assert_eq!(kinds("3 on"), vec![T::Number(N::Int(3)), ident("on")]);
-    assert_eq!(kinds("5 kg"), vec![T::Number(N::Int(5)), ident("kg")]);
+    assert_eq!(kinds("5 lb"), vec![T::Number(N::Int(5)), ident("lb")]);
     // A newline ends the number: the unit must be on the same line.
     assert_eq!(
         kinds("5\nms"),

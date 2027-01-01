@@ -62,10 +62,16 @@ A numeric literal followed by a **unit symbol** is one quantity-literal token. S
 | `MeterPerSecond` | length/time | `m/s` 1, `km/s` 1e3 |
 | `Radian` | angle | `rad` 1, `deg` π/180 |
 | `Bytes` | data size | `B` 1, `KiB` 1024, `MiB` 1048576 |
+| `Kilogram` | mass | `g` 1e-3, `kg` 1 |
+| `Newton` | force: mass·length/time² | `N` 1, `kN` 1e3, `lbf` 4.4482216152605 |
+| `NewtonSecond` | impulse: force·time | `N*s` 1, `kN*s` 1e3, `lbf*s` 4.4482216152605 |
+| `MeterPerSecondSquared` | acceleration: length/time² | `m/s^2` 1 |
+| `Pascal` | pressure: force/length² | `Pa` 1, `kPa` 1e3 |
 
 - An identifier that directly follows a numeric literal and spells a unit symbol is always read as the unit. `let m = 3` followed by `2 m` means two metres, not 2 times `m`.
-- `m/s` and `km/s` are only read as units when written without spaces. `7.66 km / 1 s` is a division.
-- A word after a numeric literal that is not a unit symbol (or is a keyword) is left as a separate token, because headers such as `priority 3 owns adc` are legal on one line. If the result doesn't parse where the statement should end, the error is "`kg` is not a unit" (`E0101`), with the list of units.
+- The compound symbols `m/s`, `km/s`, `m/s^2`, `N*s`, `kN*s` and `lbf*s` are only read as units when written without spaces, and only when the symbol ends there. `7.66 km / 1 s` and `5 N * s` are a division and a multiplication, `5 N*speed` is newtons times `speed`, and `5 m/s^20` is `5 m/s ^ 20` (from sitting 147 for all but `m/s` and `km/s`).
+- `lbf` (pound-force) is converted to newtons when the literal is read, as `km` is to metres: `100 lbf*s` is the `NewtonSecond` 444.82216 `N*s`, and adds to `1000 N*s` correctly. There is no separate imperial quantity.
+- A word after a numeric literal that is not a unit symbol (or is a keyword) is left as a separate token, because headers such as `priority 3 owns adc` are legal on one line. If the result doesn't parse where the statement should end, the error is "`lb` is not a unit" (`E0101`), with the list of units.
 - Units are case-sensitive: `5 MS` is the number 5 followed by the identifier `MS`.
 
 ### 2.5 Other literals
@@ -409,7 +415,7 @@ Precedence, highest first. Every binary level is left-associative, except compar
 
 ### 5.3 Quantities and dimensions
 
-Every quantity type has a dimension vector over seven base dimensions: time, length, voltage, current, temperature, angle and data. M1 uses voltage and current as base dimensions instead of mass and charge, which keeps electrical code readable.
+Every quantity type has a dimension vector over eight base dimensions: time, length, voltage, current, temperature, angle, data and mass. M1 uses voltage and current as base dimensions instead of charge, which keeps electrical code readable. Mass (from sitting 147) is only used by the mechanical quantities, so electrical and mechanical dimensions don't meet: `Newton * MeterPerSecond` is a power in SI but is not `Watt` here (`E0190`).
 
 | Expression | Result |
 | --- | --- |
@@ -418,7 +424,7 @@ Every quantity type has a dimension vector over seven base dimensions: time, len
 | `q * x`, `x * q`, `q / x` with `x` a float | Same type as `q` |
 | `x / q` | The inverse dimension (`1.0 / 10 Hz` is a `Duration`) |
 
-- **Named results:** `Volt * Ampere` gives `Watt`, and `Meter / Duration` gives `MeterPerSecond`.
+- **Named results:** `Volt * Ampere` gives `Watt`, and `Meter / Duration` gives `MeterPerSecond`. From sitting 147: `MeterPerSecond / Duration` gives `MeterPerSecondSquared` and `MeterPerSecondSquared * Duration` gives `MeterPerSecond`; `Kilogram * MeterPerSecondSquared` and `NewtonSecond / Duration` give `Newton`; `Newton / Kilogram` gives `MeterPerSecondSquared`; `Newton * Duration` gives `NewtonSecond`; and `NewtonSecond / Kilogram` gives `MeterPerSecond`. `Newton + NewtonSecond` is `E0203`.
 - **Unnamed results:** a product with no named quantity in the table is `E0190` in M1, with a note naming the dimension. User-declared units come later.
 
 **Temperatures are affine.**
@@ -702,7 +708,7 @@ Taking the same peripheral path twice, or a path and its parent (`board.pins` af
   - A placeholder reads what it names, so a moved value is `E0301` there as anywhere else (from sitting 85).
   - `{x}` on a type that isn't printable is `E0201`. The help suggests `{x:?}` if the type is `Debug`, or deriving `Debug` for a struct or enum.
   - Printable without `:?` are integers (range types included), floats, `Bool`, `Char`, `Str` and quantities. Anything else is `E0201`, with help to use `:?`.
-  - **Quantities** print in their base unit with up to 3 decimals, trailing zeros trimmed, and a space before the symbol: `3.95 V`, `21.48 °C`, `100 ms`. Durations use the largest of `ns`, `us`, `ms`, `s` that gives a value of at least 1. A zero duration prints as `0`.
+  - **Quantities** print in their base unit with up to 3 decimals, trailing zeros trimmed, and a space before the symbol: `3.95 V`, `21.48 °C`, `100 ms`. The mechanical quantities print the symbol as it is written in a literal: `66000 N*s`, `4.4 m/s^2`, `0.25 kg`. Durations use the largest of `ns`, `us`, `ms`, `s` that gives a value of at least 1. A zero duration prints as `0`.
   - **`{x:?}`** prints like Rust's `{:?}`: `Point { x: 5, y: -2 }`, `Rect(2, 5)`, `Some(8)`, `Err(TooBig)`, `(1, "two")`, `[1, 2, 3]`, `"obc"`, `Ok(())`. Floats inside print as with `{x}` (`2`, not `2.0`). A quantity prints with its unit, as with `{x}`, on its own and as a struct's or packet's field (`Reading { temp: 21.5 °C, after: 1.5 s }`, from sitting 121). Inside a tuple, array, `Option` or enum payload it still prints as a plain number in its base unit, and `Instant` prints as nanoseconds.
 - `clock.now() -> Instant`.
 - `fault_log.count() -> UInt16` returns the number of faults recorded since start, saturating.

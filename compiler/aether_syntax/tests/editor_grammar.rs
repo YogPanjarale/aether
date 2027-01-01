@@ -57,15 +57,16 @@ fn units_match_the_lexer() {
     let marker = "[ \\\\t]*(";
     let at = numbers.find(marker).expect("quantity pattern") + marker.len();
     let list = &numbers[at..at + numbers[at..].find(')').expect("unit group")];
-    let found: BTreeSet<&str> = list.split('|').collect();
-    let expected: BTreeSet<&str> = UNITS.iter().map(|u| u.symbol).collect();
+    // `*` and `^` are escaped in the pattern, as `\\*` in the JSON.
+    let found: BTreeSet<String> = list.split('|').map(|s| s.replace("\\\\", "")).collect();
+    let expected: BTreeSet<String> = UNITS.iter().map(|u| u.symbol.to_string()).collect();
     assert_eq!(found, expected, "grammar units differ from `UNITS`");
     // Longer symbols must come before their prefixes (`ms` before `m`,
     // `km/s` before `km`), or the shorter one would match first.
-    let order: Vec<&str> = list.split('|').collect();
+    let order: Vec<String> = list.split('|').map(|s| s.replace("\\\\", "")).collect();
     for (i, a) in order.iter().enumerate() {
         for b in &order[..i] {
-            assert!(!a.starts_with(b), "`{a}` comes after its prefix `{b}`");
+            assert!(!a.starts_with(b.as_str()), "`{a}` comes after its prefix `{b}`");
         }
     }
 }

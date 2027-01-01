@@ -389,16 +389,23 @@ impl Lexer<'_> {
         let starts_word = self.src.get(p).is_some_and(|b| b.is_ascii_alphabetic());
         if starts_word {
             let word = self.text(p, word_end);
-            // `m/s` and `km/s`, written without spaces.
+            // Compound symbols such as `m/s`, `m/s^2` and `N*s`, written
+            // without spaces; the longest one that fits wins.
             let mut end = word_end;
             let mut symbol = word.to_string();
-            if (word == "m" || word == "km")
-                && self.src.get(word_end) == Some(&b'/')
-                && self.src.get(word_end + 1) == Some(&b's')
-                && self.ident_end(word_end + 1) == word_end + 2
-            {
-                symbol.push_str("/s");
-                end = word_end + 2;
+            for (w, rest) in units::COMPOUND {
+                let after = word_end + rest.len();
+                if *w == word
+                    && self.src.get(word_end..after) == Some(rest.as_bytes())
+                    && !self
+                        .src
+                        .get(after)
+                        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                    && after > end
+                {
+                    symbol = format!("{w}{rest}");
+                    end = after;
+                }
             }
             if let Some(unit) = units::lookup(&symbol) {
                 self.pos = end;

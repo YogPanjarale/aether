@@ -76,6 +76,11 @@ const QUANTITIES: &[QuantityKind] = &[
     QuantityKind::MeterPerSecond,
     QuantityKind::Radian,
     QuantityKind::Bytes,
+    QuantityKind::Kilogram,
+    QuantityKind::Newton,
+    QuantityKind::NewtonSecond,
+    QuantityKind::MeterPerSecondSquared,
+    QuantityKind::Pascal,
 ];
 
 const VALUES: &[&str] = &["Some", "None", "Ok", "Err", "Full", "OutOfMemory"];

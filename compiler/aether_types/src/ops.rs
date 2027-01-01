@@ -12,24 +12,30 @@ use aether_syntax::{SourceFile, Span};
 
 use crate::ty::{FloatTy, Ty};
 
-/// Exponents of time, length, voltage, current, temperature, angle, data.
-type Dim = [i8; 7];
+/// Exponents of time, length, voltage, current, temperature, angle, data
+/// and mass.
+type Dim = [i8; 8];
 
-const SYMBOLS: [&str; 7] = ["s", "m", "V", "A", "K", "rad", "B"];
+const SYMBOLS: [&str; 8] = ["s", "m", "V", "A", "K", "rad", "B", "kg"];
 
 fn dim(k: QuantityKind) -> Dim {
     use QuantityKind::*;
     match k {
-        Duration => [1, 0, 0, 0, 0, 0, 0],
-        Hertz => [-1, 0, 0, 0, 0, 0, 0],
-        Meter => [0, 1, 0, 0, 0, 0, 0],
-        MeterPerSecond => [-1, 1, 0, 0, 0, 0, 0],
-        Volt => [0, 0, 1, 0, 0, 0, 0],
-        Ampere => [0, 0, 0, 1, 0, 0, 0],
-        Watt => [0, 0, 1, 1, 0, 0, 0],
-        Celsius | TempDelta => [0, 0, 0, 0, 1, 0, 0],
-        Radian => [0, 0, 0, 0, 0, 1, 0],
-        Bytes => [0, 0, 0, 0, 0, 0, 1],
+        Duration => [1, 0, 0, 0, 0, 0, 0, 0],
+        Hertz => [-1, 0, 0, 0, 0, 0, 0, 0],
+        Meter => [0, 1, 0, 0, 0, 0, 0, 0],
+        MeterPerSecond => [-1, 1, 0, 0, 0, 0, 0, 0],
+        Volt => [0, 0, 1, 0, 0, 0, 0, 0],
+        Ampere => [0, 0, 0, 1, 0, 0, 0, 0],
+        Watt => [0, 0, 1, 1, 0, 0, 0, 0],
+        Celsius | TempDelta => [0, 0, 0, 0, 1, 0, 0, 0],
+        Radian => [0, 0, 0, 0, 0, 1, 0, 0],
+        Bytes => [0, 0, 0, 0, 0, 0, 1, 0],
+        Kilogram => [0, 0, 0, 0, 0, 0, 0, 1],
+        Newton => [-2, 1, 0, 0, 0, 0, 0, 1],
+        NewtonSecond => [-1, 1, 0, 0, 0, 0, 0, 1],
+        MeterPerSecondSquared => [-2, 1, 0, 0, 0, 0, 0, 0],
+        Pascal => [-2, -1, 0, 0, 0, 0, 0, 1],
     }
 }
 
@@ -48,6 +54,11 @@ fn named(d: Dim) -> Option<QuantityKind> {
         TempDelta,
         Radian,
         Bytes,
+        Kilogram,
+        Newton,
+        NewtonSecond,
+        MeterPerSecondSquared,
+        Pascal,
     ]
     .into_iter()
     .find(|k| dim(*k) == d)
@@ -85,6 +96,11 @@ pub fn describe(k: QuantityKind) -> &'static str {
         MeterPerSecond => "a speed",
         Radian => "an angle",
         Bytes => "an amount of data",
+        Kilogram => "a mass",
+        Newton => "a force",
+        NewtonSecond => "an impulse",
+        MeterPerSecondSquared => "an acceleration",
+        Pascal => "a pressure",
     }
 }
 
@@ -103,6 +119,11 @@ pub fn base_symbol(k: QuantityKind) -> &'static str {
         MeterPerSecond => "m/s",
         Radian => "rad",
         Bytes => "B",
+        Kilogram => "kg",
+        Newton => "N",
+        NewtonSecond => "N*s",
+        MeterPerSecondSquared => "m/s^2",
+        Pascal => "Pa",
     }
 }
 
@@ -254,7 +275,7 @@ fn quantity(op: BinOp, l: &Ty, r: &Ty) -> Result<Ty, OpError> {
 }
 
 fn product(d: Dim, float: FloatTy) -> Result<Ty, OpError> {
-    if d == [0; 7] {
+    if d == [0; 8] {
         return Ok(Ty::Float(float));
     }
     named(d)

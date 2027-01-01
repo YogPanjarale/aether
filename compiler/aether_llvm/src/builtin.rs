@@ -58,6 +58,11 @@ pub fn base_unit(k: QuantityKind) -> &'static str {
         QuantityKind::MeterPerSecond => "m/s",
         QuantityKind::Radian => "rad",
         QuantityKind::Bytes => "B",
+        QuantityKind::Kilogram => "kg",
+        QuantityKind::Newton => "N",
+        QuantityKind::NewtonSecond => "N*s",
+        QuantityKind::MeterPerSecondSquared => "m/s^2",
+        QuantityKind::Pascal => "Pa",
     }
 }
 

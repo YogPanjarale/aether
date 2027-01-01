@@ -1,0 +1,42 @@
+//@ run-pass
+// Units for forces (sitting 147): a rocket burn from mass, thrust and
+// burn time. `Newton * Duration` is a `NewtonSecond` (impulse),
+// `NewtonSecond / Kilogram` a `MeterPerSecond` (delta-v, ignoring the
+// propellant burned), `Newton / Kilogram` a `MeterPerSecondSquared`, and
+// that times a `Duration` a speed again. An impulse written in
+// pound-force seconds is converted to newton-seconds on the literal, as
+// `km` is to metres, so it adds correctly to one written in `N*s`.
+
+fn impulse(thrust: Newton, burn: Duration) -> NewtonSecond {
+    thrust * burn
+}
+
+fn delta_v(j: NewtonSecond, mass: Kilogram) -> MeterPerSecond {
+    j / mass
+}
+
+@profile(realtime)
+system Sys {
+    task t every 1 s {
+        let mass = 500 kg
+        let thrust = 2.2 kN
+        let burn = 30 s
+        let j = impulse(thrust, burn)
+        let dv = delta_v(j, mass)
+        log.info("impulse {j}, delta-v {dv}")
+        let a = thrust / mass
+        let dv2 = a * burn
+        log.info("acceleration {a}, a * t = {dv2}")
+        let f = mass * a
+        log.info("force back {f}")
+        let small = 250 g
+        log.info("small mass {small}")
+        let total = 1000 N*s + 100 lbf*s
+        log.info("1000 N*s + 100 lbf*s = {total}")
+        let tank = 250 kPa
+        log.info("tank pressure {tank}")
+        let g0 = 9.80665 m/s^2
+        let weight = mass * g0
+        log.info("weight of the mass {weight}")
+    }
+}

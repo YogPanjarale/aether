@@ -39,7 +39,12 @@ A number followed by a unit symbol is a quantity literal. The space is optional.
 | Temperature | `Celsius`, `Kelvin` | `degC`, `K` |
 | Length | `Meter` | `mm`, `m`, `km` |
 | Angle | `Radian` | `rad`, `deg` |
-| Velocity | `MeterPerSecond` | `m/s` |
+| Velocity | `MeterPerSecond` | `m/s`, `km/s` |
+| Acceleration | `MeterPerSecondSquared` | `m/s^2` |
+| Mass | `Kilogram` | `g`, `kg` |
+| Force | `Newton` | `N`, `kN`, `lbf` |
+| Impulse | `NewtonSecond` | `N*s`, `kN*s`, `lbf*s` |
+| Pressure | `Pascal` | `Pa`, `kPa` |
 | Data size | `Bytes` | `B`, `KiB`, `MiB` |
 | Data rate | `BitRate` | `bps`, `kbps`, `Mbps` |
 
@@ -54,6 +59,18 @@ let speed: MeterPerSecond = 7.66 km / 1 s
 let period: Duration = 1.0 / 10 Hz         // 100 ms
 let ratio = 3.3 V / 5.0 V                  // dimensionless: a plain Float
 ```
+
+The same rule relates forces, masses and motion, so a rocket burn reads as the physics does:
+
+```aether
+let thrust = 2.2 kN
+let j = thrust * 30 s          // NewtonSecond: 66000 N*s
+let dv = j / 500 kg            // MeterPerSecond: 132 m/s
+let a = thrust / 500 kg        // MeterPerSecondSquared: 4.4 m/s^2
+let wrong = thrust + j         // error[E0203]: a force and an impulse
+```
+
+`lbf` and `lbf*s` are converted to newtons and newton-seconds when the literal is read, as `km` is to metres, so `1000 N*s + 100 lbf*s` is `1444.822 N*s`. There is no imperial quantity type to mix up with the SI one.
 
 Dimensionless results are ordinary numbers, which is how you leave the unit system on purpose: `let pct = ratio * 100.0`.
 

@@ -624,6 +624,11 @@ pub(crate) fn quantity(name: &str) -> Option<QuantityKind> {
         MeterPerSecond,
         Radian,
         Bytes,
+        Kilogram,
+        Newton,
+        NewtonSecond,
+        MeterPerSecondSquared,
+        Pascal,
     ]
     .into_iter()
     .find(|q| q.name() == name)

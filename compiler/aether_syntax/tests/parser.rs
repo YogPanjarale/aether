@@ -265,16 +265,16 @@ fn error_messages() {
 
 #[test]
 fn unknown_unit_gets_help() {
-    let errs = errors("let m = 5 kg");
+    let errs = errors("let m = 5 lb");
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(
-        errs[0].starts_with("error[E0101]: `kg` is not a unit"),
+        errs[0].starts_with("error[E0101]: `lb` is not a unit"),
         "{}",
         errs[0]
     );
     assert!(errs[0].contains("help: the units are ns, us, ms"), "{}", errs[0]);
     // On the next line it is just a new statement.
-    assert_eq!(p("let m = 5\nkg"), "(let m 5)\nkg");
+    assert_eq!(p("let m = 5\nlb"), "(let m 5)\nlb");
 }
 
 #[test]

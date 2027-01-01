@@ -139,6 +139,22 @@ fn quantities() {
     ok("fn warm(t: Celsius) -> Celsius { t + 1.5 K }");
     ok("fn delta(a: Celsius, b: Celsius) -> TempDelta { a - b }");
     ok("fn hot(t: Celsius) -> Bool { t > 40.0 degC }");
+    ok("fn j(f: Newton, t: Duration) -> NewtonSecond { f * t }");
+    ok("fn j(t: Duration, f: Newton) -> NewtonSecond { t * f }");
+    ok("fn dv(j: NewtonSecond, m: Kilogram) -> MeterPerSecond { j / m }");
+    ok("fn f(m: Kilogram, a: MeterPerSecondSquared) -> Newton { m * a }");
+    ok("fn a(f: Newton, m: Kilogram) -> MeterPerSecondSquared { f / m }");
+    ok("fn a(v: MeterPerSecond, t: Duration) -> MeterPerSecondSquared { v / t }");
+    ok("fn v(a: MeterPerSecondSquared, t: Duration) -> MeterPerSecond { a * t }");
+    ok("fn f(j: NewtonSecond, t: Duration) -> Newton { j / t }");
+    ok("fn total() -> NewtonSecond { 1000 N*s + 100 lbf*s }");
+    ok("fn p() -> Pascal { 101.3 kPa - 500 Pa }");
+    assert_eq!(
+        errors("fn f(a: Newton, b: NewtonSecond) -> Newton { a + b }"),
+        [
+            "E0203: cannot add `Newton` and `NewtonSecond` @ 1:48 () note: `Newton` is a force and `NewtonSecond` is an impulse; adding needs the same kind of quantity"
+        ]
+    );
     assert_eq!(
         errors("fn f(v: Volt, t: Duration) -> Volt { v * t }"),
         [

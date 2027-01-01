@@ -1,0 +1,7 @@
+[160 ns] info t: impulse 66000 N*s, delta-v 132 m/s
+[250 ns] info t: acceleration 4.4 m/s^2, a * t = 132 m/s
+[280 ns] info t: force back 2200 N
+[310 ns] info t: small mass 0.25 kg
+[340 ns] info t: 1000 N*s + 100 lbf*s = 1444.822 N*s
+[370 ns] info t: tank pressure 250000 Pa
+[410 ns] info t: weight of the mass 4903.325 N
